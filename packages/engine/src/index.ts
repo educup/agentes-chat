@@ -458,6 +458,7 @@ export * from "./tools/permission";
 export * from "./tools/run-policy";
 export * from "./tools/schema-compat";
 export * from "./tools/scopes";
+export * from "./tools/tool-origins";
 export * from "./tools/types";
 export * from "./ttf";
 export * from "./turn-trace";

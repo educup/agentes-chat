@@ -1,4 +1,5 @@
 import { directoryRole } from "../tools/directory-roles";
+import { toolSourceOf } from "../tools/tool-origins";
 import type { ToolContext, ToolDefinition } from "../tools/types";
 
 /*
@@ -22,9 +23,6 @@ const READ = [
   "apps_list",
   "apps_read",
   "browser_back",
-  "browser_check",
-  "browser_close",
-  "browser_open",
   "browser_read",
   "browser_screenshot",
   "browser_scroll",
@@ -99,7 +97,6 @@ const AUDIENCE_AWARE = [
   "start_poll",
   "ask_user",
   "ask_choices",
-  "ask_decision",
   "ask_location",
   "comment_issue",
   "hand_off",
@@ -131,35 +128,37 @@ const AUDIENCE_AWARE = [
   "update_wiki_page",
   "link_to_wiki",
   "notebook_write",
-  // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience, or the
-  // row keeps none of the run's words (background work: its title, plan and updates are its held messages).
-  "post_update",
-  "request_approval",
-  "schedule_reminder",
+  // Owner-only sinks: each names who reads what it writes (`heldReaders`), all of them in the run's audience.
   "set_status",
-  "work_in_background",
 ] as const;
 
 const REFUSED = [
+  // Not available after reading restricted content (ADR 0283 §13, ninth round's cut): a reminder's and a background
+  // work's words reach routines, the calendar, the Tasks board and audits.
+  "post_update",
+  "schedule_reminder",
+  "work_in_background",
   // What the browser, the computer or the person's apps type, click or send reaches whoever reads the other side.
   "apps_act",
+  // Opening or closing a page sends the address the run chose; a checkbox is a change.
+  "browser_check",
   "browser_click",
+  "browser_close",
   "browser_do",
   "browser_fill",
   "browser_make_password",
+  "browser_open",
   "browser_press",
   "browser_select",
   "browser_type_secret",
   "browser_upload",
   "desktop_do",
-  "permission_prompt",
   "propose_settings_change",
   "request_settings_change",
   "add_agent_to_channel",
   "browser_profile",
   "cancel_task",
   "commit_co_author",
-  "complete_mission",
   "create_channel",
   "create_dashboard",
   "create_issue",
@@ -188,15 +187,11 @@ const REFUSED = [
   "propose_agent",
   "propose_event",
   "propose_member_changes",
-  "propose_mission",
   "propose_remove_agents",
   "propose_team",
-  "record_findings",
-  "report",
   "report_status",
   "request_folder_access",
   "request_permission",
-  "request_review",
   "request_secret",
   "run_code",
   "run_routine_now",
@@ -209,15 +204,15 @@ const REFUSED = [
   "set_reply_style",
   "set_team_week",
   "setup",
+  "simulator_start",
+  "simulator_stop",
   "share_artifact",
   "share_dashboard",
-  "start_task",
   "steer_work",
   "stop_work",
   "suggest_code_session",
   "undo_last_change",
   "update_issue",
-  "update_plan",
   "update_routine",
   "update_skill",
   "update_skill_from_source",
@@ -230,6 +225,37 @@ const REFUSED = [
   "workspace_action",
 ] as const;
 
+/**
+ * The definitions whose name more than one source gives (ADR 0283 §13): each judged by its source and name. A
+ * definition of one of these names from any other source, or listed by no gateway, is refused while the run is held.
+ */
+const MISSION_REFUSED = Object.fromEntries(
+  [
+    "ask_decision",
+    "complete_mission",
+    "get_context",
+    "permission_prompt",
+    "propose_mission",
+    "record_findings",
+    "report",
+    "request_approval",
+    "request_review",
+    "start_task",
+    "update_plan",
+    "upload_artifact",
+  ].map((name) => [name, "refuse-when-bounded" as const]),
+);
+export const SOURCE_POLICY: Readonly<Record<string, Readonly<Record<string, BoundedPolicy>>>> = Object.freeze({
+  // A personal agent's request goes to its owner alone (`heldReaders`).
+  "approval-requests": { request_approval: "audience-aware" },
+  // A mission's own tools (its plan, its report, its approvals, its tasks) reach the mission's people and computer.
+  missions: MISSION_REFUSED,
+  "mission-bridge": MISSION_REFUSED,
+  "mission-run-bridge": MISSION_REFUSED,
+  sandbox: { start_task: "refuse-when-bounded" },
+});
+const SHARED_NAMES = new Set(Object.values(SOURCE_POLICY).flatMap((byName) => Object.keys(byName)));
+
 /** Every built-in tool, by name, with what a held run may do with it. */
 export const TOOL_POLICY: Readonly<Record<string, BoundedPolicy>> = Object.freeze({
   ...Object.fromEntries(READ.map((n) => [n, "read" as const])),
@@ -238,15 +264,49 @@ export const TOOL_POLICY: Readonly<Record<string, BoundedPolicy>> = Object.freez
 });
 
 /**
- * What a held run may do with `tool`: its registry entry for a built-in tool; a connected app's tool (any connection)
- * or one not listed, refused while the run is held.
+ * Read tools that are a read only for some input: listing or switching tabs (opening one sends an address the run
+ * chose), a screenshot kept nowhere (a path the run names, or sharing it to the Drive, writes its words).
  */
-export function boundedPolicyOf(tool: Pick<ToolDefinition, "name" | "connectionId">): BoundedPolicy {
+const READ_ONLY_WHEN: Readonly<Record<string, (input: Record<string, unknown>) => boolean>> = Object.freeze({
+  browser_tabs: (input) => input.action === "list" || input.action === "switch",
+  browser_screenshot: (input) => !input.path && !input.share,
+  desktop_screenshot: (input) => !input.path && !input.share,
+});
+
+/** Whether the registry classifies `name`: by name, or by source for a name more than one source gives. */
+export const classifiedName = (name: string) => Object.hasOwn(TOOL_POLICY, name) || SHARED_NAMES.has(name);
+
+/**
+ * What a held run may do with `tool` called with `input`: its registry entry for a built-in tool (by its source too,
+ * for a name more than one source gives; by its input, for a read only for some input); a connected app's tool (any
+ * connection) or one not listed, refused while the run is held.
+ */
+export function boundedPolicyOf(
+  tool: Pick<ToolDefinition, "name" | "connectionId">,
+  input?: Record<string, unknown>,
+): BoundedPolicy {
+  const policy = listedPolicyOf(tool);
+  // A read only for some input: without the input (or with another), refused.
+  if (policy === "read" && Object.hasOwn(READ_ONLY_WHEN, tool.name)) {
+    const readOnly = READ_ONLY_WHEN[tool.name];
+    return input && readOnly?.(input) ? "read" : "refuse-when-bounded";
+  }
+  return policy;
+}
+
+function listedPolicyOf(tool: Pick<ToolDefinition, "name" | "connectionId">): BoundedPolicy {
   // A connector's directory (`<prefix>_find_tools`, `<prefix>_use_tool`), by the role the directory registered for it:
   // it lists tools, or names one the gateway then judges as itself.
   if (directoryRole(tool as ToolDefinition)) return "read";
   if (tool.connectionId) return "refuse-when-bounded";
-  return TOOL_POLICY[tool.name] ?? "refuse-when-bounded";
+  // A name more than one source gives: its definition by the source that listed it (`registerToolSource`).
+  if (SHARED_NAMES.has(tool.name)) {
+    const source = toolSourceOf(tool);
+    const byName = source !== undefined && Object.hasOwn(SOURCE_POLICY, source) ? SOURCE_POLICY[source] : undefined;
+    return byName && Object.hasOwn(byName, tool.name) ? (byName[tool.name] as BoundedPolicy) : "refuse-when-bounded";
+  }
+  // Own keys only: a name like `constructor` is no entry, and is refused.
+  return Object.hasOwn(TOOL_POLICY, tool.name) ? (TOOL_POLICY[tool.name] as BoundedPolicy) : "refuse-when-bounded";
 }
 
 /** Whether everyone `tool` says this call writes to (`heldReaders`) is in `bound`; no answer: no. */

@@ -101,9 +101,6 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
       additionalProperties: false,
     },
     describe: (input) => ({ title: "Work in the background", detail: str(input.title) }),
-    // A held run's work (ADR 0283 §13): its anchor and updates are held messages, and its row keeps none of its words
-    // (`moveToBackground`); a card would put them on the Tasks board.
-    heldReaders: async (input) => (input.card === true || typeof input.card_issue === "number" ? null : []),
     async execute(input, ctx) {
       const run = await runOf(ctx);
       if (!run)

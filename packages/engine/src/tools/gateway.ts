@@ -114,6 +114,7 @@ import {
   NOT_IN_ALL,
   toolAccess,
 } from "./scopes";
+import { registerToolSource } from "./tool-origins";
 import type { AheadOutcome, AheadRequest, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./types";
 
 const { approvals, approvalRules, agents, agentConsultations, agentRuns, agentRunSteps, messages, routines } = schema;
@@ -677,7 +678,10 @@ export function createToolGateway(deps: {
     const timed = async (source: ToolSource) => {
       const started = Date.now();
       try {
-        return await source.tools(ctx);
+        const listed = await source.tools(ctx);
+        // Which source listed each definition: the held-run policy judges a definition, not a name (ADR 0283 §13).
+        for (const tool of listed) registerToolSource(tool, source.name);
+        return listed;
       } finally {
         const ms = Date.now() - started;
         if (ms > SLOW_TOOL_SOURCE_MS) ctx.slowSource?.(source.name, ms);
@@ -1369,6 +1373,15 @@ export function createToolGateway(deps: {
      * test classifies (ADR 0283 §13, `personal-audience-tools.test.ts`).
      */
     every: async (ctx: ToolContext) => [...(await allTools(ctx)).values()],
+    /** Each source's tools for `ctx`, every definition as its source lists it (none merged by name). */
+    bySource: (ctx: ToolContext) =>
+      Promise.all(
+        deps.sources.map(async (source) => {
+          const tools = await source.tools(ctx);
+          for (const tool of tools) registerToolSource(tool, source.name);
+          return { source: source.name, tools };
+        }),
+      ),
 
     async invoke(ctx: ToolContext, raw: ToolCall): Promise<InvokeResult> {
       // The model's arguments land in jsonb and text columns (steps, approvals, the audit): a NUL would fail them.
@@ -1428,6 +1441,9 @@ export function createToolGateway(deps: {
       const record: typeof addRunStep = (db, run, kind, data) =>
         ctx.runId ? addRunStep(db, run, kind, data) : Promise.resolve();
       let tool = unknownInDirectory ? undefined : (all.get(call.name) ?? directoryTool);
+      // The definition as its source listed it: the held-run policy judges that one (`registerToolSource`), whatever
+      // copies below change for this call.
+      const listedDefinition = tool;
       const alias = tool && !tool.connectionId ? INPUT_ALIASES.get(tool.name) : undefined;
       if (alias) call = { ...call, input: alias(call.input) };
       // What the live chip shows (the short label of a built-in tool, never a connector's input; the app and its
@@ -1584,7 +1600,7 @@ export function createToolGateway(deps: {
       // A run held to an audience (ADR 0283 §13): a tool that would write its words where that audience isn't kept is
       // refused before anything runs or asks a person (`boundedPolicyOf`; unlisted and connected apps' tools too).
       // An audience-aware tool that writes to people it names (`heldReaders`) runs only when each is in that audience.
-      const bounded = ctx.runId ? boundedPolicyOf(tool) : "read";
+      const bounded = ctx.runId ? boundedPolicyOf(listedDefinition ?? tool, call.input) : "read";
       const bound =
         bounded === "refuse-when-bounded" || (bounded === "audience-aware" && tool.heldReaders)
           ? await storedAudience(ctx.db, ctx.orgId, ctx.runId)
