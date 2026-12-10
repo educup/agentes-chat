@@ -859,3 +859,12 @@ The core review found no leak again; these remove the last over-marking it found
 - **Consolidation in an agents' DM (R1).** A candidate memory, compared by words or sent to the judge by meaning, is one only when it was kept for the same person (`agentsDmReads.item`, as retrieval reads it).
 - **Proposals under the run's lock (R6).** `proposeChange` takes the proposing run and inserts its rows only while that run is unreached, checked under its row lock in the insert's own transaction (`stillUnreached`): `propose_instruction_change` and a team memory proposed for a member who can't review memory. Reached meanwhile, nothing is proposed.
 - **Free time shaped only by slots it would offer (R5).** An event counts as shaping the answer only when it took a slot `find_free_time` would have offered (within working hours); one elsewhere marks nothing.
+
+### Phase 2 review fixes, twenty-first round: computers and tools
+
+- **An app's answer is taken in first (R3, H1).** A mailbox's attachment and a connected app's (Composio) file are saved, and an attachment's audio heard, only after the run took in the answer as the gateway would (`admitAppResult`): the mailbox's or connection's owner holds the run to them and reaches it, no owner reaches it with readers unknown. The file is then written by a run already holding that audience (a held file, kept apart), and its audio goes through the speech door as a reached run's. A run whose audience can't receive it (its owner not in it, or no owner known) keeps nothing (`APP_RESULT_WITHHELD`). An app's answer with no file to keep is taken in by the gateway as before.
+- **A speech server on this computer (M3).** It follows no redirect (`redirect: "error"`): a redirect would carry the audio off the computer.
+- **The fence registers a write under the lock (R6, M4).** `fencedHostWrite` holds the write as admitted inside the transaction that checks the computer under its lock, released on rollback, refusal or completion: a change that opens the computer right after the check commits waits for it.
+- **A media link answers with its decision (R6, M5).** `respondConnectorMedia` decides that the file isn't held, under the file's and its producers' share locks, in the transaction that opens the link's version and makes the vendor's response.
+- **A batch of uploads (Low).** Every file argument of a Composio call is checked and read before any is uploaded; the uploads go in one dispatch guard, and one that fails after others went up says which did, and the app's tool isn't called.
+

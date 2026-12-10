@@ -11,8 +11,8 @@ import {
   handleTelegramWebhook,
   handleWebhook,
   NotFoundError,
-  openConnectorMedia,
   receiveRoutineHook,
+  respondConnectorMedia,
   setWebhookSecret,
   sha256,
   TooManyError,
@@ -115,13 +115,18 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
   api.get("/connector-media/:token", async (c) => {
     const files = deps.extras?.artifacts;
     if (!files) return c.json({ error: "not found" }, 404);
-    const file = await openConnectorMedia({ ...files, secret: deps.config.AGENTES_SECRET }, c.req.param("token"));
-    if (!file) return c.json({ error: "not found" }, 404);
-    return storedResponse(file, c.req.header("range"), {
-      "content-type": file.contentType,
-      "cache-control": "private, max-age=3600",
-      "x-content-type-options": "nosniff",
-    });
+    // The response is made under the file's locks, with the decision that it isn't held (`respondConnectorMedia`).
+    const answered = await respondConnectorMedia(
+      { ...files, secret: deps.config.AGENTES_SECRET },
+      c.req.param("token"),
+      async (file) =>
+        storedResponse(file, c.req.header("range"), {
+          "content-type": file.contentType,
+          "cache-control": "private, max-age=3600",
+          "x-content-type-options": "nosniff",
+        }),
+    );
+    return answered ?? c.json({ error: "not found" }, 404);
   });
   // A workspace's Telegram bot (ADR 0170 §5): its updates, checked by the secret `setWebhook` gave Telegram.
   api.post("/webhooks/telegram/:connectionId", async (c) => {

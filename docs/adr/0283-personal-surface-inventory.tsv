@@ -1931,7 +1931,7 @@ route	GET /api/app/wallpapers/{userId}/{file}	not-personal-reachable	source:822e
 route	GET /api/app/watch	personal-safe	guard:approvalDecisionSql	approvalDecisionSql is called on this path.
 route	GET /api/app/watch/chats/{orgId}/{channelId}	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
 route	GET /api/auth/*	not-personal-reachable	source:ec8926e7e1e6	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
-route	GET /api/connector-media/{token}	personal-safe	guard:openConnectorMedia	openConnectorMedia is called on this path.
+route	GET /api/connector-media/{token}	personal-safe	guard:respondConnectorMedia	respondConnectorMedia is called on this path: the held decision and the response share one transaction under the file's locks.
 route	GET /api/desktop/download/{version}/{file}	not-personal-reachable	source:ce8b9163c7b0	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/desktop/latest	not-personal-reachable	source:4185d132398b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/desktop/update	not-personal-reachable	source:fda0f73352b5	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.

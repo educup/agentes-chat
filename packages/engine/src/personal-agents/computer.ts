@@ -222,22 +222,33 @@ export async function fencedHostWrite<T>(
     check?: (tx: Executor) => Promise<string | null>;
   } = {},
 ): Promise<{ refused: string } | { value: T }> {
-  const refused = await db.transaction(async (tx) => {
-    await lockComputer(tx, machineId);
-    return options.check ? options.check(tx) : computerWriteRefusal(tx, ctx, machineId);
-  });
-  if (refused) return { refused };
-  // From here to the write being held, nothing awaits: a change starting meanwhile either sees it or is seen.
-  if (opening.get(machineId)) return { refused: COMPUTER_OPENING_REFUSAL };
   // One admission for the whole write (twentieth round): the request and what the host goes on writing after it
-  // answered, so a change that opens the computer while the request is out waits for both.
+  // answered, so a change that opens the computer while the request is out waits for both. Registered under the
+  // computer's lock, in the transaction that checks it (twenty-first round): a change that opens the computer after the
+  // check sees it, whenever it starts; a rollback releases it.
   let release: () => void = () => undefined;
-  admit(
-    machineId,
-    new Promise<void>((resolve) => {
-      release = resolve;
-    }),
-  );
+  const admission = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let refused: string | null;
+  try {
+    refused = await db.transaction(async (tx) => {
+      await lockComputer(tx, machineId);
+      const kept = options.check ? await options.check(tx) : await computerWriteRefusal(tx, ctx, machineId);
+      if (kept) return kept;
+      // A change being made now refuses it; from here to the write being held, nothing awaits.
+      if (opening.get(machineId)) return COMPUTER_OPENING_REFUSAL;
+      admit(machineId, admission);
+      return null;
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
+  if (refused) {
+    release();
+    return { refused };
+  }
   let value: T;
   try {
     value = await host();
