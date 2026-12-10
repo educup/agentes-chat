@@ -738,6 +738,11 @@ export type MessageAuthor =
     };
 
 export interface NewMessage {
+  /**
+   * An unreached personal run's question or note to a workspace agent (ADR 0283 §13, fifteenth round): written
+   * unheld. Only the consultation path sets it, in a transaction; the database checks the run reached nothing.
+   */
+  unheld?: { consultationId: string };
   orgId: string;
   channelId: string;
   threadId?: string | null;
@@ -929,8 +934,13 @@ export async function insertMessageWithRuns(
   // The chokepoint for words held to an audience (ADR 0283 §5): a run that kept one, or a relayed answer's. Checked
   // under the audience lock in this message's own transaction; the database refuses a held write that skipped it.
   const authorRun = input.author.type === "agent" ? input.author.runId : null;
+  if (input.unheld) {
+    if (!inTransaction(tx)) throw new Error("An unheld consultation message is written in a transaction");
+    await tx.execute(sql`select set_config('agentes.unheld_consultation', ${input.unheld.consultationId}, true)`);
+  }
   const held =
-    Boolean(input.audience) || (authorRun ? (await storedAudience(tx, input.orgId, authorRun)) !== null : false);
+    !input.unheld &&
+    (Boolean(input.audience) || (authorRun ? (await storedAudience(tx, input.orgId, authorRun)) !== null : false));
   if (held && !inTransaction(tx)) {
     return (tx as Database).transaction((inner) => insertMessageWithRuns(inner as unknown as Executor, input, options));
   }

@@ -300,6 +300,19 @@ BEGIN
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
       RETURN NEW;
     END IF;
+    -- Fifteenth round (capability parity): an unreached personal run's question or note to a workspace agent goes
+    -- unheld, its words being its own conversation's and the workspace's. Only the one consultation message its writer
+    -- named for this transaction (`agentes.unheld_consultation`), by a personal agent's run that reached nothing, in the
+    -- agents' DM it shares with a workspace agent. Every other write by a held run keeps its audience.
+    IF TG_OP = 'INSERT' AND NEW.audience IS NULL AND NEW.agent_run_id IS NOT NULL
+      AND NEW.meta->'consultation'->>'id' = nullif(current_setting('agentes.unheld_consultation', true), '')
+      AND EXISTS (SELECT 1 FROM agent_runs r JOIN agents a ON a.org_id = r.org_id AND a.id = r.agent_id
+        WHERE r.id = NEW.agent_run_id AND a.scope = 'personal' AND NOT r.personal_reached)
+      AND EXISTS (SELECT 1 FROM channels c JOIN agents w ON w.org_id = c.org_id AND w.scope = 'workspace'
+          AND position('a:' || w.id::text IN c.dm_key) > 0
+        WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL AND position('u:' IN c.dm_key) = 0) THEN
+      RETURN NEW;
+    END IF;
     bound := NEW.audience;
     writer := NEW.agent_run_id;
   ELSE

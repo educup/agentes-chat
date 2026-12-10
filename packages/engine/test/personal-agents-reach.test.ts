@@ -3726,14 +3726,43 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     await docs.stop();
   });
 
-  test("K8: an unreached personal run asking or telling a workspace agent is refused before anything is sent", async () => {
+  test("K8: an unreached run in its owner's DM asks a workspace agent: the question goes unheld and that agent reads it", async () => {
     f = await setup();
     const { w, ctx } = await started("dm");
-    expect(await reachedOf(ctx.runId)).toBe(false);
+    const out = await use([createAskAgentToolSource()], ctx, "ask_agent", {
+      agent: "dev",
+      question: "como está o deploy de staging?",
+    });
+    expect(out.isError).toBeFalsy();
+    const [row] = await f.db.select().from(schema.agentConsultations);
+    if (!row) throw new Error("no consultation");
+    const [m] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, row.messageId));
+    expect([m?.audience ?? null, m?.body]).toEqual([null, "como está o deploy de staging?"]);
+    // The workspace agent's run there reads its words.
+    const dev = await runOf(f.agent.id, w.bruno.id, row.channelId, "como está o deploy de staging?");
+    if (!m) throw new Error("no message");
+    const [read] = await readAsRun(f.db, f.org.id, dev.runId, [m]);
+    expect(read?.body).toBe("como está o deploy de staging?");
+    // Every other write of that run keeps its audience: its reply in its owner's DM is held.
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
+      body: "perguntei ao dev",
+    });
+    const [kept] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, reply.id));
+    expect(kept?.audience).toEqual([w.bruno.id]);
+  });
+
+  test("K8: the same run after reading its owner's DM with Carla is refused before anything is written", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    await readAsRun(f.db, f.org.id, ctx.runId, [await say(w.carla.id, w.withCarla.id, "segredo-204")]);
     const before = (await f.db.select().from(schema.messages)).length;
     for (const [name, input] of [
-      ["ask_agent", { agent: "dev", question: "como está o deploy?" }],
-      ["tell_agent", { agent: "dev", message: "verifique o deploy" }],
+      ["ask_agent", { agent: "dev", question: "e o segredo-204?" }],
+      ["tell_agent", { agent: "dev", message: "veja o segredo-204" }],
     ] as const) {
       const res = await gateway(createAskAgentToolSource()).invoke(ctx, {
         toolUseId: `tu_${crypto.randomUUID()}`,
@@ -3745,11 +3774,76 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
         name,
         "personal_agent.workspace_refused",
       ]);
-      expect(res.output.content).toContain("nothing was sent");
     }
     expect(await f.db.select().from(schema.agentConsultations)).toEqual([]);
     expect((await f.db.select().from(schema.messages)).length).toBe(before);
-    void w;
+  });
+
+  test("K8: the database writes unheld only that one consultation message of a run that reached nothing", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const { openAgentDm } = await import("../src/dms");
+    const dm = await openAgentDm(f.db, f.org.id, w.dot.id, f.agent.id);
+    const write = (consultationId: string, named: string, channelId = dm.id) =>
+      f.db.transaction(async (tx) =>
+        insertMessage(tx as never, {
+          orgId: f.org.id,
+          channelId,
+          author: { type: "agent", agentId: w.dot.id, runId: ctx.runId, hop: 1 },
+          body: "pergunta",
+          meta: { consultation: { id: consultationId } },
+          unheld: { consultationId: named },
+        }),
+      );
+    const audienceOf = async (id: string) =>
+      (await f.db.select().from(schema.messages).where(eq(schema.messages.id, id)))[0]?.audience ?? null;
+    const one = crypto.randomUUID();
+    expect(await audienceOf((await write(one, one)).id)).toBeNull();
+    // Another consultation's message than the one named: held.
+    expect(await audienceOf((await write(crypto.randomUUID(), crypto.randomUUID())).id)).toEqual([w.bruno.id]);
+    // Not an agents' DM with a workspace agent (its owner's DM): held.
+    const own = crypto.randomUUID();
+    expect(await audienceOf((await write(own, own, w.withDot.id)).id)).toEqual([w.bruno.id]);
+    // A run that reached something: held.
+    await f.db.update(schema.agentRuns).set({ personalReached: true }).where(eq(schema.agentRuns.id, ctx.runId));
+    const late = crypto.randomUUID();
+    expect(await audienceOf((await write(late, late)).id)).toEqual([w.bruno.id]);
+  });
+
+  test("K8: a run marked reached between its check and its write is refused, and nothing is written", async () => {
+    f = await setup();
+    const { ctx } = await started("dm");
+    const db = f.db;
+    // Something it read marks it reached as the call's transaction opens (R3).
+    const racing = new Proxy(db, {
+      get(target, key) {
+        if (key === "transaction")
+          return async (fn: (tx: never) => Promise<unknown>) => {
+            await db.update(schema.agentRuns).set({ personalReached: true }).where(eq(schema.agentRuns.id, ctx.runId));
+            return target.transaction(fn as never);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const before = (await f.db.select().from(schema.messages)).length;
+    for (const [name, input] of [
+      ["ask_agent", { agent: "dev", question: "como está o deploy?" }],
+      ["tell_agent", { agent: "dev", message: "verifique o deploy" }],
+    ] as const) {
+      await db.update(schema.agentRuns).set({ personalReached: false }).where(eq(schema.agentRuns.id, ctx.runId));
+      const res = await gateway(createAskAgentToolSource()).invoke(
+        { ...ctx, db: racing as typeof db },
+        { toolUseId: `tu_${crypto.randomUUID()}`, name, input },
+      );
+      if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+      expect([name, (res.output.data as { code?: string } | undefined)?.code]).toEqual([
+        name,
+        "personal_agent.workspace_refused",
+      ]);
+    }
+    expect(await f.db.select().from(schema.agentConsultations)).toEqual([]);
+    expect((await f.db.select().from(schema.messages)).length).toBe(before);
   });
 
   test("a memory item denied for one held source marks nothing for its other sources", async () => {
