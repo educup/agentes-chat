@@ -5670,3 +5670,40 @@ describe("round 33: the core (ADR 0283 §13)", () => {
     expect(await f.db.transaction((tx) => deliverNoticeIfHeard(tx, row, notice))).toBeNull();
   });
 });
+
+describe("round 35: the core (ADR 0283 §13)", () => {
+  async function financeFollowUps(w: Awaited<ReturnType<typeof world>>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot me lembra");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const { createFollowUpToolSource } = await import("../src/follow-through");
+    for (const n of [1, 2]) {
+      const set = await use([createFollowUpToolSource({})], run, "follow_up", {
+        minutes: 30,
+        note: `Ver o deploy-35${n}.`,
+        about: `ver o deploy-35${n}`,
+      });
+      expect(set.isError).toBeFalsy();
+    }
+    return (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+  }
+
+  test("b: a held follow-up still settles after someone joins its conversation: canceled, or fired", async () => {
+    f = await setup();
+    const w = await world();
+    const [one, two] = await financeFollowUps(w);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const { cancelFollowUp, wakeFollowUp } = await import("../src/follow-through");
+    await cancelFollowUp({ db: f.db, pubsub: f.pubsub }, w.bruno.id, f.org.id, one?.id ?? "");
+    await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, two?.id ?? "").catch(() => null);
+    const states = await f.db
+      .select()
+      .from(schema.messages)
+      .where(sql`${schema.messages.id} in (${one?.id}::uuid, ${two?.id}::uuid)`);
+    const of = (id?: string) =>
+      (states.find((m) => m.id === id)?.meta.notice as { refs?: { state?: string } } | undefined)?.refs?.state;
+    expect(of(one?.id)).toBe("canceled");
+    expect(of(two?.id)).not.toBe("pending");
+  });
+});

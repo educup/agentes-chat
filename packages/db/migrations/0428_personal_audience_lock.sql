@@ -331,6 +331,27 @@ BEGIN
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
       RETURN NEW;
     END IF;
+    -- A held message's state changed and nothing else (thirty-fifth round, R16): same place, body and audience, and a
+    -- meta that is all allowlisted (a follow-up settled, a card decided). It carries no new words, so it needs no
+    -- reader check, and someone who joined since doesn't stop it: merged into what is held, the row keeping its part.
+    IF TG_OP = 'UPDATE' AND OLD.audience IS NOT NULL AND NEW.channel_id = OLD.channel_id
+      AND NEW.audience IS NOT DISTINCT FROM OLD.audience AND NEW.body IS NOT DISTINCT FROM OLD.body
+      AND held_meta_redacted(coalesce(NEW.meta, '{}'::jsonb)) IS NOT DISTINCT FROM coalesce(NEW.meta, '{}'::jsonb) THEN
+      SELECT * INTO kept FROM message_held_text WHERE message_id = NEW.id;
+      full_meta := coalesce(kept.meta, OLD.meta, '{}'::jsonb);
+      FOR k IN SELECT jsonb_object_keys(coalesce(OLD.meta, '{}'::jsonb))
+          UNION SELECT jsonb_object_keys(coalesce(NEW.meta, '{}'::jsonb)) LOOP
+        IF (NEW.meta -> k) IS DISTINCT FROM (OLD.meta -> k) THEN
+          full_meta := CASE WHEN NEW.meta ? k
+            THEN full_meta || jsonb_build_object(k, held_meta_merge(full_meta -> k, NEW.meta -> k)) ELSE full_meta - k END;
+        END IF;
+      END LOOP;
+      IF kept.message_id IS NOT NULL THEN
+        UPDATE message_held_text SET meta = full_meta, updated_at = now() WHERE message_id = NEW.id;
+      END IF;
+      NEW.meta := held_meta_redacted(full_meta);
+      RETURN NEW;
+    END IF;
     -- Fifteenth round (capability parity): an unreached personal run's question or note to a workspace agent goes
     -- unheld, its words being its own conversation's and the workspace's. Only the one consultation message its writer
     -- named for this transaction (`agentes.unheld_consultation`), by a personal agent's run that reached nothing, in the
