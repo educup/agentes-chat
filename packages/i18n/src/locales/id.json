@@ -16899,7 +16899,8 @@
       "accountNotFound": "Kotak surat ini sudah tidak terhubung. Hubungkan lagi di Konektor.",
       "fromNotMailbox": "“Kirim sebagai” harus salah satu alamat kotak surat ini. Pilih yang lain.",
       "ownerOnly": "Hanya {{ownerName}} yang bisa memberi agen akses ke {{address}}: dia yang menghubungkannya.",
-      "ownerOnlyUnknown": "Hanya orang yang menghubungkan {{address}} yang bisa memberi agen akses ke sana."
+      "ownerOnlyUnknown": "Hanya orang yang menghubungkan {{address}} yang bisa memberi agen akses ke sana.",
+      "folderNotAllowed": "Agen ini hanya boleh membaca email di beberapa folder kotak surat ini: pantau salah satunya."
     },
     "join": {
       "linkClosed": "Tautan ini sudah tidak berlaku. Minta tautan baru ke orang yang mengirimnya.",

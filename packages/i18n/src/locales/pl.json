@@ -18692,7 +18692,8 @@
       "accountNotFound": "Ta skrzynka pocztowa nie jest już połączona. Połącz ją ponownie w Konektorach.",
       "fromNotMailbox": "„Wyślij jako” musi być jednym z adresów tej skrzynki. Wybierz inny.",
       "ownerOnly": "Tylko {{ownerName}} może dać agentowi dostęp do {{address}}, bo to ta osoba ją połączyła.",
-      "ownerOnlyUnknown": "Tylko osoba, która połączyła {{address}}, może dać agentowi do niej dostęp."
+      "ownerOnlyUnknown": "Tylko osoba, która połączyła {{address}}, może dać agentowi do niej dostęp.",
+      "folderNotAllowed": "Ten agent może czytać pocztę tylko w niektórych folderach tej skrzynki: obserwuj jeden z nich."
     },
     "join": {
       "linkClosed": "Ten link już nie działa. Poproś osobę, która go wysłała, o nowy.",

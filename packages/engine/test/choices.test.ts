@@ -257,3 +257,59 @@ test("a card a reached personal run made: its answer carries the card's audience
   const posted = (await f.db.select().from(schema.messages)).filter((m) => m.meta.choiceReply);
   expect(posted).toEqual([]);
 });
+
+test("a held card's answer goes to the agent that asked alone, read by no shared judge, whatever agent it names", async () => {
+  const kinds: string[] = [];
+  f = await setup({
+    blockTools: true,
+    judge: (kind) => {
+      kinds.push(kind);
+      return undefined;
+    },
+    reply: (req: ModelRequest) => {
+      const text = JSON.stringify(req.messages.at(-1)?.content);
+      if (text.includes("tool_result")) return { chunks: ["Escolhe aí."] };
+      if (text.includes("deploy"))
+        return {
+          chunks: [],
+          toolUses: [
+            {
+              name: "ask_choices",
+              input: {
+                title: "Deploy",
+                questions: [{ question: "Aviso @ops do deploy?", options: [{ label: "Sim" }, { label: "Não" }] }],
+              },
+            },
+          ],
+        };
+      return { chunks: ["ok"] };
+    },
+  });
+  const row = await asked();
+  const { makePersonal } = await import("./fixtures");
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  const { absorb } = await import("../src/personal-agents/provenance");
+  const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  await absorb(f.db, f.org.id, run?.id ?? "", {
+    audience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]),
+    reached: true,
+  });
+  // Another agent in #general, named in the card's question.
+  const { addChannelMember, createAgent } = await import("../src");
+  const ops = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Ops", handle: "ops", credentialId: f.credential.id },
+    { model: "claude-sonnet-5-5" },
+  );
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ops.id });
+  const before = (await f.db.select().from(schema.agentRuns)).length;
+  kinds.length = 0;
+  // Held to the card's audience (its words out of band), routed to the agent that asked alone.
+  await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [0] });
+  expect(kinds).toEqual([]);
+  const runs = (await f.db.select().from(schema.agentRuns)).slice(before);
+  expect(runs.every((r) => r.agentId === f.agent.id)).toBe(true);
+});

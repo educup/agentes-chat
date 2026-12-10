@@ -10,8 +10,9 @@ import { insertMessage, messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { setCardState } from "./personal-agents/card-state";
 import { ownCardMeta } from "./personal-agents/held-text";
-import { heldReached } from "./personal-agents/reach";
+import { heldReached, lockAudience } from "./personal-agents/reach";
 import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -288,20 +289,37 @@ async function cardOf(db: Executor, run: OpenWait["run"], waitId: string) {
     )
     .limit(1);
   if (!m) return null;
-  const card = (m.meta?.deviceWait ??
-    (m.audience ? await ownCardMeta(db, run.orgId, m.id, "deviceWait") : undefined)) as DeviceWaitCard | undefined;
+  // A held card's row keeps only its allowlisted state (thirty-fifth round, R16): the card is its held words.
+  const card = ((m.audience ? await ownCardMeta(db, run.orgId, m.id, "deviceWait") : undefined) ??
+    m.meta?.deviceWait) as DeviceWaitCard | undefined;
   return card ? { id: m.id, threadId: m.threadId, card, held: m.audience !== null } : null;
 }
 
-/** The card stops looking live: its state, the apps told, the owner's notification done. */
-async function endCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: string, state: DeviceWaitState) {
-  const found = await cardOf(deps.db, run, waitId);
-  if (found?.card.state !== "waiting") return found?.card ?? null;
-  const card: DeviceWaitCard = { ...found.card, state, endedAt: (deps.now?.() ?? new Date()).toISOString() };
-  await deps.db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{deviceWait}', ${JSON.stringify(card)}::jsonb)` })
-    .where(and(eq(messages.orgId, run.orgId), eq(messages.id, found.id)));
+/**
+ * The card stops looking live, as one write with what ends it (thirty-fifth round, R16): its state set through
+ * `setCardState`, which a held card's conversation outgrowing never refuses. Null: no card waiting.
+ */
+async function endCardState(db: Executor, run: OpenWait["run"], waitId: string, state: DeviceWaitState, now: Date) {
+  const found = await cardOf(db, run, waitId);
+  if (found?.card.state !== "waiting") return null;
+  const card: DeviceWaitCard = { ...found.card, state, endedAt: now.toISOString() };
+  await setCardState(
+    db,
+    { orgId: run.orgId, messageId: found.id },
+    "deviceWait",
+    card as unknown as Record<string, unknown>,
+  );
+  return { found, card };
+}
+
+/** After the card's state committed: the apps told (its readers only, `CARD_EVENTS`), the owner's notification done. */
+async function endCard(
+  deps: DeviceWaitDeps,
+  run: OpenWait["run"],
+  waitId: string,
+  ended: { found: NonNullable<Awaited<ReturnType<typeof cardOf>>>; card: DeviceWaitCard },
+) {
+  const { found, card } = ended;
   // A held card's live frame says only how it ended: its device and words reach its readers with the message.
   await publishChannelEvent(deps.pubsub, {
     type: "device_wait.updated",
@@ -314,7 +332,14 @@ async function endCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: strin
     >,
   });
   await resolveNotifications(deps, run.orgId, { groupKey: `device-waiting:${waitId}` }).catch(() => 0);
-  return card;
+}
+
+/** The card stops looking live: its state, the apps told, the owner's notification done. */
+async function finishCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: string, state: DeviceWaitState) {
+  const ended = await endCardState(deps.db, run, waitId, state, deps.now?.() ?? new Date());
+  if (!ended) return (await cardOf(deps.db, run, waitId))?.card ?? null;
+  await endCard(deps, run, waitId, ended);
+  return ended.card;
 }
 
 /** Ends cards of waits the run no longer waits on (a person's message moved it on). */
@@ -324,7 +349,7 @@ export async function endDeviceWaitCards(
   waitIds: string[],
   state: DeviceWaitState,
 ) {
-  for (const waitId of waitIds.filter(isDeviceWaitId)) await endCard(deps, run, waitId, state).catch(() => null);
+  for (const waitId of waitIds.filter(isDeviceWaitId)) await finishCard(deps, run, waitId, state).catch(() => null);
 }
 
 /**
@@ -339,13 +364,21 @@ async function endWait(
 ) {
   const found = await cardOf(deps.db, wait.run, wait.waitId);
   if (state === "back" && found?.card.reason === "asked") return false;
-  const resumed = await resumeRunWithResult(deps.db, {
-    runId: wait.run.id,
-    waitId: wait.waitId,
-    result: { content: text(found?.card ?? null) },
-    waitingOnly: true,
+  // The run's result and its card's state in one transaction (thirty-fifth round, R16): a card that can't take its
+  // state no longer leaves a run resumed under a card still waiting. A held card's write takes the workspace's
+  // audience lock (its gate), so it is taken first, before the run's row (R9, R13).
+  const { resumed, ended } = await deps.db.transaction(async (tx) => {
+    if (found?.held) await lockAudience(tx, wait.run.orgId);
+    const resumed = await resumeRunWithResult(tx as unknown as Database, {
+      runId: wait.run.id,
+      waitId: wait.waitId,
+      result: { content: text(found?.card ?? null) },
+      waitingOnly: true,
+    });
+    const ended = await endCardState(tx, wait.run, wait.waitId, state, deps.now?.() ?? new Date());
+    return { resumed, ended };
   });
-  await endCard(deps, wait.run, wait.waitId, state);
+  if (ended) await endCard(deps, wait.run, wait.waitId, ended);
   return resumed !== null;
 }
 

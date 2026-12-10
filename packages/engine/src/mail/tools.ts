@@ -38,7 +38,7 @@ import {
   openAccount,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicies, type MailPolicy } from "./policies";
+import { agentMailPolicies, type MailPolicy, mailPolicyRefusal } from "./policies";
 import { type MailPreview, mailDetail, mailDetailFits, mailDetailHash, mailHash, withoutReplyPrefix } from "./preview";
 import {
   addressDomain,
@@ -115,19 +115,15 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) {
-    return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
-  }
-  if (policy.senders.length > 0 && (!m.from || !matchesAddressRules(policy.senders, m.from.address))) {
-    return `Not allowed: this agent may only read mail from ${shown(policy.senders)}.`;
-  }
-  if (policy.windowDays !== null) {
-    const since = now.getTime() - policy.windowDays * 86_400_000;
-    const at = Date.parse(m.date);
-    if (Number.isNaN(at) || at < since) {
-      return `Not allowed: this agent may only read mail from the last ${policy.windowDays} days.`;
-    }
-  }
+  // The one mailbox policy check (thirty-fifth round, H1), worded for the agent.
+  const why = mailPolicyRefusal(
+    policy,
+    { folder: m.folder ?? null, address: m.from?.address ?? null, date: m.date },
+    now,
+  );
+  if (why === "folder") return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
+  if (why === "sender") return `Not allowed: this agent may only read mail from ${shown(policy.senders)}.`;
+  if (why === "window") return `Not allowed: this agent may only read mail from the last ${policy.windowDays} days.`;
   return null;
 }
 
@@ -850,6 +846,23 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       async (input: Record<string, unknown>, ctx: ToolContext): Promise<CallCheck> => {
         const refused = fromRefusal(input);
         if (refused) return refused;
+        // Decided before anything is read (R15, thirty-fifth round): the day's limit needs no message.
+        const [sentToday] = await ctx.db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(mailSends)
+          .where(
+            and(
+              eq(mailSends.agentId, ctx.agentId),
+              eq(mailSends.accountId, account.id),
+              gte(mailSends.sentAt, utcDayStart(now())),
+            ),
+          );
+        if ((sentToday?.n ?? 0) >= policy.dailySendCap) {
+          return {
+            ok: false,
+            message: `Not allowed: this agent reached its limit of ${policy.dailySendCap} emails a day from ${account.address}. Try again tomorrow (UTC) or ask a person to raise the limit.`,
+          };
+        }
         if (verb !== "send") {
           // A personal agent answers or forwards from a mailbox only in its owner's DM with it (`ownerApprovesWhenHeld`):
           // anywhere else it is refused before the original is read, so the refusal takes nothing in (R5, thirty-first
@@ -860,6 +873,16 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             !(owner && (await ownerDmAlone(ctx.db, ctx, owner)))
           )
             return { ok: false, message: BOUNDED_TOOL_REFUSAL };
+          // A personal agent's reply or forward reads its owner's message, which holds the run: its card is then the
+          // privacy gate (R11), which only a mailbox that sends exactly what it shows can pass. Whether this one can is
+          // asked of the mailbox before the message is read (R15, thirty-fifth round): Gmail and Outlook build their
+          // own, and are refused with nothing taken in.
+          if (ctx.runId && (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId))) {
+            const exact = await withMailbox(ctx, account, async (p) => p.exactSend === true, false, false).catch(
+              () => null,
+            );
+            if (exact === false) return { ok: false, message: new MailInexact().message };
+          }
           const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
           // Where the card is the privacy gate (a run that reached something private, R11): only a mailbox that sends
@@ -898,22 +921,6 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               data: { deniedRecipients: outside },
             };
           }
-        }
-        const [row] = await ctx.db
-          .select({ n: sql<number>`count(*)::int` })
-          .from(mailSends)
-          .where(
-            and(
-              eq(mailSends.agentId, ctx.agentId),
-              eq(mailSends.accountId, account.id),
-              gte(mailSends.sentAt, utcDayStart(now())),
-            ),
-          );
-        if ((row?.n ?? 0) >= policy.dailySendCap) {
-          return {
-            ok: false,
-            message: `Not allowed: this agent reached its limit of ${policy.dailySendCap} emails a day from ${account.address}. Try again tomorrow (UTC) or ask a person to raise the limit.`,
-          };
         }
         return { ok: true, data: { mailAccountId: account.id, recipients } };
       };

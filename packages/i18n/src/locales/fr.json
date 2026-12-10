@@ -18082,7 +18082,8 @@
       "accountNotFound": "Cette boîte mail n'est plus connectée. Reconnectez-la dans Connecteurs.",
       "fromNotMailbox": "« Envoyer en tant que » doit être l'une des adresses de cette boîte mail. Choisissez-en une autre.",
       "ownerOnly": "Seule la personne qui a connecté {{address}}, {{ownerName}}, peut y donner accès à un agent.",
-      "ownerOnlyUnknown": "Seule la personne qui a connecté {{address}} peut y donner accès à un agent."
+      "ownerOnlyUnknown": "Seule la personne qui a connecté {{address}} peut y donner accès à un agent.",
+      "folderNotAllowed": "Cet agent ne peut lire les e-mails que dans certains dossiers de cette boîte : suis l'un d'eux."
     },
     "join": {
       "linkClosed": "Ce lien ne fonctionne plus. Demandez-en un nouveau à la personne qui l'a envoyé.",

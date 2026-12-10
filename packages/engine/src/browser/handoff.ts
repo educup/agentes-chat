@@ -54,8 +54,8 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { setCardState } from "../personal-agents/card-state";
 import { computerUseRefusal, lockComputer, ownerPrivateComputer } from "../personal-agents/computer";
-import { heldCardOutgrown, setHeldCardMeta } from "../personal-agents/held-text";
 import { heldReached } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { isRightHand, isRightHandId } from "../right-hand";
@@ -799,22 +799,19 @@ const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHa
 });
 
 /**
- * Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. A held
- * card (a reached personal run's) whose conversation now has someone outside the readers it was checked for keeps its
- * state for those readers alone (thirty-third round): in its held words, never on the row, whose rewrite the gate would
- * refuse, failing the transition with it.
+ * Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. Through
+ * the one card-state writer (thirty-fifth round, R16, `setCardState`): a held card whose conversation someone joined
+ * since keeps its state for the readers it was checked for, never failing the transition.
  */
 async function syncCard(db: Executor, row: BrowserHandoffRow) {
   if (row.kind !== "ask") return;
   const view = await cardView(db, row);
-  if (await heldCardOutgrown(db, row.orgId, row.id)) {
-    await setHeldCardMeta(db, row.orgId, row.id, "browserHandoff", view);
-    return;
-  }
-  await db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{browserHandoff}', ${JSON.stringify(view)}::jsonb)` })
-    .where(and(eq(messages.id, row.id), eq(messages.orgId, row.orgId)));
+  await setCardState(
+    db,
+    { orgId: row.orgId, messageId: row.id },
+    "browserHandoff",
+    view as unknown as Record<string, unknown>,
+  );
 }
 
 /** Where a handoff lives in the conversation: an ask's card message. */
@@ -943,10 +940,9 @@ async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?
       seatUserId: row.seatUserId,
     })
     .catch(() => {});
-  // A held card outgrown by its conversation (`syncCard`): its state is its stored readers' alone, so the conversation
-  // isn't told it live; they read it with the card (thirty-third round).
-  const outgrown = row.kind === "ask" && (await heldCardOutgrown(deps.db, row.orgId, row.id));
-  const places = outgrown ? [] : [await handoffPlace(deps.db, row)];
+  // Told where it shows; a held card's state reaches only the readers it was checked for (thirty-fifth round, R16:
+  // `CARD_EVENTS` projects it), so its stored readers hear it live and nobody else does.
+  const places = [await handoffPlace(deps.db, row)];
   if (movedFrom && movedFrom !== row.runId) places.push(await runPlace(deps.db, row.orgId, movedFrom));
   const seen = new Set<string>();
   for (const where of places) {
@@ -1752,7 +1748,12 @@ export async function setControlDeadline(db: Executor, handoffId: string, userId
  * minute). Then resumes runs still waiting on a handoff that ended (a resume
  * that failed earlier): resuming is idempotent, so nothing is lost.
  */
-export async function expireBrowserHandoffs(deps: HandoffDeps, now = new Date()) {
+export async function expireBrowserHandoffs(
+  deps: HandoffDeps,
+  now = new Date(),
+  /** One that couldn't end now (thirty-fifth round): reported, and tried again next time. */
+  failed: (handoffId: string, error: unknown) => void = () => {},
+) {
   // Each one in its own transaction (thirty-third round): one that can't end now (its card refused) leaves the others
   // ended, and is tried again next time.
   const due = await deps.db
@@ -1773,7 +1774,10 @@ export async function expireBrowserHandoffs(deps: HandoffDeps, now = new Date())
         if (ended) await syncCard(tx, ended);
         return ended ?? null;
       })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        failed(id, error);
+        return null;
+      });
     if (row) expired.push(row);
   }
   for (const row of expired) await settle(deps, row);

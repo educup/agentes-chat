@@ -18451,6 +18451,8 @@ export const en = {
       fromNotMailbox: "“Send as” must be one of this mailbox's addresses. Pick another one.",
       ownerOnly: "Only {{ownerName}} can give an agent access to {{address}}: they connected it.",
       ownerOnlyUnknown: "Only the person who connected {{address}} can give an agent access to it.",
+      /** A routine watching a folder its agent's mail rules don't let it read (ADR 0283). */
+      folderNotAllowed: "This agent may only read mail in some of this mailbox's folders: watch one of those.",
     },
     join: {
       linkClosed: "This link no longer works. Ask whoever sent it for a new one.",

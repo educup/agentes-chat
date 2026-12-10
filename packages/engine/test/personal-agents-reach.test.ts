@@ -5670,3 +5670,138 @@ describe("round 33: the core (ADR 0283 §13)", () => {
     expect(await f.db.transaction((tx) => deliverNoticeIfHeard(tx, row, notice))).toBeNull();
   });
 });
+
+describe("round 35: the core (ADR 0283 §13)", () => {
+  async function financeFollowUps(w: Awaited<ReturnType<typeof world>>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot me lembra");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const { createFollowUpToolSource } = await import("../src/follow-through");
+    for (const n of [1, 2]) {
+      const set = await use([createFollowUpToolSource({})], run, "follow_up", {
+        minutes: 30,
+        note: `Ver o deploy-35${n}.`,
+        about: `ver o deploy-35${n}`,
+      });
+      expect(set.isError).toBeFalsy();
+    }
+    return (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+  }
+
+  test("b: a held follow-up still settles after someone joins its conversation: canceled, or fired", async () => {
+    f = await setup();
+    const w = await world();
+    const [one, two] = await financeFollowUps(w);
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const { cancelFollowUp, wakeFollowUp } = await import("../src/follow-through");
+    await cancelFollowUp({ db: f.db, pubsub: f.pubsub }, w.bruno.id, f.org.id, one?.id ?? "");
+    await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, two?.id ?? "").catch(() => null);
+    const states = await f.db
+      .select()
+      .from(schema.messages)
+      .where(sql`${schema.messages.id} in (${one?.id}::uuid, ${two?.id}::uuid)`);
+    const of = (id?: string) =>
+      (states.find((m) => m.id === id)?.meta.notice as { refs?: { state?: string } } | undefined)?.refs?.state;
+    expect(of(one?.id)).toBe("canceled");
+    expect(of(two?.id)).not.toBe("pending");
+  });
+
+  test("a: an answer relayed for a workspace agent's run, held, is not a later joiner's in history nor live", async () => {
+    f = await setup();
+    const w = await world();
+    const asking = await runOf(f.agent.id, w.bruno.id, w.finance.id, "@dev pergunte ao dot");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null, forRunId: asking.runId },
+      body: "O Dot respondeu: o segredo-350.",
+      audience: readers,
+      meta: { notice: { kind: "consult_reply", text: "o segredo-350", from: "@dot", refs: { runId: asking.runId } } },
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    expect(JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id))).not.toContain("segredo-350");
+    expect(JSON.stringify(await listMessages(f.db, w.carla.id, f.org.id, w.finance.id))).toContain("segredo-350");
+    const live = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created",
+      channelId: w.finance.id,
+      messageId: reply.id,
+      agentRunId: null,
+    });
+    expect(live(w.dora.id)).toBeNull();
+  });
+
+  /** A reached run's card in #finance (held to Bruno and Carla), then Dora joins #finance. */
+  async function heldCardAfterJoin(w: Awaited<ReturnType<typeof world>>, meta: Record<string, unknown>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot prepare");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const card = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Um card",
+      meta,
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    return card;
+  }
+
+  const KINDS: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    [
+      "actionCard",
+      { kind: "workspace_action", state: "pending", title: "segredo-a" },
+      { state: "done", title: "segredo-a2" },
+    ],
+    ["question", { state: "open", text: "segredo-q" }, { state: "answered", answer: "segredo-q2" }],
+    ["secretRequest", { status: "pending", label: "segredo-s" }, { status: "done" }],
+    ["feedbackOffer", { state: "open", text: "segredo-f" }, { state: "sent" }],
+    ["codeSuggestion", { status: "open", summary: "segredo-c" }, { status: "opened" }],
+    ["calendarProposal", { status: "pending", title: "segredo-p" }, { status: "accepted" }],
+    ["missionSuggestion", { status: "open", text: "segredo-m" }, { status: "accepted" }],
+    ["usageWait", { resetsAt: "2026-12-11T00:00:00.000Z", why: "segredo-u" }, { ended: true }],
+    ["threadStart", { replies: 1 }, { replies: 2 }],
+  ];
+
+  for (const [key, before, patch] of KINDS)
+    test(`R16: a held ${key} changes after someone joins; its words stay with who it was checked for`, async () => {
+      f = await setup();
+      const w = await world();
+      const card = await heldCardAfterJoin(w, { [key]: before });
+      await f.db.execute(sql`update messages set meta = jsonb_set(meta, ${`{${key}}`}::text[],
+        coalesce(meta->${key}::text, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb) where id = ${card.id}::uuid`);
+      const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, card.id));
+      expect(row?.audience).not.toContain(w.dora.id);
+      const { heldWordsForRun } = await import("../src/personal-agents/held-text");
+      const [full] = await heldWordsForRun(f.db, f.org.id, [row as NonNullable<typeof row>], [card.id]);
+      expect(((full?.meta ?? {}) as Record<string, Record<string, unknown>>)[key]).toMatchObject({
+        ...before,
+        ...patch,
+      });
+      expect(JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id))).not.toContain("segredo");
+    });
+
+  test("R16: every card event on a held message reaches who it was checked for, never who joined since", async () => {
+    f = await setup();
+    const w = await world();
+    const card = await heldCardAfterJoin(w, { actionCard: { kind: "workspace_action", state: "pending" } });
+    const at = { channelId: w.finance.id, threadId: null, messageId: card.id };
+    const frames = [
+      { type: "action_card.updated", ...at, card: {} },
+      { type: "agent.proposal.updated", ...at, state: "superseded" },
+      { type: "calendar.proposal.updated", ...at, proposal: {} },
+      { type: "code.suggestion", ...at, suggestion: {} },
+      { type: "feedback_offer.updated", ...at, offer: {} },
+      { type: "device_wait.updated", ...at, card: {} },
+      { type: "question.answered", channelId: w.finance.id, threadId: null, question: { messageId: card.id } },
+      { type: "secret.updated", channelId: w.finance.id, threadId: null, secretRequest: { messageId: card.id } },
+    ];
+    for (const frame of frames) {
+      const view = await channelActivityForViewers(f.db, f.org.id, frame as never);
+      expect([frame.type, view(w.dora.id)]).toEqual([frame.type, null]);
+      // Its agent's own card: its owner, who it was checked for, gets it.
+      expect([frame.type, view(w.bruno.id) === null]).toEqual([frame.type, false]);
+    }
+  });
+});

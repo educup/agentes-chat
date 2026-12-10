@@ -18003,7 +18003,8 @@
       "accountNotFound": "Este buzón ya no está conectado. Conéctalo de nuevo en Conectores.",
       "fromNotMailbox": "“Enviar como” debe ser una de las direcciones de este buzón. Elige otra.",
       "ownerOnly": "Solo {{ownerName}} puede darle a un agente acceso a {{address}}: es quien lo conectó.",
-      "ownerOnlyUnknown": "Solo la persona que conectó {{address}} puede darle acceso a un agente."
+      "ownerOnlyUnknown": "Solo la persona que conectó {{address}} puede darle acceso a un agente.",
+      "folderNotAllowed": "Este agente solo puede leer correos en algunas carpetas de este buzón: sigue una de ellas."
     },
     "join": {
       "linkClosed": "Este enlace ya no funciona. Pídele uno nuevo a quien te lo envió.",

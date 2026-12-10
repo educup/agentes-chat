@@ -42851,6 +42851,9 @@
   "errors.mail.ownerOnlyUnknown": {
     "value": "Only the person who connected {{address}} can give an agent access to it."
   },
+  "errors.mail.folderNotAllowed": {
+    "value": "This agent may only read mail in some of this mailbox's folders: watch one of those."
+  },
   "errors.join.linkClosed": {
     "value": "This link no longer works. Ask whoever sent it for a new one."
   },

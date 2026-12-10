@@ -114,6 +114,7 @@ const KNOWN = {
   "mail.account_not_found": "errors.mail.accountNotFound",
   "mail.from_not_mailbox": "errors.mail.fromNotMailbox",
   "mail.owner_only": "errors.mail.ownerOnly",
+  "mail.folder_not_allowed": "errors.mail.folderNotAllowed",
   send_without_recipients: "mail.agent.saveError.send_without_recipients",
   "artifact.file_too_large": "errors.artifact.fileTooLarge",
   "artifact.not_versioned": "errors.artifact.notVersioned",
