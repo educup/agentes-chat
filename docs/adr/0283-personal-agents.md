@@ -872,3 +872,10 @@ The core review found no leak again; these remove the last over-marking it found
 
 - **An agent's answer after reacting (L1).** The reactions a `react` call answers with include a restricted one only when it is this agent's own and everyone the run keeps (someone, at least) is among its readers: another agent's restricted reaction is never relayed, and a run that keeps nobody gets none.
 - **Held files against the audience the run keeps (L2).** `fileReadersOfRun` (`filesAdmissible`, `admitFiles`, the Drive listing's `heldOut`) reads a held file only when everyone in the run's stored audience is in its producers' audience, someone who left a place since included, as `decideHeld` admits words; before the run took one, who reads where it answers.
+
+### Phase 2 review fixes, twenty-second round: memory and events
+
+- **The shared judge reads only what the writer reads (R1).** Memory consolidation by meaning ranks and judges only candidates of the conversations the writing run reads where it answers (`injectableChannels`, in the candidates' query itself, before ranking) and, in an agents' DM, of the same person (`agentsDmReads.item`), as the words' path and retrieval do. Held items were already left out; a personal agent's writes are never judged by meaning (so the sealed filter has nothing to add there).
+- **Mail by the folder it was read in (R1).** Each queued message keeps its folder, as it keeps its mailbox; one read in a folder the watch no longer reads (a watch moved from Finance to INBOX, same mailbox) is left out when the prompt reads the batch and when a failed run's mail is handed on. One kept without its folder can't be placed and stays out.
+- **What a run learned counts as the same person's (R4).** In an agents' DM, a memory naming the run that learned or saved it among its sources reads for that run's person: a run source passes `ofRun`, a message source `ofMessages`; a source that is neither still keeps it out.
+- **Free time within one workday (L4).** A slot starts and ends on the same local workday, within 09:00–18:00: never one starting late and ending after midnight.
