@@ -5577,3 +5577,81 @@ describe("round 31: the core (ADR 0283 §13)", () => {
     expect(JSON.stringify(await listMessages(f.db, w.carla.id, f.org.id, w.finance.id))).toContain("segredo-311");
   });
 });
+
+describe("round 33: the core (ADR 0283 §13)", () => {
+  async function dmRun(w: Awaited<ReturnType<typeof world>>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot me lembra");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    return run;
+  }
+  const lines = async () =>
+    (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+
+  test("a: a personal run's follow-up, held, keeps its state and fires at its time with its note", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await dmRun(w);
+    const { createFollowUpToolSource, wakeFollowUp } = await import("../src/follow-through");
+    const set = await use([createFollowUpToolSource({})], run, "follow_up", {
+      minutes: 30,
+      note: "Ver o deploy-330 e contar.",
+      about: "ver o deploy-330",
+    });
+    expect(set.isError).toBeFalsy();
+    const [line] = await lines();
+    expect(line?.audience).not.toBeNull();
+    expect(line?.meta.notice).toMatchObject({ kind: "follow_up", refs: { state: "pending", runId: run.runId } });
+    expect(JSON.stringify(line?.meta)).not.toContain("deploy-330");
+    const woke = await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, line?.id ?? "");
+    expect(woke).not.toBeNull();
+    const [after] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, line?.id ?? ""));
+    expect(after?.meta.notice).toMatchObject({ refs: { state: "done" } });
+    // What it is about stays out of band, whole.
+    const { heldWordsForRun } = await import("../src/personal-agents/held-text");
+    const [full] = await heldWordsForRun(f.db, f.org.id, [after as never], [line?.id ?? ""]);
+    expect(JSON.stringify((full as { meta: unknown }).meta)).toContain("ver o deploy-330");
+  });
+
+  test("a: a personal run's follow-up can be canceled, and its owner's lists show what it was about", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await dmRun(w);
+    const { canceledReturns, cancelFollowUp, createFollowUpToolSource } = await import("../src/follow-through");
+    const set = await use([createFollowUpToolSource({})], run, "follow_up", {
+      minutes: 30,
+      note: "Ver o deploy-331.",
+      about: "ver o deploy-331",
+    });
+    expect(set.isError).toBeFalsy();
+    const [line] = await lines();
+    await cancelFollowUp({ db: f.db, pubsub: f.pubsub }, w.bruno.id, f.org.id, line?.id ?? "");
+    const [after] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, line?.id ?? ""));
+    expect(after?.meta.notice).toMatchObject({ refs: { state: "canceled", canceledBy: w.bruno.id } });
+    const canceled = await canceledReturns(f.db, w.bruno.id, f.org.id, new Date(Date.now() - 60_000));
+    expect(canceled.map((c) => c.about)).toEqual(["ver o deploy-331"]);
+  });
+
+  test("b: a personal run's say_now line, held, is still its own: its text and its run read back for pacing", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await dmRun(w);
+    const said = await use([createSayNowToolSource({})], run, "say_now", { text: "Vou olhar a linha-332 agora." });
+    expect(said.isError).toBeFalsy();
+    const { linesSaid } = await import("../src/say-now");
+    const row = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId)))[0];
+    if (!row) throw new Error("no run");
+    const lines = await linesSaid(f.db, row);
+    expect(lines.map((l) => l.text)).toEqual(["Vou olhar a linha-332 agora."]);
+    // Said once: a second line is the first one again (its pacing reads the line back).
+    const again = await use([createSayNowToolSource({})], run, "say_now", { text: "Outra coisa." });
+    expect(again.content).toContain("linha-332");
+  });
+});

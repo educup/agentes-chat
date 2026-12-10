@@ -48,6 +48,18 @@ async function fill<T extends Fillable>(db: Executor, orgId: string, rows: T[], 
  * later joiner reads nothing a reached run absorbed). Without one, the caller filters by the audience itself (a live
  * frame).
  */
+/**
+ * The run a message is its words of: the one that wrote it, else the one the server wrote it for (`forRunId`), named in
+ * the allowlisted part of its meta (a notice's `refs.runId`, a `say_now` line's `sayNow.runId`: thirty-third round).
+ */
+export function runOfHeld(m: { agentRunId?: string | null; meta: Record<string, unknown> | null }): string | null {
+  if (m.agentRunId) return m.agentRunId;
+  const notice = m.meta?.notice as { refs?: { runId?: unknown } } | undefined;
+  const said = m.meta?.sayNow as { runId?: unknown } | undefined;
+  const id = typeof notice?.refs?.runId === "string" ? notice.refs.runId : said?.runId;
+  return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+}
+
 export async function heldWordsForPeople<T extends Fillable>(
   db: Executor,
   orgId: string,
@@ -62,7 +74,7 @@ export async function heldWordsForPeople<T extends Fillable>(
       rows,
       held.map((m) => m.id),
     );
-  const runs = [...new Set(held.flatMap((m) => (m.agentRunId ? [m.agentRunId] : [])))];
+  const runs = [...new Set(held.flatMap((m) => (runOfHeld(m) ? [runOfHeld(m) as string] : [])))];
   const unreached = new Set(
     runs.length
       ? rowsOf<{ id: string }>(
@@ -71,8 +83,7 @@ export async function heldWordsForPeople<T extends Fillable>(
         ).map((r) => r.id)
       : [],
   );
-  const theirs = (m: T) =>
-    !m.audience || m.audience.includes(viewerId) || (m.agentRunId ? unreached.has(m.agentRunId) : false);
+  const theirs = (m: T) => !m.audience || m.audience.includes(viewerId) || unreached.has(runOfHeld(m) ?? "");
   const shown = rows.filter(theirs);
   return fill(
     db,

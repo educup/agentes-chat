@@ -6,7 +6,7 @@ import type { ChannelEvent } from "../events";
 import type { ReactionCount } from "../messages";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
 import { heldFileAudiences } from "./admit";
-import { heldMetaOf, heldWordsForPeople } from "./held-text";
+import { heldMetaOf, heldWordsForPeople, runOfHeld } from "./held-text";
 import { deliveredAudience } from "./reach";
 
 const { agents, agentRuns, channels, messages } = schema;
@@ -284,7 +284,13 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
     // An unreached run's message goes live to who reads the channel now, as a workspace agent's does (twenty-seventh
     // round, R4); its words, held out of band, are filled for them as for the people it was checked for.
     const runOfMessage =
-      event.agentRunId ?? (stored && "agentRunId" in stored ? (stored.agentRunId as string | null) : null);
+      event.agentRunId ??
+      (stored
+        ? runOfHeld({
+            agentRunId: "agentRunId" in stored ? (stored.agentRunId as string | null) : null,
+            meta: (stored as { meta: Record<string, unknown> | null }).meta,
+          })
+        : null);
     const open = audience !== null && (await unreachedRun(db, orgId, runOfMessage));
     const shown = stored && ("author" in stored ? stored : messageView(stored));
     if (!shown) return (viewerId: string) => (audience && !open && !audience.has(viewerId) ? null : event);
@@ -363,7 +369,7 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
       // A message an unreached run wrote (twenty-fifth round, R4): it goes to who reads the channel now, as a workspace
       // agent's does, someone who joined since included. A reached run's, or one with no run, keeps the readers it was
       // stored for.
-      if (!(await unreachedRun(db, orgId, message.agentRunId))) cardAudience = message.audience;
+      if (!(await unreachedRun(db, orgId, runOfHeld(message)))) cardAudience = message.audience;
     }
   }
   const owners = await personalAgentOwners(db, orgId, direct);

@@ -15,7 +15,6 @@ import {
 } from "@agenteschat/db";
 import { announceAgentStatus } from "./agent-status";
 import { agentsOnlyIn, viewerFacts } from "./agent-work";
-import { getAgentCached } from "./agents";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { runAuthority } from "./authority";
 import { askStillOpen, unrequested } from "./brakes";
@@ -498,6 +497,11 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
       .for("update");
     if (!line || line.deletedAt || !isFollowUpLine(line) || refsOf(line).state !== "pending") return null;
     const refs = refsOf(line);
+    // Its words (what it is about, its note), out of band when the line is held: the run's own, read back for it
+    // (thirty-third round, R14).
+    const { heldWordsForRun } = await import("./personal-agents/held-text");
+    const [full] = await heldWordsForRun(tx, orgId, [line], [line.id]);
+    const words = full ? refsOf(full) : refs;
     const [run] = await tx
       .select()
       .from(agentRuns)
@@ -527,8 +531,8 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
     if (!settled || !run || !here) return settled ? { line: settled, delivered: null } : null;
     const delivered = await deliverNoticeToRun(tx, run, {
       kind: "follow_up",
-      text: str((line.meta.notice as { text?: unknown }).text) || line.body,
-      refs: { runId: run.id, followUpId: line.id, at: refs.at ?? "", about: refs.about ?? "", wake: "1" },
+      text: str(((full ?? line).meta.notice as { text?: unknown }).text) || (full ?? line).body,
+      refs: { runId: run.id, followUpId: line.id, at: refs.at ?? "", about: words.about ?? "", wake: "1" },
     });
     return { line: settled, delivered };
   });
@@ -653,7 +657,25 @@ type ReturnRow = {
   refs: Record<string, string> | string | null;
   reply_message_id: string | null;
   canceler_name: string | null;
+  audience: string[] | null;
 };
+
+/**
+ * What each return is about, for `viewerId`: held lines' words only for who they were checked for, or an unreached
+ * run's (`heldWordsForPeople`, thirty-third round, R14); for anyone else, none.
+ */
+async function aboutFor(db: Executor, orgId: string, viewerId: string, rows: ReturnRow[]) {
+  const { heldWordsForPeople } = await import("./personal-agents/held-text");
+  const seen = await heldWordsForPeople(
+    db,
+    orgId,
+    rows.map((r) => ({ id: r.id, body: "", meta: { notice: { refs: refsOfRow(r) } }, audience: r.audience })),
+    viewerId,
+  );
+  return new Map(
+    seen.map((m) => [m.id, (m.meta?.notice as { refs?: Record<string, string> } | undefined)?.refs?.about ?? ""]),
+  );
+}
 
 const refsOfRow = (r: Pick<ReturnRow, "refs">) =>
   ((typeof r.refs === "string" ? JSON.parse(r.refs) : r.refs) ?? {}) as Record<string, string>;
@@ -686,15 +708,16 @@ export async function pendingReturns(
     channelIds: rows.map((r) => r.channel_id),
     agentIds: rows.map((r) => r.agent_id),
   });
-  return rows
-    .filter((r) => facts.reads.has(r.channel_id))
+  const read = rows.filter((r) => facts.reads.has(r.channel_id));
+  const about = await aboutFor(db, orgId, viewerId, read);
+  return read
     .map((r) => {
       const refs = refsOfRow(r);
       const at = refs.at ?? "";
       return {
         ...placeOf(r),
         at,
-        about: refs.about ?? "",
+        about: about.get(r.id) ?? "",
         runId: refs.runId ?? "",
         replyMessageId: r.reply_message_id,
         held: refs.held === "1",
@@ -717,7 +740,8 @@ const orgReturns = (db: Executor, orgId: string) =>
   caches.orgReads.getOrLoad(`${orgId}:returns`, async () =>
     rowsOf<ReturnRow>(
       await db.execute(sql`select m.id, m.author_agent_id as agent_id, m.channel_id, c.kind as channel_kind,
-          c.name as channel_name, m.thread_id, m.meta->'notice'->'refs' as refs, rr.reply_message_id, null as canceler_name
+          c.name as channel_name, m.thread_id, m.meta->'notice'->'refs' as refs, rr.reply_message_id, null as canceler_name,
+          m.audience
         from ${messages} m
         join ${channels} c on c.id = m.channel_id and c.org_id = m.org_id and c.archived_at is null
         left join ${agentRuns} rr on rr.id = (m.meta->'notice'->'refs'->>'runId')::uuid
@@ -745,7 +769,7 @@ export async function canceledReturns(
   const rows = rowsOf<ReturnRow>(
     await db.execute(sql`select m.id, m.author_agent_id as agent_id, m.channel_id, c.kind as channel_kind,
         c.name as channel_name, m.thread_id, m.meta->'notice'->'refs' as refs,
-        null as reply_message_id, u.name as canceler_name
+        null as reply_message_id, u.name as canceler_name, m.audience
       from ${channels} c
       join ${messages} m on m.channel_id = c.id and m.org_id = c.org_id
         and m.created_at > ${new Date(since.getTime() - (FOLLOW_UP_LIMITS.maxMinutes + 60) * 60_000).toISOString()}::timestamptz
@@ -759,13 +783,14 @@ export async function canceledReturns(
       order by (m.meta->'notice'->'refs'->>'canceledAt')::timestamptz desc
       limit ${limit}`),
   );
+  const about = await aboutFor(db, orgId, viewerId, rows);
   return rows.map((r) => {
     const refs = refsOfRow(r);
     const by = refs.canceledBy ?? "";
     return {
       ...placeOf(r),
       at: refs.at ?? "",
-      about: refs.about ?? "",
+      about: about.get(r.id) ?? "",
       canceledAt: refs.canceledAt ?? "",
       canceledBy: by.startsWith("agent:")
         ? { kind: "agent" as const, agentId: by.slice("agent:".length) }
