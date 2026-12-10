@@ -338,7 +338,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
               // A person's name or, when a role answers for it, the role's (ADR 0085, addendum of 2026-11-21).
               const owner = dir.ownerName(a);
               // Its plan's limits, the budget under them only once it spent through the API (ADR 0063 §5).
-              const shown = usageShown(a.brain, a.budgetUsedPercent ?? 0);
+              const shown = usageShown(a.brain, a.budgetUsedPercent);
               const budget = shown.budget && a.budgetUsedPercent !== undefined;
               const attention = shown.plan && planAttention(shown.plan.usage, meterText);
               return (

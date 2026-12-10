@@ -2526,6 +2526,25 @@
     "ofOwner": "milik {{owner}}",
     "personalOf": "{{name}} (milik {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Agen kamu",
+    "chip": "Pribadi",
+    "chipOf": "Pribadi (milik {{owner}})",
+    "held": "Dijeda oleh admin",
+    "heldBy": "Dijeda oleh {{name}}",
+    "pause": "Jeda",
+    "release": "Lanjutkan",
+    "paused": "Agen dijeda",
+    "released": "Agen dilanjutkan",
+    "new": {
+      "forMe": "Hanya untukku",
+      "forMeHint": "Hanya kamu yang bicara dengannya. Ia membaca yang kamu baca, di tempat yang kamu izinkan.",
+      "forTeam": "Untuk workspace",
+      "forTeamHint": "Agen tim, dengan aturan workspace.",
+      "setupFailed": "{{name}} sudah dibuat, tapi AI-nya belum diatur: {{reason}}",
+      "unsupported": "Agen pribadi belum tersedia di sini."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favorit",
     "add": "Tambahkan ke favorit",

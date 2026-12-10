@@ -54,7 +54,14 @@ export type AgentEditField = "name" | "role" | "instructions" | "look" | "consul
  * instructions. The agent's own person also its look and whether other agents may consult it (who talks to it is
  * theirs too, as on the web).
  */
-export function editableFields(viewer: { admin: boolean; editor?: boolean; owner: boolean }): Set<AgentEditField> {
+export function editableFields(viewer: {
+  admin: boolean;
+  editor?: boolean;
+  owner: boolean;
+  /** A personal agent (ADR 0283 §2): its owner alone edits its name, @, role, instructions and look. */
+  personal?: boolean;
+}): Set<AgentEditField> {
+  if (viewer.personal) return new Set(viewer.owner ? ["name", "role", "instructions", "look"] : []);
   if (viewer.admin) return new Set(["name", "role", "instructions", "look", "consultable"]);
   const out = new Set<AgentEditField>();
   // Its owner always edits it, as the server's `editsAgent` says.
@@ -98,3 +105,10 @@ export function agentChanges(
     out.audience = draft.audience;
   return Object.keys(out).length > 0 ? out : null;
 }
+
+/**
+ * Whether "Editar agente" shows its brakes and who it reports to: not in a personal workspace, which keeps them in
+ * Advanced (ADR 0159 §3), and never for a personal agent, which has neither (ADR 0283 §2).
+ */
+export const editShowsBrakes = (personalWorkspace: boolean, personalAgent: boolean) =>
+  !personalWorkspace && !personalAgent;

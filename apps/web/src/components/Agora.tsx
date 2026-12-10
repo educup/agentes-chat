@@ -113,10 +113,10 @@ export function AgoraButton({
     const live = liveKey ? liveKey.split(",") : [];
     const ids = [...new Set([...[...yours, ...at("working")].map((s) => s.agentId), ...live])];
     const lines = ids.flatMap((id) => {
-      const name = dir.anyAgent(id)?.name;
+      const name = dir.agentName(id);
       if (!name) return [];
       const work = statuses?.find((s) => s.agentId === id)?.work;
-      const line = workLine(t, i18n.language, work, { agentName: (x) => dir.anyAgent(x)?.name }, now);
+      const line = workLine(t, i18n.language, work, { agentName: (x) => dir.agentName(x) }, now);
       const words = line ? upperFirst([line.text, line.time].filter(Boolean).join(" · "), i18n.language) : null;
       return [[name, words].filter(Boolean).join(" · ")];
     });
@@ -395,9 +395,9 @@ function AgoraRow({
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const programText = useProgramText();
-  const name = dir.anyAgent(item.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(item.agentId) ?? t("channel.unknownAgent");
   const forId = helpsWhom(item);
-  const forName = forId ? dir.anyAgent(forId)?.name : undefined;
+  const forName = forId ? dir.agentName(forId) : undefined;
   const phrase = stopping ? t("agentWork.stopping") : agoraPhrase(t, i18n.language, item, forName, now);
   const context = agoraContext(t, item);
   const time = agoraTime(i18n.language, item, now);
@@ -470,7 +470,7 @@ function StopRow({
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const asker = item.task.delegation ? dir.anyAgent(item.task.delegation.agentId)?.name : undefined;
+  const asker = item.task.delegation ? dir.agentName(item.task.delegation.agentId) : undefined;
   return (
     <StopAllInline
       agentId={item.agentId}

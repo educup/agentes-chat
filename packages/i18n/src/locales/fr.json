@@ -2707,6 +2707,25 @@
     "ofOwner": "de {{owner}}",
     "personalOf": "{{name}} (de {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Vos agents",
+    "chip": "Personnel",
+    "chipOf": "Personnel (de {{owner}})",
+    "held": "Mis en pause par un admin",
+    "heldBy": "Mis en pause par {{name}}",
+    "pause": "Mettre en pause",
+    "release": "Reprendre",
+    "paused": "Agent en pause",
+    "released": "Agent repris",
+    "new": {
+      "forMe": "Juste pour moi",
+      "forMeHint": "Vous seul lui parlez. Il lit ce que vous lisez, là où vous le permettez.",
+      "forTeam": "Pour l'espace",
+      "forTeamHint": "L'agent de l'équipe, selon les règles de l'espace.",
+      "setupFailed": "{{name}} a été créé, mais son IA n'a pas été configurée : {{reason}}",
+      "unsupported": "Les agents personnels ne sont pas encore disponibles ici."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoris",
     "add": "Ajouter aux favoris",

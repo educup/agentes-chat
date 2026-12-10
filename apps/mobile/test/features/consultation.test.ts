@@ -51,6 +51,14 @@ test("two agents' conversation is a sheet over the one that asked, as the web's 
   expect(screen).toContain("const twoLook = useConversationLook(true);");
   expect(screen).toContain("const look = useMemo(() => ({ ...twoLook, names: true, faces: true }), [twoLook]);");
   expect(screen).not.toContain("useConversationLook(false)");
+  // Its words name both agents by who they were, archived ones too; "Falar com" only for an asker still in the team.
+  expect(screen).toContain('const nameOf = (id: string) => dir.agentName(id) ?? t("mobile.chat.someone");');
+  expect(screen).toContain("dir.agentName(q.agentId)");
+  expect(screen).toContain("dir.agentName(q.consultedAgentId)");
+  expect(screen).toContain("? dir.agentName(pivot)");
+  expect(screen).not.toContain("liveAgentName(");
+  expect(screen).toContain("const asker = q ? dir.agentById.get(q.agentId) : undefined;");
+  expect(screen).toMatch(/\{asker \? \(\s*<Button/);
 });
 
 test("the composer names whom it writes to in its placeholder only: no face in an agent's field", () => {

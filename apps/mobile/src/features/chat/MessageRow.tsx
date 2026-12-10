@@ -393,7 +393,7 @@ function RowBody({
   // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
   // place. On its thread's screen, and where it is read only, it stays whole. Who it talks to is found among every
   // agent, unlisted ones too, by their handles, once per directory (`rowTalkOf`).
-  const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.agentById) : null;
+  const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.mentionFind) : null;
   // A GIF or a sticker (ADR 0091); with no words, the message is the picture alone (no empty bubble).
   const media = messageMediaOf(meta);
   // The one an agent adds after its own reply carries the reply's run: the run's tools, questions and stop line
@@ -593,7 +593,7 @@ function RowBody({
   // A comment with a pin on a picture, a video or a PDF, resolved (ADR 0208): who did it, under it.
   const resolved = liveRef && !m.local && isPinnedSelection(liveRef.selection) ? resolvedOf(meta) : null;
   const myHandle = useRowMyHandle();
-  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle);
+  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle, dir.mentionFind, meId);
   // The amber that marks a mention of me: never on a reminder, whose head ("For you") or tag already says it.
   const tintsMe = mentionsMe && !reminder;
 
@@ -730,6 +730,9 @@ function RowBody({
               accent={accent}
               channelRefs={channelRefsOf(m.meta)}
               mentionMeta={m.meta ?? undefined}
+              mentionedAgentIds={m.mentionedAgentIds}
+              mentionedUserIds={m.mentionedUserIds}
+              mentionedAt={m.createdAt}
               {...(solidInk ? { ink: solidInk } : {})}
             />
           )}
@@ -958,6 +961,9 @@ function RowBody({
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
       mentionMeta={m.meta ?? undefined}
+      mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
+      mentionedAt={m.createdAt}
     />
   ) : null;
   const saying = (text: string) => (
@@ -968,6 +974,9 @@ function RowBody({
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
       mentionMeta={m.meta ?? undefined}
+      mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
+      mentionedAt={m.createdAt}
     />
   );
   const words = deviceWait ? (
@@ -1589,7 +1598,7 @@ function SurfaceMark({ tag, color }: { tag: { label: string; hint: string; mark:
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
   const { t } = useRowEnv();
   const dir = useRowDirectory();
-  const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("mobile.chat.someone"));
+  const from = agentGrammar(dir.liveAgentName(c.agentId) ?? t("mobile.chat.someone"));
   return (
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>

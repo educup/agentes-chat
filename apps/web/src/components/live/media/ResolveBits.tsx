@@ -47,7 +47,7 @@ export function ResolvedLine({ message }: { message: Message }) {
   if (!resolved || !isResolvable(message)) return null;
   const name =
     resolved.by.type === "agent"
-      ? (dir.anyAgent(resolved.by.id)?.name ?? t("channel.unknownAgent"))
+      ? (dir.agentName(resolved.by.id) ?? t("channel.unknownAgent"))
       : (dir.memberById.get(resolved.by.id)?.name ?? t("channel.unknownPerson"));
   return (
     <p className="lf-resolved ac-iconline">

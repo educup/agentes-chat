@@ -2702,6 +2702,25 @@
     "ofOwner": "de {{owner}}",
     "personalOf": "{{name}} (de {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Tus agentes",
+    "chip": "Personal",
+    "chipOf": "Personal (de {{owner}})",
+    "held": "Pausado por un admin",
+    "heldBy": "Pausado por {{name}}",
+    "pause": "Pausar",
+    "release": "Reanudar",
+    "paused": "Agente pausado",
+    "released": "Agente reanudado",
+    "new": {
+      "forMe": "Solo para mí",
+      "forMeHint": "Solo tú hablas con él. Lee lo que tú lees, donde lo permitas.",
+      "forTeam": "Para el workspace",
+      "forTeamHint": "El agente del equipo, con las reglas del workspace.",
+      "setupFailed": "{{name}} se creó, pero no se configuró su IA: {{reason}}",
+      "unsupported": "Los agentes personales aún no están disponibles aquí."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoritos",
     "add": "Añadir a favoritos",

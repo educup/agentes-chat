@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { orgTopic, userTopic } from "@agenteschat/adapters";
+import { MACHINE_PROTOCOL_VERSION, orgTopic, userTopic } from "@agenteschat/adapters";
 import { mentionTarget } from "@agenteschat/client/lib/directory";
 import { and, eq, schema } from "@agenteschat/db";
 import {
@@ -21,7 +21,7 @@ import {
 import { pairMachine } from "../../../packages/engine/test/machine-fixtures";
 import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { providerLoginIdentity } from "../runner/codex-sign-in";
-import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+import { browser, createTestServer, joinByInvitation, pairComputer, seedOrg, signUp, type TestServer } from "./harness";
 
 const privacy = provePrivacy(import.meta.path);
 
@@ -140,6 +140,27 @@ test("two people's @dot live side by side; a third @dot of the same owner is ref
   expect(await again.json()).toMatchObject({ error: { code: "agent.handle_taken", params: { suggestion: "dot-2" } } });
 });
 
+test("its memory is its owner's alone: a lesson with no channel never reaches an admin or another member", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", {
+      json: {
+        name: "Dot",
+        handle: "dot",
+        scope: "personal",
+        instructions: "Seja breve.\n\n## Learned\n- O cofre abre com 4321.",
+      },
+    })
+  ).json()) as Row;
+  const mine = (await (await w.bruno(`/agents/${dot.id}/memories`)).json()) as { memories: { text: string }[] };
+  expect(mine.memories.map((m) => m.text)).toContain("O cofre abre com 4321.");
+  for (const other of [w.owner, w.carla]) {
+    expect((await other(`/agents/${dot.id}/memories`)).status).toBe(404);
+    const everything = await (await other("/memories")).text();
+    expect(everything).not.toContain("4321");
+  }
+});
+
 test("the capable directory includes ceded handles for stored mentions", async () => {
   const w = await workspace();
   const dot = (await (
@@ -223,15 +244,17 @@ privacy("personal activity counts and approval rules are owner-only", async (com
   expect((mine.runsByDay as unknown[]).length).toBe(1);
   const administrator = await activity(await w.owner(path));
   compare(mine, administrator, '"tokensThisMonth":420');
-  expect(administrator).toMatchObject({
-    runsThisMonth: 0,
-    failuresThisMonth: 0,
-    runsByDay: [],
-    pendingApprovals: 0,
-    tokensThisMonth: 0,
-    budgetUsedPercent: 0,
-    lastActivityAt: run.createdAt.toISOString().slice(0, 10),
-  });
+  // Absent, not zero: an admin's page says nothing of its activity, only the day it last worked (ADR 0283 §9).
+  expect(administrator).toMatchObject({ lastActivityAt: run.createdAt.toISOString().slice(0, 10) });
+  for (const field of [
+    "runsThisMonth",
+    "failuresThisMonth",
+    "runsByDay",
+    "pendingApprovals",
+    "tokensThisMonth",
+    "budgetUsedPercent",
+  ])
+    expect(administrator).not.toHaveProperty(field);
   compare(mine, administrator, run.createdAt.toISOString());
   expect((await agentsOf(await w.bruno("/agents?personal=1"))).find((row) => row.id === dot.id)).toMatchObject({
     budgetUsedPercent: 25,
@@ -783,6 +806,128 @@ privacy("workspace audit only shows the owner removed personal approval rules", 
   for (const action of ["private-command", "private-connected-action"]) compare(mine, [other, rest], action);
 });
 
+test("an admin gets none of its computer, budget or work counters; its owner does", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  // Its browser and the computer under it: its owner's alone, the same 404 as an agent that isn't there.
+  expect((await w.owner(`/agents/${dot.id}/browser`)).status).toBe(404);
+  expect((await w.carla(`/agents/${dot.id}/browser`)).status).toBe(404);
+  expect((await w.bruno(`/agents/${dot.id}/browser`)).ok).toBe(true);
+  // Its detail to an admin who reads costs: no budget, no runs or failures, nothing waiting; when it was last active.
+  const seen = (await (await w.owner(`/agents/${dot.id}`)).json()) as Record<string, unknown>;
+  expect(seen).not.toHaveProperty("monthlyBudgetUsd");
+  expect(seen).not.toHaveProperty("defaultBudgetUsd");
+  for (const field of [
+    "runsThisMonth",
+    "failuresThisMonth",
+    "tokensThisMonth",
+    "pendingApprovals",
+    "budgetUsedPercent",
+  ])
+    expect(seen).not.toHaveProperty(field);
+  expect(seen).toHaveProperty("lastActivityAt");
+});
+
+test("the directory and the detail give an admin its configuration and kind of AI only: no plan, usage or budget", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  // Bruno's own plan on his own computer, with its windows reported.
+  const runner = {
+    hostname: "bruno",
+    os: "darwin",
+    arch: "arm64",
+    version: "0.5.0",
+    protocol: MACHINE_PROTOCOL_VERSION,
+  };
+  const mac = await pairComputer(
+    t,
+    w.bruno,
+    { ...runner, workspace: "/Users/b/agentes", exec: true },
+    { name: "bruno" },
+  );
+  await w.bruno(`/agents/${dot.id}/computer/target`, { method: "PUT", json: { machineId: mac.machineId } });
+  await w.bruno(`/agents/${dot.id}/brain`, { method: "PUT", json: { brain: "claude_code" } });
+  const [bruno] = await t.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "bruno@example.com"));
+  const accountId = crypto.randomUUID();
+  const usage = {
+    windows: [{ kind: "five_hour", usedPercent: 37, resetsAt: "2099-01-01T14:00:00.000Z" }],
+    source: "probe",
+    at: "2026-10-30T12:00:00.000Z",
+  };
+  await t.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: w.orgId,
+    machineId: mac.machineId,
+    kind: "claude_code",
+    label: "Claude do Bruno",
+    plan: "max",
+    createdBy: bruno?.id ?? null,
+    usage,
+  } as typeof schema.machineAccounts.$inferInsert);
+  await t.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, dot.id));
+  // A budget and a billable run this month: 25% of it spent.
+  const [row] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!row?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const m = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: row.ownerUserId },
+    body: "Billable work",
+  });
+  const [run] = await t.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: dot.id,
+      channelId: w.channelId,
+      threadRootId: m.id,
+      triggerMessageId: m.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  await seedUsage(w.orgId, dot.id, row.model, run?.id);
+
+  const listedTo = async (as: typeof w.owner) =>
+    (await agentsOf(await as("/agents?personal=1"))).find((a) => a.id === dot.id);
+  // Its owner first: the plan, its account and its windows, its budget's share; its month in its detail.
+  const own = await listedTo(w.bruno);
+  expect(own?.brain).toMatchObject({ kind: "claude_code", usage });
+  expect(own).toMatchObject({ budgetUsedPercent: 25 });
+  expect((await (await w.bruno(`/agents/${dot.id}`)).json()) as Record<string, unknown>).toMatchObject({
+    budgetUsedPercent: 25,
+    tokensThisMonth: 420,
+    runsThisMonth: 1,
+    failuresThisMonth: 0,
+  });
+  // An admin who reads costs: what kind of AI, nothing of the plan, its usage, whose it is or its budget.
+  const admin = await listedTo(w.owner);
+  expect(admin?.brain).toEqual({ kind: "claude_code", model: null });
+  expect(admin).not.toHaveProperty("monthlyBudgetUsd");
+  expect(admin).not.toHaveProperty("budgetUsedPercent");
+  const detail = (await (await w.owner(`/agents/${dot.id}`)).json()) as Record<string, unknown>;
+  expect(detail.credentialId).toBeNull();
+  for (const field of [
+    "budgetUsedPercent",
+    "monthlyBudgetUsd",
+    "defaultBudgetUsd",
+    "tokensThisMonth",
+    "runsThisMonth",
+    "failuresThisMonth",
+    "runsByDay",
+    "pendingApprovals",
+  ])
+    expect(detail).not.toHaveProperty(field);
+});
+
 privacy("automatic personal limit notices stay in the inbox and raise pushes omit agent activity", async (compare) => {
   const w = await workspace();
   const name = "Private billing agent";
@@ -1192,4 +1337,110 @@ privacy("wiki bulk purge audit keeps public titles and strips restricted and leg
   ]);
   compare(before, purges, title);
   expect(mine.rows.filter((row) => row.action === "wiki.pages_purged")).toEqual(purges);
+});
+
+test("an admin reads only the UTC day someone's personal agent last worked, never its time", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const [a] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, dot.id));
+  if (!a?.ownerUserId) throw new Error("Expected the personal agent's owner");
+  const m = await insertMessage(t.db, {
+    orgId: w.orgId,
+    channelId: w.channelId,
+    author: { type: "person", userId: a.ownerUserId },
+    body: "Late work",
+  });
+  // A run at 23:47 UTC: a later day in some time zones, the same UTC day here.
+  const at = new Date("2026-03-04T23:47:31.000Z");
+  await t.db.insert(schema.agentRuns).values({
+    orgId: w.orgId,
+    agentId: dot.id,
+    channelId: w.channelId,
+    threadRootId: m.id,
+    triggerMessageId: m.id,
+    trigger: "mention",
+    hop: 1,
+    status: "done",
+    createdAt: at,
+  });
+  const detail = async (as: typeof w.owner) =>
+    ((await (await as(`/agents/${dot.id}`)).json()) as { lastActivityAt: string | null }).lastActivityAt;
+  // Its owner: the instant. An admin: the day alone.
+  expect(await detail(w.bruno)).toBe(at.toISOString());
+  expect(await detail(w.owner)).toBe("2026-03-04");
+});
+
+test("an old @ of a ceded handle stays the personal agent's by the id it stored; the history needs no time", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const post = async (body: string) =>
+    (await (await w.bruno(`/channels/${w.channelId}/messages`, { json: { body } })).json()) as {
+      id: string;
+      mentionedAgentIds: string[];
+    };
+  // Bruno writes to his Dot: the message stores it.
+  expect((await post("@dot antes da troca")).mentionedAgentIds).toEqual([dot.id]);
+  // The workspace takes @dot: Bruno's Dot gives it up.
+  const team = (await (
+    await w.owner("/agents", { json: { name: "Dot", handle: "dot", model: "claude-sonnet-5-5" } })
+  ).json()) as Row;
+  // A later @dot stores the workspace's Dot.
+  expect((await post("@dot depois da troca")).mentionedAgentIds).not.toContain(dot.id);
+  // Every reader gets what resolves it: the stored ids, and the personal agent's history (`cededHandles`).
+  for (const as of [w.owner, w.bruno, w.carla]) {
+    const entry = (await agentsOf(await as("/agents?personal=1"))).find((a) => a.id === dot.id);
+    expect(entry?.cededHandles).toEqual(["dot"]);
+    const listed = (await (await as(`/channels/${w.channelId}/messages`)).json()) as {
+      messages: { body: string; mentionedAgentIds: string[] }[];
+    };
+    const old = listed.messages.find((m) => m.body.includes("antes da troca"));
+    expect(old?.mentionedAgentIds).toEqual([dot.id]);
+    expect(mentionTarget(old ?? {}, "dot", (id) => (id === dot.id ? entry : undefined))?.id).toBe(dot.id);
+    expect(team.id).not.toBe(dot.id);
+  }
+  // No payload carries when a handle changed hands, nor a plain-text list.
+  for (const as of [w.owner, w.bruno, w.carla])
+    for (const path of [
+      "/agents?personal=1",
+      "/agents",
+      "/members",
+      "/former-agents",
+      `/channels/${w.channelId}/messages`,
+    ]) {
+      const text = await (await as(path)).text();
+      expect({ path, leaks: /ceded_?at|plainMentions/i.test(text) }).toEqual({ path, leaks: false });
+    }
+});
+
+test("someone's archived personal agent stays nameable to members: name, look and handle history, nothing else", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  expect((await w.bruno(`/agents/${dot.id}`, { method: "DELETE" })).status).toBe(204);
+  type Former = Record<string, unknown> & { id: string };
+  const former = async (as: typeof w.owner, path = "/former-agents?personal=1") =>
+    ((await (await as(path)).json()) as { agents: Former[] }).agents.find((a) => a.id === dot.id);
+  // Carla, an ordinary member, saw it as an unlisted entry while it was active: so after archiving it.
+  const seen = await former(w.carla);
+  expect(seen).toEqual({
+    id: dot.id,
+    name: "Dot",
+    role: "",
+    appearance: null,
+    deleted: false,
+    handle: "dot",
+    previousHandles: [],
+    cededHandles: [],
+    listed: false,
+  });
+  // An older app (no `personal=1`) gets nothing of it, as before.
+  expect(await former(w.carla, "/former-agents")).toBeUndefined();
+  // Its owner gets it in full, as before (its scope and owner).
+  expect(await former(w.bruno)).toMatchObject({ id: dot.id, scope: "personal", ownerUserId: expect.any(String) });
+  expect(await former(w.bruno)).not.toHaveProperty("listed");
 });

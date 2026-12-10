@@ -16,6 +16,7 @@ import {
   useDms,
   useModels,
   useNewAgentSetup,
+  usePersonalAgentsServed,
   usePlatformKey,
   useSkills,
 } from "@agenteschat/client";
@@ -114,10 +115,12 @@ import {
   flowDepth,
   INSTRUCTIONS_LIMIT,
   NEW_AGENT_CARD_HREF,
+  NEW_PERSONAL_AGENT_HREF,
   type NewAgentPick,
   nameIdeas,
   roleOf,
   starterOf,
+  startListParts,
 } from "./new-agent";
 import {
   draftDirty,
@@ -343,6 +346,13 @@ function StartList() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const personal = isPersonal(org);
+  // "Para mim" (ADR 0283 §12): a team's member makes their own personal agent, on a server that has them; the team's
+  // agents ("Para o workspace") follow for who holds `create_agents`.
+  const parts = startListParts({
+    personalWorkspace: personal,
+    served: usePersonalAgentsServed(),
+    createsAgents: can(org, "create_agents"),
+  });
   // A second tap while the card slides in would push another one.
   const opening = useRef(0);
   const open = (pick: NewAgentPick) => {
@@ -356,16 +366,31 @@ function StartList() {
   return (
     <ListPage>
       <PageHead title={t("newAgent.steps.role.title")} lead={t("newAgent.steps.role.lead")} />
-      <GroupedList>
-        <GroupedRow
-          leading={<Tile icon="plus" size={36} />}
-          label={t("newAgentCard.zero")}
-          sub={t("newAgentCard.zeroSub")}
-          chevron
-          onPress={() => open("zero")}
-        />
-      </GroupedList>
-      {personal ? (
+      {parts.forMe ? (
+        <GroupedList>
+          <GroupedRow
+            leading={<Tile icon="lock" size={36} />}
+            label={t("personalAgents.new.forMe")}
+            sub={t("personalAgents.new.forMeHint")}
+            subLines={2}
+            chevron
+            onPress={() => router.push(NEW_PERSONAL_AGENT_HREF)}
+          />
+        </GroupedList>
+      ) : null}
+      {parts.teamHeading ? <GroupedHeader>{t("personalAgents.new.forTeam")}</GroupedHeader> : null}
+      {parts.team ? (
+        <GroupedList>
+          <GroupedRow
+            leading={<Tile icon="plus" size={36} />}
+            label={t("newAgentCard.zero")}
+            sub={t("newAgentCard.zeroSub")}
+            chevron
+            onPress={() => open("zero")}
+          />
+        </GroupedList>
+      ) : null}
+      {parts.starters ? (
         // One person's agents (ADR 0159 §3): the right hand's personal ones, not a company's roles.
         <>
           <GroupedHeader>{t("newAgent.roleGroups.personal")}</GroupedHeader>
@@ -384,7 +409,7 @@ function StartList() {
           </GroupedList>
         </>
       ) : null}
-      {(personal ? [] : ROLE_GROUPS).map((group) => (
+      {(parts.roles ? ROLE_GROUPS : []).map((group) => (
         <Fragment key={group.id}>
           <GroupedHeader>{t(`newAgent.roleGroups.${group.id}`)}</GroupedHeader>
           <GroupedList>

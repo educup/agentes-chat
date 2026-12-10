@@ -1281,6 +1281,15 @@ export interface FormerAgent {
   appearance: AgentLookInput | null;
   /** Deleted for good; false: archived (an admin may still delete it). */
   deleted: boolean;
+  /** Its last @handle and the ones it had (ADR 0283 §3): its old messages' mentions still name it. Older servers: absent. */
+  handle?: string;
+  previousHandles?: string[];
+  cededHandles?: string[];
+  /** A personal agent's (`personal`) and whose, for its label "Dot (de Ana)". */
+  scope?: "workspace" | "personal";
+  ownerUserId?: string | null;
+  /** `false`: someone else's archived personal agent, as a member saw it: by name, nothing to open (ADR 0283 §4). */
+  listed?: boolean;
   /**
    * An archived one: whether I manage it (as `Agent.canManage`, ADR 0085 addendum of 2026-11-17), so I bring it back or
    * delete it for good. Absent once deleted, and from an older server.
@@ -1436,6 +1445,11 @@ export interface AgentInput {
    * (ADR 0164): how it introduced itself, the personal starter it began as, the apps it will use at their levels.
    */
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
+  /**
+   * Creating only: `personal` (ADR 0283), the creator's own agent, talking only to them, its handle in their own
+   * namespace; no audience, editors, budget, brakes or named workspace key. Default `workspace`.
+   */
+  scope?: "workspace" | "personal";
 }
 
 /** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
@@ -1954,6 +1968,8 @@ export interface Message {
   author: { type: AuthorType | "app"; id: string | null };
   body: string;
   mentionedAgentIds: string[];
+  /** The people its @s named when written who were in the conversation (absent from an older server). */
+  mentionedUserIds?: string[];
   agentRunId: string | null;
   /** Attachments, e.g. `{ approvalId }` on an approval card. */
   meta?: Record<string, unknown>;
@@ -3588,20 +3604,24 @@ export interface AgentDetail {
   ownerUserId: string | null;
   /** A role that answers for it instead of a person (absent from older servers). */
   ownerRoleId?: string | null;
-  /** Null = platform key (Cloud). */
+  /** Null = platform key (Cloud); also null on someone else's personal agent (ADR 0283 §9). */
   credentialId: string | null;
-  /** This month's spend over its budget (its own, else the workspace default), in %. */
-  budgetUsedPercent: number;
+  /**
+   * This month's spend over its budget (its own, else the workspace default), in %. The activity fields below
+   * (`budgetUsedPercent` to `pendingApprovals`) are absent, never zero, on someone else's personal agent (ADR 0283 §9):
+   * read absent as "not yours to see", not as "none".
+   */
+  budgetUsedPercent?: number;
   /** Admins only: its own budget; null = the workspace default. Absent for members. */
   monthlyBudgetUsd?: number | null;
   /** Admins only, when it follows the default: the workspace default budget. */
   defaultBudgetUsd?: number;
-  tokensThisMonth: number;
-  runsThisMonth: number;
-  failuresThisMonth: number;
+  tokensThisMonth?: number;
+  runsThisMonth?: number;
+  failuresThisMonth?: number;
   /** This month's runs and failures per day of the month (UTC); only days with runs. */
-  runsByDay: { day: number; runs: number; failed: number }[];
-  pendingApprovals: number;
+  runsByDay?: { day: number; runs: number; failed: number }[];
+  pendingApprovals?: number;
   channels: AgentChannel[];
   createdAt: string;
   /** "Quem pode editar", for who sees its details or its facts (absent from older servers). */

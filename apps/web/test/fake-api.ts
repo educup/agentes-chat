@@ -293,8 +293,12 @@ export interface FakeState {
   /** Agents that think with a person's plan, by person (`orgs.removal`); unset = none. */
   removalLosesPlan?: Record<string, { id: string; name: string }[]>;
   agents: Agent[];
+  /** The server's `api` (`system.instance`); 3 has personal agents (ADR 0283). Default 1. */
+  instanceApi?: number;
   /** The workspace's groups of agents (`agentGroups.*`); unset = none. */
   agentGroups?: AgentGroup[];
+  /** An agent's last run (`agents.detail`'s `lastActivityAt`); 2 h ago when unset. */
+  agentLastActivity?: Record<string, string>;
   /** Agents no longer in the team (`agents.former`); a purge moves one here. */
   former?: FormerAgent[];
   /** The archived channels the viewer may bring back (`chat.archived`). */
@@ -889,6 +893,54 @@ export function seedDm(
     createdAt: minutesAgo(ago),
   });
   return channelId;
+}
+
+/** Walter's personal agent and João's (ADR 0283), both `@dot`, each in its owner's namespace. */
+export const MY_DOT_ID = "00000000-0000-4000-8000-0000000000f1";
+export const JOAOS_DOT_ID = "00000000-0000-4000-8000-0000000000f2";
+
+/**
+ * Personal agents on a server that has them (`api` 3): Walter's Dot (his own, in full), João's Dot (a row to name it
+ * by, as `personal=1` sends someone else's), and João's message in #eng calling his.
+ */
+export function withPersonalAgents(state: FakeState): FakeState {
+  const dot = (id: string, owner: Member, mine: boolean): Agent => ({
+    id,
+    name: "Dot",
+    handle: "dot",
+    role: "",
+    instructions: mine ? "Ajudo o Walter com o dia dele." : "",
+    model: "claude-sonnet-5-5",
+    ownerUserId: owner.userId,
+    ownerName: owner.name,
+    scope: "personal",
+    hasCredential: false,
+    createdAt: minutesAgo(60 * 24),
+    appearance: { color: mine ? "teal" : "violet" },
+    audience: { mode: "owner", userIds: [] },
+    audienceMode: "owner",
+    canTalk: mine,
+    owns: mine,
+    canEdit: mine,
+    canManage: false,
+    seesDetails: mine,
+    listed: mine,
+    adminHold: null,
+  });
+  const [walter, joao] = state.members as [Member, Member];
+  state.instanceApi = 3;
+  state.agents.push(dot(MY_DOT_ID, walter, true), dot(JOAOS_DOT_ID, joao, false));
+  state.messages.push({
+    id: "m-personal",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person", id: joao.userId },
+    body: "@dot resume o canal pra mim",
+    mentionedAgentIds: [JOAOS_DOT_ID],
+    agentRunId: null,
+    createdAt: minutesAgo(5),
+  });
+  return state;
 }
 
 export function seedState(overrides: Partial<FakeState> = {}): FakeState {
@@ -1613,7 +1665,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       instance: async () => ({
         name: "agentes.chat",
         version: "test",
-        api: 1,
+        api: state.instanceApi ?? 1,
         minApi: 1,
         url: "https://app.agentes.chat",
         signIn: { email: true, google: false, github: true, apple: false },
@@ -2880,11 +2932,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           role: input.role ?? "",
           instructions: input.instructions ?? "",
           model: input.model ?? "claude-sonnet-5-5",
-          ownerUserId: input.ownerUserId ?? null,
+          ownerUserId: input.scope === "personal" ? (state.me?.user.id ?? null) : (input.ownerUserId ?? null),
           hasCredential: Boolean(input.credentialId),
           monthlyBudgetUsd: input.monthlyBudgetUsd ?? null,
           createdAt: NOW.toISOString(),
-          audience: input.audience ?? { mode: "everyone", userIds: [] },
+          audience: input.audience ?? { mode: input.scope === "personal" ? "owner" : "everyone", userIds: [] },
+          // A personal agent (ADR 0283): its creator's own, answering only them.
+          ...(input.scope === "personal" ? { scope: "personal" as const, canTalk: true } : {}),
           ...(input.editors ? { editors: savedEditors(input.editors, input.ownerUserId ?? null) } : {}),
           ...(input.appearance ? { appearance: input.appearance } : {}),
           // As the backend: every new agent starts with its setup checklist (ADR 0155 §2), who and how done.
@@ -3176,6 +3230,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           { id: was.id, name: was.name, role: was.role, appearance: was.appearance ?? null, deleted: true },
         ];
       },
+      // Someone's personal agent paused by an admin (ADR 0283 §9): its `adminHold` as the list then sends it.
+      setAdminHold: async (orgId, agentId, held) => {
+        log("agents.setAdminHold", orgId, agentId, held);
+        const heldAt = held ? new Date(0).toISOString() : null;
+        state.agents = state.agents.map((a) =>
+          a.id === agentId ? { ...a, adminHold: heldAt ? { at: heldAt, by: state.me?.user.id ?? null } : null } : a,
+        );
+        return { heldAt, heldBy: held ? (state.me?.user.id ?? null) : null };
+      },
       // An archived one says whether I manage it (who brings it back or deletes it for good): "Edit agents", unless the
       // test says otherwise. A deleted one says nothing.
       former: async () =>
@@ -3339,32 +3402,54 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           .filter(([, ms]) => ms.some((m) => m.type === "agent" && m.id === agentId))
           .map(([cid]) => ({ id: cid, name: state.channels.find((c) => c.id === cid)?.name ?? "", autoReply: false }));
         const { monthlyBudgetUsd, ...rest } = a;
-        return {
-          ...rest,
-          credentialId: a.hasCredential ? "cred-1" : null,
-          budgetUsedPercent: percentOf(a),
-          ...(seesCost()
-            ? {
-                monthlyBudgetUsd,
-                ...(monthlyBudgetUsd == null ? { defaultBudgetUsd: state.defaultAgentBudgetUsd ?? 50 } : {}),
-              }
-            : {}),
-          tokensThisMonth: agentId === ADA_ID ? 3_100_000 : 210_000,
-          runsThisMonth: agentId === ADA_ID ? 142 : 12,
-          failuresThisMonth: agentId === ADA_ID ? 2 : 0,
-          runsByDay:
-            agentId === ADA_ID
-              ? [
-                  { day: 1, runs: 70, failed: 1 },
-                  { day: 2, runs: 72, failed: 1 },
-                ]
-              : [{ day: 1, runs: 12, failed: 0 }],
-          pendingApprovals: state.approvals.filter((x) => x.agentId === agentId && x.status === "pending").length,
-          channels,
-          editors: a.editors ?? { userIds: [], roleIds: [] },
-          createdByUserId: a.ownerUserId,
-          lastActivityAt: new Date(NOW.getTime() - 2 * 3_600_000).toISOString(),
-        };
+        // Someone else's personal agent, as the server sends it (ADR 0283 §9): its configuration, no activity, no key,
+        // and only the UTC day it last worked.
+        const others = a.scope === "personal" && a.ownerUserId !== state.me?.user.id;
+        const lastActivityAt =
+          state.agentLastActivity?.[agentId] ?? new Date(NOW.getTime() - 2 * 3_600_000).toISOString();
+        if (others) {
+          const {
+            budgetUsedPercent: _b,
+            tokensThisMonth: _tk,
+            runsThisMonth: _r,
+            failuresThisMonth: _f,
+            runsByDay: _d,
+            pendingApprovals: _p,
+            monthlyBudgetUsd: _m,
+            defaultBudgetUsd: _db,
+            ...shown
+          } = await full(a);
+          return { ...shown, credentialId: null, lastActivityAt: lastActivityAt.slice(0, 10) };
+        }
+        return full(a);
+        async function full(a: Agent) {
+          return {
+            ...rest,
+            credentialId: a.hasCredential ? "cred-1" : null,
+            budgetUsedPercent: percentOf(a),
+            ...(seesCost()
+              ? {
+                  monthlyBudgetUsd,
+                  ...(monthlyBudgetUsd == null ? { defaultBudgetUsd: state.defaultAgentBudgetUsd ?? 50 } : {}),
+                }
+              : {}),
+            tokensThisMonth: agentId === ADA_ID ? 3_100_000 : 210_000,
+            runsThisMonth: agentId === ADA_ID ? 142 : 12,
+            failuresThisMonth: agentId === ADA_ID ? 2 : 0,
+            runsByDay:
+              agentId === ADA_ID
+                ? [
+                    { day: 1, runs: 70, failed: 1 },
+                    { day: 2, runs: 72, failed: 1 },
+                  ]
+                : [{ day: 1, runs: 12, failed: 0 }],
+            pendingApprovals: state.approvals.filter((x) => x.agentId === agentId && x.status === "pending").length,
+            channels,
+            editors: a.editors ?? { userIds: [], roleIds: [] },
+            createdByUserId: a.ownerUserId,
+            lastActivityAt,
+          };
+        }
       },
       channels: async (_orgId, agentId) =>
         Object.entries(state.channelMembers)

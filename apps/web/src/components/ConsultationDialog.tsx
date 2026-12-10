@@ -125,7 +125,7 @@ export function ConsultationDialog({
     from: from.name,
     to: to.name,
   });
-  const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const state = c ? consultLineState(c, now) : null;
   const reason = c ? consultReasonText(t, c, from.name) : null;
   // Each face right before its own name, as on the line that opened it ("[face] Theo ⇄ [face] Iris"); the one asked

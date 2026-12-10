@@ -560,10 +560,23 @@ describe("an agent's offer card is done for everyone once it's done", () => {
     expect(screen).toContain(": { url: link, ...(forAgent ? { forAgentId: forAgent } : {}), ...mine }");
     expect(screen).toContain("forAgentId: sendFor(url)");
     // Its row only for a live agent the server would turn it on for: not archived or gone.
-    expect(screen).toContain("const forName = forAgentId ? dir.agentById.get(forAgentId)?.name : undefined;");
+    expect(screen).toContain("const forName = forAgentId ? dir.liveAgentName(forAgentId) : undefined;");
     // What a pick replaces, as the server marks it: an installed skill, or a removed one.
     expect(screen).toContain('c.replaces === "removed" ? "skills.pickReplacesRemoved" : "skills.pickReplaces"');
-    expect(screen).toContain("turnOn && cardLink !== undefined && link.trim() === cardLink ? forAgentId : undefined");
+    expect(screen).toContain(
+      "installFor({ agentId: forAgentId, live: forName !== undefined, cardLink: initialUrl, turnOn }, link)",
+    );
+  });
+
+  test("an agent archived while Instalar skill is open: the install goes on for nobody", async () => {
+    const { installFor } = await import("../../src/features/settings/install-from-card");
+    const link = "https://github.com/acme/skills/tree/main/excel";
+    const card = { agentId: "a-dev", live: true, cardLink: link, turnOn: true };
+    expect(installFor(card, link)).toBe("a-dev");
+    // Archived (or gone) since the screen opened: the directory no longer holds it live at the tap.
+    expect(installFor({ ...card, live: false }, link)).toBeUndefined();
+    expect(installFor({ ...card, turnOn: false }, link)).toBeUndefined();
+    expect(installFor(card, "https://github.com/evil/skills")).toBeUndefined();
   });
 });
 

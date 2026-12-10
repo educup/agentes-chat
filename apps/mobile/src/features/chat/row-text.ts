@@ -1,5 +1,6 @@
 import type { Message } from "@agenteschat/client";
 import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@agenteschat/client/lib/agent-talk";
+import type { MentionFind } from "@agenteschat/client/lib/directory";
 import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { workAnchorBody } from "@agenteschat/client/lib/long-work";
 import { hasWideBlock } from "@agenteschat/client/lib/markdown";
@@ -9,7 +10,7 @@ import { reminderBody } from "@agenteschat/client/lib/routines";
 import { listedText } from "@agenteschat/client/lib/voice";
 import { splitCanceled } from "@agenteschat/client/lib/work";
 import type { TFunction } from "i18next";
-import { agentsByHandleIn, blocksOf, hidesBody } from "./logic";
+import { blocksOf, hidesBody, mentionedAgentIn } from "./logic";
 
 /**
  * A message's words as its row shows them, worked out once per message and kept with it (by the message itself: a
@@ -36,9 +37,9 @@ interface WordsKept {
   /** A table or code in its words (`hasWideBlock`), once asked. */
   wide?: boolean;
   /** Its fold as a long message to another agent, with the directory it was worked out with. */
-  talk?: { agentById: object; value: ReturnType<typeof foldTalk> | null };
+  talk?: { find: object; value: ReturnType<typeof foldTalk> | null };
   /** Whether it mentions me, with the handle it was worked out with. */
-  mentions?: { handle: string | null; value: boolean };
+  mentions?: { handle: string | null; by?: unknown; value: boolean };
 }
 
 const kept = new WeakMap<Message, WordsKept>();
@@ -77,29 +78,56 @@ export function rowWideOf(m: Message, t: TFunction, language: string, names: boo
  * once per directory. `folds`: whether this row folds at all (an agent's message, not on its thread's screen, not read
  * only, not on its way).
  */
-export function rowTalkOf<A extends { id: string; handle: string; previousHandles?: string[] }>(
+export function rowTalkOf(
   m: Message,
   t: TFunction,
   language: string,
   names: boolean,
-  agentById: ReadonlyMap<string, A>,
+  /** The directory's one resolver input (`mentionFind`): its fold reads each @ as its chip does. */
+  find: RowMentionFind,
 ): ReturnType<typeof foldTalk> | null {
   const entry = keptFor(m, t, language, names);
-  if (entry.talk?.agentById === agentById) return entry.talk.value;
-  const byHandle = agentsByHandleIn(agentById);
-  const value = talksToAgent(m, (handle) => byHandle.get(handle)?.id)
+  if (entry.talk?.find === find) return entry.talk.value;
+  const value = talksToAgent(m, (handle) => mentionedAgentIn(handle, m, find)?.id)
     ? foldTalk(entry.words.body, TALK_LINE_CHARS.phone)
     : null;
-  entry.talk = { agentById, value };
+  entry.talk = { find, value };
   return value;
 }
 
+/** The directory's resolver input (`Directory.mentionFind`), as a row reads it. */
+type RowMentionFind = MentionFind<
+  { id: string; handle: string; previousHandles?: string[]; cededHandles?: string[]; scope?: string; former?: unknown },
+  { userId: string; joinedAt?: string }
+>;
+
 /** Whether someone else's message mentions me (`mentionsReader`), worked out once per handle. */
-export function rowMentionsMe(m: Message, t: TFunction, language: string, names: boolean, myHandle: string | null) {
+export function rowMentionsMe(
+  m: Message,
+  t: TFunction,
+  language: string,
+  names: boolean,
+  myHandle: string | null,
+  /** The directory's one resolver input (`mentionFind`): its row reads each @ as its chip does (ADR 0283 §3). */
+  find?: RowMentionFind,
+  /** The reader: where the message's stored people decide, they must be among them. */
+  meId?: string | null,
+) {
   const entry = keptFor(m, t, language, names);
-  if (entry.mentions?.handle === myHandle) return entry.mentions.value;
-  const value = mentionsReader({ body: entry.words.body, meta: m.meta }, myHandle);
-  entry.mentions = { handle: myHandle, value };
+  if (entry.mentions?.handle === myHandle && entry.mentions.by === find) return entry.mentions.value;
+  const value = mentionsReader(
+    {
+      body: entry.words.body,
+      meta: m.meta,
+      mentionedAgentIds: m.mentionedAgentIds,
+      mentionedUserIds: m.mentionedUserIds,
+      createdAt: m.createdAt,
+    },
+    myHandle,
+    find,
+    meId,
+  );
+  entry.mentions = { handle: myHandle, by: find, value };
   return value;
 }
 

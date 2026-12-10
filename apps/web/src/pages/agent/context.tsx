@@ -2,6 +2,7 @@ import type { Agent, AgentAudience } from "@agenteschat/client";
 import type { AccessResource, Level, LevelState } from "@agenteschat/client/lib/access-levels";
 import type { EditorsValue } from "@agenteschat/client/lib/audience";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import type { RepoChoice } from "@agenteschat/client/lib/repos";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Button, CardHeader, Icon, type IconName } from "@agenteschat/ui";
@@ -140,7 +141,15 @@ export function LockNote({ field }: { field: Field }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const adminsOnly = useAdminsLock();
-  const { viewer, ownerLabel } = useAgentEdit();
+  const { viewer, ownerLabel, agent } = useAgentEdit();
+  // A personal agent: its owner alone changes it, admins included (ADR 0283 §2).
+  if (isPersonalAgent(agent))
+    return (
+      <span className="agp-lock">
+        <Icon name="lock" size={14} />
+        {t("agentPage.lock.adminsKeeper", { keeper: ownerLabel ?? "" })}
+      </span>
+    );
   // Its owner edits how it works too (ADR 0085 addendum of 2026-11-17): instructions, role, skills, who edits it.
   const ownerToo =
     field === "instructions" ||

@@ -124,7 +124,7 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
     failedAgent && failure?.code === "run.machine_offline" ? receipt?.runOf?.[failedAgent] : null,
   );
   if (!receiptShows(line, Boolean(steer))) return null;
-  const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const name = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const say = (w: ReceiptLine["label"]) =>
     t(w.key, { count: w.agents.length, names: listNames(t, w.agents.map(name)) });
   const only = line.faces.length === 1 && line.more === 0 ? line.faces[0] : undefined;
@@ -287,7 +287,7 @@ export const EveryoneLine = memo(function EveryoneLine({
   const { t } = useRowEnv();
   const dir = useRowDirectory();
   const inset = useQuietInset();
-  const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const name = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const line = everyoneLineOf(t, m.meta, receiptView(receipt), { agent: name });
   if (!line) return null;
   return (
@@ -378,7 +378,7 @@ function ShownMark({
   const sheet = useSheet();
   const toast = useToast();
   const label = markLabel(t, view, {
-    agent: (id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent"),
+    agent: (id) => dir.liveAgentName(id) ?? t("channel.unknownAgent"),
     person: (id) => dir.nameOf({ type: "person", id }) || t("mobile.chat.someone"),
   });
   // The agents' sheet when there are agents to list (none yet while the author's plan picks), else the words.
@@ -471,7 +471,7 @@ function ReceiptsSheet({
         return handle ? [{ agentId, handle }] : [];
       })
     : [];
-  const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const name = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const by = deciderOf(t, view, { agent: name });
   const mentionNeeded = view.status?.kind === "nobody" && view.status.mentionNeeded === true;
   return (

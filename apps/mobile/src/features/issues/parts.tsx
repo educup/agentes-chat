@@ -258,7 +258,7 @@ function CardFacts({
   const crit = criteriaProgress(i);
   const pr = latestPr(i);
   const talk = i.conversation?.count ?? 0;
-  const handedBy = i.backgroundWork?.handedBy ? dir.anyAgent(i.backgroundWork.handedBy.agentId)?.name : null;
+  const handedBy = i.backgroundWork?.handedBy ? dir.agentName(i.backgroundWork.handedBy.agentId) : null;
   // A mark on the first line's middle, for a fact whose words wrap (a repository's name wider than the card).
   const mark = mediaRowAxis(12, textLineOf("caption", useFontScale())).face;
   return (

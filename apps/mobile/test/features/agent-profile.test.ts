@@ -396,13 +396,48 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
     const [screen, parts] = await Promise.all([read("agents/AgentProfileScreen.tsx"), read("usage/parts.tsx")]);
-    expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);");
+    expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);");
+    // Every private read goes through `useAgentProfileReads` with `profileReads` (ADR 0283 §9): a screen that asked
+    // for one itself (a second computer, an unguarded week, its own mailboxes) would fetch someone else's personal
+    // agent's work.
+    expect(screen).toContain("const reads = profileReads(parts, details, {");
+    expect(screen).toContain("const privateReads = useAgentProfileReads(orgId, id, reads);");
+    expect(screen).toContain("useAgentMailboxes(id, privateReads, reads.mailboxes)");
+    expect(screen).toContain("const pc = privateReads.computer;");
+    expect(screen).toContain("<PerformanceSection perf={privateReads.performance} />");
+    for (const direct of [
+      "useAgentAccess(",
+      "useAgentBrowserSettings(",
+      "useAgentForYou(",
+      "useMemoryAboutMe(",
+      "useForgetAgentWork(",
+      "useComputer(",
+      "useAgentPerformance(",
+      "useMailAccounts(",
+      "useAgentMail(",
+    ])
+      expect(screen).not.toContain(direct);
+    const [performance, mailboxes, tools] = await Promise.all([
+      read("agents/PerformanceSection.tsx"),
+      read("agents/AgentMailSection.tsx"),
+      read("agents/AgentToolServersScreen.tsx"),
+    ]);
+    for (const [file, direct] of [
+      [performance, "useAgentPerformance("],
+      [mailboxes, "useMailAccounts("],
+      [mailboxes, "useAgentMail("],
+    ] as const)
+      expect({ direct, found: file.includes(direct) }).toEqual({ direct, found: false });
+    // Its tool servers, reached by their address, ask for its computer behind the same guard, once.
+    // Its cached answer too is ignored where the guard is off, and the agent's work purged (`useAgentComputerRead`).
+    expect(tools).toContain("const pc = useAgentComputerRead(orgId, agentId, reads);");
+    expect(tools).not.toContain("useComputer(");
     // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
     expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
     expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");
     expect(screen).toContain("meter.short(planNow.top)");
     // The budget only where it shows, its share as the web says it ("<1%" for a little spent).
-    expect(screen).toContain("if (!spend || !shown.budget) return null;");
+    expect(screen).toContain("if (!spend || !shown.budget || !parts.budget) return null;");
     expect(screen.match(/formatPercent\(i18n\.language, spend\.percent\)/g)).toHaveLength(1);
     // No meter card and no separate usage card: the row itself opens the usage page.
     expect(screen).not.toContain("<PlanMeter");
@@ -455,6 +490,13 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     expect(screen).toContain("source: { gap: 6, paddingVertical: 12 },");
     expect(screen).toContain('n: { alignItems: "flex-start" },');
     expect(screen).not.toContain("maxWidth: 110");
+    // Someone else's personal agent (`usageScreenOf`): its usage never asked, its plans never refreshed, its cache gone.
+    expect(screen).toContain("const shows = usageScreenOf(parts);");
+    expect(screen).toContain('useAgentPlanUsage(orgId, agentId, shows === "usage")');
+    expect(screen).toContain('useForgetAgentWork(orgId, agentId, shows === "ownerOnly")');
+    expect(screen.match(/refreshAccountUsage\(/g)).toHaveLength(2);
+    expect(screen).toContain('if (shows === "usage") void api.machines.refreshAccountUsage(orgId)');
+    expect(screen).toContain('if (shows !== "usage") return Promise.resolve();');
   });
 });
 
@@ -488,7 +530,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).toContain('onPress={() => openAgentView(id, "did")}');
     expect(screen).toContain('router.push({ pathname: "/agent-view/[id]", params: { id, v: view } })');
     // Who may talk to it and who answers for it, as the web's card; then the message field at the foot.
-    expect(screen).toContain("{agent ? <AudienceGroup agent={agent} /> : null}");
+    expect(screen).toContain("{agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}");
     expect(screen).toContain('label={t("mobile.agent.responsible")}');
     expect(screen).toContain('label={t("home.ask.label", agentGrammar(name))}');
     // The request waiting on you as the conversation's card has it: no kind line (no shield, no "Asks your approval"),
@@ -512,7 +554,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).not.toMatch(/<(Section|Card|Row)\b/);
     // Mailboxes are rows of "Can use"; asking for access stands alone under the name, and the computer is the card
     // right under what it is on.
-    expect(mail).toContain("export function useAgentMailboxes(agentId: string, enabled = true): MailboxLine[]");
+    expect(mail).toContain("export function useAgentMailboxes(");
     expect(screen).not.toContain("AgentComputerButton");
     expect(screen.indexOf("{nowBlock}\n            {/* Its computer right under what it is on")).toBeGreaterThan(-1);
     expect(screen).toContain(
@@ -526,7 +568,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     // learned; where it merges on Access; the right hand's own AI above how it works: each in the grouped lists, none a
     // section of its own.
     expect(screen).toContain(
-      "<AgentComputerCard agentId={id} style={styles.computer} />\n            <KeptRunningList agentId={id} />",
+      "<AgentComputerCard agentId={id} style={styles.computer} />\n                <KeptRunningList agentId={id} />",
     );
     expect(screen.indexOf("<KeptRunningList agentId={id} />")).toBeLessThan(
       screen.indexOf("<AudienceGroup agent={agent} />"),

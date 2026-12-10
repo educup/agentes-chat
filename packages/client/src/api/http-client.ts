@@ -998,7 +998,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ).groups,
     },
     agents: {
-      list: async (orgId) => (await request<{ agents: Agent[] }>(`${org(orgId)}/agents`)).agents,
+      // `personal=1` (ADR 0283 §4, `api` 3): someone else's personal agents too, as rows to name their messages by id.
+      list: async (orgId) => (await request<{ agents: Agent[] }>(`${org(orgId)}/agents?personal=1`)).agents,
       planUsage: (orgId, agentId) => request<AgentPlanUsage>(`${org(orgId)}/agents/${enc(agentId)}/usage`),
       performance: (orgId, agentId) => request<AgentPerformance>(`${org(orgId)}/agents/${enc(agentId)}/performance`),
       team: (orgId) => request<Team>(`${org(orgId)}/team`),
@@ -1076,7 +1077,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       unarchive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}/unarchive`, { json: {} }),
       purge: (orgId, agentId) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE", query: { purge: "true" } }),
-      former: async (orgId) => (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents`)).agents,
+      setAdminHold: (orgId, agentId, held) =>
+        request<{ heldAt: string | null; heldBy: string | null }>(`${org(orgId)}/agents/${enc(agentId)}/admin-hold`, {
+          method: "PUT",
+          json: { held },
+        }),
+      // `personal=1`: someone else's archived personal agents too, as members saw them (ADR 0283 §4).
+      former: async (orgId) =>
+        (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents?personal=1`)).agents,
       models: () => request<{ models: Model[]; defaultModel: string }>("/api/app/models"),
       credentials: async (orgId) =>
         (await request<{ credentials: Credential[] }>(`${org(orgId)}/credentials`)).credentials,

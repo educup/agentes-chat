@@ -3,19 +3,15 @@ import {
   keys,
   type Memory,
   type NotebookPage,
-  useAgentAccess,
   useAgentBrain,
-  useAgentBrowserSettings,
   useAgentDetail,
-  useAgentForYou,
+  useAgentProfileReads,
   useAiStatus,
   useApi,
   useApprovalRules,
   useCatalog,
-  useComputer,
   useDms,
   useMemory,
-  useMemoryAboutMe,
   useMemoryAction,
   useModelLabel,
   useModels,
@@ -50,6 +46,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { apiModelName, autoMakerOf, isAuto } from "@agenteschat/client/lib/providers";
@@ -174,7 +171,9 @@ import {
   knownAboutMe,
   modelRow,
   othersPersonalOf,
+  personalProfileParts,
   plainRole,
+  profileReads,
   spendOf,
   statusCardShown,
   usesOf,
@@ -183,6 +182,7 @@ import { MergeReposSection } from "./MergeReposSection";
 import { MonthPixels } from "./MonthPixels";
 import { openAgentMore } from "./more-link";
 import { PerformanceSection } from "./PerformanceSection";
+import { PersonalAgentGroup } from "./PersonalAgentGroup";
 import { useMemoryOriginText } from "./useMemoryOriginText";
 import { agoShort, workTitle, workWhere } from "./work";
 
@@ -303,17 +303,29 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const hello = useHello(arrived);
   const modelLabel = useModelLabel();
   const detail = useAgentDetail(orgId, id);
-  const access = useAgentAccess(orgId, id, details);
+  // Someone else's personal agent (an admin's view): its memory, work, computer and approvals are its owner's (ADR 0283
+  // §2, §9), and none of them is fetched.
+  const parts = personalProfileParts(agent, meId);
+  const owns = useOwnsAgent();
+  const mine = owns(agent);
+  // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
+  const reads = profileReads(parts, details, {
+    decides: mine || managesAgent(agent),
+    managesConnectors: can(org, "manage_connectors"),
+  });
+  // Every private read through one hook, each where `reads` allows it, and the purge (`useAgentProfileReads`).
+  const privateReads = useAgentProfileReads(orgId, id, reads);
+  const access = privateReads.access;
   // Its browser is on, but its computer has no Google Chrome: said on the browser's row.
-  const browserNow = useAgentBrowserSettings(orgId, id, details).data;
+  const browserNow = privateReads.browser.data;
   const noChromeOn =
     browserNow?.chromeMissing && browserNow.machine
       ? computerNameOf(t, org?.name ?? "", browserNow.machine.name, personal)
       : null;
   const usage = useUsage(orgId);
-  const forYou = useAgentForYou(orgId, id);
-  const knows = useMemoryAboutMe(orgId, id);
-  const mailboxes = useAgentMailboxes(id, details);
+  const forYou = privateReads.forYou;
+  const knows = privateReads.aboutMe;
+  const mailboxes = useAgentMailboxes(id, privateReads, reads.mailboxes);
   const work = useWorkingNow().filter((w) => w.agentId === id);
   const asking = useWaitingApprovals().filter((a) => a.agentId === id);
   // On a billing hold an AI comes after the plan: no row to connect one.
@@ -333,8 +345,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const ownerRole = ownerRoleOf(agent, ownerRoles);
   const owner = ownerNameIn(agent, dir.memberById, ownerRoles);
   const myRoleIds = useMyRoleIds();
-  const owns = useOwnsAgent();
-  const mine = owns(agent);
+  const memoryOff = !parts.memory;
   const roleName = (agent?.role || detail.data?.role || "").trim();
   const plain = plainRole(agent?.instructions || detail.data?.instructions);
   const busy = work.length > 0;
@@ -352,7 +363,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const learned = byPlaybook(memories);
   const uses = usesOf(access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
-  const pc = useComputer(orgId, id, decides && details);
+  // Its computer and its week are its work: never asked for someone else's personal agent (ADR 0283 §9).
+  const pc = privateReads.computer;
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
   const ownMcpMachine = pc.data?.target.kind === "machine" ? pc.data.target.name : "";
   // Its CLI's own shell and files go with "Run code", its files alone with "Files only", as the web's row says.
@@ -361,9 +373,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     return note ? { sub: note, subLines: 3 } : {};
   };
   const connected = useConnectedById();
-  // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
-  const takesOff = details && (decides || can(org, "manage_connectors"));
-  const theirs = othersPersonalOf(useAgentAccess(orgId, id, takesOff, { others: true }).data, meId);
+  const theirs = othersPersonalOf(privateReads.othersAccess.data, meId);
   const catalog = useCatalog();
   const takeOff = useTakeConnectionOffAgent(orgId);
   // A computer brain: its maker's mark and the model by the plan that pays for it ("Sonnet pelo plano do Claude"; its
@@ -387,16 +397,18 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       : null;
   const thinksSpeed = agent?.brain?.speed ? t("agentPage.work.brain.speeds.fast") : null;
   const thinksUnder = [thinksModel, thinksEffort, thinksSpeed].filter(Boolean).join(" · ");
-  const spend = detail.data
-    ? spendOf({
-        budgetUsedPercent: detail.data.budgetUsedPercent,
-        monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
-        ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
-        usage: usage.data?.find((u) => u.agentId === id) ?? null,
-      })
-    : null;
+  // Absent on someone else's personal agent (ADR 0283 §9): no spend row at all.
+  const spend =
+    detail.data && detail.data.budgetUsedPercent !== undefined
+      ? spendOf({
+          budgetUsedPercent: detail.data.budgetUsedPercent,
+          monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
+          ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
+          usage: usage.data?.find((u) => u.agentId === id) ?? null,
+        })
+      : null;
   // On a plan, its limits first and the budget only once it spent through the API (ADR 0063 §5).
-  const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);
+  const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent);
   // Formatters are costly to build: one per language, not one per render.
   const locale = i18n.language || "en";
   const moneyFormat = useMemo(() => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }), [locale]);
@@ -522,8 +534,9 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const meter = planMeterText(t, i18n.language);
   const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
   // The budget's share as the web says it ("<1%" for a little spent); money only where the API gives it (ADR 0026).
+  // A personal agent has no budget of its own (ADR 0283 §1): its plan's limits only, as on the web.
   const budgetText = () => {
-    if (!spend || !shown.budget) return null;
+    if (!spend || !shown.budget || !parts.budget) return null;
     if (spend.kind === "money")
       return t("settings.usageAgentLine", { spent: money(spend.spentUsd), budget: money(spend.budgetUsd) });
     return `${formatPercent(i18n.language, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
@@ -586,7 +599,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           </GroupedList>
         </View>
       ) : null}
-      {waitingNow ? (
+      {parts.work && waitingNow ? (
         <View style={styles.block}>
           <WaitingCard
             agentId={id}
@@ -610,7 +623,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           />
         </View>
       ) : null}
-      {status?.waiting ? (
+      {parts.work && status?.waiting ? (
         // Its place in the line, a row of the page as everything else here (it opens the line's sheet).
         <View style={styles.block}>
           <GroupedList>
@@ -623,7 +636,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           </GroupedList>
         </View>
       ) : null}
-      {work.length > 0 ? (
+      {parts.work && work.length > 0 ? (
         <>
           <GroupedHeader>{t("mobile.home.workingNow")}</GroupedHeader>
           {/* Each piece of its work led by its face in its aura (ADR 0084 §26), not a spinner in its colour. */}
@@ -665,7 +678,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // line. Its sections keep their place while its data loads the first time (`TabPage`).
   const didView = (
     <TabPage loading={forYou.isLoading} bones={2}>
-      {detail.data && detail.data.runsThisMonth > 0 ? (
+      {parts.runCalendar && detail.data?.runsByDay && (detail.data.runsThisMonth ?? 0) > 0 ? (
         <View style={styles.pixels}>
           <MonthPixels
             perDay={detail.data.runsByDay}
@@ -696,7 +709,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         // What didn't load is never "Nothing yet": what happened, and the way to ask again.
         <LoadFailed onRetry={() => void forYou.refetch()} />
       ) : null}
-      <PerformanceSection orgId={orgId} agentId={id} enabled={decides} />
+      <PerformanceSection perf={privateReads.performance} />
     </TabPage>
   );
 
@@ -776,7 +789,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               ),
             )}
             {/* Someone else's personal connection: whose it is and Desligar, never its tools or level. */}
-            {takesOff
+            {reads.othersAccess
               ? theirs.map((c) => (
                   <GroupedRow
                     key={`theirs:${c.connectionId}`}
@@ -878,7 +891,10 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         )
       ) : (
         <>
-          <AlwaysApproved agentId={id} name={name} mayRemove={mine || can(org, "approve_actions")} />
+          {agent ? <PersonalAgentGroup agent={agent} /> : null}
+          {parts.alwaysApproved ? (
+            <AlwaysApproved agentId={id} name={name} mayRemove={mine || can(org, "approve_actions")} />
+          ) : null}
           <MergeReposSection agentId={id} mayEdit={decides} />
           {ownerLine ? (
             <View style={styles.apart}>
@@ -958,7 +974,17 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     return (
       <PushedLargeTitle title={viewTitle} grouped>
         <View style={[styles.page, styles.viewPage]}>
-          {view === "access" ? accessView : view === "memory" ? memoryView : didView}
+          {view === "access"
+            ? parts.work
+              ? accessView
+              : null
+            : view === "memory"
+              ? memoryOff
+                ? null
+                : memoryView
+              : parts.work
+                ? didView
+                : null}
         </View>
       </PushedLargeTitle>
     );
@@ -1085,7 +1111,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             </GroupedList>
             {details ? accessView : null}
             {/* What it keeps for the viewer and the rules they gave it: theirs to see and take back. */}
-            {memoryView}
+            {memoryOff ? null : memoryView}
           </View>
         ) : details ? (
           // The web's card as the screen: what it is on, its computer, who may talk to it and who answers for it, then
@@ -1094,10 +1120,17 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             {nowBlock}
             {/* Its computer right under what it is on, and what it keeps running there (ADR 0176); both only for
                 whoever may watch its computer. */}
-            <AgentComputerCard agentId={id} style={styles.computer} />
-            <KeptRunningList agentId={id} />
-            {agent ? <AudienceGroup agent={agent} /> : null}
-            {owner ? (
+            {parts.work ? (
+              <>
+                <AgentComputerCard agentId={id} style={styles.computer} />
+                <KeptRunningList agentId={id} />
+              </>
+            ) : null}
+            {/* A personal agent talks only to its owner (ADR 0283 §1): whose it is, and an admin's pause and delete. */}
+            {agent && isPersonalAgent(agent) ? <PersonalAgentGroup agent={agent} /> : null}
+            {agent && !isPersonalAgent(agent) ? <AudienceGroup agent={agent} /> : null}
+            {/* "Responsável" is the owner on a personal agent, already said by its "Pessoal" rows (ADR 0283 §12). */}
+            {owner && parts.responsible ? (
               <View style={styles.apart}>
                 <GroupedList>
                   {/* A role that answers for it shows its mark (ADR 0085, addendum of 2026-11-21). */}
@@ -1113,29 +1146,36 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             ) : null}
             <GroupedHeader>{t("common.details")}</GroupedHeader>
             <GroupedList>
-              {monthRow}
-              <GroupedRow
-                key="access"
-                icon="key"
-                label={t("agentPage.fields.levels")}
-                chevron
-                onPress={() => openAgentView(id, "access")}
-              />
-              <GroupedRow
-                key="memory"
-                icon="brain"
-                label={t("agentPage.tabs.memory")}
-                chevron
-                onPress={() => openAgentView(id, "memory")}
-              />
-              <GroupedRow
-                key="did"
-                icon="checkc"
-                label={didHead}
-                {...(did.length > 0 ? { value: String(did.length) } : {})}
-                chevron
-                onPress={() => openAgentView(id, "did")}
-              />
+              {parts.work ? monthRow : null}
+              {parts.work ? (
+                <GroupedRow
+                  key="access"
+                  icon="key"
+                  label={t("agentPage.fields.levels")}
+                  chevron
+                  onPress={() => openAgentView(id, "access")}
+                />
+              ) : null}
+              {/* Someone else's personal agent: its configuration, never its memory (ADR 0283 §2). */}
+              {memoryOff ? null : (
+                <GroupedRow
+                  key="memory"
+                  icon="brain"
+                  label={t("agentPage.tabs.memory")}
+                  chevron
+                  onPress={() => openAgentView(id, "memory")}
+                />
+              )}
+              {parts.work ? (
+                <GroupedRow
+                  key="did"
+                  icon="checkc"
+                  label={didHead}
+                  {...(did.length > 0 ? { value: String(did.length) } : {})}
+                  chevron
+                  onPress={() => openAgentView(id, "did")}
+                />
+              ) : null}
             </GroupedList>
           </View>
         ) : facts && agent ? (

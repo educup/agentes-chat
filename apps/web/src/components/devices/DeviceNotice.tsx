@@ -20,7 +20,7 @@ import { ToolOneClickButton } from "./ToolOneClick";
 
 /** The agent and the person it works for, as a notice names them: "Lia (for Rui)", or the agent alone. */
 function whoFor(dir: Dir, d: DeviceNotice, t: (key: string, o?: Record<string, unknown>) => string) {
-  const agent = d.agentId ? (dir.anyAgent(d.agentId)?.name ?? t("channel.unknownAgent")) : "";
+  const agent = d.agentId ? (dir.agentName(d.agentId) ?? t("channel.unknownAgent")) : "";
   const person = (d.userId ? dir.memberById.get(d.userId)?.name : undefined) ?? d.forName;
   return person && agent ? t("devices.notice.agentFor", { agent, person: firstName(person) }) : agent;
 }

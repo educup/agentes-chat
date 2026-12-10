@@ -2621,6 +2621,25 @@
     "ofOwner": "von {{owner}}",
     "personalOf": "{{name}} (von {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Deine Agenten",
+    "chip": "Persönlich",
+    "chipOf": "Persönlich (von {{owner}})",
+    "held": "Von einem Admin pausiert",
+    "heldBy": "Von {{name}} pausiert",
+    "pause": "Pausieren",
+    "release": "Fortsetzen",
+    "paused": "Agent pausiert",
+    "released": "Agent läuft wieder",
+    "new": {
+      "forMe": "Nur für mich",
+      "forMeHint": "Nur du sprichst mit ihm. Er liest, was du liest, wo du es erlaubst.",
+      "forTeam": "Für den Workspace",
+      "forTeamHint": "Der Agent des Teams, nach den Regeln des Workspace.",
+      "setupFailed": "{{name}} wurde erstellt, aber seine KI wurde nicht eingerichtet: {{reason}}",
+      "unsupported": "Persönliche Agenten sind hier noch nicht verfügbar."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoriten",
     "add": "Zu Favoriten hinzufügen",

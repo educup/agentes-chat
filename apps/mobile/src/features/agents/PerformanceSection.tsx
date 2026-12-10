@@ -1,4 +1,4 @@
-import { QUALITY_MEASURES, type QualityMeasure, useAgentPerformance } from "@agenteschat/client";
+import { QUALITY_MEASURES, type QualityMeasure, type useAgentPerformance } from "@agenteschat/client";
 import { qualityValue } from "@agenteschat/client/lib/team-week";
 import { useTranslation } from "react-i18next";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, type IconName } from "@/ui";
@@ -14,14 +14,14 @@ const ICONS: Record<QualityMeasure, IconName> = {
 
 /**
  * "Desempenho" on the agent's profile (the web's card on Atividade): its last seven days against its usual week, the
- * measure far off its usual in the danger tone. Only its owner and admins ask: anyone else, or a failure, shows none.
+ * measure far off its usual in the danger tone. Asked by the profile's reads (`useAgentProfileReads`), only for who
+ * decides for it and never for someone else's personal agent: unasked, or a failure, shows none.
  */
-export function PerformanceSection({ orgId, agentId, enabled }: { orgId: string; agentId: string; enabled: boolean }) {
+export function PerformanceSection({ perf }: { perf: ReturnType<typeof useAgentPerformance> }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
-  const perf = useAgentPerformance(orgId, agentId, enabled);
   const data = perf.data;
-  if (!enabled || !data || data.week.runs + data.week.failed === 0) return null;
+  if (!data || data.week.runs + data.week.failed === 0) return null;
   // Money only for who may see usage: the server sends no cost to anyone else.
   const shown = QUALITY_MEASURES.filter((m) => data.now[m] != null || data.usual[m] != null);
   return (

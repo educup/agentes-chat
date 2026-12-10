@@ -40,6 +40,7 @@ import {
   editAgent,
   editorsOf,
   endpointOrgsOf,
+  formerPersonalStubs,
   getAgent,
   getAgentBrain,
   getAgentProposal,
@@ -173,13 +174,17 @@ const toAgent = (
   const v = agentView(a);
   const { monthlyBudgetNanoUsd, ...rest } = v;
   const seesDetails = seesAgentDetails(a, viewerId, viewer);
+  // Someone else's personal agent, to who sees its configuration (an admin, ADR 0283 §9): what it is set up as and
+  // the kind of AI it thinks with, never its plan's usage, whose plan or its opening, its budget or its spend. The one
+  // rule for this list and the agent's detail (`management.ts`).
+  const activity = seesAgentActivity(a, viewerId);
   return {
     ...rest,
     instructions: seesDetails ? rest.instructions : "",
     seesDetails,
-    ...(brain ? { brain } : {}),
-    ...(budgetUsedPercent !== undefined && seesDetails && seesAgentActivity(a, viewerId) ? { budgetUsedPercent } : {}),
-    ...(seesCost
+    ...(brain ? { brain: activity ? brain : { kind: brain.kind, model: null } } : {}),
+    ...(budgetUsedPercent !== undefined && seesDetails && activity ? { budgetUsedPercent } : {}),
+    ...(seesCost && activity
       ? { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }
       : {}),
     createdAt: v.createdAt.toISOString(),
@@ -795,12 +800,25 @@ export function agentRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Agents no longer in the team (archived or deleted): the name, role and look their messages still show",
-      request: { params: OrgParams },
+      request: {
+        params: OrgParams,
+        query: z.object({
+          personal: z.enum(["0", "1"]).optional().openapi({
+            description:
+              "`1`: someone else's archived personal agents too, as minimal entries (name, look, handle history; `listed: false`), so old messages that stored them still name them (ADR 0283 §4, `api` 3).",
+          }),
+        }),
+      },
       responses: { 200: json(z.object({ agents: z.array(FormerAgent) })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ agents: await listFormerAgents(db, c.get("user").id, orgId) }, 200);
+      const actor = c.get("user").id;
+      const [full, stubs] = await Promise.all([
+        listFormerAgents(db, actor, orgId),
+        c.req.valid("query").personal === "1" ? formerPersonalStubs(db, actor, orgId) : Promise.resolve([]),
+      ]);
+      return c.json({ agents: [...full, ...stubs] }, 200);
     },
   );
 

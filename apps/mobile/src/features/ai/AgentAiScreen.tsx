@@ -17,6 +17,7 @@ import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiChoiceOf, aiStateOf, planOfKind } from "@agenteschat/client/lib/no-ai";
+import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { modelLimitText } from "@agenteschat/client/lib/plan-usage";
 import {
   brainMissingHint,
@@ -467,7 +468,7 @@ export function AgentAiScreen({
             {/* Conta, Modelo and Esforço: the one choice every picker shares (`AiChoiceFields`). */}
             <GroupedHeader>{t("agentPage.work.brain.account")}</GroupedHeader>
             <AiChoiceFields
-              target={{ kind: "agent", agentId }}
+              target={{ kind: "agent", agentId, personal: isPersonalAgent(agent) }}
               disabled={pending.account !== undefined}
               ask={askLine}
               onAccount={(r) => {
@@ -804,7 +805,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
   const c = useColors();
   const insets = useSafeAreaInsets();
   const dir = useDirectory();
-  const g = agentGrammar(dir.agentById.get(agentId)?.name ?? "");
+  const g = agentGrammar(dir.liveAgentName(agentId) ?? "");
   const brain = useAgentBrain(orgId, agentId, true, false, scope);
   const pull = usePullRefresh(brain.refetch);
   const { pending, save } = useSaveBrain(agentId, scope);

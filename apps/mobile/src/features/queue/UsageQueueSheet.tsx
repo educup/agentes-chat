@@ -45,7 +45,7 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
   const now = useNow(60_000);
   const q = useUsageQueue(orgId, agentId);
   const [chosen, setChosen] = useState<UsageQueueTab>(initialTab);
-  const agent = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
+  const agent = dir.agentName(agentId) ?? t("channel.unknownAgent");
   if (!q.data)
     return q.isError ? (
       <LoadFailed onRetry={() => void q.refetch()} />
@@ -66,7 +66,7 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
     usageQueueShared(
       t,
       queue.plan,
-      queue.sharedWith.flatMap((id) => dir.anyAgent(id)?.name ?? []),
+      queue.sharedWith.flatMap((id) => dir.agentName(id) ?? []),
     ),
   ]
     .filter(Boolean)

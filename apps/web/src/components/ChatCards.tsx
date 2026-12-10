@@ -71,7 +71,7 @@ export function MemoryChangeCard({ update, agentId }: { update: MemoryUpdate; ag
     if (ids.length > 1) return <ProposalGroup proposalIds={ids} />;
     return ids[0] ? <InlineProposal proposalId={ids[0]} /> : null;
   }
-  const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const g = agentGrammar(name);
 
   return (
