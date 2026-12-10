@@ -36,7 +36,7 @@ import {
 } from "./machines";
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
-import { fencedSend, quietAgent } from "./personal-agents/computer";
+import { fencedSend, quietAgent, workspaceRefusal } from "./personal-agents/computer";
 import { isRightHand } from "./right-hand";
 import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
 import { runnerUpdateWay } from "./runner-update";
@@ -284,6 +284,10 @@ async function withTargetComputer<T>(
   if (!picked.ok) throw new SandboxUnavailableError(picked.message);
   const computer = picked.item;
   const target = { kind: "computer" as const, computer };
+  // Whose workspace first (seventeenth round, twenty-ninth round here): a computer holding someone else's personal
+  // workspace refuses before any access request goes to its owner (`checkDeviceUse`).
+  const kept = await workspaceRefusal(ctx.db, ctx, computer.id);
+  if (kept) throw new SandboxUnavailableError(kept);
   const check = await checkDeviceUse(deps, ctx, target, options.label);
   if (!check.ok) throw new SandboxUnavailableError(check.message);
   let entered = false;

@@ -19,8 +19,8 @@ import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
 import { quietAgent } from "../personal-agents/computer";
 import { runReachedLocked } from "../personal-agents/files";
-import { ownerAloneHolds } from "../personal-agents/owner-send";
-import { lockAudience } from "../personal-agents/reach";
+import { ownerAloneHolds, ownerDmAlone } from "../personal-agents/owner-send";
+import { heldReached, isPersonalAgentId, lockAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
@@ -58,6 +58,8 @@ const ATTACHMENT_TEXT_CHARS = 20_000;
 export interface MailToolDeps extends Omit<MailDeps, "db"> {
   /** Drive files, for `attachment` (absent = that tool is off). */
   artifacts?: ArtifactDeps;
+  /** Tests: the forwarded attachments' cache (`forwardedCache`), to see its bounds. */
+  forwardedCache?: ReturnType<typeof forwardedCache>;
 }
 
 /**
@@ -178,6 +180,11 @@ interface Planned {
   references?: string[];
   /** A forward's attachments, read here: named on its card with their size and hash, sent exactly so (R8). */
   attachments?: ForwardedFile[];
+  /**
+   * Whether this is the whole payload, resolved here and sent exactly (a provider that can, `exactSend`); else a reply
+   * or forward the provider builds itself, as before R8 (twenty-ninth round, R11): its card shows the typed text.
+   */
+  resolved: boolean;
 }
 
 /** One attachment of a forwarded message, as read before the forward was approved (R8). */
@@ -191,6 +198,47 @@ interface ForwardedFile {
 
 /** The most a forward's attachments may weigh together (as IMAP sends them). */
 const FORWARDED_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Forwarded attachments read by runs' `checkCall`, kept for their approved sends (R8): by run, for `ttlMs`, and bounded
+ * (twenty-ninth round) to `entries` forwards and `bytes` in all, the oldest dropped first. A dropped one is read again
+ * when its send goes, and goes only if it still hashes as approved.
+ */
+export function forwardedCache(
+  limits: { entries: number; bytes: number; ttlMs: number } = {
+    entries: 64,
+    bytes: 4 * FORWARDED_BYTES,
+    ttlMs: 600_000,
+  },
+) {
+  const kept = new Map<string, { at: number; files: ForwardedFile[] }>();
+  const weight = (files: ForwardedFile[]) => files.reduce((n, f) => n + f.size, 0);
+  return {
+    keep(key: string, files: ForwardedFile[]) {
+      const t = Date.now();
+      kept.delete(key);
+      for (const [k, v] of kept) if (t - v.at > limits.ttlMs) kept.delete(k);
+      let total = weight(files);
+      for (const v of kept.values()) total += weight(v.files);
+      for (const [k, v] of kept) {
+        if (kept.size < limits.entries && total <= limits.bytes) break;
+        kept.delete(k);
+        total -= weight(v.files);
+      }
+      // One forward heavier than the whole cache is not kept: its send reads it again.
+      if (weight(files) <= limits.bytes) kept.set(key, { at: t, files });
+    },
+    get: (key: string) => kept.get(key)?.files ?? null,
+    get size() {
+      return kept.size;
+    },
+    get bytes() {
+      let total = 0;
+      for (const v of kept.values()) total += weight(v.files);
+      return total;
+    },
+  };
+}
 
 function summaryLine(m: MailSummary) {
   const flags = [m.unread ? "unread" : null, m.flagged ? "flagged" : null, m.hasAttachments ? "attachments" : null]
@@ -243,26 +291,26 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
    * Originals read by a run's `checkCall`, so `describe` can show a reply's exact recipients: by run (twenty-fifth
    * round), so a card shows only what its own run took in, never another run's or agent's read.
    */
-  const originals = new Map<string, { at: number; message: MailMessage }>();
+  const originals = new Map<string, { at: number; message: MailMessage; exact: boolean }>();
   const ORIGINAL_TTL_MS = 10 * 60_000;
   const now = () => deps.now?.() ?? new Date();
 
-  const remember = (runId: string | undefined, accountId: string, m: MailMessage) => {
+  /** `exact`: the mailbox it was read from sends a resolved payload exactly (`MailProvider.exactSend`). */
+  const remember = (runId: string | undefined, accountId: string, m: MailMessage, exact: boolean) => {
     const t = Date.now();
     for (const [k, v] of originals) if (t - v.at > ORIGINAL_TTL_MS) originals.delete(k);
-    originals.set(`${runId ?? ""}|${accountId}|${m.id}`, { at: t, message: m });
+    originals.set(`${runId ?? ""}|${accountId}|${m.id}`, { at: t, message: m, exact });
   };
   const recalled = (runId: string | undefined, accountId: string, id: string) =>
     originals.get(`${runId ?? ""}|${accountId}|${id}`)?.message ?? null;
+  const recalledExact = (runId: string | undefined, accountId: string, id: string) =>
+    originals.get(`${runId ?? ""}|${accountId}|${id}`)?.exact === true;
   /** A forwarded message's attachments, read by a run's `checkCall` (R8): kept by run, as the originals are. */
-  const forwardedFiles = new Map<string, { at: number; files: ForwardedFile[] }>();
-  const keepForwarded = (runId: string | undefined, accountId: string, id: string, files: ForwardedFile[]) => {
-    const t = Date.now();
-    for (const [k, v] of forwardedFiles) if (t - v.at > ORIGINAL_TTL_MS) forwardedFiles.delete(k);
-    forwardedFiles.set(`${runId ?? ""}|${accountId}|${id}`, { at: t, files });
-  };
+  const forwardedFiles = deps.forwardedCache ?? forwardedCache();
+  const keepForwarded = (runId: string | undefined, accountId: string, id: string, files: ForwardedFile[]) =>
+    forwardedFiles.keep(`${runId ?? ""}|${accountId}|${id}`, files);
   const forwarded = (runId: string | undefined, accountId: string, id: string) =>
-    forwardedFiles.get(`${runId ?? ""}|${accountId}|${id}`)?.files ?? null;
+    forwardedFiles.get(`${runId ?? ""}|${accountId}|${id}`);
 
   /**
    * The mailbox, for one call of a run (`at`). What it answers (a message, a search, folders, an attachment, its
@@ -313,11 +361,20 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     id: string,
     refuse?: (m: MailMessage) => string | null,
   ) {
-    const m = await withMailbox(at, account, (p) => p.read(id), false);
+    let exact = false;
+    const m = await withMailbox(
+      at,
+      account,
+      (p) => {
+        exact = p.exactSend === true;
+        return p.read(id);
+      },
+      false,
+    );
     const refused = refuse?.(m) ?? null;
     if (refused) throw new MailRefused(refused);
     if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
-    remember(at.runId, account.id, m);
+    remember(at.runId, account.id, m, exact);
     return m;
   }
 
@@ -532,7 +589,17 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             required: ["message_id", "attachment_id"],
           },
           {
-            checkCall: (input, ctx) => checkMessage(ctx, str(input.message_id)),
+            checkCall: async (input, ctx) => {
+              // A personal agent's save goes only in its owner's DM with it (twenty-fifth round): anywhere else it is
+              // refused before the message is read, so a refusal takes nothing in (R5, twenty-ninth round).
+              if (
+                ctx.runId &&
+                (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)) &&
+                !(owner && (await ownerDmAlone(ctx.db, ctx, owner)))
+              )
+                return { ok: false, message: BOUNDED_TOOL_REFUSAL };
+              return checkMessage(ctx, str(input.message_id));
+            },
             execute: async (input, ctx) => {
               try {
                 const file = await withMailbox(ctx, account, (p) =>
@@ -609,10 +676,14 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           bcc: addresses(input.bcc),
           subject: str(input.subject),
           body,
+          resolved: true,
         };
       }
       const original = recalled(runId, account.id, str(input.message_id));
       if (!original) return null;
+      // Resolved only for a mailbox that sends it exactly (twenty-ninth round, R11); one that builds its own reply or
+      // forward (Gmail, Outlook) gets the typed text as before, and a run whose card is the gate can't use it.
+      const resolved = recalledExact(runId, account.id, original.id);
       if (verb === "reply") {
         const r = replyRecipients(original, own, input.reply_all === true);
         return {
@@ -623,7 +694,20 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           bcc: addresses(input.bcc),
           subject: prefixed("Re:", original.subject),
           body,
-          ...replyHeaders(original),
+          ...(resolved ? replyHeaders(original) : {}),
+          resolved,
+        };
+      }
+      if (!resolved) {
+        return {
+          kind: "forward",
+          from: askedFrom(input) ?? answerFrom(original),
+          to: addresses(input.to),
+          cc: addresses(input.cc),
+          bcc: addresses(input.bcc),
+          subject: prefixed("Fwd:", original.subject),
+          body,
+          resolved,
         };
       }
       // A forward's whole payload (R8): the quoted original below the text, and its attachments as read for this run.
@@ -638,17 +722,26 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         subject: prefixed("Fwd:", original.subject),
         body: forwardBody(body, original),
         attachments: files,
+        resolved,
       };
     };
 
     /** A forward's attachments, read now for this run (R8): what its card names and what goes out. */
     const readForwarded = async (ctx: ToolContext, id: string) => {
       const original = recalled(ctx.runId, account.id, id);
-      if (!original || original.attachments.length === 0) return null;
+      // Only for a mailbox that sends them exactly (twenty-ninth round): one that forwards natively attaches them itself.
+      if (!original || original.attachments.length === 0 || !recalledExact(ctx.runId, account.id, id)) return null;
       const files: ForwardedFile[] = [];
       let total = 0;
       for (const a of original.attachments) {
-        const got = await withMailbox(ctx, account, (p) => p.attachment(id, a.id), false);
+        let got: Awaited<ReturnType<MailProvider["attachment"]>>;
+        try {
+          got = await withMailbox(ctx, account, (p) => p.attachment(id, a.id), false);
+        } catch (error) {
+          // Never cut short (twenty-ninth round): one that can't be read whole, too large included, sends nothing.
+          if (error instanceof MailWithheld) return APP_RESULT_WITHHELD;
+          return `The forwarded attachment ${oneLine(a.filename, 120)} could not be read whole (${error instanceof Error ? error.message : String(error)}), so nothing was sent.`;
+        }
         total += got.data.byteLength;
         if (total > FORWARDED_BYTES) return "The forwarded attachments are too large to send.";
         files.push({
@@ -663,7 +756,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       return null;
     };
     /** A forward's attachments as its card names them and its hash covers them: no bytes. */
-    const manifest = (p: Planned) => p.attachments?.map(({ filename, size, sha256 }) => ({ filename, size, sha256 }));
+    const manifest = (p: Planned) =>
+      p.attachments?.map(({ filename, contentType, size, sha256 }) => ({ filename, contentType, size, sha256 }));
 
     /** The hash of the message a send resolves to (`mailHash`): what its card shows and its approved send must match. */
     const hashOf = (verb: "send" | "reply" | "forward", input: Record<string, unknown>, p: Planned) =>
@@ -754,6 +848,14 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         if (verb !== "send") {
           const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
+          // Where the card is the privacy gate (a run that reached something private, R11): only a mailbox that sends
+          // exactly what it shows, refused before anything more is read (twenty-ninth round).
+          if (
+            !recalledExact(ctx.runId, account.id, str(input.message_id)) &&
+            ctx.runId &&
+            (await heldReached(ctx.db, ctx.orgId, ctx.runId)) !== null
+          )
+            return { ok: false, message: new MailInexact().message };
         }
         if (verb === "forward") {
           const tooLarge = await readForwarded(ctx, str(input.message_id));
@@ -826,6 +928,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             ...(verb === "reply" ? { inReplyTo: str(input.message_id) } : {}),
             ...(verb === "forward" ? { forwardOf: str(input.message_id) } : {}),
           };
+          const resolvedFiles = (p.attachments ?? []).map(({ filename, contentType, data }) => ({
+            filename,
+            contentType,
+            data,
+          }));
           const exact: OutgoingMail = {
             ...fromField(p.from),
             to: p.to,
@@ -835,28 +942,26 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             text: p.body,
             ...ids,
             // A plain send has nothing to resolve: its text and recipients are the whole of it.
-            ...(verb === "send"
+            ...(verb === "send" || !p.resolved
               ? {}
               : {
                   resolved: {
                     ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
                     ...(p.references ? { references: p.references } : {}),
-                    attachments: (p.attachments ?? []).map(({ filename, contentType, data }) => ({
-                      filename,
-                      contentType,
-                      data,
-                    })),
+                    attachments: resolvedFiles,
                   },
                 }),
           };
           // A provider that builds a reply or forward itself (a native forward, a server-side draft) gets the typed text
-          // and builds it: never for an approved one, whose payload it can't send exactly.
+          // and builds it, as before R8, approved or not (R11). Only where the card is the privacy gate (`gated`: a run
+          // that reached something private, sending on its owner's card) must it go exactly as shown, else nothing.
           const { resolved: _resolved, ...unresolved } = exact;
           const theirs: OutgoingMail = { ...unresolved, text: str(input.body) };
-          const send = (provider: MailProvider) => {
-            if (provider.exactSend) return provider.send(exact);
-            if (ctx.approved && verb !== "send") throw new MailInexact();
-            return provider.send(verb === "send" ? exact : theirs);
+          const send = (gated: boolean) => (provider: MailProvider) => {
+            if (verb === "send") return provider.send(exact);
+            const exactly = provider.exactSend === true && p.resolved;
+            if (gated && !exactly) throw new MailInexact();
+            return provider.send(exactly ? exact : theirs);
           };
           // Sent under a share lock on the run's row, held through the send (ADR 0283 R3/R6, twenty-third round): a run
           // that reached something private (the original just read, say) sends nothing out of the workspace.
@@ -869,10 +974,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               // The conversation's readers read under the audience lock (twenty-fifth round): none is added before the
               // send goes. The audience lock first, then the run's row (R9, twenty-seventh round).
               await lockAudience(tx, ctx.orgId);
-              if (await runReachedLocked(tx, ctx.orgId, ctx.runId)) {
-                if (!(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
-              }
-              return withMailbox({ ...ctx, db: tx }, account, send, false, false);
+              const gated = await runReachedLocked(tx, ctx.orgId, ctx.runId);
+              if (gated && !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
+              return withMailbox({ ...ctx, db: tx }, account, send(gated), false, false);
             });
           } catch (error) {
             if (!(error instanceof MailHeld || error instanceof MailWithheld || error instanceof MailInexact))

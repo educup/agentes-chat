@@ -20,8 +20,8 @@ export interface MailPreview {
   /** A reply's threading headers, as they will be sent (R8, twenty-seventh round). */
   inReplyTo?: string;
   references?: string[];
-  /** A forward's attachments, as they will be sent: name, size and SHA-256 of each (R8). */
-  attachments?: { filename: string; size: number; sha256: string }[];
+  /** A forward's attachments, as they will be sent: name, type, size and SHA-256 of each (R8, twenty-ninth round). */
+  attachments?: { filename: string; contentType: string; size: number; sha256: string }[];
 }
 
 /** "Re: Re: Question" → "Question": the subject of the message being answered. */

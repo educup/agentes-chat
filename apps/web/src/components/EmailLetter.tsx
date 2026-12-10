@@ -1,5 +1,5 @@
 import type { ApprovalEmail } from "@agenteschat/client";
-import { formatBytes } from "@agenteschat/client/lib/files";
+import { approvalEmailExtras } from "@agenteschat/client/lib/approval-email";
 import { Icon } from "@agenteschat/ui";
 import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -18,6 +18,8 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
   const reveal = useReveal(words, open);
   const long = email.body.length > 220 || email.body.split("\n").length > 4;
   const folded = !full && !open && long;
+  // Each attachment's type and SHA-256 and the threading headers in the full view (twenty-ninth round).
+  const extras = approvalEmailExtras(email, i18n.language, !!full);
   const people: [string, string[]][] = [
     [t("approval.email.to"), email.to],
     [t("approval.email.cc"), email.cc],
@@ -47,19 +49,23 @@ export function EmailLetter({ email, full }: { email: ApprovalEmail; full?: bool
           <dt>{t("approval.email.subject")}</dt>
           <dd className="email-letter__subject">{email.subject || t("approval.email.noSubject")}</dd>
         </div>
-        {email.attachments?.length ? (
+        {extras.attachments.length ? (
           <div className="email-letter__row">
             <dt>{t("issues.files.title")}</dt>
             <dd>
-              {email.attachments.map((a) => (
-                <div key={a.sha256 + a.filename}>
-                  <b>{a.filename}</b>
-                  <span className="email-letter__muted"> · {formatBytes(i18n.language, a.size)}</span>
-                </div>
+              {extras.attachments.map((line, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: one line per attachment, in its order
+                <div key={i}>{line}</div>
               ))}
             </dd>
           </div>
         ) : null}
+        {extras.headers.map((h) => (
+          <div key={h.label} className="email-letter__row">
+            <dt>{h.label}</dt>
+            <dd className="email-letter__muted">{h.value}</dd>
+          </div>
+        ))}
       </dl>
       {email.body && (
         <div ref={words} className="email-letter__body" data-folded={folded ? "" : undefined}>

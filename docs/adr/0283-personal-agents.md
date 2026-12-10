@@ -979,3 +979,14 @@ The core review found no leak again; these remove the last over-marking it found
 - **A hand-over sent to a computer (R6, finding 4).** What a computer's desktop app is told of an open hand-over (`dispatchHandoffInfo`) is decided and sent under the computer's lock, on the live path and a reconnect's resync alike: a change that opens the computer to others can't land between the check and the send.
 - **An attachment's save (files L2).** Saved only in the owner's DM with that agent: a channel only the owner reads, which isn't that DM, is refused and writes nothing.
 
+
+### Phase 2 review fixes, twenty-ninth round: computers and mail
+
+- **Exact sends only where the card is the gate (R11, finding 1).** `MailInexact` now applies only to a run that reached something private and sends on its owner's card (`runReachedLocked` with `ownerAloneHolds`, in the send's transaction). A workspace agent, or an unreached personal run, replies and forwards through a provider that builds its own (Gmail, Outlook) as before R8, with or without approval: its card shows the typed text, its hash covers that, and the provider builds the rest. Which kind of mailbox it is comes from the read of the original (`exactSend`), with no extra open.
+- **No bytes for a card that won't send them (finding 2).** A forward's attachments are read for its card only from a mailbox that sends them exactly. Where the card is the gate, a provider that builds its own is refused in the check, before any attachment is read and before any card.
+- **An attachment's type on the card (R8, finding 3).** The attachment manifest carries each one's content type with its name, size and SHA-256: on the card, in `Message-Hash`, and in what goes out. A change of type alone means nothing is sent.
+- **Never cut short (finding 4).** IMAP asks for one byte past the limit (`downloadCapped`), so a larger attachment is refused, not truncated. A forwarded attachment that can't be read whole is refused before the card.
+- **A bounded cache (finding 5).** Forwarded attachments kept for approved sends (`forwardedCache`) are capped by count and by total bytes, oldest first. A dropped one is read again when its send goes, and goes only if it still hashes as approved.
+- **A refused save marks nothing (R5, finding 6).** A personal agent's attachment save outside its owner's DM with it (`ownerDmAlone`) is refused before the message is read, so the run is not marked reached.
+- **Whose workspace first for a named computer (finding 7).** A sandbox call naming a computer checks `workspaceRefusal` before `checkDeviceUse`, as the phone path does, so no access request goes to the owner of a computer that holds someone else's personal workspace.
+- **The full approval view (finding 8).** Web and mobile show each attachment's type and SHA-256, plus a reply's `In-Reply-To` and `References`, in the full view (`approvalEmailExtras`). A card keeps names and sizes.
