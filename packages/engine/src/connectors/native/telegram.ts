@@ -4,6 +4,7 @@ import type { ToolOutput } from "../../tools/types";
 import type { ConnectionSecret } from "../connections";
 import {
   json,
+  localNative,
   type NativeCall,
   type NativeConnection,
   NativeError,
@@ -37,7 +38,10 @@ interface TgAnswer {
 
 const tokenOf = (secret: ConnectionSecret) => {
   const token = secret.apiKey;
-  if (!token) throw new NativeError("connector.needs_reconnect", "The Telegram bot's token is missing: reconnect it.");
+  if (!token)
+    throw localNative(
+      new NativeError("connector.needs_reconnect", "The Telegram bot's token is missing: reconnect it."),
+    );
   return token;
 };
 
@@ -411,7 +415,11 @@ const tools: Record<string, NativeTool> = {
       const file = await call.file(str(input.file));
       const photo = file.contentType.startsWith("image/") && file.bytes.byteLength <= PHOTO_MAX;
       if (file.bytes.byteLength > FILE_MAX) {
-        return { content: `${file.name} is over Telegram's 50 MB for bots: nothing was sent.`, isError: true };
+        return {
+          content: `${file.name} is over Telegram's 50 MB for bots: nothing was sent.`,
+          isError: true,
+          local: true,
+        };
       }
       const form = new FormData();
       form.set("chat_id", str(input.chat_id));

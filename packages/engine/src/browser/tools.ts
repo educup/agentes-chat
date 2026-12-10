@@ -1098,10 +1098,8 @@ export function createBrowserToolSource(
     const linked = await linkFor(ctx);
     if (!linked.ok) return { content: linked.text, isError: true };
     // Words the model chose go to the computer as its program's arguments (seventeenth round): checked on that computer.
-    if (
-      cmd.command === "wait" &&
-      cmd.args.some((a) => !a.startsWith("--") && !/^(\d+|load|domcontentloaded|networkidle)$/.test(a))
-    ) {
+    // Every argument of a wait, whatever it looks like (eighteenth round): no spelling is trusted.
+    if (cmd.command === "wait") {
       const kept = await personalArgsRefusal(ctx.db, ctx, linked.status.machineId);
       if (kept) return { content: kept, isError: true };
     }

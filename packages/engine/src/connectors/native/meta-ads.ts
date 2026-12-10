@@ -1,6 +1,15 @@
 import type { ConnectionSecret } from "../connections";
 import { graphAnswer, graphFetch } from "./meta";
-import { json, type NativeCall, NativeError, type NativeService, type NativeTool, pageSize, str } from "./types";
+import {
+  json,
+  localNative,
+  type NativeCall,
+  NativeError,
+  type NativeService,
+  type NativeTool,
+  pageSize,
+  str,
+} from "./types";
 
 /**
  * Meta Ads (ADR 0170): the ad accounts a business shares with this server's Meta app through Facebook Login for
@@ -30,7 +39,7 @@ const UPDATABLE = new Set([
 
 const tokenOf = (secret: ConnectionSecret) => {
   if (!secret.accessToken)
-    throw new NativeError("connector.needs_reconnect", "The Meta sign-in is missing: reconnect it.");
+    throw localNative(new NativeError("connector.needs_reconnect", "The Meta sign-in is missing: reconnect it."));
   return secret.accessToken;
 };
 
@@ -68,12 +77,13 @@ async function adsCall<T>(
 const account = (v: unknown) => {
   const raw = str(v).trim();
   if (!/^(act_)?\d{1,30}$/.test(raw))
-    throw new NativeError("connector.refused", "Give the ad account as act_<number> (list_ad_accounts).");
+    throw localNative(new NativeError("connector.refused", "Give the ad account as act_<number> (list_ad_accounts)."));
   return raw.startsWith("act_") ? raw : `act_${raw}`;
 };
 const objectId = (v: unknown) => {
   const raw = str(v).trim();
-  if (!/^\d{1,30}$/.test(raw)) throw new NativeError("connector.refused", "Give the id as Meta shows it (digits).");
+  if (!/^\d{1,30}$/.test(raw))
+    throw localNative(new NativeError("connector.refused", "Give the id as Meta shows it (digits)."));
   return raw;
 };
 
@@ -262,7 +272,7 @@ const tools: Record<string, NativeTool> = {
     },
     async run(input, call) {
       const creative = str(input.creative_id) ? { creative_id: objectId(input.creative_id) } : input.creative;
-      if (!creative) return { content: "Give creative_id or creative.", isError: true };
+      if (!creative) return { content: "Give creative_id or creative.", isError: true, local: true };
       const answer = await adsCall<{ id?: string }>(
         call,
         "POST",
@@ -287,6 +297,7 @@ const tools: Record<string, NativeTool> = {
         return {
           content: `Not changed: update takes ${[...UPDATABLE].join(", ")}${refused.length ? `, not ${refused.join(", ")}` : ""}. Status and budget go through pause, activate and set_budget.`,
           isError: true,
+          local: true,
         };
       }
       await adsCall(call, "POST", `/${objectId(input.id)}`, fields, true);
@@ -318,7 +329,7 @@ const tools: Record<string, NativeTool> = {
     },
     async run(input, call) {
       if (input.daily_budget === undefined && input.lifetime_budget === undefined) {
-        return { content: "Give daily_budget or lifetime_budget.", isError: true };
+        return { content: "Give daily_budget or lifetime_budget.", isError: true, local: true };
       }
       await adsCall(
         call,

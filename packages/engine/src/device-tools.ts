@@ -39,7 +39,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
-import { computerUseRefusal, hostLog, workspaceRefusal } from "./personal-agents/computer";
+import { computerUseRefusal, hostLog, personalArgsRefusal, workspaceRefusal } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
@@ -270,8 +270,14 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
   ): Promise<MachineReplies[Op] | ToolOutput> {
     const hub = hubOf() as MachineCaller;
     const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label });
+    // Words the run chose (an app's id, a flow, a filter) go to the host as its program's arguments (eighteenth round):
+    // a personal agent's only to its owner's private computer. Checked first: it marks nothing.
+    if (Object.values(extra as Record<string, unknown>).some((v) => typeof v === "string" && v !== "")) {
+      const words = await personalArgsRefusal(ctx.db, ctx, r.host.id);
+      if (words) return refusal(words, "device.not_allowed");
+    }
     // The phone's host is a computer like any other (ADR 0283, sixteenth round): its personal workspace kept from others,
-    // a personal agent's run held to its owner as it reads the phone.
+    // a personal agent's run held to its owner as it reads the phone (the gateway leaves it to here, `selfMarkedDevice`).
     const kept = await computerUseRefusal(ctx.db, ctx, r.host.id);
     if (kept) return refusal(kept, "device.not_allowed");
     try {

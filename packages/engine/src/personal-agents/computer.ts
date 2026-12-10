@@ -38,6 +38,19 @@ const WORKSPACE_SOURCES: ReadonlySet<string> = new Set(["sandbox", "desktop", "a
  */
 export const SELF_MARKED: ReadonlySet<string> = new Set(["computer_status"]);
 
+/**
+ * A phone's or simulator's tool (eighteenth round): each of its requests to the host passes `computerUseRefusal` there
+ * (`phoneOp`, `withConnectedMachine`), so it holds the run itself, only once that host is its to use; the gateway
+ * doesn't mark it before (another owner's host refused there reads nothing).
+ */
+export const selfMarkedDevice = (tool: Pick<ToolDefinition, "name">) => {
+  const origin = toolOriginOf(tool);
+  return origin?.trusted === true && origin.source === "devices" && /^(phone|simulator)_/.test(tool.name);
+};
+
+/** Device ops that read nothing there (eighteenth round): a repair, a simulator started or stopped (`reads` false). */
+const NON_READING: ReadonlySet<string> = new Set(["phone_repair", "simulator_start", "simulator_stop"]);
+
 /** Whether `tool` is a definition a trusted computer source listed. */
 export const computerSourced = (tool: Pick<ToolDefinition, "name">) => {
   const origin = toolOriginOf(tool);
@@ -148,6 +161,10 @@ export async function revokePrivateTurns(
     if (!run) continue;
     // A run that can't be stopped fails the change that would open the computer (seventeenth round): never swallowed.
     await stopRun(deps as never, orgId, run, null, { type: "system", reason: "computer_shared" });
+    // Its tool token goes with it in the widening's transaction (eighteenth round): the stop reaches the runner with no
+    // answer, so nothing its turn still asks of the server once the computer is open is let through.
+    await deps.db.execute(sql`update run_tool_tokens set revoked_at = now() where run_id = ${id}::uuid
+      and revoked_at is null`);
     stopped.push(id);
   }
   return stopped;
@@ -161,6 +178,76 @@ export async function revokePrivateTurns(
  */
 export async function lockComputer(tx: Executor, machineId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`personal-computer:${machineId}`}, 0))`);
+}
+
+/** What a write is told when the computer is being opened to others right now (eighteenth round). */
+export const COMPUTER_OPENING_REFUSAL =
+  "This computer is being opened to other people right now, so nothing more of yours is written there. Ask your owner.";
+
+/** Writes admitted on each computer in this process, until the host answers (`fencedHostWrite`). */
+const admitted = new Map<string, Set<Promise<unknown>>>();
+/** Computers a change is opening to others in this process now (`openingComputer`). */
+const opening = new Map<string, number>();
+/** How long a change that opens a computer waits for the writes admitted there before it gives up. */
+export const OPENING_DRAIN_MS = 60_000;
+
+/**
+ * A write on `machineId` (a file, a checkout's sync) inside the widening fence (ADR 0283 R6, eighteenth round): checked
+ * under the computer's lock (`lockComputer`, `computerWriteRefusal`) right before the host call, and held as admitted
+ * until the host answers, so a change that opens the computer to others waits for it first (`openingComputer`); one
+ * being made now refuses it. `{ refused }`: nothing was sent. No transaction stays open across the host call: the hub
+ * reads the database for each request.
+ */
+export async function fencedHostWrite<T>(
+  db: import("@agenteschat/db").Database,
+  ctx: { orgId: string; agentId: string; runId?: string },
+  machineId: string,
+  host: () => Promise<T>,
+): Promise<{ refused: string } | { value: T }> {
+  const refused = await db.transaction(async (tx) => {
+    await lockComputer(tx, machineId);
+    return computerWriteRefusal(tx, ctx, machineId);
+  });
+  if (refused) return { refused };
+  // From here to the write being held, nothing awaits: a change starting meanwhile either sees it or is seen.
+  if (opening.get(machineId)) return { refused: COMPUTER_OPENING_REFUSAL };
+  const write = host();
+  const held = admitted.get(machineId) ?? new Set<Promise<unknown>>();
+  admitted.set(machineId, held.add(write));
+  try {
+    return { value: await write };
+  } finally {
+    held.delete(write);
+    if (held.size === 0 && admitted.get(machineId) === held) admitted.delete(machineId);
+  }
+}
+
+/**
+ * A change that opens `machineId` to others (shared, the workspace's, someone allowed always), made inside the widening
+ * fence (ADR 0283 R6, eighteenth round): from now no write is admitted there (`fencedHostWrite`), the writes admitted
+ * before are waited for (`OPENING_DRAIN_MS`, else it fails and nothing changes), then `change` runs, which stops the
+ * personal runs there and writes the change under the computer's lock (`lockComputer`, `revokePrivateTurns`).
+ */
+export async function openingComputer<T>(machineId: string, change: () => Promise<T>, drainMs = OPENING_DRAIN_MS) {
+  opening.set(machineId, (opening.get(machineId) ?? 0) + 1);
+  try {
+    const pending = [...(admitted.get(machineId) ?? [])];
+    if (pending.length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const drained = await Promise.race([
+        Promise.allSettled(pending).then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), drainMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (!drained) throw new Error("A personal agent's write is still going on this computer: try again in a minute.");
+    }
+    return await change();
+  } finally {
+    const n = (opening.get(machineId) ?? 1) - 1;
+    if (n > 0) opening.set(machineId, n);
+    else opening.delete(machineId);
+  }
 }
 
 /**
@@ -288,7 +375,7 @@ export async function computerBound(
   ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId">,
   tool: Pick<ToolDefinition, "name">,
 ): Promise<string[] | null> {
-  if (!ctx.runId || !computerSourced(tool) || SELF_MARKED.has(tool.name)) return null;
+  if (!ctx.runId || !computerSourced(tool) || SELF_MARKED.has(tool.name) || NON_READING.has(tool.name)) return null;
   const row = await agentOf(ctx.db, ctx.orgId, ctx.agentId);
   if (row?.scope !== "personal") return null;
   if (!row.owner) return [];
@@ -432,8 +519,8 @@ export async function computerToolRefusal(ctx: ToolContext, tool: ToolDefinition
     const row = await agentOf(ctx.db, ctx.orgId, ctx.agentId);
     if (!row) return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");
     if (row.scope === "personal") {
-      // It marks only what it reads, itself (`markComputerRead`).
-      if (SELF_MARKED.has(tool.name)) return null;
+      // It marks only what it reads, itself (`markComputerRead`, `selfMarkedDevice`).
+      if (SELF_MARKED.has(tool.name) || selfMarkedDevice(tool)) return null;
       if (!row.owner || !ctx.runId) return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");
       if (!(await holdToOwner(ctx.db, ctx.orgId, ctx.runId, row.owner)))
         return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");

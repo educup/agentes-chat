@@ -47,7 +47,7 @@ import {
 } from "./machines";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
-import { lockComputer, revokePrivateTurns } from "./personal-agents/computer";
+import { lockComputer, openingComputer, revokePrivateTurns } from "./personal-agents/computer";
 import { closedRefusal, OrgDeletingError, orgStanding } from "./standing";
 import type { Stream, StreamInput, StreamTarget } from "./streams";
 
@@ -893,16 +893,19 @@ export async function updateComputerDevice(
       set.spillFirst === true;
     // Under the computer's lock, in one transaction (R6, seventeenth round): no personal turn is admitted between the
     // runs stopped and the change written, and a run that can't be stopped leaves the computer as it was.
-    await deps.db.transaction(async (tx) => {
-      if (widening) {
-        await lockComputer(tx, machine.id);
-        await revokePrivateTurns({ db: tx, pubsub: deps.pubsub }, orgId, machine.id, true);
-      }
-      await tx
-        .update(machines)
-        .set({ ...set, updatedAt: new Date() })
-        .where(eq(machines.id, machine.id));
-    });
+    const write = () =>
+      deps.db.transaction(async (tx) => {
+        if (widening) {
+          await lockComputer(tx, machine.id);
+          await revokePrivateTurns({ db: tx, pubsub: deps.pubsub }, orgId, machine.id, true);
+        }
+        await tx
+          .update(machines)
+          .set({ ...set, updatedAt: new Date() })
+          .where(eq(machines.id, machine.id));
+      });
+    // The writes admitted there before go first (eighteenth round, `openingComputer`).
+    await (widening ? openingComputer(machine.id, write) : write());
     await recordAudit(deps.db, {
       orgId,
       actor: { type: "person", id: actorId },

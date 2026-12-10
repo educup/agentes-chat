@@ -5,7 +5,7 @@ import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
 import { answersAgentsOnly, askerSpeaksIn } from "./consultations";
-import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { addAgentReaction, isOneEmojiReaction, normalizeReaction } from "./context/feedback";
 import { openPersonAgentDm } from "./dms";
 import { publishMessageCreated } from "./events";
 import { cutText, firstName, looseName } from "./format";
@@ -845,7 +845,7 @@ export function createReactToolSource(deps: { pubsub?: PubSub }): ToolSource {
     async execute(input, ctx) {
       try {
         const reaction = normalizeReaction(str(input.emoji));
-        if (!isValidReaction(reaction)) return { content: "Give exactly one emoji, e.g. 🙌.", isError: true };
+        if (!isOneEmojiReaction(reaction)) return { content: "Give exactly one emoji, e.g. 🙌.", isError: true };
         const to = str(input.to).trim();
         const quote = plainName(str(input.quote)).replace(/\s+/g, " ");
         const byId = str(input.message_id);

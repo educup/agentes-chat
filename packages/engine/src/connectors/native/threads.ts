@@ -2,6 +2,7 @@ import type { ConnectionSecret } from "../connections";
 import { graphAnswer, graphFetch } from "./meta";
 import {
   json,
+  localNative,
   type NativeCall,
   NativeError,
   type NativeService,
@@ -26,7 +27,7 @@ const POST_FIELDS = "id,text,timestamp,permalink,media_type,username,is_reply";
 
 const tokenOf = (secret: ConnectionSecret) => {
   if (!secret.accessToken) {
-    throw new NativeError("connector.needs_reconnect", "The Threads sign-in is missing: reconnect it.");
+    throw localNative(new NativeError("connector.needs_reconnect", "The Threads sign-in is missing: reconnect it."));
   }
   return secret.accessToken;
 };
@@ -67,12 +68,16 @@ async function mediaContainer(call: NativeCall, fileId: string, item: boolean) {
   const file = await call.file(fileId);
   const kind = file.contentType.startsWith("video/") ? "VIDEO" : file.contentType.startsWith("image/") ? "IMAGE" : null;
   if (!kind)
-    throw new NativeError("connector.refused", `${file.name} isn't a picture or a video: Threads takes only those.`);
+    throw localNative(
+      new NativeError("connector.refused", `${file.name} isn't a picture or a video: Threads takes only those.`),
+    );
   const link = await call.mediaLink?.(fileId);
   if (!link) {
-    throw new NativeError(
-      "connector.refused",
-      "Threads fetches pictures and videos from a link, and the internet can't reach this server: post the text alone, or the server's owner puts it on a public address.",
+    throw localNative(
+      new NativeError(
+        "connector.refused",
+        "Threads fetches pictures and videos from a link, and the internet can't reach this server: post the text alone, or the server's owner puts it on a public address.",
+      ),
     );
   }
   return { kind, link, item };

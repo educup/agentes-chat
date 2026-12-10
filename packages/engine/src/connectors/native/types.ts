@@ -21,6 +21,9 @@ export type NativeErrorCode =
 /** A `NativeError` the tool raised itself, before or instead of the vendor (`ToolOutput.local`). */
 export const LOCAL_NATIVE = Symbol("local native error");
 
+/** `error` as a refusal of ours (`LOCAL_NATIVE`): a check before the vendor is asked (eighteenth round). */
+export const localNative = (error: NativeError) => Object.assign(error, { [LOCAL_NATIVE]: true });
+
 export class NativeError extends Error {
   constructor(
     readonly code: NativeErrorCode,

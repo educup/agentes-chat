@@ -40,7 +40,7 @@ import {
 import { hostAt } from "./hosts/reach";
 import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
-import { personalPushRun, repoReaders } from "./personal-push";
+import { type PersonalPush, personalPushRun } from "./personal-push";
 import { agentBranchNamespace, agentRepositoryList } from "./repos";
 
 const { machines, agents, connectorConnections } = schema;
@@ -77,11 +77,6 @@ export interface GitProxyDeps {
   upstream?: { gitUrl: string; apiUrl: string; fetch: typeof fetch };
   /** Preferred over the connection's token when the app is installed on the repo. */
   app?: GitHubAppConfig | null;
-  /**
-   * A member's own connected account's token, to ask the host what they installed (ADR 0283, seventeenth round).
-   * Default: the connection's stored token (`hostConnectionToken`).
-   */
-  ownerToken?: (connection: typeof connectorConnections.$inferSelect) => Promise<string | null>;
   limits?: Partial<typeof GIT_LIMITS>;
   now?: () => Date;
 }
@@ -377,17 +372,20 @@ async function proxyGit(
     }).catch(() => undefined);
     return text(403, `agentes: ${why}`);
   };
+  /** A personal agent's push refused (`personalPushRun`), in words that say why. */
+  const refusedPush = (now: Extract<PersonalPush, { ok: false }>) =>
+    pushRefused(
+      now.code,
+      now.runId,
+      now.code === "reached"
+        ? `${agent.handle} is a personal agent whose run read something private: it pushes nothing (no host can prove who reads a repository). Ask again where only workspace-visible content is read.`
+        : `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
+    );
   const personalPush =
     service === "git-receive-pack" && agent.scope === "personal"
       ? await personalPushRun(deps.db, { ...claims, machineId: machine.id })
       : null;
-  if (personalPush && !personalPush.ok) {
-    return pushRefused(
-      personalPush.code,
-      personalPush.runId,
-      `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
-    );
-  }
+  if (personalPush && !personalPush.ok) return refusedPush(personalPush);
 
   // 3. The host's credential, added here only.
   const at: HostAt =
@@ -414,51 +412,14 @@ async function proxyGit(
       : text(502, `agentes: the organization's ${host.label} connection has no usable token`);
   }
   /**
-   * A personal agent's push judged now (ADR 0283, sixteenth round): its credential's run still going on, and every run
-   * of it working on this computer with it, the strictest of their audiences (`personalPushRun`); a run that reached
-   * something private pushes only where everyone who reads the repository is in it. Before the advertisement, and again
-   * right before the pack is forwarded. Null: it may.
+   * A personal agent's push judged now (ADR 0283, sixteenth and eighteenth rounds): its credential's run still going on,
+   * and no run of it working on this computer reached anything (`personalPushRun`). Before the advertisement; the last
+   * decision is taken with the forwarding itself (`forwardJudged`). Null: it may.
    */
-  /** Who reads the repository, as its host proved it, asked once per request (`repoReaders`). */
-  let proven: Promise<string[] | null> | null = null;
-  const readersOfRepo = () => {
-    proven ??= repoReaders(deps.db, claims.orgId, host, at, bearer, parsed.path, {
-      ownerToken: async (connectionId) => {
-        const [own] = await deps.db
-          .select()
-          .from(connectorConnections)
-          .where(and(eq(connectorConnections.id, connectionId), eq(connectorConnections.orgId, claims.orgId)));
-        if (!own) return null;
-        return deps.ownerToken ? deps.ownerToken(own) : hostConnectionToken(deps.connectors, own);
-      },
-      ownApp: connection.authType === GITHUB_APP_AUTH && deps.app ? String(deps.app.appId) : null,
-    });
-    return proven;
-  };
   const judgePersonalPush = async (): Promise<Response | null> => {
     if (!personalPush) return null;
-    const ended = (runId: string | null, code: string) =>
-      pushRefused(
-        code,
-        runId,
-        `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
-      );
-    const outside = (runId: string) =>
-      pushRefused(
-        "readers",
-        runId,
-        `${repoName} is read by people outside who reads where ${agent.handle} answers (or ${host.label} can't show who reads it): it pushes there nothing of this run`,
-      );
-    const before = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
-    if (!before.ok) return ended(before.runId, before.code);
-    const readers = before.bound ? await readersOfRepo() : null;
-    // The runs read again once the host's proof is in (seventeenth round, R6): one may have ended or reached something
-    // while it was asked.
     const now = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
-    if (!now.ok) return ended(now.runId, now.code);
-    if (!now.bound) return null;
-    const people = readers ?? (await readersOfRepo());
-    return people?.every((id) => now.bound?.includes(id)) ? null : outside(now.runId);
+    return now.ok ? null : refusedPush(now);
   };
   const judged = await judgePersonalPush();
   if (judged) return judged;
@@ -647,19 +608,33 @@ async function proxyGit(
   }).catch(() => null);
   const personToken =
     person?.host === host.id ? await hostConnectionToken(deps.connectors, person.connection).catch(() => null) : null;
-  // Judged again right before the pack leaves (sixteenth round): the run may have ended or reached something meanwhile.
-  const late = await judgePersonalPush();
-  if (late) return late;
-  let res = personToken ? await forward(body, basic(host.gitLogin(personToken))) : null;
+  /**
+   * One forwarding of the pack, decided with it (R6, eighteenth round): a personal agent's runs are read `for share` in
+   * the transaction that forwards it, so none becomes reached, nor ends, between the decision and the send. Every
+   * attempt is decided again.
+   */
+  const forwardJudged = async (authorization?: string): Promise<Response | { refused: Response }> => {
+    if (!personalPush) return authorization ? forward(body, authorization) : forward(body);
+    let refused: Extract<PersonalPush, { ok: false }> | null = null;
+    const sent = await deps.db.transaction(async (tx) => {
+      const now = await personalPushRun(tx, { ...claims, machineId: machine.id, lock: true });
+      if (!now.ok) {
+        refused = now;
+        return null;
+      }
+      return authorization ? forward(body, authorization) : forward(body);
+    });
+    return refused ? { refused: await refusedPush(refused) } : (sent as Response);
+  };
+  const first = personToken ? await forwardJudged(basic(host.gitLogin(personToken))) : null;
+  if (first && "refused" in first) return first.refused;
+  let res = first;
   const asPerson = res !== null && res.status !== 401 && res.status !== 403 && res.status !== 404;
   if (res && !asPerson) await res.body?.cancel().catch(() => undefined);
   if (!res || !asPerson) {
-    // Another attempt is another send (seventeenth round): judged again right before it.
-    if (res) {
-      const again = await judgePersonalPush();
-      if (again) return again;
-    }
-    res = await forward(body);
+    const again = await forwardJudged();
+    if ("refused" in again) return again.refused;
+    res = again;
   }
   if (res.ok) {
     await recordAudit(deps.db, {

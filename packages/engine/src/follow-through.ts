@@ -388,6 +388,10 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
         const at = new Date(due).toISOString();
         const personId = (await runAuthority(ctx.db, run)).personId;
         const line = await ctx.db.transaction(async (tx) => {
+          // Decided again in the transaction that writes the line (R6, eighteenth round): the line's author names no run,
+          // so the gate can't judge it; the run's row read under a share lock, so it isn't reached before this commits.
+          const { runReachedLocked } = await import("./personal-agents/files");
+          if (await runReachedLocked(tx, run.orgId, run.id)) return "reached" as const;
           const pending = await pendingFollowUps(tx, run, personId);
           if (pending.filter((p) => p.runId === run.id).length >= FOLLOW_UP_LIMITS.perRun) return "run" as const;
           if (pending.length >= FOLLOW_UP_LIMITS.perConversation) return "conversation" as const;
@@ -422,6 +426,7 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           });
           return message;
         });
+        if (line === "reached") return refused("Not available after reading restricted content.");
         if (line === "run") return refused(`This run already set ${FOLLOW_UP_LIMITS.perRun} follow-ups.`);
         if (line === "conversation")
           return refused(

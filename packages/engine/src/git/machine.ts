@@ -20,7 +20,7 @@ import { ago } from "../context";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";
-import { computerWriteRefusal } from "../personal-agents/computer";
+import { computerWriteRefusal, fencedHostWrite } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { runnerUpdateWay } from "../runner-update";
@@ -284,18 +284,20 @@ export async function cloneOnMachine(
     ref.host === "github"
       ? (await directFetchTokens(deps, target, status.protocol, [ref.path])).get(ref.path)
       : undefined;
-  const reply = await deps.hub.call(
-    target.machineId,
-    {
-      op: "git.sync",
-      agent,
-      proxy,
-      author,
-      repos: [{ repo: ref.path, dir: input.dir || checkoutDirOf(ref), clone: true, ...(github ? { github } : {}) }],
-      timeoutSeconds: status.protocol >= GIT_DIRECT_PROTOCOL ? MACHINE_CLONE_WAIT_SECONDS : MACHINE_CLONE_SECONDS,
-      stream: Boolean(input.onOutput),
-    },
-    { ...(input.signal ? { signal: input.signal } : {}), ...(input.onOutput ? { onOutput: input.onOutput } : {}) },
+  const reply = await fenced(deps, target, () =>
+    deps.hub.call(
+      target.machineId,
+      {
+        op: "git.sync",
+        agent,
+        proxy,
+        author,
+        repos: [{ repo: ref.path, dir: input.dir || checkoutDirOf(ref), clone: true, ...(github ? { github } : {}) }],
+        timeoutSeconds: status.protocol >= GIT_DIRECT_PROTOCOL ? MACHINE_CLONE_WAIT_SECONDS : MACHINE_CLONE_SECONDS,
+        stream: Boolean(input.onOutput),
+      },
+      { ...(input.signal ? { signal: input.signal } : {}), ...(input.onOutput ? { onOutput: input.onOutput } : {}) },
+    ),
   );
   const result = reply.repos[0];
   if (!result) throw new Error("The computer answered without the repository.");
@@ -543,27 +545,44 @@ async function checkoutList(deps: MachineGitDeps, orgId: string, agentId: string
 
 type CheckoutList = Awaited<ReturnType<typeof checkoutList>>;
 
-/** The computer's `git.sync` for one host's setup. */
-const syncOn = (
+/**
+ * The computer's `git.sync` for one host's setup, inside the widening fence (ADR 0283 R6, eighteenth round): the
+ * computer is checked again under its lock right before, the credentials minted since `machineGitSetup` included, and
+ * kept locked until it answers.
+ */
+const syncOn = async (
   deps: MachineGitDeps,
-  machineId: string,
+  at: { orgId: string; agentId: string; machineId: string },
   { agent, proxy, author }: GitOn["first"]["setup"],
   repos: GitSyncRequest["repos"],
   existing: boolean,
 ) =>
-  deps.hub.call(
-    machineId,
-    {
-      op: "git.sync",
-      agent,
-      proxy,
-      author,
-      repos,
-      ...(existing ? { existing } : {}),
-      timeoutSeconds: CHECKOUT_SYNC_SECONDS,
-    },
-    { timeoutMs: (CHECKOUT_SYNC_SECONDS + 15) * 1000 },
+  fenced(deps, at, () =>
+    deps.hub.call(
+      at.machineId,
+      {
+        op: "git.sync",
+        agent,
+        proxy,
+        author,
+        repos,
+        ...(existing ? { existing } : {}),
+        timeoutSeconds: CHECKOUT_SYNC_SECONDS,
+      },
+      { timeoutMs: (CHECKOUT_SYNC_SECONDS + 15) * 1000 },
+    ),
   );
+
+/** `host` (a `git.sync`) inside the widening fence (`fencedHostWrite`); refused there, it throws and sends nothing. */
+async function fenced<T>(
+  deps: MachineGitDeps,
+  at: { orgId: string; agentId: string; machineId: string },
+  host: () => Promise<T>,
+): Promise<T> {
+  const done = await fencedHostWrite(deps.db, at, at.machineId, host);
+  if ("refused" in done) throw new Error(done.refused);
+  return done.value;
+}
 
 /**
  * A sync (fetch + fast-forward of each default branch) of the agent's checkouts, started now in this process and
@@ -615,7 +634,7 @@ function startCheckoutSync(
         const token = tokens.get(repo);
         return { repo, dir: gitCheckoutDir(repo), clone: false, ...(token ? { github: token } : {}) };
       });
-      const reply = await syncOn(deps, machineId, github, request, waiting.size === 0).catch((e: unknown) =>
+      const reply = await syncOn(deps, at, github, request, waiting.size === 0).catch((e: unknown) =>
         failedAll(request, e),
       );
       answered.push(...reply.repos);
@@ -627,7 +646,7 @@ function startCheckoutSync(
       const request = refs
         .slice(0, GIT_SYNC_LIMITS.repos)
         .map((ref) => ({ repo: ref.path, dir: checkoutDirOf(ref), clone: false }));
-      const reply = await syncOn(deps, machineId, setup, request, false).catch((e: unknown) => failedAll(request, e));
+      const reply = await syncOn(deps, at, setup, request, false).catch((e: unknown) => failedAll(request, e));
       for (const r of reply.repos) answered.push({ ...r, repo: repoRefName({ host, path: r.repo }) });
     }
     const done = deps.now?.() ?? new Date();
@@ -706,7 +725,7 @@ export async function prepareAgentCode(deps: MachineGitDeps, turn: CodeTurn): Pr
       if (age < CHECKOUT_SYNC_EVERY_MS || syncing.has(credentialKey)) return null;
       // One credential serves every host's proxy address: refreshed once, beside the turn. Its first git command comes
       // after the CLI's start and the model's first answer, long after the computer has the new one.
-      const refresh = syncOn(deps, machineId, git.first.setup, [], false)
+      const refresh = syncOn(deps, at, git.first.setup, [], false)
         .then(() =>
           deps.db
             .insert(schema.agentCheckouts)
