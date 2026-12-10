@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   addChannelMember,
@@ -22,17 +22,22 @@ import {
   purgeHeldMemoryIndex,
   retrieveForRun,
   searchForUser,
+  setPersonalAgentReach,
   shareAcrossAgents,
   type ToolContext,
   type ToolSource,
 } from "../src";
+import { clearCaches } from "../src/cache";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { findCandidates } from "../src/context/judgments";
+import { proposeFromItem } from "../src/context/proposals";
 import { createFakeJudge } from "../src/judge";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
+import { addRunStep } from "../src/runs";
+import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /*
@@ -321,8 +326,13 @@ const heldRun = async (w: Awaited<ReturnType<typeof world>>, audience: string[])
 };
 
 /** An item of `agentId`'s (null: the team's) made of what `run` wrote. */
-const itemOf = (agentId: string | null, run: string | null, content: string, extra: Record<string, unknown> = {}) =>
-  insertContextItem(f.db, {
+const itemOf = async (
+  agentId: string | null,
+  run: string | null,
+  content: string,
+  extra: Record<string, unknown> = {},
+) => {
+  const item = await insertContextItem(f.db, {
     orgId: f.org.id,
     kind: "fact",
     scopeType: agentId ? "agent" : "org",
@@ -336,6 +346,18 @@ const itemOf = (agentId: string | null, run: string | null, content: string, ext
     trust: "high",
     ...extra,
   });
+  // What an insert leaves at its defaults: how often it was seen and how relevant it is.
+  if (extra.recurrence === undefined && extra.relevance === undefined) return item;
+  const [row] = await f.db
+    .update(schema.contextItems)
+    .set({
+      ...(typeof extra.recurrence === "number" ? { recurrence: extra.recurrence } : {}),
+      ...(typeof extra.relevance === "number" ? { relevance: extra.relevance } : {}),
+    })
+    .where(eq(schema.contextItems.id, item.id))
+    .returning();
+  return row ?? item;
+};
 
 const reachedRow = async (runId: string) =>
   (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
@@ -554,5 +576,325 @@ describe("fifteenth round: an unreached personal run has a workspace agent's mem
     await absorb(f.db, f.org.id, reached.runId, { audience: [w.bruno.id], reached: true });
     await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, reached.runId));
     expect((await learnRun(f.context, { orgId: f.org.id, runId: reached.runId })).skipped).toBe("learning_off");
+  });
+});
+
+/** A done run of Dot in `channelId`, its audience taken. */
+const dotRun = async (w: Awaited<ReturnType<typeof world>>, channelId: string, body = "@dot x") => {
+  const ctx = await runOf(w.dot.id, w.bruno.id, channelId, body);
+  await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+  return ctx;
+};
+
+const runRow = async (runId: string) => {
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  if (!run) throw new Error("no run");
+  return run;
+};
+
+describe("sixteenth round: learning reads memory as the run would, and keeps its provenance (R1, R2)", () => {
+  test("the learning prompt names only memory the run may read; what it learns names the run", async () => {
+    let learnPrompt = "";
+    f = await setup({
+      reply: (req) => {
+        const system = systemText(req.system);
+        if (!system.includes("You keep the memory of an AI agent")) return { chunks: ["ok"] };
+        learnPrompt = JSON.stringify(req.messages);
+        return {
+          chunks: [
+            JSON.stringify({
+              items: [
+                {
+                  kind: "lesson",
+                  scope: "own",
+                  about_person: "",
+                  title: "Aprendido",
+                  key: "aprendido",
+                  content: "O aprendido-184 vale.",
+                  refs: ["m1"],
+                },
+              ],
+              skill_fixes: [],
+            }),
+          ],
+        };
+      },
+    });
+    const w = await world();
+    // Dot thinks on the workspace's key, which the workspace lends personal agents.
+    await f.db.execute(sql`insert into organization_settings (org_id, personal_agents)
+      values (${f.org.id}::uuid, '{"workspaceKey": true}'::jsonb) on conflict (org_id) do update
+      set personal_agents = '{"workspaceKey": true}'::jsonb`);
+    clearCaches();
+    const writer = await heldRun(w, [w.carla.id]);
+    await itemOf(w.dot.id, null, "x", { title: "Título segredo-180", subject: "a", channelIds: [w.finance.id] });
+    await itemOf(w.dot.id, writer.runId, "x", { title: "Título segredo-181", subject: "b" });
+    await itemOf(w.dot.id, null, "x", { title: "Título visível-182", subject: "c" });
+    const ctx = await dotRun(w, f.general.id, "@dot o aprendido-184 vale");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId, signal: "correction" });
+    expect(learnPrompt).toContain("visível-182");
+    expect(learnPrompt).not.toContain("segredo-180");
+    expect(learnPrompt).not.toContain("segredo-181");
+    const [learned] = (await f.db.select().from(schema.contextItems)).filter((i) =>
+      i.content.includes("aprendido-184"),
+    );
+    expect(learned?.sourceIds).toContain(ctx.runId);
+  });
+});
+
+describe("sixteenth round: automatic proposals only of what everyone reads (R2)", () => {
+  test("an item from a private channel, or made of held words, is never proposed; one from a public one is", async () => {
+    f = await setup();
+    const w = await world();
+    const strong = {
+      kind: "decision",
+      trust: "high",
+      verified: true,
+      confidence: 0.95,
+      relevance: 0.95,
+      recurrence: 5,
+    };
+    const fromPrivate = await itemOf(null, null, "Fechamos o segredo-186 às sextas.", {
+      ...strong,
+      subject: "fechamento",
+      channelIds: [w.finance.id],
+    });
+    expect(await proposeFromItem({ db: f.db }, fromPrivate)).toBeNull();
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "decidimos o segredo-187",
+    });
+    const fromPrivateWords = await itemOf(null, null, "Decidimos o segredo-187.", {
+      ...strong,
+      subject: "decisao",
+      sourceIds: [said.id],
+    });
+    expect(await proposeFromItem({ db: f.db }, fromPrivateWords)).toBeNull();
+    const writer = await heldRun(w, [w.bruno.id]);
+    const held = await itemOf(null, writer.runId, "O segredo-188 decide.", { ...strong, subject: "held" });
+    expect(await proposeFromItem({ db: f.db }, held)).toBeNull();
+    expect(JSON.stringify(await f.db.select().from(schema.contextProposals))).not.toContain("segredo-18");
+    const open = await itemOf(null, null, "Deploy às quintas.", {
+      ...strong,
+      subject: "deploy",
+      channelIds: [f.general.id],
+    });
+    expect(await proposeFromItem({ db: f.db }, open)).not.toBeNull();
+  });
+});
+
+describe("sixteenth round: a person's own skill only where the run answers them alone (R1)", () => {
+  test("listed and loaded in its person's DM, marked; not in a conversation others read", async () => {
+    f = await setup();
+    const w = await world();
+    const [skill] = await f.db
+      .insert(schema.skills)
+      .values({
+        orgId: f.org.id,
+        slug: "relatorio-segredo",
+        name: "relatorio-segredo",
+        description: "Como montar o segredo-189",
+        body: "Passos do segredo-189.",
+        source: "manual",
+        ownerUserId: w.bruno.id,
+      })
+      .returning();
+    await f.db.insert(schema.agentSkills).values({ orgId: f.org.id, agentId: w.dot.id, skillId: skill?.id ?? "" });
+    const shared = await dotRun(w, w.finance.id);
+    expect(JSON.stringify(await enabledSkills(f.db, f.org.id, w.dot.id, shared.runId))).not.toContain("segredo-189");
+    expect(await reachedRow(shared.runId)).toBe(false);
+    const alone = await dotRun(w, w.withDot.id);
+    expect(JSON.stringify(await enabledSkills(f.db, f.org.id, w.dot.id, alone.runId))).toContain("segredo-189");
+    expect(await reachedRow(alone.runId)).toBe(true);
+  });
+});
+
+describe("sixteenth round: what a message quotes is admitted and placed on its own (R1)", () => {
+  test("an excerpt of a held message the run doesn't fit is left out", async () => {
+    f = await setup();
+    const w = await world();
+    const held = await heldRun(w, [w.bruno.id]);
+    const source = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: held.runId, hop: 1 },
+      body: "o segredo-190",
+    });
+    // Said before the run's trigger: in its history.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "sobre isso",
+      meta: { replyTo: { messageId: source.id, excerpt: "o segredo-190", authorName: "Dot" } },
+    });
+    await Bun.sleep(5);
+    const ctx = await dotRun(w, w.finance.id);
+    const built = JSON.stringify(
+      await buildRunContext(f.db, await runRow(ctx.runId), (await getAgent(f.db, f.org.id, w.dot.id))!, {
+        maxMessages: 30,
+      }),
+    );
+    expect(built).not.toContain("segredo-190");
+  });
+
+  test("the trigger quoting a private conversation marks the run reached", async () => {
+    f = await setup();
+    const w = await world();
+    const board = await createChannel(f.db, w.bruno.id, f.org.id, { name: "conselho", visibility: "private" });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, board.id, { userId: w.carla.id });
+    const source = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: w.carla.id },
+      body: "o plano-191",
+    });
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "@dot e isso?",
+      meta: { replyTo: { messageId: source.id, excerpt: "o plano-191", authorName: "Carla" } },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: w.finance.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, run);
+    expect(await reachedRow(run.id)).toBe(false);
+    const built = JSON.stringify(
+      await buildRunContext(f.db, run, (await getAgent(f.db, f.org.id, w.dot.id))!, { maxMessages: 30 }),
+    );
+    expect(built).toContain("plano-191");
+    expect(await reachedRow(run.id)).toBe(true);
+  });
+});
+
+describe("sixteenth round: the notebook's policy after reading the page (R3)", () => {
+  test("appending to a page a reached run wrote holds the run, and the shared page is then refused", async () => {
+    f = await setup();
+    const w = await world();
+    // Held to exactly who reads #finance, and reached: the page fits a run there, which takes its reach in.
+    const writer = await dotRun(w, w.finance.id);
+    await absorb(f.db, f.org.id, writer.runId, { reached: true });
+    await writeNotebook(f.db, {
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      userId: null,
+      content: "- etapa 1",
+      runId: writer.runId,
+    });
+    const ctx = await dotRun(w, w.finance.id);
+    expect(await reachedRow(ctx.runId)).toBe(false);
+    const res = await use([createNotebookToolSource()], ctx, "notebook_write", {
+      content: "- etapa 2",
+      mode: "append",
+    });
+    expect([res.isError, res.content]).toEqual([true, expect.stringContaining("the page you'd add to")]);
+    expect((await readNotebook(f.db, f.org.id, w.dot.id, null))?.content).toBe("- etapa 1");
+  });
+});
+
+describe("sixteenth round: a personal run changes memory where it reads (R4)", () => {
+  test("update_memory finds its own item of a conversation it reads, where it is no member", async () => {
+    f = await setup();
+    const w = await world();
+    const item = await itemOf(w.dot.id, null, "O fechamento é na sexta.", {
+      subject: "fechamento",
+      channelIds: [w.finance.id],
+      createdByKind: "agent",
+      createdById: w.dot.id,
+    });
+    const ctx = await dotRun(w, w.finance.id, "@dot corrija: o fechamento é na quinta");
+    const res = await use(contextTools(), ctx, "update_memory", {
+      item_id: item.id,
+      content: "O fechamento é na quinta.",
+    });
+    expect(res.isError).toBeFalsy();
+    const rows = await f.db.select().from(schema.contextItems);
+    expect(rows.find((r) => r.id === item.id)?.supersededBy).not.toBeNull();
+  });
+});
+
+describe("sixteenth round: only what reaches the model marks the run (R5)", () => {
+  test("a memory cut by the budget marks nothing; one shown marks the run", async () => {
+    f = await setup();
+    const w = await world();
+    const board = await createChannel(f.db, w.bruno.id, f.org.id, { name: "conselho", visibility: "private" });
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o prazo-192",
+    });
+    await itemOf(w.dot.id, null, "O prazo-192 é sexta.", { kind: "note", subject: "prazo", sourceIds: [said.id] });
+    const read = async (budgetChars?: number) => {
+      const ctx = await dotRun(w, w.withDot.id);
+      const out = await retrieveForRun(f.context, {
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        channelId: w.withDot.id,
+        text: "",
+        personIds: [w.bruno.id],
+        runId: ctx.runId,
+        withOwn: true,
+        budgetChars,
+      });
+      return { text: out.text, reached: await reachedRow(ctx.runId) };
+    };
+    const cut = await read(1);
+    expect([cut.text.includes("prazo-192"), cut.reached]).toEqual([false, false]);
+    const shown = await read();
+    expect([shown.text.includes("prazo-192"), shown.reached]).toEqual([true, true]);
+  });
+
+  test("work elsewhere cut to the latest lines marks only the steps it shows", async () => {
+    f = await setup();
+    const w = await world();
+    await setPersonalAgentReach({ db: f.db }, w.bruno.id, f.org.id, w.dot.id, {
+      channels: { mode: "all" },
+      dms: { mode: "all" },
+    });
+    const board = await createChannel(f.db, w.bruno.id, f.org.id, { name: "conselho", visibility: "private" });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, board.id, { userId: w.carla.id });
+    const step = async (runId: string, name: string, content: string) =>
+      addRunStep(f.db, { id: runId, orgId: f.org.id }, "tool_result", {
+        toolUseId: `tu_${crypto.randomUUID()}`,
+        name,
+        content,
+        isError: false,
+      });
+    const there = await runOf(w.dot.id, w.bruno.id, board.id);
+    await step(there.runId, "web_search", "o achado-193");
+    const ctxOf = async () => {
+      const ctx = await dotRun(w, w.finance.id, "@dot e aí?");
+      const built = JSON.stringify(
+        await buildRunContext(f.db, await runRow(ctx.runId), (await getAgent(f.db, f.org.id, w.dot.id))!, {
+          maxMessages: 30,
+        }),
+      );
+      return { built, reached: await reachedRow(ctx.runId) };
+    };
+    const one = await ctxOf();
+    expect([one.built.includes("achado-193"), one.reached]).toEqual([true, true]);
+    // Newer work in a public channel pushes it out of the lines shown.
+    await Bun.sleep(5);
+    const open = await runOf(w.dot.id, w.bruno.id, f.general.id);
+    for (let i = 0; i < 12; i++) await step(open.runId, `tool_${i}`, `resultado ${i}`);
+    const cut = await ctxOf();
+    expect([cut.built.includes("achado-193"), cut.reached]).toEqual([false, false]);
   });
 });

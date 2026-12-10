@@ -78,7 +78,7 @@ import { peopleHere, peoplePrompt } from "./people-here";
 import {
   admitAndMark,
   admitFiles,
-  admitHeld,
+  decideHeld,
   fillAdmitted,
   heldMessageSql,
   markRead,
@@ -1325,8 +1325,8 @@ export async function buildRunContext(
       { id: String(i), producerRunId: a.run_id, channelId: a.channel_id, threadRootId: a.thread_root_id },
     ]),
   );
-  const admittedActions = await admitHeld(db, run.orgId, run.id, [...actionRecord.values()], { mark: false });
-  const actionRows = loadedActions.filter((a) => admittedActions.has(actionRecord.get(a)?.id ?? ""));
+  const actionDecision = await decideHeld(db, run.orgId, run.id, [...actionRecord.values()]);
+  const actionRows = loadedActions.filter((a) => actionDecision.admitted.has(actionRecord.get(a)?.id ?? ""));
   // A result read from outside never shows here (ADR 0117): only that the tool read it. Nor does anything a run of
   // a confidential thread did (ADR 0190): what it called next may repeat what it read.
   const firstLine = (d: { content?: unknown; data?: { outside?: unknown } }, confidential: boolean) =>
@@ -1420,10 +1420,16 @@ export async function buildRunContext(
   const shownKeys = (entries: { key: string }[], max: number) => collapsedKeys(entries, max);
   const recentShown = shownKeys(recentEntries, RECENT_ACTIONS_MAX);
   const elsewhereShown = shownKeys(elsewhereEntries, WORK_ELSEWHERE_MAX);
-  await markRead(db, run.orgId, run.id, [
+  // Each step is placed by its run's conversation as `markRead` places it; held ones are absorbed too (`takeIn`).
+  const shownActions = [
     ...recentEntries.flatMap((e) => (recentShown.has(e.key) ? [actionRecord.get(e.row) as ReadRecord] : [])),
     ...elsewhereEntries.flatMap((e) => (elsewhereShown.has(e.key) ? [actionRecord.get(e.row) as ReadRecord] : [])),
-  ]);
+  ];
+  await actionDecision.takeIn(
+    shownActions.map((r) => r.id),
+    { mark: false },
+  );
+  await markRead(db, run.orgId, run.id, shownActions);
   // Only where that person is the one reading: never into a DM with someone else in it.
   const handed = members.every((m) => !m.userId || m.userId === requester) ? handedRows.map(handedLine) : [];
   // What the other agents here can do, so this one never answers for them.
@@ -2607,13 +2613,13 @@ async function quotedSourcesAsRun(db: Database, orgId: string, runId: string, hi
         }
       : { id, messageId: id, unknown: true };
   };
-  const okMessages = await admitHeld(
+  const quoteDecision = await decideHeld(
     db,
     orgId,
     runId,
     sources.map((r) => recordOf(r.id)),
-    { mark: false },
   );
+  const okMessages = quoteDecision.admitted;
   const okFiles = fileIds.size ? await admitFiles(db, orgId, runId, [...fileIds], { mark: false }) : new Set<string>();
   const shown: ReadRecord[] = [];
   const out = history.map((m) => {
@@ -2638,6 +2644,11 @@ async function quotedSourcesAsRun(db: Database, orgId: string, runId: string, hi
     }
     return { ...m, meta };
   });
+  // Held sources it is shown are absorbed (`takeIn`); every one is placed by its own row (`markRead`).
+  await quoteDecision.takeIn(
+    shown.flatMap((r) => (okMessages.has(r.id) ? [r.id] : [])),
+    { mark: false },
+  );
   await markRead(db, orgId, runId, shown);
   return out;
 }

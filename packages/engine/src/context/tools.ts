@@ -45,9 +45,9 @@ import {
   admitHeld,
   admitHeldItems,
   admitHeldMessages,
+  decideHeldItems,
   fillAdmitted,
   heldItemSql,
-  markItemsRead,
   markRead,
   type ReadRecord,
 } from "../personal-agents/admit";
@@ -439,7 +439,9 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           ctx.runId || null,
           reachable.filter((h) => h.kind === "message").map((h) => h.sourceId),
         );
-        const heldItems = await admitHeldItems(
+        // Decided here, taken in below for the items it shows (sixteenth round, R5): rules and items of other people
+        // are left out after.
+        const itemDecision = await decideHeldItems(
           ctx.db,
           ctx.orgId,
           ctx.runId || null,
@@ -448,6 +450,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             return h.kind === "context_item" && item ? [item] : [];
           }),
         );
+        const heldItems = itemDecision.admitted;
         // A file any held run wrote into (ADR 0283 §13): its title and excerpt only where it fits this run, which absorbs
         // it (`admitFile`), for every agent, personal or shared.
         const heldFiles = new Set<string>();
@@ -477,6 +480,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // Rules come whole in "# Rules people gave you", and only those that hold for this run's person.
           .filter((h) => items.get(h.sourceId)?.kind !== "rule")
           .filter((h) => personMayRead(items.get(h.sourceId), person, ctx.agentId));
+        await itemDecision.takeIn(shownHits.filter((h) => h.kind === "context_item").map((h) => h.sourceId));
         const shown = shownHits.map((h) => {
           const item = items.get(h.sourceId);
           const label = item ? itemLabel(item, speakers.get(item.id)) : `[${h.kind}]`;
@@ -2175,13 +2179,11 @@ export async function retrieveForRun(
   const listed = new Set(unsealed.map((i) => i.id));
   // Admitted here, marked below for what the prompt renders (sixteenth round, R5): after the person filter, the dedup
   // and the budget.
-  const fit = await admitHeldItems(
-    db,
-    input.orgId,
-    input.runId ?? null,
-    [...unsealed, ...often.filter((i) => !listed.has(i.id))],
-    { mark: false },
-  );
+  const decision = await decideHeldItems(db, input.orgId, input.runId ?? null, [
+    ...unsealed,
+    ...often.filter((i) => !listed.has(i.id)),
+  ]);
+  const fit = decision.admitted;
   const candidates = unsealed.filter((i) => fit.has(i.id));
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
   const picked = pickDistinct(
@@ -2213,10 +2215,7 @@ export async function retrieveForRun(
     : "";
   const named = also && used + also.length <= budget;
   if (named) lines.push(also);
-  await markItemsRead(db, input.orgId, input.runId ?? null, [
-    ...picked.filter((i) => seen.has(i.id)),
-    ...(named ? rest : []),
-  ]);
+  await decision.takeIn([...seen, ...(named ? rest.map((i) => i.id) : [])]);
   return { text: lines.join("\n"), itemIds: [...seen], matchedIds: [...seen].filter((id) => matched.has(id)) };
 }
 
