@@ -907,3 +907,11 @@ The core review found no leak again; these remove the last over-marking it found
 - **A Drive file's id (L5).** It is one file however it is cased: read once for every argument naming it.
 - **Limits.** A held card's audience includes its agent's owner, so the owner-only rule already keeps its updates from everyone else; the audience check matters for an audience narrower than that.
 
+### Phase 2 review fixes, twenty-fourth round: mail and the gateway
+
+- **A reply from the owner's own mailbox (product decision, the owner chose capabilities).** A personal agent's run that read its owner's mail is reached, and the gateway's check after a call's own checks refused every reply or forward. Now a send, reply or forward from the owner's own mailbox (`ownerApprovesWhenHeld`) by a run held to that owner alone, answering where only they read (their DM), and whose agent is theirs (`ownerAloneHolds`), is not refused: it always asks its owner on an approval card (no saved rule, no "never asks", no approval ahead), which only they see there, and the send goes out under the run's lock only once they approved it. Anywhere wider (#general, a channel with others) it stays refused.
+- **A failed send (R6, M1).** Its error is taken in as the mailbox owner's after the send's transaction, so the transaction's rollback never undoes the run's narrowing; a run that can't receive it gets none of the provider's words.
+- **A deletion's card (M2).** `mail_*_trash` reads the message under the agent's read policy first: one the policy refuses is neither taken in nor named on the card, which names it by its id alone.
+- **Receipts of ours (R4, parity).** A send's, a draft's and an organizing action's answer says what the run did and nothing of the mailbox (the provider's ids are left out): it is `local`, so it marks no run. Two sends in one unreached turn both go. Errors are still taken in (`withMailbox`).
+- **Only a pure read goes on unjudged after its checks (Low).** The gateway's check after a call's own checks exempts only tools marked `recheckExempt` (a mailbox's search, read and folders), not every tool whose output is outside text (`readsOutside`): an attachment's save, which reads and writes, is judged again once its check held the run.
+

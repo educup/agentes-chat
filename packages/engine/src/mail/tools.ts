@@ -15,6 +15,7 @@ import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
 import { runReachedLocked } from "../personal-agents/files";
+import { ownerAloneHolds } from "../personal-agents/owner-send";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
@@ -237,6 +238,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     account: MailAccountRow,
     fn: (p: MailProvider) => Promise<T>,
     reads = true,
+    /** False: the caller takes an error in itself, outside a transaction that rolls back (`admitError`). */
+    admitErrors = true,
   ) {
     const admit = async () => {
       if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
@@ -250,11 +253,16 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       if (reads) await admit();
       return out;
     } catch (error) {
-      if (!(error instanceof MailWithheld)) await admit();
+      if (admitErrors && !(error instanceof MailWithheld)) await admit();
       throw error;
     } finally {
       await provider?.close().catch(() => {});
     }
+  }
+
+  /** A mailbox's error taken in as its owner's (`withMailbox`), by the caller that ran the call in a transaction. */
+  async function admitError(at: { db: Database; orgId: string; runId?: string }, account: MailAccountRow) {
+    if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
   }
 
   /**
@@ -344,6 +352,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         sensitive:
           effect === "delete" || (effect === "send" && askToSend) || account.askActions.includes(actionOf(verb)),
         ...(effect === "read" ? { readsOutside: true as const } : {}),
+        // Only reading (not an attachment's save): safe to go on once its checks held the run (twenty-fourth round).
+        ...(effect === "read" && verb !== "attachment" ? { recheckExempt: true as const } : {}),
+        // A send from the owner's own mailbox: their run held to them alone may send it on their card (`ownerAloneHolds`).
+        ...(effect === "send" && owner ? { ownerApprovesWhenHeld: owner } : {}),
         ...(owner
           ? { approvers: (_input, ctx, requestedBy) => ownerApprovers(ctx.db, ctx.orgId, owner, requestedBy) }
           : {}),
@@ -699,10 +711,23 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           };
           // Sent under a share lock on the run's row, held through the send (ADR 0283 R3/R6, twenty-third round): a run
           // that reached something private (the original just read, say) sends nothing out of the workspace.
-          const sent = await ctx.db.transaction(async (tx) => {
-            if (await runReachedLocked(tx, ctx.orgId, ctx.runId)) throw new MailHeld();
-            return withMailbox({ ...ctx, db: tx }, account, (provider) => provider.send(mail), false);
-          });
+          // A run held to its owner alone, answering where only they read, sends from their own mailbox only once they
+          // approved it (twenty-fourth round, `ownerApprovesWhenHeld`). A failed send's error is taken in after the
+          // transaction, so its rollback never undoes what the run took in.
+          let sent: Awaited<ReturnType<MailProvider["send"]>>;
+          try {
+            sent = await ctx.db.transaction(async (tx) => {
+              if (
+                (await runReachedLocked(tx, ctx.orgId, ctx.runId)) &&
+                !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))
+              )
+                throw new MailHeld();
+              return withMailbox({ ...ctx, db: tx }, account, (provider) => provider.send(mail), false, false);
+            });
+          } catch (error) {
+            if (!(error instanceof MailHeld || error instanceof MailWithheld)) await admitError(ctx, account);
+            throw error;
+          }
           const recipients = [...p.to, ...p.cc, ...p.bcc];
           await ctx.db.insert(mailSends).values({
             orgId: ctx.orgId,
@@ -734,7 +759,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           });
           return {
             content: `Sent "${oneLine(p.subject, 120)}" to ${recipients.join(", ")} from ${p.from}.`,
-            data: { mailAccountId: account.id, recipients, providerMessageId: sent.id },
+            data: { mailAccountId: account.id, recipients },
+            // A receipt of ours (twenty-fourth round): what it says the run wrote, nothing of the mailbox.
+            local: true,
           };
         } catch (error) {
           return failure(ctx.db, account, error);
@@ -809,7 +836,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
                 }),
               false,
             );
-            return { content: `Draft saved in ${account.address} (id ${saved.id}).`, data: { draftId: saved.id } };
+            // A receipt of ours (twenty-fourth round): nothing of the mailbox, its provider's id included, so it marks
+            // no run.
+            void saved;
+            return { content: `Draft saved in ${account.address}.`, data: { mailAccountId: account.id }, local: true };
           } catch (error) {
             return failure(ctx.db, account, error);
           }
@@ -854,7 +884,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
                 target: { type: "mail_account", id: account.id },
                 details: { messageId: str(input.message_id), runId: ctx.runId },
               }).catch(() => {});
-              return { content: done(input), data: { mailAccountId: account.id } };
+              // A receipt of ours, with nothing of the mailbox in it (twenty-fourth round): it marks no run.
+              return { content: done(input), data: { mailAccountId: account.id }, local: true };
             } catch (error) {
               return failure(ctx.db, account, error);
             }
@@ -899,11 +930,13 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       (p, input) => p.trash(str(input.message_id)),
       () => "Moved to the trash.",
       async (input, ctx) => {
-        // Read it first: the approval card says which message goes.
+        // Read it first: the approval card says which message goes. Only one the agent's read policy lets through is
+        // taken in and named on the card (twenty-fourth round); any other is named by its id alone.
         try {
-          await read(ctx, account, str(input.message_id));
+          await read(ctx, account, str(input.message_id), (m) => messageRefusal(policy, m, now()));
           return { ok: true };
         } catch (error) {
+          if (error instanceof MailRefused) return { ok: true };
           return checkFailure(ctx.db, account, error);
         }
       },

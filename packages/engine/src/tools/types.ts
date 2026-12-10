@@ -215,6 +215,16 @@ export interface ToolDefinition {
    */
   readsOutside?: true;
   /**
+   * Safe to go on once its own checks (`checkCall`) held the run (ADR 0283, twenty-fourth round): it only reads, and its
+   * answer is what the gateway takes in after. Every other call is judged by the held policy again after its checks.
+   */
+  recheckExempt?: true;
+  /**
+   * A send from this person's own mailbox (ADR 0283, twenty-fourth round): a run of their personal agent held to them
+   * alone, answering where only they read, may still send it, always on a card they approve (`ownerAloneHolds`).
+   */
+  ownerApprovesWhenHeld?: string;
+  /**
    * A person's own connection's tool: that person, the only run it serves (the gateway refuses it to any other) and
    * the only one who reads its calls in the audit log.
    */
