@@ -6,6 +6,7 @@ import {
   createNativeConnectorToolSource,
   createRoutine,
   handleTelegramWebhook,
+  moveConnectionToTeam,
   openConnectionSecret,
   pollTelegramBots,
   revokeAtProvider,
@@ -178,6 +179,33 @@ test("the tools: chats it heard, a chat's messages with its own sends, Telegram'
   const limited = await call(again, "telegram_send_message", { chat_id: "5150", text: "oi" });
   expect(limited).toMatchObject({ isError: true, data: { code: "connector.rate_limited" } });
   expect(limited.content).toContain("Nothing was sent.");
+});
+
+test("a personal bot moved to the team keeps what its person heard out of the team's reach", async () => {
+  const tg = fakeTelegram();
+  const ctx = await world(tg.http);
+  const row = await createApiKeyConnection(deps(tg.http), f.owner.id, f.org.id, {
+    connector: "telegram",
+    apiKey: TOKEN,
+    personal: true,
+  });
+  const secret = String(tg.calls.find((c) => c.method === "setWebhook")?.body.secret_token);
+  await handleTelegramWebhook(deps(tg.http), row.id, secret, JSON.stringify(privateMessage(1, "my private note")));
+  expect(await f.db.select({ audience: schema.telegramUpdates.audience }).from(schema.telegramUpdates)).toEqual([
+    { audience: "person" },
+  ]);
+  await moveConnectionToTeam(f.db, f.owner.id, f.org.id, row.id);
+  // The team's tools see none of it: no chat, no message.
+  expect((await call(ctx, "telegram_list_chats", {})).content).toContain("has heard from no chat yet");
+  expect((await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content).not.toContain("my private note");
+  // Rows kept before audiences were recorded, on a bot that moved: withheld too.
+  await f.db.update(schema.telegramUpdates).set({ audience: null, audienceUserId: null });
+  expect((await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content).not.toContain("my private note");
+  // What it hears from now on is the team's.
+  await handleTelegramWebhook(deps(tg.http), row.id, secret, JSON.stringify(privateMessage(2, "hello team")));
+  const read = (await call(ctx, "telegram_read_messages", { chat_id: "5150" })).content;
+  expect(read).toContain("hello team");
+  expect(read).not.toContain("my private note");
 });
 
 test("a sensitive tool asks, and a token Telegram stops taking marks the bot to reconnect", async () => {

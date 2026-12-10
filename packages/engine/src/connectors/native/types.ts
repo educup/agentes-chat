@@ -42,6 +42,8 @@ export interface NativeConnection {
   label: string;
   accountLabel: string | null;
   accountId: string | null;
+  /** A personal connection's person (ADR 0144); null: the team's. */
+  ownerUserId: string | null;
 }
 
 /** One tool call's means: the connection's fresh secret, the network, the database, the agent's Drive. */

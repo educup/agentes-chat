@@ -480,6 +480,14 @@ export const telegramUpdates = pgTable(
     /** `message`, `edited`, `sent` (the bot's own) or `member` (the bot added, removed or made admin: `status`). */
     kind: text().notNull(),
     status: text(),
+    /**
+     * Who may read it, as the connection was when it was kept: `person` (a personal bot's: only `audienceUserId`) or
+     * `team`. Read back only while the connection still serves that audience, so a personal bot moved to the team
+     * never hands its person's chats to the team. Null: kept before this was recorded (only a connection that never
+     * moved, backfilled in the migration that added it; any other is withheld).
+     */
+    audience: text(),
+    audienceUserId: text().references(() => users.id, { onDelete: "cascade" }),
     receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
