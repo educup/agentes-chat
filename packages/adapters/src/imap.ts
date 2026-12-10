@@ -134,24 +134,47 @@ function tlsOptions(host: string): ConnectionOptions {
   return { rejectUnauthorized: true, servername: host, minVersion: "TLSv1.2" };
 }
 
-/** The most a part's encoded bytes may take for `maxBytes` decoded (its transfer encoding's worst case, with lines). */
-export function encodedCap(encoding: string | undefined, maxBytes: number) {
-  const e = (encoding ?? "7bit").toLowerCase();
-  if (e === "base64") {
-    const chars = Math.ceil(maxBytes / 3) * 4;
-    // Lines of at least 48 characters, each ending in CRLF.
-    return chars + Math.ceil(chars / 48) * 2 + 1024;
+/**
+ * The most encoded bytes read for an attachment of at most `maxBytes` (thirty-third round): explicit and generous, so
+ * any transfer encoding's overhead fits whatever its line length (quoted-printable at worst triples a byte and adds soft
+ * breaks; base64 wrapped short adds a third and its line ends). What is enforced is the decoded size.
+ */
+export const encodedBudget = (maxBytes: number) => maxBytes * 4 + 64 * 1024;
+
+/** An attachment that can't be read whole, or isn't what its structure says: refused, never cut short. */
+const notWhole = () => new MailError("The attachment could not be read whole", false);
+
+/**
+ * Base64 decoded group by padded group (thirty-third round): a `=` in the middle (two encodings joined) ends one group
+ * and the next goes on, never cutting the rest. A group that isn't whole is refused.
+ */
+function decodeBase64(text: string): Buffer {
+  const clean = text.replace(/[^A-Za-z0-9+/=]/g, "");
+  const out: Buffer[] = [];
+  let at = 0;
+  while (at < clean.length) {
+    const pad = clean.indexOf("=", at);
+    if (pad === -1) {
+      const rest = clean.slice(at);
+      if (rest.length % 4 === 1) throw notWhole();
+      out.push(Buffer.from(rest, "base64"));
+      break;
+    }
+    let end = pad;
+    while (clean[end] === "=") end++;
+    const group = clean.slice(at, end);
+    if (group.length % 4 !== 0 || end - pad > 2) throw notWhole();
+    out.push(Buffer.from(group, "base64"));
+    at = end;
   }
-  // Every byte as `=XX`, and a soft break (`=` CRLF) every 25 of them at worst.
-  if (e === "quoted-printable") return maxBytes * 3 + Math.ceil(maxBytes / 25) * 3 + 1024;
-  return maxBytes;
+  return Buffer.concat(out);
 }
 
 /** A part's bytes from its transfer encoding (base64, quoted-printable, else as they are): what the file is. */
 export function decodeTransfer(raw: Uint8Array, encoding: string | undefined): Buffer {
   const e = (encoding ?? "7bit").toLowerCase();
   const buf = Buffer.from(raw);
-  if (e === "base64") return Buffer.from(buf.toString("latin1").replace(/[^A-Za-z0-9+/=]/g, ""), "base64");
+  if (e === "base64") return decodeBase64(buf.toString("latin1"));
   if (e !== "quoted-printable") return buf;
   const out = Buffer.alloc(buf.length);
   let n = 0;
@@ -184,10 +207,16 @@ export function decodeTransfer(raw: Uint8Array, encoding: string | undefined): B
   return out.subarray(0, n);
 }
 
-/** One part of `structure` by its section number. */
+/**
+ * One part of `structure` by its section number (`listAttachments`' ids). A forwarded message (`message/rfc822`) is the
+ * wrapper itself, whatever is inside it (thirty-third round): never a part of the message it carries, whose section
+ * would fetch the whole wrapped message decoded as something else.
+ */
 function partOf(structure: MessageStructureObject | undefined, part: string): MessageStructureObject | null {
   if (!structure) return null;
-  if ((structure.part ?? "1") === part && !structure.childNodes?.length) return structure;
+  const isMessage = structure.type?.toLowerCase() === "message/rfc822";
+  if ((structure.part ?? "1") === part && (isMessage || !structure.childNodes?.length)) return structure;
+  if (isMessage) return null;
   for (const child of structure.childNodes ?? []) {
     const found = partOf(child, part);
     if (found) return found;
@@ -196,11 +225,12 @@ function partOf(structure: MessageStructureObject | undefined, part: string): Me
 }
 
 /**
- * One part of a message, never more than `maxBytes`, and never cut short (thirty-first round). imapflow's own download
- * limits the encoded bytes before it decodes (base64, quoted-printable, format=flowed), so a cut part decodes to less
- * than the limit and looks whole. Here the part's encoded bytes are fetched as they are, at most one byte past the
- * most its encoding can take for `maxBytes` (`encodedCap`): a part that reaches it, or whose BODYSTRUCTURE says it
- * would, is refused; one read whole is decoded here (`decodeTransfer`) and refused if it decodes past `maxBytes`.
+ * One part of a message, never more than `maxBytes`, and never cut short (thirty-first and thirty-third rounds).
+ * imapflow's own download limits the encoded bytes before it decodes, so a cut part decodes to less than the limit and
+ * looks whole. Here the part's encoded bytes are fetched as they are, from offset 0, and taken only with proof they are
+ * whole: the answer starts where it was asked (its partial origin) and has exactly the size its BODYSTRUCTURE gives,
+ * which must be within an explicit encoded budget (`encodedBudget`). It is then decoded with its own transfer encoding
+ * (`decodeTransfer`; a forwarded message's wrapper's, identity unless it has one) and refused past `maxBytes`.
  */
 export async function downloadCapped(
   client: Pick<ImapFlow, "fetchOne">,
@@ -211,20 +241,25 @@ export async function downloadCapped(
   const meta = await client.fetchOne(String(uid), { uid: true, bodyStructure: true }, { uid: true });
   const node = meta ? partOf(meta.bodyStructure, part) : null;
   if (!node) return null;
-  const cap = encodedCap(node.encoding, maxBytes);
-  if ((node.size ?? 0) > cap) throw new MailError("Attachment is too large", false);
+  const size = node.size;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) throw notWhole();
+  if (size > encodedBudget(maxBytes)) throw new MailError("Attachment is too large", false);
   const row = await client.fetchOne(
     String(uid),
-    { uid: true, bodyParts: [{ key: part, maxLength: cap + 1 }] },
+    { uid: true, bodyParts: [{ key: part, start: 0, maxLength: size + 1 }] },
     { uid: true },
   );
-  const raw = row
-    ? [...(row.bodyParts ?? new Map<string, Buffer>()).entries()].find(
-        ([k]) => k.toLowerCase() === part.toLowerCase(),
-      )?.[1]
-    : undefined;
-  if (!raw) return null;
-  if (raw.length > cap) throw new MailError("Attachment is too large", false);
+  if (!row) return null;
+  const entry = [...(row.bodyParts ?? new Map<string, Buffer>()).entries()].find(
+    ([k]) => k.toLowerCase() === part.toLowerCase(),
+  );
+  if (!entry) return null;
+  const [key, raw] = entry;
+  // From where it was asked, and exactly as long as the part is: anything else isn't the whole part.
+  // imapflow keeps each partial answer's `<origin>` here (not in its types).
+  const origin = (row as { partialOrigins?: Map<string, number> }).partialOrigins?.get(key);
+  if (origin !== undefined && origin !== 0) throw notWhole();
+  if (raw.length !== size) throw notWhole();
   const data = decodeTransfer(raw, node.encoding);
   if (data.length > maxBytes) throw new MailError("Attachment is too large", false);
   const type = node.type.toLowerCase();
