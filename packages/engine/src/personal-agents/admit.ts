@@ -513,18 +513,17 @@ export interface ReadRecord {
   artifactIds?: readonly (string | null | undefined)[];
   /** Its reader can't say where it came from: counts as reached. */
   unknown?: boolean;
+  /** Every member of the workspace reads it (a task or a page for everyone): it reaches nothing. */
+  everyone?: boolean;
 }
 
 /**
  * Marks run `readerRunId` reached for these records, returned to it (R1): each by where it lives and what it names;
  * a record that names nothing at all can't be placed (fail closed). For readers that decide admission elsewhere.
  */
-export async function markRead(
-  db: Executor,
-  orgId: string,
-  readerRunId: string | null,
-  records: readonly ReadRecord[],
-) {
+export async function markRead(db: Executor, orgId: string, readerRunId: string | null, read: readonly ReadRecord[]) {
+  let records = read;
+  records = records.filter((r) => !r.everyone || r.unknown);
   if (!readerRunId || records.length === 0) return;
   await markReached(db, orgId, readerRunId, {
     places: records.flatMap((r) =>

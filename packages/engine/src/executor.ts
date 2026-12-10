@@ -342,7 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { admitHeldItems, readAsRun, runMessage } from "./personal-agents/admit";
+import { admitHeldItems, markRead, readAsRun, runMessage } from "./personal-agents/admit";
 import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
@@ -3284,6 +3284,13 @@ async function executeRunInner(
     }
     if (wikiPages.text) {
       const pageIds = wikiPages.pageIds;
+      // The pages put in its context (ADR 0283 §13, fifteenth round, R1): one not everyone reads reaches the run.
+      await markRead(
+        db,
+        run.orgId,
+        run.id,
+        pageIds.map((id) => ({ id, refs: [id] })),
+      );
       later(() =>
         recordWikiReads(db, {
           orgId: run.orgId,

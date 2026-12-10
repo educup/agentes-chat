@@ -47,6 +47,8 @@ import {
   admitHeldMessages,
   fillAdmitted,
   heldItemSql,
+  markRead,
+  type ReadRecord,
 } from "../personal-agents/admit";
 import {
   confidentialMessageIds,
@@ -470,25 +472,41 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           ).map((m) => [m.id, m]),
         );
         const speakers = await speakersOf(ctx.db, [...items.values()]);
-        const shown = hits
+        const shownHits = hits
           // Rules come whole in "# Rules people gave you", and only those that hold for this run's person.
           .filter((h) => items.get(h.sourceId)?.kind !== "rule")
-          .filter((h) => personMayRead(items.get(h.sourceId), person, ctx.agentId))
-          .map((h) => {
-            const item = items.get(h.sourceId);
-            const label = item ? itemLabel(item, speakers.get(item.id)) : `[${h.kind}]`;
-            const m = said.get(h.sourceId);
-            const theirs = asker && h.channelIds.includes(asker.channelId) ? privateFrom(asker.name) : null;
-            const by = m ? ` ${m.who} in ${theirs ?? m.where} ${m.link}` : theirs ? ` from ${theirs}` : "";
-            // The index's own copy of a message may be older than its thread's mark (ADR 0190).
-            const snippet = isConfidential(m?.meta) ? CONFIDENTIAL_STUB : h.snippet.replace(/\s+/g, " ");
-            const text = `${label} id=${h.sourceId} (${h.createdAt.toISOString().slice(0, 10)})${by} ${snippet}`;
-            // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
-            // that relay nothing from outside and the wiki read as the team's.
-            const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
-            return { text, inside };
-          });
+          .filter((h) => personMayRead(items.get(h.sourceId), person, ctx.agentId));
+        const shown = shownHits.map((h) => {
+          const item = items.get(h.sourceId);
+          const label = item ? itemLabel(item, speakers.get(item.id)) : `[${h.kind}]`;
+          const m = said.get(h.sourceId);
+          const theirs = asker && h.channelIds.includes(asker.channelId) ? privateFrom(asker.name) : null;
+          const by = m ? ` ${m.who} in ${theirs ?? m.where} ${m.link}` : theirs ? ` from ${theirs}` : "";
+          // The index's own copy of a message may be older than its thread's mark (ADR 0190).
+          const snippet = isConfidential(m?.meta) ? CONFIDENTIAL_STUB : h.snippet.replace(/\s+/g, " ");
+          const text = `${label} id=${h.sourceId} (${h.createdAt.toISOString().slice(0, 10)})${by} ${snippet}`;
+          // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
+          // that relay nothing from outside and the wiki read as the team's.
+          const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
+          return { text, inside };
+        });
         if (shown.length === 0 && steps.length === 0) return { content: "No results." };
+        // What it returns beyond the doors above (ADR 0283 §13, fifteenth round, R1): a page, a task or an action, each
+        // placed by its own row or where it was found; one placed nowhere reaches the run.
+        await markRead(
+          ctx.db,
+          ctx.orgId,
+          ctx.runId || null,
+          shownHits.flatMap((h): ReadRecord[] =>
+            h.kind === "wiki" || h.kind === "issue"
+              ? [{ id: h.sourceId, refs: [h.sourceId] }]
+              : h.kind === "message" || h.kind === "context_item" || h.kind === "file"
+                ? []
+                : h.channelIds.length > 0
+                  ? h.channelIds.map((channelId) => ({ id: `${h.sourceId}:${channelId}`, channelId }))
+                  : [{ id: h.sourceId, unknown: true }],
+          ),
+        );
         const own = shown.filter((l) => !l.inside).map((l) => neutralizeUntrusted(l.text));
         const outside = [...shown.filter((l) => l.inside).map((l) => l.text), ...steps];
         return {

@@ -56,7 +56,8 @@ import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
 import { computerSourced, computerToolRefusal } from "../personal-agents/computer";
-import { heldReached, storedAudience } from "../personal-agents/reach";
+import { absorb } from "../personal-agents/provenance";
+import { heldReached, markReached, storedAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
@@ -1549,6 +1550,13 @@ export function createToolGateway(deps: {
        * tool itself answered (not a gateway refusal).
        */
       const finish = async (answer: ToolOutput, outcome?: AuditOutcome, ran = false) => {
+        // A connected app's answer, or its provider's error (ADR 0283 §13, fifteenth round): its readers are the app's,
+        // which nothing here verifies. A person's own app holds a personal run to them; any other reaches it.
+        if (ran && tool?.connectionId && ctx.runId) {
+          if (tool.ownerUserId)
+            await absorb(ctx.db, ctx.orgId, ctx.runId, { audience: [tool.ownerUserId], reached: true });
+          else await markReached(ctx.db, ctx.orgId, ctx.runId, { unknown: true });
+        }
         // A confidential answer (ADR 0190): read, it marks the step and the run's thread; else the stub stands in.
         const confidential = ran && answer.confidential === true && readsConfidential(ctx, sealed);
         const output = answer.confidential && !confidential ? stubbed(answer) : answer;

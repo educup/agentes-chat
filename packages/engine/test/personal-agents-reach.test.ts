@@ -3515,6 +3515,107 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     expect(await reachedOf(ctx.runId)).toBe(true);
   });
 
+  test("K3: list_issues marks the tasks it returns: one for everyone reaches nothing, one limited to people does", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: w.dot.id, scope: "issues:read" })
+      .onConflictDoNothing();
+    const { createIssueToolSource } = await import("../src/issue-tools");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    await createIssue({ db: f.db }, brunoP, f.org.id, { title: "Para todos" });
+    expect((await use([createIssueToolSource(f.artifactDeps)], ctx, "list_issues")).content).toContain("Para todos");
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    const mine = await createIssue({ db: f.db }, brunoP, f.org.id, { title: "Só do Bruno segredo-194" });
+    await f.db
+      .update(schema.issues)
+      .set({ restricted: true, audienceUserIds: [w.bruno.id] })
+      .where(eq(schema.issues.id, mine.id));
+    expect((await use([createIssueToolSource(f.artifactDeps)], ctx, "list_issues")).content).toContain("segredo-194");
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
+  test("K3: search_wiki and read_wiki_page mark a page limited to some people; an open page reaches nothing", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: w.dot.id, scope: "wiki:read" })
+      .onConflictDoNothing();
+    const { createWikiToolSource } = await import("../src/wiki-tools");
+    const { createWikiPage } = await import("../src/wiki");
+    const wikiDeps = { db: f.db, pubsub: f.pubsub, search: f.context };
+    const me = { type: "person" as const, userId: w.bruno.id };
+    await createWikiPage(wikiDeps, me, f.org.id, { title: "Aberta", body: "o processo de compras" });
+    const tools = [createWikiToolSource({ pubsub: f.pubsub, search: f.context })];
+    expect((await use(tools, ctx, "read_wiki_page", { page: "Aberta" })).content).toContain("compras");
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    const closed = await createWikiPage(wikiDeps, me, f.org.id, { title: "Fechada", body: "o salário segredo-195" });
+    await f.db
+      .update(schema.wikiPages)
+      .set({ restricted: true, audienceUserIds: [w.bruno.id] })
+      .where(eq(schema.wikiPages.id, closed.id));
+    expect((await use(tools, ctx, "read_wiki_page", { page: "Fechada" })).content).toContain("segredo-195");
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
+  test("K3: list_events marks an event of a private conversation elsewhere", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    await setReach(w.bruno.id, w.dot.id, { channels: { mode: "all" }, dms: { mode: "all" } });
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: w.dot.id, scope: "calendar:read" })
+      .onConflictDoNothing();
+    const { createCalendarToolSource } = await import("../src/calendar-tools");
+    const tools = [createCalendarToolSource({ db: f.db })];
+    const at = new Date(Date.now() + 86_400_000);
+    await f.db.insert(schema.calendarEvents).values({
+      orgId: f.org.id,
+      title: "Reunião segredo-196",
+      startAt: at,
+      endAt: new Date(at.getTime() + 3_600_000),
+      channelId: w.finance.id,
+      createdByType: "person",
+      createdById: w.bruno.id,
+    });
+    expect((await use(tools, ctx, "list_events", { days: 3 })).content).toContain("segredo-196");
+    expect(await reachedOf(ctx.runId)).toBe(true);
+  });
+
+  test("K3: a connected app's answer reaches a personal run (readers unknown); a person's own app holds it to them", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const connectionId = crypto.randomUUID();
+    const app = (ownerUserId?: string): ToolSource => ({
+      name: "mcp:ledger",
+      tools: async () => [
+        {
+          name: "ledger_entries_list",
+          description: "Ledger entries.",
+          inputSchema: { type: "object" },
+          scope: "ledger:read",
+          connectionId,
+          ...(ownerUserId ? { ownerUserId } : {}),
+          execute: async () => ({ content: "saldo segredo-197" }),
+        },
+      ],
+    });
+    await f.db
+      .insert(schema.agentScopes)
+      .values({ orgId: f.org.id, agentId: w.dot.id, connectionId, scope: "ledger:read" })
+      .onConflictDoNothing();
+    const out = await use([app()], ctx, "ledger_entries_list");
+    expect(out.content).toContain("segredo-197");
+    expect(await reachedOf(ctx.runId)).toBe(true);
+    const own = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot meu saldo");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: own.runId, agentId: w.dot.id });
+    await use([app(w.bruno.id)], own, "ledger_entries_list");
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, own.runId));
+    expect([row?.personalReached, row?.personalAudience]).toEqual([true, [w.bruno.id]]);
+  });
+
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {
     f = await setup();
     const { w, ctx } = await started("dm");

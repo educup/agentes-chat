@@ -440,7 +440,7 @@ $$;--> statement-breakpoint
 -- ADR 0283 §13 (fourteenth and fifteenth rounds): marks run `p_run` reached when what it read includes something
 -- private from outside its own conversation. `p_places`: conversations read as places, `[{"c": channel, "t": thread
 -- root, or null for the channel's top level}]`. `p_refs`: the records read (messages, runs, files, approvals,
--- outcomes, consultations), each placed by its own row; one that resolves to none counts (fail closed). `p_unknown`: a
+-- outcomes, consultations, wiki pages, tasks), each placed by its own row; one that resolves to none counts (fail closed). `p_unknown`: a
 -- source its reader couldn't place.
 -- A run's own conversation is its channel's top level and its own thread; in an agents' DM (one per pair of agents,
 -- every chain in it) only its own thread, its trigger and what was delivered to it. Another run, an approval or an
@@ -476,7 +476,9 @@ BEGIN
       OR EXISTS (SELECT 1 FROM artifacts f WHERE f.org_id = r.org_id AND f.id = x)
       OR EXISTS (SELECT 1 FROM approvals ap WHERE ap.org_id = r.org_id AND ap.id = x)
       OR EXISTS (SELECT 1 FROM outcomes o WHERE o.org_id = r.org_id AND o.id = x)
-      OR EXISTS (SELECT 1 FROM agent_consultations q WHERE q.org_id = r.org_id AND q.id = x)));
+      OR EXISTS (SELECT 1 FROM agent_consultations q WHERE q.org_id = r.org_id AND q.id = x)
+      OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = x)
+      OR EXISTS (SELECT 1 FROM issues i WHERE i.org_id = r.org_id AND i.id = x)));
   END IF;
   IF NOT reached THEN
     WITH msg AS (
@@ -515,6 +517,15 @@ BEGIN
         OR msg.meta ? 'origins' OR coalesce(msg.meta->>'readOutside', '') = 'true')
       -- A run that reached something: its words carry it.
       OR EXISTS (SELECT 1 FROM runs WHERE runs.personal_reached)
+      -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
+      OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
+        AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))
+      -- A task limited to people, or tied to another conversation not everyone reads.
+      OR EXISTS (SELECT 1 FROM issues i LEFT JOIN channels c ON c.id = i.channel_id
+        WHERE i.org_id = r.org_id AND i.id = ANY(refs) AND (i.restricted OR (i.channel_id IS NOT NULL
+          AND NOT coalesce(i.channel_id = r.channel_id AND NOT agents_dm, false)
+          AND NOT coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0,
+            false))))
       -- A place outside its own conversation that not everyone reads.
       OR EXISTS (SELECT 1 FROM places pl LEFT JOIN channels c ON c.org_id = r.org_id AND c.id = pl.channel_id
         WHERE c.id IS NULL OR (
