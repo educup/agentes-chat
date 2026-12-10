@@ -107,7 +107,8 @@ export const connectorConnections = pgTable(
     ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
     /**
      * When a person's own connection became the team's (`moveConnectionToTeam`): what it heard as theirs before then
-     * (a Telegram message sent earlier, delivered late) never becomes the team's.
+     * (a Telegram message sent earlier, delivered late) never becomes the team's. Moves from before this column were
+     * backfilled for Telegram bots only, the one connection that reads it.
      */
     movedToTeamAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
