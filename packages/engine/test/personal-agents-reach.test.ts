@@ -5441,4 +5441,21 @@ describe("round 27: the core (ADR 0283 §13)", () => {
     expect(progress).not.toBeNull();
     expect(JSON.stringify(progress)).not.toContain("orçamento-295");
   });
+
+  test("c: filtering the audit by someone else's personal agent finds none of the rows that name it as via", async () => {
+    f = await setup();
+    const w = await world();
+    await f.db.insert(schema.auditLog).values({
+      orgId: f.org.id,
+      actorType: "person",
+      actorId: w.bruno.id,
+      action: "proposal.accepted",
+      targetType: "proposal",
+      targetId: crypto.randomUUID(),
+      details: { via: w.dot.id },
+    });
+    const { listAudit } = await import("../src/agent-audit");
+    const { rows } = await listAudit(f.db, f.owner.id, f.org.id, { via: w.dot.id });
+    expect(rows).toEqual([]);
+  });
 });

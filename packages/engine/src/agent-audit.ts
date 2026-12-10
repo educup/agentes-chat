@@ -368,7 +368,11 @@ export async function listAudit(
         filter.via
           ? or(
               and(eq(auditLog.actorType, "agent"), eq(auditLog.actorId, filter.via)),
-              sql`${auditLog.details}->>'via' = ${filter.via}`,
+              // A row naming someone else's personal agent as `via` keeps it hidden (twenty-fifth round, M4): filtering by
+              // that agent finds none of them, before the page is cut (twenty-seventh round, M2).
+              sql`(${auditLog.details}->>'via' = ${filter.via} and not exists (select 1 from ${schema.agents} va
+                where va.org_id = ${orgId}::uuid and va.id::text = ${filter.via} and va.scope = 'personal'
+                  and va.owner_user_id is distinct from ${actorId}))`,
             )
           : undefined,
         filter.outcome?.length ? inArray(auditLog.outcome, filter.outcome) : undefined,
