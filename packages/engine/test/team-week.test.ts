@@ -3,6 +3,7 @@ import { and, eq, inArray, schema, sql } from "@agenteschat/db";
 import { en, STRINGS } from "@agenteschat/i18n";
 import {
   actOnTeamWeek,
+  createAgent,
   createSetupToolSource,
   createToolGateway,
   decideProposal,
@@ -215,6 +216,35 @@ describe("the card", () => {
     if (!m || !card) throw new Error("no card");
     return { m, card };
   };
+
+  test("weekly workspace reports do not list a member's personal agent", async () => {
+    f = await setup({ rightHand: true });
+    await busyWeek(f);
+    const peer = await addMember(f.db, f.org.id, "member", "Peer");
+    const privateAgent = await createAgent(
+      f.db,
+      peer.id,
+      f.org.id,
+      {
+        name: "Private Research",
+        handle: "private-research",
+        scope: "personal",
+      },
+      { model: f.agent.model },
+    );
+    await f.db
+      .update(schema.agents)
+      .set({ createdAt: new Date(SLOT.getTime() - 5 * DAY) })
+      .where(eq(schema.agents.id, privateAgent.id));
+    for (let i = 0; i < 6; i++) await run(f, privateAgent.id, new Date(SLOT.getTime() - DAY), "done");
+    const id = await postTeamWeek({ db: f.db, pubsub: f.pubsub }, f.org.id, {
+      userId: f.owner.id,
+      slot: SLOT.toISOString(),
+    });
+    const { card } = await cardOf(f, id as string);
+    expect(JSON.stringify(card)).not.toContain(privateAgent.id);
+    expect(card.stats.done).toBe(4);
+  });
 
   test("posted in the admin's DM with Lodi from stored data, each fix a row, once a week", async () => {
     f = await setup({ rightHand: true });

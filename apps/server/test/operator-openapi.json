@@ -5517,7 +5517,7 @@
           },
           "waitResetsAt": {
             "type": ["string", "null"],
-            "description": "When the limit it waits on resets, when known. With every account of the order at its limit, the first of them."
+            "description": "When the limit it waits on resets. For an exhausted account order, the first reset. Null if the date is protected or unknown."
           },
           "waitAccountId": {
             "type": ["string", "null"],
@@ -5775,7 +5775,7 @@
                     },
                     "usedPercent": {
                       "type": ["number", "null"],
-                      "description": "How much of it was used, as read then."
+                      "description": "Percentage used when the run paused. Null if the reading is protected or unavailable."
                     },
                     "window": {
                       "type": ["string", "null"],
@@ -6493,8 +6493,8 @@
             "minimum": 0
           },
           "nextAttemptAt": {
-            "type": "string",
-            "description": "ISO 8601, UTC."
+            "type": ["string", "null"],
+            "description": "Scheduled time of the next attempt in ISO 8601 UTC. Null if the quota deadline is protected or lacks provenance."
           },
           "lockedUntil": {
             "type": ["string", "null"],
@@ -7013,7 +7013,7 @@
                     },
                     "waitResetsAt": {
                       "type": ["string", "null"],
-                      "description": "When the limit it waits on resets, when known. With every account of the order at its limit, the first of them."
+                      "description": "When the limit it waits on resets. For an exhausted account order, the first reset. Null if the date is protected or unknown."
                     },
                     "waitAccountId": {
                       "type": ["string", "null"],
@@ -7750,7 +7750,7 @@
                 },
                 "oldestDueAt": {
                   "type": ["string", "null"],
-                  "description": "Of its `pending` jobs already due: since when the oldest waits for a worker."
+                  "description": "Earliest due time among pending jobs of this kind and status, excluding usage timers."
                 }
               },
               "required": ["kind", "status", "jobs", "oldestDueAt"]
@@ -7762,7 +7762,7 @@
           },
           "oldestDueAt": {
             "type": ["string", "null"],
-            "description": "The oldest of them all; null: nothing waits."
+            "description": "Earliest due time across kinds, excluding usage timers. Null if no eligible job is due."
           },
           "oldestDueSeconds": {
             "type": ["integer", "null"],

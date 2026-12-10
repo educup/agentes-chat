@@ -11,7 +11,11 @@ import type { AppDeps } from "./app/context";
  * with it, since they then ask to be updated. 2: agents' own images (ADR 0282), which an app offers only where the
  * server takes them.
  */
-const API = 2;
+// 3: personal agents (ADR 0283 §11, `PERSONAL_AGENTS_API`): an app that speaks it sends `personal=1` on the agent list
+// and renders a personal agent from the ids a message stores; older ones get only their own personal agents. 2 is the
+// external agents' contract (ADR 0281).
+export const PERSONAL_AGENTS_API = 3;
+const API = PERSONAL_AGENTS_API;
 const MIN_API = 1;
 
 const InstanceResponse = z

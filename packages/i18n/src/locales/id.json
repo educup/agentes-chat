@@ -2523,7 +2523,8 @@
     "newAgent": "Agen baru",
     "count_other": "{{count}} agen",
     "workingIn": "bekerja di #{{channel}}",
-    "ofOwner": "milik {{owner}}"
+    "ofOwner": "milik {{owner}}",
+    "personalOf": "{{name}} (milik {{owner}})"
   },
   "sidebarFavorites": {
     "title": "Favorit",
@@ -5813,6 +5814,12 @@
       "lineBare": "Akunmu masuk di perangkat lain",
       "app": "aplikasi agentes",
       "github": "Akun GitHub @{{login}} ditautkan ke akunmu. Bukan kamu? Lepas tautannya di akunmu."
+    },
+    "personalAgent": {
+      "handleCeded": "{{name}} kamu sekarang @{{handle}}: workspace punya @{{old}}",
+      "held": "Admin menjeda {{name}} kamu",
+      "released": "Admin mengaktifkan lagi {{name}} kamu",
+      "deleted": "Admin menghapus {{name}} kamu"
     },
     "what": {
       "mention": "<b>{{name}}</b> menyebutmu",
@@ -17155,6 +17162,13 @@
       "ownerBoth": "Pemiliknya orang atau peran, bukan keduanya. Pilih salah satu.",
       "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain."
     },
+    "personalAgent": {
+      "disabled": "Agen pribadi dimatikan di workspace ini. Minta admin untuk menyalakannya.",
+      "limit": "Kamu sudah punya {{limit}} agen pribadi. Arsipkan satu untuk membuat yang lain.",
+      "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
+      "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
+      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace."
+    },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
       "notOwner": "Hanya orang yang menghubungkan akun atau paket ini yang bisa melakukan ini.",
@@ -19355,6 +19369,7 @@
     "defaultBudget": "Anggaran bulanan per agen (US$)",
     "defaultBudgetHelp": "Agen yang tidak punya anggaran sendiri memakai yang ini. Ubah anggaran agen di halamannya. Admin melihat jumlahnya, anggota melihat persentasenya.",
     "usageTotal": "Total {{amount}} sejak {{since}}",
+    "usagePersonal": "Agen pribadi",
     "kinds": {
       "agent": "Agen",
       "router": "Router",

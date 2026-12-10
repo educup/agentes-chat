@@ -1,6 +1,7 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { recordAgentActions } from "../agent-actions";
+import { getAgentCached } from "../agents";
 import { runCalls } from "../continuation";
 import { dmPeople } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -185,6 +186,9 @@ export async function changeSkillAsAgent(
   // Not one of its own: a skill the person behind the run may change, which they manage through it (other agents').
   const skill = mine ?? (asked?.person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, asked.person) : null);
   if (!skill) throw new NotFoundError(`No skill named ${name} is enabled for you.`);
+  const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+  if (agent?.scope === "personal" && (!agent.ownerUserId || skill.ownerUserId !== agent.ownerUserId))
+    throw new ForbiddenError("A personal agent can change only its owner's skills.");
   const managed = !mine;
   const own = skill.origin === "agent" && skill.ownerAgentId === ctx.agentId;
   if (skill.origin === "agent" && !own && !managed) throw new ForbiddenError("That skill belongs to another agent.");
@@ -221,7 +225,7 @@ export async function changeSkillAsAgent(
     (runs ? scripts : textFiles).push({ path, content: e.content });
   }
   for (const t of [text ?? "", ...textFiles.map((f) => f.content)])
-    if (await changesPermissions(deps.judge, ctx.orgId, t))
+    if (await changesPermissions(deps.judge, ctx.orgId, t, ctx))
       throw new ValidationError("A skill can't change permissions or approvals.");
   const bodyChanged = text !== undefined && text !== skill.body;
   if (!bodyChanged && textFiles.length === 0 && scripts.length === 0)
@@ -345,7 +349,14 @@ export async function createSkillAsAgent(
   validateSkill({ name, description, body });
   if (looksLikeSecret(`${description}\n${body}`))
     throw new ValidationError("This looks like a credential, so it can't go in a skill.");
-  const owner = input.person && (await personalSkillsOn(ctx.db, ctx.orgId)) ? input.person : null;
+  const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+  if (agent?.scope === "personal" && !agent.ownerUserId) throw new NotFoundError("Agent not found");
+  const owner =
+    agent?.scope === "personal"
+      ? agent.ownerUserId
+      : input.person && (await personalSkillsOn(ctx.db, ctx.orgId))
+        ? input.person
+        : null;
   const [taken] = await ctx.db
     .select({ id: skills.id, deletedAt: skills.deletedAt })
     .from(skills)
@@ -356,7 +367,7 @@ export async function createSkillAsAgent(
         ? `A removed skill keeps the name ${name}: pick another name.`
         : `A skill named ${name} already exists here: load it and fix it with update_skill, or pick another name.`,
     );
-  if (await changesPermissions(deps.judge, ctx.orgId, `${description}\n${body}`))
+  if (await changesPermissions(deps.judge, ctx.orgId, `${description}\n${body}`, ctx))
     throw new ValidationError("A skill can't change permissions or approvals.");
   const [made] = await ctx.db
     .select({
@@ -594,6 +605,7 @@ async function learnedFor(db: Database, orgId: string, cluster: ContextItem[]) {
 
 async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string, cluster: ContextItem[]) {
   const { db } = deps;
+  if ((await getAgentCached(db, orgId, agentId))?.scope === "personal") return false;
   const notesText = cluster.map((n, i) => `n${i + 1} ${n.title ? `${n.title}: ` : ""}${n.content}`).join("\n\n");
   const result = await deps.gateway.complete({
     orgId,

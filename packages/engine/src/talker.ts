@@ -65,6 +65,7 @@ export type TalkerSkip =
   | "held"
   | "answered"
   | "no_agent"
+  | "personal"
   | "confidential"
   | "own_line";
 
@@ -278,6 +279,7 @@ export function createTalker(deps: TalkerDeps): Talker {
       if (landed.background) return decide("background");
       const agent = await getAgentCached(deps.db, landed.orgId, landed.agentId);
       if (!agent) return decide("no_agent");
+      if (agent.scope === "personal") return decide("personal");
       const at = now();
       const [activity, replied] = await Promise.all([
         lastActivityAt(deps.db, landed),

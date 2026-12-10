@@ -882,6 +882,8 @@ export async function routeMessage(
         isNull(agents.operatorHoldAt),
         // An external agent (ADR 0281) is woken by a mention, a DM or a reply in its thread, never picked.
         eq(agents.external, false),
+        // Never a personal agent (ADR 0283 §4): it is woken by its owner addressing it, nothing else.
+        eq(agents.scope, "workspace"),
         // The channel's agents that reply by themselves, and for a person's message the right hand, which is in no
         // channel (ADR 0137 amendment of 2026-11-23).
         byAgent
@@ -1843,6 +1845,7 @@ export async function routeMessage(
     db,
     input.orgId,
     runs.map((r) => r.agentId),
+    message.channelId,
   );
   const reacted = chosen.length === 0 ? await reactToSocial(decided, heldBack ? (only ?? null) : null) : undefined;
   return {

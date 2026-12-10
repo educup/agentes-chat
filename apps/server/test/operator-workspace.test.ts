@@ -877,8 +877,11 @@ test("a page of the audit log continues from the stored time itself, in an order
   );
   expect(read).toEqual([...close].reverse());
   expect(plan).toMatch(
-    /^Limit\s+->\s+Incremental Sort\s+Sort Key: created_at DESC, id DESC\s+Presorted Key: created_at\s+->\s+Index Scan Backward using audit_log_org_id_created_at_index on audit_log/,
+    /^Limit\s+->\s+Incremental Sort\s+Sort Key: (?:audit_log\.)?created_at DESC, (?:audit_log\.)?id DESC\s+Presorted Key: (?:audit_log\.)?created_at/,
   );
+  // The privacy anti-join can sit between the sort and the scan while preserving the log's index order.
+  expect(plan).toMatch(/^\s+->\s+Index Scan Backward using audit_log_org_id_created_at_index on audit_log\b/m);
+  expect(plan).not.toMatch(/^\s+->\s+Sort\b/m);
 });
 
 test("asks: approvals, questions, secrets, screens and consultations in one list, never what was asked", async () => {

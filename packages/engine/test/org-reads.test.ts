@@ -51,7 +51,7 @@ test("every member reads one load of the workspace's statuses, each with what th
     .where(eq(schema.agentRuns.id, run.id));
   expect(await workOf(fx.owner.id)).toMatchObject({ state: "working" });
   // An announced status forgets it, before the event that has the apps read again.
-  await announceAgentStatus(fx.pubsub, fx.org.id, fx.agent.id);
+  await announceAgentStatus(fx.db, fx.pubsub, fx.org.id, fx.agent.id);
   expect(await workOf(fx.owner.id)).toBeNull();
 });
 

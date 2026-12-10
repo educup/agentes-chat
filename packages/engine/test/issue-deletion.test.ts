@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { orgTopic, userTopic } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, inArray, schema } from "@agenteschat/db";
 import {
   askAgentToImplement,
   createIssue,
@@ -8,6 +8,7 @@ import {
   drainOutbox,
   ForbiddenError,
   getIssue,
+  indexSource,
   NotFoundError,
   openTaskConversation,
 } from "../src";
@@ -61,8 +62,14 @@ describe("deleting a task", () => {
       title: "A step of the step",
       parentIssueId: step.id,
     });
+    const deletedIds = [parent.id, step.id, inner.id];
+    for (const sourceId of deletedIds) await indexSource(f.context, { orgId: f.org.id, kind: "issue", sourceId });
+    const docs = () =>
+      f.db.select().from(schema.searchDocuments).where(inArray(schema.searchDocuments.sourceId, deletedIds));
+    expect(await docs()).toHaveLength(3);
     await deleteIssue(deps(), f.owner.id, f.org.id, parent.id);
     expect(await f.db.select().from(schema.issues).where(eq(schema.issues.orgId, f.org.id))).toHaveLength(0);
+    expect(await docs()).toEqual([]);
     const next = await createIssue({ db: f.db }, person(f.owner.id), f.org.id, { title: "Next" });
     expect(next.number).toBe(inner.number + 1);
     const [row] = await f.db

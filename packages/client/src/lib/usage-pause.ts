@@ -17,7 +17,7 @@ export interface UsagePauseCard {
   /** The person behind the work: with the agent's owner and admins, who may press Continuar agora. */
   forUserId: string | null;
   source: "plan" | "budget";
-  percent: number;
+  percent: number | null;
   window: string | null;
   plan: string;
   resetsAt: string | null;
@@ -29,7 +29,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
 export function usagePauseCardOf(meta: Record<string, unknown> | null | undefined): UsagePauseCard | null {
   const raw = meta?.actionCard as Record<string, unknown> | undefined;
-  if (raw?.kind !== "usage_paused" || typeof raw.agentId !== "string" || typeof raw.percent !== "number") return null;
+  if (raw?.kind !== "usage_paused" || typeof raw.agentId !== "string") return null;
   return {
     kind: "usage_paused",
     state:
@@ -40,7 +40,7 @@ export function usagePauseCardOf(meta: Record<string, unknown> | null | undefine
     agentId: raw.agentId,
     forUserId: str(raw.forUserId),
     source: raw.source === "budget" ? "budget" : "plan",
-    percent: raw.percent,
+    percent: typeof raw.percent === "number" ? raw.percent : null,
     window: str(raw.window),
     plan: str(raw.plan) ?? "",
     resetsAt: str(raw.resetsAt),
@@ -59,14 +59,16 @@ export const usageWindowText = (t: TFunction, window: string) =>
 export function usagePauseText(t: TFunction, locale: string, card: UsagePauseCard, agent: string) {
   const say = t as unknown as (key: string, o: Record<string, unknown>) => string;
   const title =
-    card.source === "budget"
-      ? say("chat.body.usage_paused_budget", { agent, percent: card.percent })
-      : say("chat.body.usage_paused", {
-          agent,
-          plan: card.plan,
-          percent: card.percent,
-          window: card.window ? usageWindowText(t, card.window) : "",
-        }).trim();
+    card.percent === null
+      ? say("routines.outcome.waitingPlan", {})
+      : card.source === "budget"
+        ? say("chat.body.usage_paused_budget", { agent, percent: card.percent })
+        : say("chat.body.usage_paused", {
+            agent,
+            plan: card.plan,
+            percent: card.percent,
+            window: card.window ? usageWindowText(t, card.window) : "",
+          }).trim();
   const when = card.resetsAt ? usageWhen(t, locale, card.resetsAt) : null;
   const line =
     card.source === "budget"

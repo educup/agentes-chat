@@ -1910,9 +1910,13 @@ test("a Claude Code turn's provider failure is kept on its account and told the 
     await drainOutbox(f.db, handlers);
     expect(await account()).toMatchObject({ lastFailureCause: "account_disabled", lastSuccessAt: null });
     expect((await account())?.lastFailureAt).toBeInstanceOf(Date);
+    const firstRuns = await f.db.select({ id: schema.agentRuns.id }).from(schema.agentRuns);
+    expect(firstRuns).toHaveLength(1);
     expect(await events("account.failure")).toEqual([
       {
         accountId: ACCOUNT,
+        agentId: f.agent.id,
+        runId: firstRuns[0]?.id,
         machineId,
         kind: "claude_code",
         authMethod: "setup_token",

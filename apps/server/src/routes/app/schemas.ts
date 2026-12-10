@@ -668,6 +668,9 @@ export const Agent = z
       description:
         "Handles it had before a rename that still reach it (mentions, tools), so an old message's @ shows it (in the agent list and after an edit).",
     }),
+    cededHandles: z.array(z.string()).optional().openapi({
+      description: "Handles ceded to the workspace, used when rendering a mention with a stored agent ID.",
+    }),
     role: z.string(),
     instructions: z.string(),
     model: z.string(),
@@ -741,6 +744,18 @@ export const Agent = z
     reportsToAgentId: z.uuid().nullable().optional().openapi({
       description:
         "Responde a (ADR 0148 addendum): the agent it reports to. It says where news goes by default and grants nothing; null = its owner, else its setor's lead.",
+    }),
+    scope: z.enum(["workspace", "personal"]).optional().openapi({
+      description:
+        "`personal` (ADR 0283): one person's own agent, `ownerUserId`'s, which talks only to them and whose handle is in their own namespace; the apps label it \"Dot (de Ana)\" for anyone else (`ownerName`). Absent (older servers): `workspace`.",
+    }),
+    ownerName: z.string().nullable().optional().openapi({
+      description:
+        'A personal agent\'s owner\'s name, for its label ("Dot (de Ana)", "Dot (Ana\'s)") wherever it shows to someone else. Absent for workspace agents.',
+    }),
+    adminHold: z.object({ at: z.string(), by: z.string().nullable() }).nullable().optional().openapi({
+      description:
+        "A personal agent paused by a workspace admin (ADR 0283 §9): when and who. It starts nothing and its owner can't lift it. Null: not held; absent for workspace agents and for who doesn't see it in full.",
     }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({

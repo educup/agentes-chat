@@ -238,15 +238,14 @@ export interface ApprovalRuleView {
   createdAt: string;
 }
 
-/** An agent's rules, oldest first, for anyone in the workspace (its page lists them). */
+/** An agent's rules, oldest first, for its owner (personal) or members (workspace). */
 export async function listApprovalRules(
   db: Database,
   actorId: string,
   orgId: string,
   agentId: string,
 ): Promise<ApprovalRuleView[]> {
-  await requirePermission(db, actorId, orgId, "read");
-  if (!(await getAgent(db, orgId, agentId))) throw new NotFoundError("Agent not found");
+  await requireApprovalRuleAgent(db, actorId, orgId, agentId);
   const rows = await db
     .select({
       id: approvalRules.id,
@@ -280,7 +279,15 @@ export async function listApprovalRules(
 /** The audit row of a removed rule, `details` `{ connectionId, tool, action }`: the git proxy reads it too (`pushGrants`). */
 export const RULE_REMOVED_AUDIT = "agent.approval_rule_removed";
 
-/** Removes one rule: the next call of that kind asks again. Whoever decides its approvals (`approve_actions`, the agent's owner). */
+async function requireApprovalRuleAgent(db: Database, actorId: string, orgId: string, agentId: string) {
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  const agent = await getAgent(db, orgId, agentId);
+  if (!agent || (agent.scope === "personal" && agent.ownerUserId !== actorId))
+    throw new NotFoundError("Agent not found");
+  return { agent, membership };
+}
+
+/** Removes one rule: the next call of that kind asks again. */
 export async function removeApprovalRule(
   db: Database,
   actorId: string,
@@ -288,9 +295,7 @@ export async function removeApprovalRule(
   agentId: string,
   ruleId: string,
 ) {
-  const membership = await requirePermission(db, actorId, orgId, "read");
-  const agent = await getAgent(db, orgId, agentId);
-  if (!agent) throw new NotFoundError("Agent not found");
+  const { agent, membership } = await requireApprovalRuleAgent(db, actorId, orgId, agentId);
   if (!can(membership, "approve_actions") && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only the agent's owner or an admin can change this");
   }

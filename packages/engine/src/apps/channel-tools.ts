@@ -128,7 +128,7 @@ export function registerChannelTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
 
   const agentIds = async (refs: string[] | undefined) => {
     if (!refs?.length) return [];
-    const all = await listAgents(deps.db, p.userId, p.orgId);
+    const all = (await listAgents(deps.db, p.userId, p.orgId)).filter((a) => a.scope === "workspace");
     return refs.map((ref) => {
       const handle = ref.replace(/^@/, "").toLowerCase();
       const agent = all.find((a) => a.id === ref || a.handle.toLowerCase() === handle);

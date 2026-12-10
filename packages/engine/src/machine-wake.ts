@@ -1,7 +1,9 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
+import { personalActivityVisibleSql } from "./audience";
 import { runBrainOf } from "./brains/select";
+import { isPersonalDm } from "./dms";
 import { type MachineRow, machineOnline, publishMachineUpdated, shownStandby, TASK_OFFLINE_GRACE_MS } from "./machines";
 import { recordWakeWanted } from "./operator-events";
 import { enqueue } from "./outbox";
@@ -57,8 +59,14 @@ const managedRow = (machineId: string) =>
  * Something wants this computer now: the workspace's own computer keeps when (`wanted_at`), and one in standby asks the
  * operator to wake it (`machine.wake_wanted`). Any other computer: nothing.
  */
-export async function wantMachine(db: Database, machineId: string, why: WakeWhy, now = Date.now()) {
-  if (why === "intent") return guessWake(db, machineId, now);
+export async function wantMachine(
+  db: Database,
+  machineId: string,
+  why: WakeWhy,
+  now = Date.now(),
+  workspaceWake = false,
+) {
+  if (why === "intent") return guessWake(db, machineId, now, workspaceWake);
   const last = wantedWrites.get(machineId);
   const write = last === undefined || now - last >= WANTED_WRITE_MS;
   if (write) {
@@ -74,7 +82,7 @@ export async function wantMachine(db: Database, machineId: string, why: WakeWhy,
         .returning(columns)
     : await db.select(columns).from(machines).where(managedRow(machineId));
   if (!row?.standbyAt) return;
-  await recordWakeWanted(db, { orgId: row.orgId, machineId, why }, now);
+  await recordWakeWanted(db, { orgId: row.orgId, machineId, why, workspaceWake }, now);
   // The first want since it slept starts the wake's clock (`shownStandby`): past it, the apps hear it is down.
   const [first] = await db
     .update(machines)
@@ -98,18 +106,24 @@ export const setWakeAtRunStart = (on: boolean) => {
  * agent). Reads go through the per-process caches, so a warm server adds no statement for an API agent. Never throws:
  * callers don't wait for it.
  */
-export function wakeForRuns(db: Database, orgId: string, agentIds: readonly string[]): Promise<void> {
+export function wakeForRuns(
+  db: Database,
+  orgId: string,
+  agentIds: readonly string[],
+  channelId?: string,
+): Promise<void> {
   if (!wakeAtRunStart || agentIds.length === 0) return Promise.resolve();
   // ponytail: the right hand (no computer of its own, a person's plan picks one) wakes where it lines up, as before.
   const wake = async () => {
-    const machineIds = new Set<string>();
+    const machines = new Map<string, boolean>();
+    const personal = channelId ? await isPersonalDm(db, orgId, channelId).catch(() => true) : false;
     for (const agentId of new Set(agentIds)) {
       const agent = await getAgentCached(db, orgId, agentId);
       if (!agent?.machineId || runBrainOf({}, agent) === "model") continue;
       if (await standingRefusal(db, orgId, agentId)) continue;
-      machineIds.add(agent.machineId);
+      machines.set(agent.machineId, !!machines.get(agent.machineId) || (!personal && agent.scope === "workspace"));
     }
-    await Promise.all([...machineIds].map((machineId) => wantMachine(db, machineId, "run")));
+    await Promise.all([...machines].map(([id, visible]) => wantMachine(db, id, "run", Date.now(), visible)));
   };
   return wake().catch(() => {});
 }
@@ -119,7 +133,7 @@ export function wakeForRuns(db: Database, orgId: string, agentIds: readonly stri
  * `why: intent`). Nothing else is written: no `wanted_at`, so the guess never counts as use and never keeps it awake,
  * and no wake's clock, so a guess that fails never shows the computer down.
  */
-async function guessWake(db: Database, machineId: string, now: number) {
+async function guessWake(db: Database, machineId: string, now: number, workspaceWake: boolean) {
   const recent = (intentWakes.get(machineId) ?? []).filter((at) => now - at < 60 * 60_000);
   const last = recent.at(-1);
   if ((last !== undefined && now - last < INTENT_WAKE_EVERY_MS) || recent.length >= INTENT_WAKES_PER_HOUR) return;
@@ -130,7 +144,7 @@ async function guessWake(db: Database, machineId: string, now: number) {
   if (!row?.standbyAt || row.wakeWantedAt) return;
   if (intentWakes.size >= 10_000) intentWakes.clear();
   intentWakes.set(machineId, [...recent, now]);
-  await recordWakeWanted(db, { orgId: row.orgId, machineId, why: "intent" }, now);
+  await recordWakeWanted(db, { orgId: row.orgId, machineId, why: "intent", workspaceWake }, now);
 }
 
 /** Tests: forgets the guesses' wakes. */
@@ -209,33 +223,51 @@ export async function machineActivity(
   machine: Pick<MachineRow, "id" | "orgId">,
   now = new Date(),
 ): Promise<{ busy: boolean; lastUsedAt: Date | null; workedAt: Date | null; routineDueAt: Date | null }> {
+  return readMachineActivity(db, machine, now, false);
+}
+
+/** Operator diagnostics use workspace activity. Unattributed wake requests remain inputs to provisioning. */
+export function operatorMachineActivity(db: Database, machine: Pick<MachineRow, "id" | "orgId">, now = new Date()) {
+  return readMachineActivity(db, machine, now, true);
+}
+
+async function readMachineActivity(
+  db: Database,
+  machine: Pick<MachineRow, "id" | "orgId">,
+  now: Date,
+  diagnostics: boolean,
+) {
   const { id, orgId } = machine;
   const since = sql`${new Date(now.getTime() - ACTIVITY_WINDOW_MS).toISOString()}::timestamptz`;
   const nowAt = sql`${now.toISOString()}::timestamptz`;
+  const visible = (agentId: unknown) =>
+    diagnostics ? personalActivityVisibleSql(orgId, sql`${agentId}`, null) : sql`true`;
+  const workspaceAgents = diagnostics ? sql`and a.scope = 'workspace'` : sql``;
+  const workspaceRoutines = diagnostics ? sql`and ra.scope = 'workspace'` : sql``;
   // A null never reaches a decoder: the type says it may still come back.
   const at = (v: string | Date): Date | null => new Date(v);
   const [row] = await db
     .select({
-      wantedAt: machines.wantedAt,
+      wantedAt: diagnostics ? sql<Date | null>`null::timestamptz` : machines.wantedAt,
       working: sql<boolean>`exists (select 1 from ${agentRuns}
-          where ${agentRuns.orgId} = ${orgId} and ${agentRuns.status} in ('queued', 'running'))
+          where ${agentRuns.orgId} = ${orgId} and ${agentRuns.status} in ('queued', 'running') and ${visible(agentRuns.agentId)})
         or exists (select 1 from ${agentRuns}
-          where ${agentRuns.waitingMachineId} = ${id} and ${agentRuns.status} = 'waiting_input')
+          where ${agentRuns.waitingMachineId} = ${id} and ${agentRuns.status} = 'waiting_input' and ${visible(agentRuns.agentId)})
         or exists (select 1 from ${machineTasks}
-          where ${machineTasks.machineId} = ${id} and ${machineTasks.status} = 'running')
+          where ${machineTasks.machineId} = ${id} and ${machineTasks.status} = 'running' and ${visible(machineTasks.agentId)})
         or exists (select 1 from ${machineHolds}
           where ${machineHolds.machineId} = ${id} and ${machineHolds.endedAt} is null
-            and (${machineHolds.until} is null or ${machineHolds.until} > ${nowAt}))
+            and (${machineHolds.until} is null or ${machineHolds.until} > ${nowAt}) and ${visible(machineHolds.agentId)})
         or exists (select 1 from ${browserHandoffs}
           where ${browserHandoffs.orgId} = ${orgId} and ${browserHandoffs.machineId} = ${id}
-            and ${browserHandoffs.status} = 'active')`,
+            and ${browserHandoffs.status} = 'active' and ${visible(browserHandoffs.agentId)})`,
       // Agent by agent, on the (org_id, agent_id, created_at) indexes.
       runAt: sql<Date | null>`(select max(coalesce(r.finished_at, r.updated_at)) from ${agents} a
         join ${agentRuns} r on r.org_id = a.org_id and r.agent_id = a.id and r.created_at > ${since}
-        where a.org_id = ${orgId})`.mapWith(at),
+        where a.org_id = ${orgId} ${workspaceAgents})`.mapWith(at),
       taskAt: sql<Date | null>`(select max(t.updated_at) from ${agents} a
         join ${machineTasks} t on t.org_id = a.org_id and t.agent_id = a.id and t.created_at > ${since}
-        where a.org_id = ${orgId} and t.machine_id = ${id})`.mapWith(at),
+        where a.org_id = ${orgId} and t.machine_id = ${id} ${workspaceAgents})`.mapWith(at),
       seenAt: sql<Date | null>`(select max(${organizationMembers.lastSeenAt}) from ${organizationMembers}
         where ${organizationMembers.orgId} = ${orgId})`.mapWith(at),
       // Paused, deleted and fired-once routines have no next slot, and a reminder only posts. A slot of a workspace
@@ -248,7 +280,7 @@ export async function machineActivity(
           and coalesce(${routines.target}->>'reminder', 'false') <> 'true'
           and exists (select 1 from ${organizations} where ${organizations.id} = ${orgId} and ${openOrg})
           and ${routines.agentId} in (select ra.id from ${agents} ra where ra.org_id = ${orgId}
-            and ra.operator_hold_at is null
+            and ra.operator_hold_at is null ${workspaceRoutines}
             and (ra.machine_id = ${id} or (ra.machine_id is null and ra.builtin = ${RIGHT_HAND}))))`.mapWith(at),
     })
     .from(machines)

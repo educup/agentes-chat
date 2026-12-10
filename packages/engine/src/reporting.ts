@@ -137,7 +137,7 @@ export async function setReportsTo(
   if (previous.length > 0) {
     forgetTeam(orgId);
     invalidateOrg(orgId);
-    await publishAgentsChanged(deps.pubsub, orgId);
+    await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   }
   return { previous };
 }

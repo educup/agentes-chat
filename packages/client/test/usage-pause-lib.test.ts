@@ -44,6 +44,14 @@ test("a long-work pause's card: read from its message, its words, who may press 
   expect(budget && usagePauseText(t, "en", budget, "Ada").line).toStartWith("usageCard.lineBudget");
   const unknown = usagePauseCardOf(meta({ resetsAt: undefined }));
   expect(unknown && usagePauseText(t, "en", unknown, "Ada").line).toStartWith("usageCard.lineUnknown");
+  const protectedPause = usagePauseCardOf(meta({ percent: undefined, window: undefined, resetsAt: undefined }));
+  expect(protectedPause).toMatchObject({ kind: "usage_paused", source: "plan", percent: null, runId: "r1" });
+  if (!protectedPause) throw new Error("Missing the protected pause card");
+  expect(usagePauseText(t, "en", protectedPause, "Ada")).toMatchObject({
+    title: "routines.outcome.waitingPlan {}",
+    line: "usageCard.lineUnknown {}",
+  });
+  expect(mayContinueUsage(protectedPause, "bia", "theo", false)).toBe(true);
   // The person behind the work, the agent's owner, an admin; nobody else.
   expect(mayContinueUsage(card, "bia", "theo", false)).toBe(true);
   expect(mayContinueUsage(card, "theo", "theo", false)).toBe(true);

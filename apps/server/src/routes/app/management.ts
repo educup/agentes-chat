@@ -420,10 +420,10 @@ const AgentDetail = z
         "A teammate's private agent seen through \"Editar agentes\" (ADR 0085, addendum of 2026-11-24): its facts and this month's numbers, who edits it, who made it and when, never how it works. A private agent whose page the person may not open is a 404.",
     }),
     createdByUserId: z.string().nullable().openapi({ description: "Who made it, for who sees its details or facts." }),
-    lastActivityAt: z
-      .string()
-      .nullable()
-      .openapi({ description: "When its last run started, for who sees its details or facts." }),
+    lastActivityAt: z.string().nullable().openapi({
+      description:
+        "When its last run started, for who sees its details or facts. Another person's personal agent shows a UTC date.",
+    }),
     appearance: AgentAppearance.nullable(),
     mediaReplies: z.boolean().openapi({
       description:
@@ -1757,7 +1757,7 @@ export function managementRoutes(deps: AppDeps) {
           channels: d.channels,
           createdAt: v.createdAt.toISOString(),
           createdByUserId: seesUsage ? d.createdByUserId : null,
-          lastActivityAt: seesUsage ? (d.lastRunAt?.toISOString() ?? null) : null,
+          lastActivityAt: seesUsage ? d.lastActivityAt : null,
         },
         200,
       );
@@ -2083,7 +2083,7 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/usage/report",
       tags: ["Usage"],
       security,
-      summary: "Spend by kind (agent, router, embedding, summary) and per agent with budgets (admins)",
+      summary: "Workspace billing since the given date, with workspace-agent breakdowns (admins)",
       request: { params: OrgParams, query: z.object({ since: z.iso.datetime().optional() }) },
       responses: {
         200: json(
@@ -2091,6 +2091,8 @@ export function managementRoutes(deps: AppDeps) {
             since: z.string(),
             defaultAgentBudgetUsd: z.number().openapi({ description: "Budget of agents without their own." }),
             totalUsd: z.number(),
+            inputTokens: z.number(),
+            outputTokens: z.number(),
             platformBilled: z
               .object({ calls: z.number(), costUsd: z.number() })
               .openapi({ description: "Calls the server pays for (Jev), not in the total." }),
@@ -2133,6 +2135,8 @@ export function managementRoutes(deps: AppDeps) {
           since: r.since.toISOString(),
           defaultAgentBudgetUsd: nanoUsdToUsd(r.defaultAgentBudgetNanoUsd),
           totalUsd: nanoUsdToUsd(r.totalNanoUsd),
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
           platformBilled: { calls: r.platformBilled.calls, costUsd: nanoUsdToUsd(r.platformBilled.costNanoUsd) },
           byKind: r.byKind.map(({ costNanoUsd, ...k }) => ({ ...k, costUsd: nanoUsdToUsd(costNanoUsd) })),
           agents: r.agents.map(({ costNanoUsd, monthlyBudgetNanoUsd, ...a }) => ({

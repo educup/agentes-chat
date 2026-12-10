@@ -7,6 +7,7 @@ import { publishMessageCreated } from "../events";
 import { appAuthorOf } from "../integrations/author";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
+import { visibleMessageSql } from "../personal-agents/activity";
 import { standingRefusal } from "../standing";
 import type { ExternalAgentPrincipal } from "./principal";
 
@@ -54,6 +55,7 @@ export interface AgentReadMessage {
  * or moved into the thread since gets only at the daily pass (`sealStragglers`). The flag is checked too.
  */
 const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
+  and ${visibleMessageSql(null)}
   and coalesce(${messages.meta} ->> 'confidential', '') <> 'true'
   and not ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}`;
 
@@ -301,6 +303,23 @@ export async function postAsExternalAgent(
   }
   if (!channelId) throw new ValidationError("Name the conversation or the message you answer", "external_agent.where");
   await memberChannel(deps.db, p, channelId);
+  if (threadId && !input.replyTo) {
+    const [root] = UUID.test(threadId)
+      ? await deps.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.orgId, p.orgId),
+              eq(messages.channelId, channelId),
+              eq(messages.id, threadId),
+              isNull(messages.threadId),
+              readable,
+            ),
+          )
+      : [];
+    if (!root) throw new NotFoundError("Message not found", "external_agent.message");
+  }
   const key = input.idempotencyKey?.trim().slice(0, 64) || null;
   const target = targetOf({ channelId, threadId });
   // Asked again with a key already used: its message, without spending a post (`duplicateOf` checks it).

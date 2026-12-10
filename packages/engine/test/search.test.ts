@@ -1,18 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createPostgresSearchResolver } from "@agenteschat/adapters";
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   agentVisibleChannels,
   archiveThread,
   createChannel,
   drainOutbox,
+  indexSource,
   joinChannel,
+  markThreadConfidential,
   postPersonMessage,
   reindexOrg,
   searchForUser,
   searchVisible,
   unarchiveThread,
 } from "../src";
+import { eraseAgent } from "../src/agent-deletion";
 import { deliverNotice } from "../src/delivery";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -141,4 +144,104 @@ describe("search index (Postgres, hybrid)", () => {
     await unarchiveThread({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, root.id);
     expect(await found()).toEqual(["rollback drill on monday", "the rollback plan is ready"]);
   });
+});
+
+test("search includes authorized files and tasks with their own ACL scopes", async () => {
+  f = await setup();
+  const reader = await addMember(f.db, f.org.id, "member", "Reader");
+  const outsider = await addMember(f.db, f.org.id, "member", "Outsider");
+  const [file] = await f.db
+    .insert(schema.artifacts)
+    .values({
+      orgId: f.org.id,
+      title: "Aclfixture file",
+      kind: "document",
+      share: "people",
+      shareUserIds: [reader.id],
+      createdByType: "person",
+      createdById: f.owner.id,
+      updatedByType: "person",
+      updatedById: f.owner.id,
+    })
+    .returning();
+  const [task] = await f.db
+    .insert(schema.issues)
+    .values({
+      orgId: f.org.id,
+      number: 91,
+      title: "Aclfixture task",
+      restricted: true,
+      audienceUserIds: [reader.id],
+      createdByType: "person",
+      createdById: f.owner.id,
+    })
+    .returning();
+  if (!file || !task) throw new Error("Missing sources");
+  for (const [kind, sourceId] of [
+    ["file", file.id],
+    ["issue", task.id],
+  ] as const)
+    await indexSource(f.context, { orgId: f.org.id, kind, sourceId });
+  const find = (userId: string) => searchForUser(f.context, userId, f.org.id, { text: "Aclfixture" });
+  expect((await find(reader.id)).map(({ sourceId }) => sourceId).sort()).toEqual([file.id, task.id].sort());
+  expect(await find(outsider.id)).toEqual([]);
+});
+
+test.each(["context_item", "message"] as const)("an index job cannot restore a purged %s", async (kind) => {
+  f = await setup();
+  const message = kind === "message" ? await post(f, f.general.id, "sealed-index-sentinel") : undefined;
+  const [item] = message
+    ? []
+    : await f.db
+        .insert(schema.contextItems)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          kind: "note",
+          scopeType: "agent",
+          scopeId: f.agent.id,
+          content: "erased-index-sentinel",
+        })
+        .returning();
+  const sourceId = message?.id ?? item?.id;
+  if (!sourceId) throw new Error("Missing source");
+  const source = { orgId: f.org.id, kind, sourceId };
+  await indexSource(f.context, source);
+  const rows = () => f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, sourceId));
+  expect(await rows()).toHaveLength(1);
+  const ready = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const indexing = indexSource(
+    {
+      ...f.context,
+      gateway: {
+        embed: async () => {
+          ready.resolve();
+          await resume.promise;
+          return null;
+        },
+      },
+    },
+    source,
+  );
+  try {
+    await Promise.race([
+      ready.promise,
+      indexing.then(() => {
+        throw new Error("Job never reached embedding");
+      }),
+    ]);
+    if (message) {
+      await f.db.transaction((tx) =>
+        markThreadConfidential(tx, { orgId: f.org.id, channelId: f.general.id, rootId: message.id }),
+      );
+    } else {
+      await eraseAgent({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.agent.id);
+    }
+    expect(await rows()).toEqual([]);
+  } finally {
+    resume.resolve();
+    await indexing;
+  }
+  expect(await rows()).toEqual([]);
 });

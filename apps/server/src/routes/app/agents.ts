@@ -61,6 +61,8 @@ import {
   oldHandlesByAgent,
   orgAiStatus,
   orgRouting,
+  personalAgentStub,
+  personalOwnerNames,
   pickerEndpoint,
   pickerModels,
   pickerVercel,
@@ -73,10 +75,13 @@ import {
   revokeCredential,
   rightHandWidgetsReady,
   SETUP_AGENTS_MAX,
+  seesAgentActivity,
   seesAgentDetails,
   seesAgentFactsOnly,
+  seesPersonalAgentInFull,
   setAgentBrain,
   setAgentImage,
+  setPersonalAgentHold,
   setReportsTo,
   setVercelRouting,
   speakerOf,
@@ -173,7 +178,7 @@ const toAgent = (
     instructions: seesDetails ? rest.instructions : "",
     seesDetails,
     ...(brain ? { brain } : {}),
-    ...(budgetUsedPercent !== undefined && seesDetails ? { budgetUsedPercent } : {}),
+    ...(budgetUsedPercent !== undefined && seesDetails && seesAgentActivity(a, viewerId) ? { budgetUsedPercent } : {}),
     ...(seesCost
       ? { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }
       : {}),
@@ -710,33 +715,76 @@ export function agentRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Agents of the organization",
-      request: { params: OrgParams },
+      description:
+        "Every agent the person may see. Personal agents (ADR 0283): the person's own, in full; someone else's only with `personal=1`, as a row to draw its name, face and owner on messages (`listed: false`, no settings), and in full to administrators and who holds `manage_agents`. Without `personal=1` (older apps) nobody else's personal agent is listed, so no two rows share a handle.",
+      request: {
+        params: OrgParams,
+        query: z.object({
+          personal: z.enum(["0", "1"]).optional().openapi({
+            description: "`1`: the app renders personal agents by the ids a message stores (ADR 0283 §4, `api` 3).",
+          }),
+        }),
+      },
       responses: { 200: json(z.object({ agents: z.array(Agent) })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
+      const withPersonal = c.req.valid("query").personal === "1";
       const actor = c.get("user").id;
-      const list = await listAgents(db, actor, orgId);
-      const [seesCost, budgets, brains, viewer, old] = await Promise.all([
+      const [all, viewer] = await Promise.all([listAgents(db, actor, orgId), getMembership(db, actor, orgId)]);
+      const inFull = (a: AgentRow) => seesPersonalAgentInFull(a, actor, viewer);
+      const list = all.filter((a) => inFull(a) && (a.scope !== "personal" || a.ownerUserId === actor || withPersonal));
+      const others = withPersonal ? all.filter((a) => !inFull(a)) : [];
+      const [seesCost, budgets, brains, old, owners] = await Promise.all([
         canViewCost(db, actor, orgId),
         agentBudgetsThisMonth(db, orgId),
         agentBrainLines(db, actor, orgId, list),
-        getMembership(db, actor, orgId),
         oldHandlesByAgent(db, orgId),
+        personalOwnerNames(db, all),
       ]);
       const percent = (id: string) => {
         const b = budgets.get(id);
         return b ? budgetPercent(b.spentNanoUsd, b.budgetNanoUsd) : 0;
       };
+      // A ceded handle is part of the history of mentions that store this agent's ID.
+      const previousOf = (a: AgentRow) => (a.scope === "personal" ? a.previousHandles : (old.get(a.id) ?? []));
+      const ownerName = (a: AgentRow) => (a.ownerUserId ? (owners.get(a.ownerUserId) ?? null) : null);
       return c.json(
         {
-          agents: list.map((a) => ({
-            ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
-            previousHandles: old.get(a.id) ?? [],
-          })),
+          agents: [
+            ...list.map((a) => ({
+              ...toAgent(a, actor, seesCost, percent(a.id), brains.get(a.id), viewer),
+              previousHandles: previousOf(a),
+              ...(a.scope === "personal" ? { ownerName: ownerName(a), cededHandles: a.cededHandles } : {}),
+            })),
+            ...others.map((a) => personalAgentStub(a, ownerName(a), previousOf(a))),
+          ],
         },
         200,
       );
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/admin-hold",
+      tags,
+      security,
+      summary: "Pause someone's personal agent, or let it work again (admins)",
+      description:
+        "ADR 0283 §9: `administrator` or `manage_agents`. Held, it starts nothing and what it is doing stops at its next model or tool call; its owner reads it was an administrator and can't lift it. Audited `agent.admin_held` / `agent.admin_released`; its owner is told. 404 for an agent that isn't personal.",
+      request: { params: OrgParams.extend({ agentId: z.uuid() }), body: body(z.object({ held: z.boolean() })) },
+      responses: {
+        200: json(z.object({ heldAt: z.string().nullable(), heldBy: z.string().nullable() })),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const { held } = c.req.valid("json");
+      const out = await setPersonalAgentHold({ db, pubsub: adapters.pubsub }, c.get("user").id, orgId, agentId, held);
+      return c.json({ heldAt: out.heldAt ? new Date(out.heldAt).toISOString() : null, heldBy: out.heldBy }, 200);
     },
   );
 
@@ -1098,6 +1146,10 @@ export function agentRoutes(deps: AppDeps) {
         body: body(
           AgentFields.extend({
             handle: z.string().min(2).max(32),
+            scope: z.enum(["workspace", "personal"]).optional().openapi({
+              description:
+                "`personal` (ADR 0283): your own agent, made by any member while the workspace allows it (403 `personal_agent.disabled`), talking only to you, its handle in your own namespace (409 `agent.handle_taken` for a person's, a workspace agent's, an everyone word or another of yours). No audience, editors, budget, brakes or named workspace key. At most 25 live ones and 20 a day (429 `personal_agent.limit`, `personal_agent.daily_limit`). Default `workspace`.",
+            }),
             proposal: z.uuid().optional().openapi({
               description: "The card of an agent's proposal it comes from (ADR 0081): it is marked created.",
             }),
@@ -1168,7 +1220,16 @@ export function agentRoutes(deps: AppDeps) {
       if (agent.machineId) await publishMachineAgentsChanged(adapters.pubsub, orgId);
       const userId = c.get("user").id;
       const [seesCost, viewer] = await Promise.all([canViewCost(db, userId, orgId), getMembership(db, userId, orgId)]);
-      return c.json(toAgent(agent, userId, seesCost, undefined, undefined, viewer), 201);
+      const owners = await personalOwnerNames(db, [agent]);
+      return c.json(
+        {
+          ...toAgent(agent, userId, seesCost, undefined, undefined, viewer),
+          ...(agent.scope === "personal"
+            ? { ownerName: agent.ownerUserId ? (owners.get(agent.ownerUserId) ?? null) : null }
+            : {}),
+        },
+        201,
+      );
     },
   );
 
@@ -1750,9 +1811,9 @@ export function agentRoutes(deps: AppDeps) {
 
   /** After its checklist changed: tells the other devices and admins at once, and answers with the agent as it is now. */
   async function afterSetupChange(actor: string, orgId: string, agentId: string) {
-    await publishAgentsChanged(adapters.pubsub, orgId);
     const agent = await getAgent(db, orgId, agentId);
     if (!agent) throw new NotFoundError("Agent not found");
+    await publishAgentsChanged(adapters.pubsub, orgId, agent);
     const [seesCost, brains, viewer, old] = await Promise.all([
       canViewCost(db, actor, orgId),
       agentBrainLines(db, actor, orgId, [agent]),
@@ -2198,7 +2259,8 @@ export function agentRoutes(deps: AppDeps) {
       // Its computers hear which account each agent thinks with (system mode lends the folders by it), on every save:
       // the one an old plan was on may be none the view shows (the team's right hand, which is on no computer).
       await publishMachineAgentsChanged(adapters.pubsub, orgId);
-      await publishAgentsChanged(adapters.pubsub, orgId);
+      const agent = await getAgent(db, orgId, agentId);
+      if (agent) await publishAgentsChanged(adapters.pubsub, orgId, agent);
       return c.json(view, 200);
     },
   );
@@ -2248,9 +2310,14 @@ export function agentRoutes(deps: AppDeps) {
       const input = c.req.valid("json");
       const results = await applyAgentSetup({ db }, c.get("user").id, orgId, input);
       // Their computers hear which account each agent thinks with now (system mode lends the folders by it).
-      if (!input.preview && results.some((r) => r.status === "applied")) {
+      const changed = input.preview ? [] : results.filter((r) => r.status === "applied" || r.autonomy);
+      if (changed.length) {
         await publishMachineAgentsChanged(adapters.pubsub, orgId);
-        await publishAgentsChanged(adapters.pubsub, orgId);
+        const agents = await Promise.all(changed.map((r) => getAgent(db, orgId, r.agentId)));
+        if (agents.some((a) => a?.scope === "workspace"))
+          await publishAgentsChanged(adapters.pubsub, orgId, "workspace");
+        const personal = agents.find((a) => a?.scope === "personal");
+        if (personal) await publishAgentsChanged(adapters.pubsub, orgId, personal);
       }
       return c.json({ results }, 200);
     },

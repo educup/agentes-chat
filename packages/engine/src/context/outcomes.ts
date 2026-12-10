@@ -1,4 +1,6 @@
-import { and, type Database, desc, type Executor, eq, gte, inArray, or, schema } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gte, inArray, or, schema, sql } from "@agenteschat/db";
+
+import { personalActivityVisibleSql } from "../audience";
 
 const { outcomes } = schema;
 
@@ -90,6 +92,7 @@ export async function outcomesForThread(
     .where(
       and(
         eq(outcomes.orgId, orgId),
+        personalActivityVisibleSql(orgId, sql`${outcomes.agentId}`, null),
         or(
           eq(outcomes.threadRootId, input.threadRootId),
           input.agentIds.length > 0

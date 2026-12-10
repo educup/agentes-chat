@@ -1,5 +1,5 @@
 import type { ErrorReporter, KeyWrapper, PlatformCredentials, PubSub, SearchKind } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, gt, isNull, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gt, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   costNanoUsd,
   customModelOf,
@@ -61,9 +61,11 @@ import {
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
 import { caches } from "./cache";
+import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { decryptCredential, usableCredentialRow } from "./credentials";
+import { isPersonalDm } from "./dms";
 import { loadEndpointModels } from "./endpoints";
-import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
+import { BudgetExceededError, ForbiddenError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
 import { getOrMake } from "./format";
 import { maySql, type RolePermission } from "./permissions";
@@ -194,6 +196,9 @@ export interface OrgCall {
   /** Agent the call is about, if any (recorded, not billed to its budget). */
   agentId?: string | null;
   runId?: string;
+  /** Provenance for summaries and assessments outside a run. */
+  threadRootId?: string;
+  channelId?: string;
   signal?: AbortSignal;
 }
 
@@ -465,8 +470,95 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
   /** A workspace endpoint's model names its own credential (ADR 0146): that key, whatever the agent's. */
   const pinnedKey = (model: string) => parseCustomModel(model)?.credentialId ?? null;
-  const agentKey = (agent: Agent, provider: string) =>
-    resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
+  const agentKey = async (agent: Agent, provider: string) => {
+    if (agent.scope === "personal") return personalWorkspaceKey(agent.orgId, provider, agent.model, agent.credentialId);
+    return resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
+  };
+
+  async function personalWorkspaceKey(orgId: string, provider: string, model: string, credentialId?: string | null) {
+    await refuseWorkspaceKeyForPersonal({ orgId, scope: "personal" });
+    if (pinnedKey(model) || credentialId)
+      throw new ForbiddenError(
+        "A personal agent doesn't think on a named workspace key",
+        "personal_agent.workspace_key",
+      );
+    const defaultId = await orgDefaultCredentialId(orgId, provider);
+    if (!defaultId) throw noKey(provider);
+    return resolveKey(orgId, provider, defaultId);
+  }
+
+  /**
+   * A personal agent costs the workspace nothing unless its admins lend it their key (ADR 0283 §8,
+   * `personal_agents.workspaceKey`, off by default). Its owner's own keys come in a later phase: until then every key
+   * is the workspace's, so a personal agent on the API thinks only while that switch is on.
+   */
+  async function refuseWorkspaceKeyForPersonal(agent: Pick<Agent, "orgId" | "scope"> | null) {
+    if (agent?.scope !== "personal") return;
+    const [row] = await db
+      .select({
+        lent: sql<boolean>`coalesce((${organizationSettings.personalAgents} ->> 'workspaceKey')::boolean, false)`,
+      })
+      .from(organizationSettings)
+      .where(eq(organizationSettings.orgId, agent.orgId));
+    if (!row?.lent) {
+      throw new MissingCredentialError(
+        "This personal agent has no API key of its own, and this workspace doesn't lend its key to personal agents",
+      );
+    }
+  }
+  // Read durable run and trigger state just before sending any model request with run provenance.
+  async function checkModelSource(
+    call: { orgId: string; agentId?: string | null; runId?: string | null },
+    auxiliary = false,
+  ) {
+    if (!call.agentId && !call.runId) return false;
+    const { agents, agentRuns, messages } = schema;
+    const sources = await db
+      .select({
+        orgId: agents.orgId,
+        scope: agents.scope,
+        sealed: sql<boolean>`(${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
+        or ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}
+        or coalesce(${messages.meta}->'confidential' = 'true'::jsonb, false))`,
+      })
+      .from(agents)
+      .leftJoin(
+        agentRuns,
+        and(
+          eq(agentRuns.orgId, agents.orgId),
+          eq(agentRuns.agentId, agents.id),
+          sql`${agentRuns.id} = ${call.runId ?? null}::uuid`,
+        ),
+      )
+      .leftJoin(messages, and(eq(messages.orgId, agents.orgId), eq(messages.id, agentRuns.triggerMessageId)))
+      .where(
+        and(
+          eq(agents.orgId, call.orgId),
+          or(
+            call.agentId ? eq(agents.id, call.agentId) : undefined,
+            call.runId ? sql`${agentRuns.id} is not null` : undefined,
+          ),
+        ),
+      );
+    // Either identity can identify the personal source, even when the caller supplies both.
+    for (const source of sources) {
+      if (source.scope === "personal") await refuseWorkspaceKeyForPersonal(source);
+      if (source.sealed && (auxiliary || source.scope === "personal")) {
+        throw new ForbiddenError("This model call cannot read a confidential conversation");
+      }
+    }
+    return sources.some((source) => source.scope === "personal");
+  }
+  async function checkOrgModelSource(call: OrgCall) {
+    const personal = await checkModelSource(call, true);
+    if (
+      (call.threadRootId && (await threadIsConfidential(db, call.orgId, call.threadRootId))) ||
+      (call.channelId && (await isPersonalDm(db, call.orgId, call.channelId)))
+    ) {
+      throw new ForbiddenError("This model call cannot read a private conversation");
+    }
+    return personal;
+  }
   const orgKey = (orgId: string, provider: string, model: string) => resolveKey(orgId, provider, pinnedKey(model));
 
   /**
@@ -572,8 +664,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     request: ModelRequest,
     options: Parameters<ModelProvider["stream"]>[1],
     key: Key,
+    beforeDispatch: () => Promise<unknown>,
   ): Promise<ModelResult> {
     for (let tries = 0; ; tries++) {
+      await beforeDispatch();
       try {
         return await provider.stream(request, options);
       } catch (error) {
@@ -596,13 +690,17 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     provider: ModelProvider,
     request: ModelRequest,
     key: { apiKey: string; workspaceId?: string; organization?: string; project?: string },
+    beforeDispatch: () => Promise<unknown>,
   ): Promise<ModelUsage | null> {
     const p = error.partial;
     if (!p) return null;
     let inputTokens = p.inputTokens;
     if (inputTokens === null) {
       try {
-        inputTokens = provider.countTokens ? await provider.countTokens(request, key) : null;
+        if (provider.countTokens) {
+          await beforeDispatch();
+          inputTokens = await provider.countTokens(request, key);
+        }
       } catch {
         inputTokens = null;
       }
@@ -968,6 +1066,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
    * else the workspace's default for it, else the platform's.
    */
   async function imageKey(orgId: string, provider: string, model: string, agent: Agent | null): Promise<Key> {
+    if (agent?.scope === "personal") return personalWorkspaceKey(orgId, provider, model, agent.credentialId);
     const pinned = pinnedKey(model);
     if (pinned) return resolveKey(orgId, provider, pinned);
     const own = agent?.credentialId ? await usableCredentialRow(db, orgId, agent.credentialId) : null;
@@ -1104,6 +1203,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         }
       };
       let result: ModelResult;
+      const beforeDispatch = async () => {
+        if (agent.scope === "personal") await checkModelSource(call);
+      };
       try {
         result = await streamWithinCap(
           provider,
@@ -1120,9 +1222,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
             ...(call.onNote ? { onNote: call.onNote } : {}),
           },
           key,
+          beforeDispatch,
         );
       } catch (error) {
-        const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
+        const usage =
+          error instanceof ProviderError ? await partialUsage(error, provider, request, key, beforeDispatch) : null;
         const served = error instanceof ProviderError ? error.partial?.vercel : undefined;
         let actual = 0;
         await settleSafely(() =>
@@ -1222,7 +1326,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
         agent = await withEffectiveBudget(db, row);
       }
-      const key = await imageKey(call.orgId, info.provider, model, agent);
+      const key =
+        (await checkModelSource(call)) && agent?.scope !== "personal"
+          ? await personalWorkspaceKey(call.orgId, info.provider, model)
+          : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint && key.endpoint.style !== "openai")
         throw new ValidationError("This endpoint makes no pictures", "images.model_unavailable");
       const personId = call.personId ?? null;
@@ -1242,6 +1349,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
       let result: ImageResult;
       try {
+        await checkModelSource(call);
         result = await provider.generateImage(
           { ...request, model: info.apiModel, perCall: info.perCall, ...(call.signal ? { signal: call.signal } : {}) },
           {
@@ -1400,6 +1508,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      */
     async embed(call: {
       orgId: string;
+      agentId?: string;
+      runId?: string;
+      channelId?: string;
+      threadRootId?: string;
       texts: string[];
       inputType: "document" | "query";
       kinds?: readonly SearchKind[];
@@ -1409,6 +1521,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const embedded = embeddings.kinds;
       const wanted = call.kinds?.length ? call.kinds : embedded;
       if (embedded && !wanted?.some((k) => embedded.includes(k))) return null;
+      if (
+        (await checkModelSource(call, true).catch(() => true)) ||
+        (call.channelId && (await isPersonalDm(db, call.orgId, call.channelId))) ||
+        (call.threadRootId && (await threadIsConfidential(db, call.orgId, call.threadRootId)))
+      )
+        return null;
       // Null, not a refusal: people on a hold still read and search, with full text alone.
       if (await standingRefusal(db, call.orgId)) return null;
       if (call.inputType === "document") return embedCall(embeddings, call, EMBED_DOCUMENT_TIMEOUT_MS);
@@ -1541,11 +1659,14 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
     /** A call for the organization (router, summaries). Not streamed to anyone; no agent budget. */
     async complete(call: OrgCall): Promise<GatewayResult> {
-      await assertCanWork(db, call.orgId);
+      await assertCanWork(db, call.orgId, call.agentId);
+      const personal = await checkOrgModelSource(call);
       const providerId = modelProvider(call.model);
       if (!providerId) throw new ValidationError(`Model ${call.model} is not in the catalog`);
       const provider = providerFor(providerId);
-      const key = await orgKey(call.orgId, providerId, call.model);
+      const key = personal
+        ? await personalWorkspaceKey(call.orgId, providerId, call.model)
+        : await orgKey(call.orgId, providerId, call.model);
       const info = await infoFor(call.orgId, call.model);
       const vercelRouting = providerId === "vercel" ? await vercelRoutingFor(call.model, key.gateway) : undefined;
       const request: ModelRequest = {
@@ -1569,6 +1690,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         vercelRouting,
       };
       let result: ModelResult;
+      const beforeDispatch = () => checkOrgModelSource(call);
       try {
         result = await streamWithinCap(
           provider,
@@ -1581,9 +1703,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
             onDelta: () => {},
           },
           key,
+          beforeDispatch,
         );
       } catch (error) {
-        const usage = error instanceof ProviderError ? await partialUsage(error, provider, request, key) : null;
+        const usage =
+          error instanceof ProviderError ? await partialUsage(error, provider, request, key, beforeDispatch) : null;
         const served = error instanceof ProviderError ? error.partial?.vercel : undefined;
         if (usage)
           await recordUsage(db, {

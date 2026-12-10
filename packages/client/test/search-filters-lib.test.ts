@@ -191,3 +191,18 @@ describe("a search held to one DM", () => {
     expect(chipFitsDm({ op: "mentions", actor: lia }, "c2")).toBe(false);
   });
 });
+
+test("typed personal handles search the viewer's namespace and never select another owner's agent", () => {
+  const own = { type: "agent" as const, id: "own", name: "Dot", handle: "dot", personalOwnerId: "me" };
+  const foreign = { type: "agent" as const, id: "foreign", name: "Dot", handle: "dot", personalOwnerId: "other" };
+  const actors = [foreign, own];
+  const directory = { actors, places: [], viewerId: "me" };
+  expect(parseSearch("mentions:@dot", directory).chips).toEqual([{ op: "mentions", actor: own }]);
+  expect(parseSearch("from:@dot", { ...directory, viewerId: "visitor" }).chips).toEqual([]);
+  const selected = [{ op: "from" as const, actor: foreign }];
+  expect(parseSearch(formatSearch(selected, ""), directory).chips).toEqual(selected);
+  const shared = { type: "agent" as const, id: "shared", name: "Dot", handle: "dot" };
+  expect(parseSearch("from:@dot", { ...directory, actors: [...actors, shared] }).chips).toEqual([
+    { op: "from", actor: shared },
+  ]);
+});

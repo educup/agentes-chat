@@ -22,6 +22,7 @@ import {
   generateMachineToken,
   MACHINE_CONTROL_TOPIC,
   type MachineRow,
+  publishAgentComputer,
   publishMachineAgentsChanged,
   sha256Hex,
 } from "./machines";
@@ -242,14 +243,14 @@ async function joined(deps: HostDeps, row: MachineRow, now: Date) {
     .where(
       and(eq(agents.orgId, row.orgId), isNull(agents.machineId), isNull(agents.archivedAt), isNull(agents.builtin)),
     )
-    .returning({ id: agents.id });
+    .returning({ id: agents.id, scope: agents.scope });
   for (const a of moved) caches.agents.delete(`${row.orgId}:${a.id}`);
   await recordAudit(db, {
     orgId: row.orgId,
     actor: { type: "system", id: null },
     action: "machine.host_joined",
     target: { type: "machine", id: row.id },
-    details: { name: row.name, agents: moved.map((a) => a.id) },
+    details: { name: row.name, agents: moved.filter((a) => a.scope === "workspace").map((a) => a.id) },
   });
   await publishOrgEvent(pubsub, {
     type: "org.broadcast",
@@ -257,14 +258,11 @@ async function joined(deps: HostDeps, row: MachineRow, now: Date) {
     event: { type: "machine.paired", machineId: row.id, name: row.name },
   });
   for (const a of moved) {
-    await publishOrgEvent(pubsub, {
-      type: "org.broadcast",
-      orgId: row.orgId,
-      event: {
-        type: "agent.computer",
-        agentId: a.id,
-        target: { kind: "machine", machineId: row.id, name: row.name, online: false },
-      },
+    await publishAgentComputer(db, pubsub, row.orgId, a.id, {
+      kind: "machine",
+      machineId: row.id,
+      name: row.name,
+      online: false,
     });
   }
   if (moved.length > 0) await publishMachineAgentsChanged(pubsub, row.orgId);

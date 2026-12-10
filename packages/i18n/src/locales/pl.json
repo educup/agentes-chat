@@ -2788,7 +2788,8 @@
     "count_many": "{{count}} agentów",
     "count_other": "{{count}} agenta",
     "workingIn": "pracuje w #{{channel}}",
-    "ofOwner": "odpowiada: {{owner}}"
+    "ofOwner": "odpowiada: {{owner}}",
+    "personalOf": "{{name}} ({{owner}})"
   },
   "sidebarFavorites": {
     "title": "Ulubione",
@@ -6484,6 +6485,12 @@
       "lineBare": "Twoje konto zalogowało się na innym urządzeniu",
       "app": "aplikacja agentes",
       "github": "Konto GitHub @{{login}} zostało połączone z twoim kontem. To nie ty? Odłącz je na swoim koncie."
+    },
+    "personalAgent": {
+      "handleCeded": "{{name}} to teraz @{{handle}}: workspace ma @{{old}}",
+      "held": "Admin wstrzymał agenta {{name}}",
+      "released": "Admin wznowił agenta {{name}}",
+      "deleted": "Admin usunął agenta {{name}}"
     },
     "what": {
       "mention": "Wzmianka od <b>{{name}}</b>",
@@ -18951,6 +18958,13 @@
       "ownerBoth": "Właścicielem jest osoba albo rola, nie obie naraz. Wybierz jedno.",
       "ownerRoleUnknown": "Tej roli nie ma już w tej przestrzeni roboczej. Wybierz innego właściciela."
     },
+    "personalAgent": {
+      "disabled": "Agenci osobiści są wyłączeni w tym workspace. Poproś admina o włączenie.",
+      "limit": "Masz już {{limit}} agentów osobistych. Zarchiwizuj jednego, by utworzyć nowego.",
+      "dailyLimit": "Dziś utworzono już {{limit}} agentów osobistych. Spróbuj jutro.",
+      "ownerOnly": "Agent osobisty rozmawia tylko ze swoim właścicielem i tylko on go zmienia.",
+      "workspaceKey": "Agent osobisty nie może używać klucza API workspace."
+    },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",
       "notOwner": "Może to zrobić tylko osoba, która połączyła to konto lub plan.",
@@ -21251,6 +21265,7 @@
     "defaultBudget": "Miesięczny budżet na agenta (US$)",
     "defaultBudgetHelp": "Agenci bez własnego budżetu korzystają z tego. Własny budżet agenta zmienisz na jego stronie. Administratorzy widzą kwoty, członkowie procenty.",
     "usageTotal": "Łącznie {{amount}} od {{since}}",
+    "usagePersonal": "Agenci osobiści",
     "kinds": {
       "agent": "Agenci",
       "router": "Router",

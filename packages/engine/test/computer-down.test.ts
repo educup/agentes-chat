@@ -25,8 +25,10 @@ import {
   setNoticePref,
   sweepConnectedComputerOutages,
 } from "../src";
+import { personalNotificationVisibleSql } from "../src/personal-agents/operator";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { provePrivacy } from "./personal-privacy";
 
 /** "Computer down" and "back" (ADR 0241): who hears it, when, only in the inbox, and never for a computer away by plan. */
 
@@ -500,4 +502,40 @@ describe("computer back", () => {
     expect((await notices("computer_down"))[0]?.doneAt).not.toBeNull();
     expect((await notices("computer_back"))[0]?.latest.since).toBe(at(MIN));
   });
+});
+
+provePrivacy(import.meta.path)("computer down and recovery hide personal counters in diagnostics", async (compare) => {
+  f = await setup();
+  const { machineId } = await managedComputer();
+  const agent = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Personal", handle: "personal", scope: "personal" },
+    { model: f.agent.model },
+  );
+  await f.db.update(schema.agents).set({ machineId }).where(eq(schema.agents.id, agent.id));
+  await f.db.insert(schema.agentRuns).values({
+    orgId: f.org.id,
+    agentId: agent.id,
+    channelId: f.general.id,
+    threadRootId: crypto.randomUUID(),
+    triggerMessageId: crypto.randomUUID(),
+    trigger: "mention",
+    hop: 1,
+    status: "waiting_input",
+    waitingMachineId: machineId,
+  });
+  await noticeComputerDown(deps(HOUR), machineId);
+  await reconnect(HOUR + MIN, machineId);
+  await recover();
+  for (const kind of ["computer_down", "computer_back"]) {
+    const [owner] = await notices(kind);
+    expect(owner?.latest.runs).toBe(1);
+    const diagnostic = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.id, owner?.id ?? crypto.randomUUID()), personalNotificationVisibleSql()));
+    compare(owner, diagnostic, owner?.id ?? "missing owner notice");
+  }
 });

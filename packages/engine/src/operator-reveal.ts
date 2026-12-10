@@ -1,6 +1,6 @@
 import { and, type Database, type Executor, eq, gt, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { othersPersonalTools } from "./agent-audit";
-import { requireAgentDetails } from "./audience";
+import { personalActivityVisibleSql, requireAgentDetails } from "./audience";
 import { recordAudit } from "./audit";
 import { readableChannelIds, requireChannelAccess } from "./channels";
 import { CONFIDENTIAL_STUB, confidentialThreadSql } from "./confidential";
@@ -12,6 +12,7 @@ import { listedOf, orgExists } from "./operator-paging";
 import { inputLines, keptText, taskRunSql } from "./operator-review";
 import { runShownSql } from "./operator-runs";
 import { getMembership, requirePermission } from "./organizations";
+import { operatorMessageVisibleSql } from "./personal-agents/activity";
 import { ROUTINE_ROOM_PREFIX } from "./routine-brief";
 import { getRoutineView } from "./routines";
 import { cloudNotice } from "./standing";
@@ -260,6 +261,7 @@ const findMessage: Find = async (db, orgId, { id }) => {
     eq(messages.id, id),
     eq(messages.orgId, orgId),
     isNull(messages.deletedAt),
+    operatorMessageVisibleSql(),
     conversationStands('"messages"."channel_id"'),
   );
   const [m] = await db
@@ -325,6 +327,7 @@ const findStep: Find = async (db, orgId, { id, seq, field }) => {
         coalesce(length(s.data->>'narration'), 0) > 0 as narrated
       from ${agentRunSteps} s join ${agentRuns} r on r.id = s.run_id
       where s.run_id = ${id}::uuid and s.seq = ${seq ?? 0} and r.org_id = ${orgId}::uuid
+        and ${personalActivityVisibleSql(orgId, sql`r.agent_id`, null)}
         and ${conversationStands("r.channel_id")}`),
   );
   if (!s) return null;
@@ -350,7 +353,12 @@ const findStep: Find = async (db, orgId, { id, seq, field }) => {
 };
 
 const findAgent: Find = async (db, orgId, { id }) => {
-  const where = and(eq(agents.id, id), eq(agents.orgId, orgId), isNull(agents.deletedAt));
+  const where = and(
+    eq(agents.id, id),
+    eq(agents.orgId, orgId),
+    isNull(agents.deletedAt),
+    eq(agents.scope, "workspace"),
+  );
   const [a] = await db
     .select({ has: filled(agents.instructions) })
     .from(agents)
@@ -369,7 +377,12 @@ const findAgent: Find = async (db, orgId, { id }) => {
 
 const findRoutine: Find = async (db, orgId, { id, field }) => {
   const column = field === "name" ? routines.name : routines.prompt;
-  const where = and(eq(routines.id, id), eq(routines.orgId, orgId), isNull(routines.deletedAt));
+  const where = and(
+    eq(routines.id, id),
+    eq(routines.orgId, orgId),
+    isNull(routines.deletedAt),
+    personalActivityVisibleSql(orgId, sql`${routines.agentId}`, null),
+  );
   const [r] = await db
     .select({ has: filled(column) })
     .from(routines)
@@ -404,6 +417,7 @@ const findTask: Find = async (db, orgId, { id, field }) => {
   const where = and(
     eq(machineTasks.id, id),
     eq(machineTasks.orgId, orgId),
+    personalActivityVisibleSql(orgId, sql`${machineTasks.agentId}`, null),
     conversationStands('"machine_tasks"."channel_id"'),
   );
   const [t] = await db

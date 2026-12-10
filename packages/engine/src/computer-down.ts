@@ -178,7 +178,7 @@ async function workVisibleTo(db: Database, m: MachineRow, work: MachineWork[], r
     listsAgentForMemberSql("agents", sql`${orgId}`, sql`${userId}`),
   );
   const rows = await db
-    .select({ userId, prefs: noticePrefs, agentId: agents.id })
+    .select({ userId, prefs: noticePrefs, agentId: agents.id, scope: agents.scope })
     .from(organizationMembers)
     .innerJoin(users, eq(users.id, userId))
     .leftJoin(agents, visible)
@@ -197,15 +197,29 @@ async function workVisibleTo(db: Database, m: MachineRow, work: MachineWork[], r
   const byAgent = new Map(work.map((item) => [item.agentId, item]));
   const byRecipient = new Map<
     string,
-    { prefs: (typeof organizationMembers.$inferSelect)["noticePrefs"]; assigned: boolean; runs: number; calls: number }
+    {
+      prefs: (typeof organizationMembers.$inferSelect)["noticePrefs"];
+      assigned: boolean;
+      runs: number;
+      calls: number;
+      personalAgentId?: string;
+    }
   >();
   for (const row of rows) {
-    const totals = byRecipient.get(row.userId) ?? { prefs: row.prefs, assigned: false, runs: 0, calls: 0 };
+    const totals = byRecipient.get(row.userId) ?? {
+      prefs: row.prefs,
+      assigned: false,
+      runs: 0,
+      calls: 0,
+      personalAgentId: undefined,
+    };
     const item = row.agentId ? byAgent.get(row.agentId) : undefined;
     if (item) {
       totals.assigned ||= item.assigned;
       totals.runs += item.runs;
       totals.calls += item.calls;
+      // Each recipient only counts their own personal agents. Keep one source ID so diagnostic reads hide the notice.
+      if (row.scope === "personal") totals.personalAgentId = item.agentId;
     }
     byRecipient.set(row.userId, totals);
   }
@@ -277,7 +291,7 @@ export async function noticeComputerDown(deps: NotificationDeps, machineId: stri
       .limit(1);
     if (told) return;
     const work = await workVisibleTo(db, m, await machineWork(db, m, start));
-    for (const [userId, { prefs, assigned, runs, calls }] of work) {
+    for (const [userId, { prefs, assigned, runs, calls, personalAgentId }] of work) {
       if (m.kind === "connected" && !assigned && runs === 0) continue;
       await notifyMember(
         locked,
@@ -285,7 +299,7 @@ export async function noticeComputerDown(deps: NotificationDeps, machineId: stri
           orgId: m.orgId,
           kind: "computer_down",
           groupKey,
-          source: { machineId: m.id, label: m.name },
+          source: { machineId: m.id, label: m.name, agentId: personalAgentId },
           latest: {
             title: m.name,
             since: start.toISOString(),
@@ -384,14 +398,14 @@ export async function deliverComputerBack(deps: NotificationDeps, payload: Recor
       .where(and(eq(notifications.orgId, m.orgId), inArray(notifications.groupKey, keys)));
     if (!down.length) return;
     const recipients = await workVisibleTo(db, m, work, [...new Set(down.map((notice) => notice.userId))]);
-    for (const [userId, { prefs, runs, calls }] of recipients) {
+    for (const [userId, { prefs, runs, calls, personalAgentId }] of recipients) {
       await notifyMember(
         { ...locked, now: () => new Date(reconnectedAt) },
         {
           orgId: m.orgId,
           kind: "computer_back",
           groupKey: backGroup(m.id, new Date(since)),
-          source: { machineId: m.id, label: m.name },
+          source: { machineId: m.id, label: m.name, agentId: personalAgentId },
           latest: { title: m.name, since, runs, calls },
         },
         { userId, prefs },

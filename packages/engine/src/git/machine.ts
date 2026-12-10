@@ -40,7 +40,7 @@ import {
   teamGitConnection,
 } from "./hosts";
 import { gitAccess, gitScopes } from "./proxy";
-import { agentRepositoryList, type CodeCheckout, codePrompt, repoInList } from "./repos";
+import { agentBranchNamespace, agentRepositoryList, type CodeCheckout, codePrompt, repoInList } from "./repos";
 import { runCoAuthors } from "./signature";
 
 type KnownCheckout = schema.KnownCheckout;
@@ -119,7 +119,7 @@ export async function machineGitSetup(
   scope?: AgentScope,
   /** The git host whose proxy this is for (ADR 0227): each host's connection has its own address there. */
   host: GitHostId = "github",
-): Promise<(Pick<GitSyncRequest, "proxy" | "author"> & { agent: AgentScope }) | null> {
+): Promise<(Pick<GitSyncRequest, "proxy" | "author"> & { agent: AgentScope; branchNamespace: string }) | null> {
   const connection = teamGitConnection(await activeConnections(deps.db, orgId), host);
   if (!connection) return null;
   const keys = await grantedScopeKeys(deps.db, orgId, agentId);
@@ -154,6 +154,7 @@ export async function machineGitSetup(
       ? { name: `${agent.name} (agentes.chat)`, email: bot.email }
       : { name: `${agent.name} (agentes)`, email: agentCommitEmail(deps.git.publicUrl, agent.handle) },
     agent: scope ?? { id: agent.id, handle: agent.handle, name: agent.name },
+    branchNamespace: agentBranchNamespace(agent),
   };
 }
 
@@ -254,7 +255,7 @@ export async function cloneOnMachine(
       `The agentes.chat app on the computer ${status.name} is too old to clone ${input.repo}. ${runnerUpdateWay(status)}`,
     );
   }
-  const { agent, ...rest } = setup;
+  const { agent, proxy, author } = setup;
   const github =
     ref.host === "github"
       ? (await directFetchTokens(deps, target, status.protocol, [ref.path])).get(ref.path)
@@ -264,7 +265,8 @@ export async function cloneOnMachine(
     {
       op: "git.sync",
       agent,
-      ...rest,
+      proxy,
+      author,
       repos: [{ repo: ref.path, dir: input.dir || checkoutDirOf(ref), clone: true, ...(github ? { github } : {}) }],
       timeoutSeconds: status.protocol >= GIT_DIRECT_PROTOCOL ? MACHINE_CLONE_WAIT_SECONDS : MACHINE_CLONE_SECONDS,
       stream: Boolean(input.onOutput),
@@ -521,13 +523,21 @@ type CheckoutList = Awaited<ReturnType<typeof checkoutList>>;
 const syncOn = (
   deps: MachineGitDeps,
   machineId: string,
-  { agent, ...rest }: GitOn["first"]["setup"],
+  { agent, proxy, author }: GitOn["first"]["setup"],
   repos: GitSyncRequest["repos"],
   existing: boolean,
 ) =>
   deps.hub.call(
     machineId,
-    { op: "git.sync", agent, ...rest, repos, ...(existing ? { existing } : {}), timeoutSeconds: CHECKOUT_SYNC_SECONDS },
+    {
+      op: "git.sync",
+      agent,
+      proxy,
+      author,
+      repos,
+      ...(existing ? { existing } : {}),
+      timeoutSeconds: CHECKOUT_SYNC_SECONDS,
+    },
     { timeoutMs: (CHECKOUT_SYNC_SECONDS + 15) * 1000 },
   );
 
@@ -716,7 +726,7 @@ export async function prepareAgentCode(deps: MachineGitDeps, turn: CodeTurn): Pr
       credit,
       fresh,
       updating,
-      handle: git.first.setup.agent.handle,
+      handle: git.first.setup.branchNamespace,
     });
   } catch {
     // Offline, slow, refused: the turn goes on in the agent's folder, as before.

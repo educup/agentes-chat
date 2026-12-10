@@ -1,13 +1,15 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { type AgentWork, agentWorkFor, bareWork } from "./agent-work";
+import { getAgentCached } from "./agents";
 import { caches, forgetOrgReads } from "./cache";
-import { publishOrgEvent } from "./events";
+import { publishOrgEvent, publishUserEvent } from "./events";
 import { type PendingReturn, pendingReturns } from "./follow-through";
 import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
 import { type OutOfOffice, outOfOffice } from "./out-of-office";
+import { publicReset } from "./personal-agents/plan-quotas";
 import { rightHandId } from "./right-hand";
 import { routineSeer } from "./routines";
 import { runState } from "./run-state";
@@ -133,23 +135,36 @@ export async function agentStatuses(
   now = new Date(),
 ): Promise<(AgentStatusView & { work: AgentWork | null })[]> {
   await requirePermission(db, actorId, orgId, "read");
-  const [list, sees, work, rightHand, returns] = await Promise.all([
-    caches.orgReads.getOrLoad(`${orgId}:statuses`, () => loadAgentStatuses(db, orgId, now)) as Promise<
-      AgentStatusView[]
-    >,
+  const [list, sees, work, rightHand, returns, hidden] = await Promise.all([
+    caches.orgReads.getOrLoad(`${orgId}:statuses:${actorId}`, () =>
+      loadAgentStatuses(db, orgId, now, undefined, actorId),
+    ) as Promise<AgentStatusView[]>,
     routineSeer(db, orgId, actorId),
     agentWorkFor(db, actorId, orgId, new Date(now.getTime() - AGENT_HEARTBEAT_FRESH_MS)),
     caches.orgReads.getOrLoad(`${orgId}:right-hand`, () => rightHandId(db, orgId)) as Promise<string | null>,
     pendingReturns(db, actorId, orgId),
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.orgId, orgId),
+          eq(agents.scope, "personal"),
+          sql`${agents.ownerUserId} is distinct from ${actorId}`,
+        ),
+      ),
   ]);
   const later = laterWork(returns);
-  return list.map((s) => {
-    const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
-    const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
-    return sees({ agentId: s.agentId, createdByUserId: null })
-      ? { ...seen, work: w }
-      : { ...seen, status: null, work: w && bareWork(w) };
-  });
+  const hiddenIds = new Set(hidden.map((a) => a.id));
+  return list
+    .filter((s) => !hiddenIds.has(s.agentId))
+    .map((s) => {
+      const w = work.get(s.agentId) ?? later.get(s.agentId) ?? null;
+      const seen = s.agentId === rightHand ? rightHandFor(s, w) : s;
+      return sees({ agentId: s.agentId, createdByUserId: null })
+        ? { ...seen, work: w }
+        : { ...seen, status: null, work: w && bareWork(w) };
+    });
 }
 
 /**
@@ -202,6 +217,7 @@ export async function loadAgentStatuses(
   orgId: string,
   now = new Date(),
   ids?: string[],
+  viewerId: string | null = null,
 ): Promise<AgentStatusView[]> {
   if (ids?.length === 0) return [];
   const ofAgents = ids ? [inArray(agents.id, ids)] : [];
@@ -263,11 +279,16 @@ export async function loadAgentStatuses(
           and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
           then ${runState}->'waitingForBrain'->>'code' end`,
         resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+        resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
   ]);
-  const [works, outs] = await Promise.all([liveWorksByAgent(db, orgId, ids), outOfOffice(db, orgId, list, { now })]);
+  const protectedPlans = new Set<string>();
+  const [works, outs] = await Promise.all([
+    liveWorksByAgent(db, orgId, ids),
+    outOfOffice(db, orgId, list, { now, quotaViewer: viewerId, protectedPlans }),
+  ]);
   const publicIds = await publicChannelIds(
     db,
     orgId,
@@ -275,16 +296,30 @@ export async function loadAgentStatuses(
   );
   const ms = now.getTime();
   // A running run without a recent heartbeat lost its worker: it doesn't count (recovery takes it within a minute).
-  const alive = open
-    .filter(
-      (r) =>
-        r.status !== "running" ||
-        ms - (r.heartbeatAt ?? r.startedAt ?? r.updatedAt).getTime() < AGENT_HEARTBEAT_FRESH_MS,
-    )
-    // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
-    .map((r) =>
-      r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
-    );
+  const alive = await Promise.all(
+    open
+      .filter(
+        (r) =>
+          r.status !== "running" ||
+          ms - (r.heartbeatAt ?? r.startedAt ?? r.updatedAt).getTime() < AGENT_HEARTBEAT_FRESH_MS,
+      )
+      // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
+      .map((r) =>
+        r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
+      )
+      .map(async (r) =>
+        r.catchUp && r.resetsAt
+          ? {
+              ...r,
+              resetsAt: await publicReset(db, orgId, {
+                source: r.catchUp === "budget" ? "budget" : "plan",
+                resetsAt: r.resetsAt,
+                resetKey: r.resetKey,
+              }),
+            }
+          : r,
+      ),
+  );
   const runById = new Map(alive.map((r) => [r.id, r]));
   return list.map((a) => {
     // Long work (ADR 0121) speaks through its own line below, never through the wait lines.
@@ -304,7 +339,11 @@ export async function loadAgentStatuses(
         : !status && working.length === 0
           ? runs.find((r) => !isWorking(r))
           : undefined;
-    if (waits && !(stored?.line.by === "self" && a.statusUntil)) {
+    if (
+      waits &&
+      !(protectedPlans.has(a.id) && waits.waitCode === "plan_limit") &&
+      !(stored?.line.by === "self" && a.statusUntil)
+    ) {
       // Parked on a provider outage it waits on nobody: its line says the provider is down for as long as it is.
       status = waits.outage || ms - waits.updatedAt.getTime() < AGENT_WAIT_LINE_MS ? waitLine(waits) : null;
     }
@@ -319,7 +358,9 @@ export async function loadAgentStatuses(
     // Out of office (§12) while nothing of its own is thinking: whatever waits, waits for the reset. Its own words
     // stay. A conversation waiting on its plan or budget says so too (nothing could stand in for it), with how many
     // wait: one story for its status, its queue and its notes.
-    const catchUps = runs.filter((r) => r.catchUp !== null && !r.background);
+    const catchUps = runs.filter(
+      (r) => r.catchUp !== null && !r.background && (r.catchUp !== "plan_limit" || !protectedPlans.has(a.id)),
+    );
     const out = outs.get(a.id) ?? catchUpOut(catchUps, now);
     const thinking =
       working.some((r) => r.status === "running") ||
@@ -528,9 +569,17 @@ export function lineInEnglish(line: AgentStatusLine): string | null {
  * Tells the apps an agent's presence or line moved (a run started or ended, a line changed): ids only. The workspace's
  * kept statuses and work go first (`forgetOrgReads`), so the reads this event sets off see the change.
  */
-export async function announceAgentStatus(pubsub: PubSub | undefined, orgId: string, agentId: string) {
+export async function announceAgentStatus(db: Executor, pubsub: PubSub | undefined, orgId: string, agentId: string) {
   await forgetOrgReads(pubsub, orgId);
-  await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event: { type: "agent.status", orgId, agentId } });
+  if (!pubsub) return;
+  const agent = await getAgentCached(db, orgId, agentId);
+  if (!agent) return;
+  const event = { type: "agent.status", orgId, agentId };
+  if (agent.scope === "personal") {
+    if (agent.ownerUserId) await publishUserEvent(pubsub, orgId, agent.ownerUserId, event);
+  } else {
+    await publishOrgEvent(pubsub, { type: "org.broadcast", orgId, event });
+  }
 }
 
 // ── The line picked for a run (ADR 0084 §8–10) ─────────────────────────────
@@ -727,7 +776,7 @@ export async function startRunStatus(
   const busy = (pick?.heavy ?? 0) >= AGENT_HEAVY_PROBABILITY;
   const wrote = await writeAutoLine(deps, run, chosen ?? null, { busy, now, keepOwn: true });
   // Its run started: the presence moved even when the line stays (the agent's own words, another run's).
-  await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  await announceAgentStatus(deps.db, deps.pubsub, run.orgId, run.agentId).catch(() => {});
   // What it does now, on the phone of the person behind it (ADR 0210).
   if (chosen && wrote) await queueLiveActivityRun(deps.db, run).catch(() => {});
 }
@@ -860,7 +909,7 @@ export async function followWork(
     const still = await stillFits(deps.judge, ctx, a.text, act.text).catch(() => null);
     const stale = still !== null && still < AGENT_LINE_STALE_BELOW;
     if (stale && (await writeAutoLine(deps, target, act, { now, keepOwn: false }))) {
-      await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+      await announceAgentStatus(deps.db, deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
       await queueLiveActivityRun(deps.db, target).catch(() => {});
     }
     return;
@@ -877,7 +926,7 @@ export async function followWork(
   if (mine && a.kind === act.kind && a.subject === act.subject) return;
   if (a.at && now.getTime() - a.at.getTime() < AGENT_LINE_EVERY_MS) return;
   if (await writeAutoLine(deps, target, act, { now, keepOwn: true })) {
-    await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
+    await announceAgentStatus(deps.db, deps.pubsub, ctx.orgId, ctx.agentId).catch(() => {});
     await queueLiveActivityRun(deps.db, { ...target, background: run?.background }).catch(() => {});
   }
 }
@@ -978,7 +1027,7 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
               },
         )
         .where(and(eq(agents.orgId, ctx.orgId), eq(agents.id, ctx.agentId)));
-      await announceAgentStatus(deps.pubsub, ctx.orgId, ctx.agentId);
+      await announceAgentStatus(ctx.db, deps.pubsub, ctx.orgId, ctx.agentId);
       // Its own words, on the phone of the person behind its run (ADR 0210).
       if (ctx.runId) await queueLiveActivityRun(ctx.db, { id: ctx.runId, orgId: ctx.orgId }).catch(() => {});
       return { content: text ? "Status set." : "Status cleared." };

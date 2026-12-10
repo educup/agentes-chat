@@ -26,6 +26,16 @@ export async function resolveApprovers(
   requestedBy: string | null,
 ): Promise<Resolved> {
   const { db, orgId } = ctx;
+  const [personal] = await db
+    .select({ ownerUserId: agents.ownerUserId })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, ctx.agentId), eq(agents.scope, "personal")));
+  if (personal) {
+    const owner = personal.ownerUserId;
+    if (!owner) return { ok: false, message: "This personal agent has no owner to ask." };
+    const [name] = await namesOf(db, [owner]);
+    return { ok: true, approvers: { userIds: [owner], label: name ?? "", requestedBy, requesterDecides: true } };
+  }
   const ids = new Set<string>();
   const labels: string[] = [];
   // An admin decides any approval, their own request too: the card says so (ADR 0126).
@@ -101,6 +111,7 @@ export async function resolveApprovers(
     orgId,
     ownerUserId: agent?.ownerUserId ?? null,
     ownerRoleId: agent?.ownerRoleId ?? null,
+    agentId: ctx.agentId,
     tool: REQUEST_APPROVAL_TOOL,
     approvers,
   });

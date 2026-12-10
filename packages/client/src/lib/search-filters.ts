@@ -33,6 +33,8 @@ export interface SearchActor {
   id: string;
   name: string;
   handle?: string | null;
+  /** Present for a personal agent, including archived rows whose owner was deleted. */
+  personalOwnerId?: string | null;
 }
 /** A channel or a DM (`name` = the other person's name). */
 export interface SearchPlace {
@@ -42,6 +44,7 @@ export interface SearchPlace {
 }
 export interface SearchDirectory {
   actors: readonly SearchActor[];
+  viewerId?: string | null;
   places: readonly SearchPlace[];
 }
 
@@ -103,9 +106,17 @@ function lookup<K extends string>(value: string, tables: Record<K, string>[]): K
 }
 
 /** `@ana`, `Ana Lima`, `#geral`: the one person, agent or place it names (handle, then the whole name). */
-function findActor(value: string, actors: readonly SearchActor[]) {
+function findActor(value: string, dir: SearchDirectory) {
   const v = norm(value.replace(/^@/, ""));
-  return actors.find((a) => a.handle && norm(a.handle) === v) ?? actors.find((a) => norm(a.name) === v) ?? null;
+  const selected = dir.actors.find((a) => a.personalOwnerId !== undefined && a.id === v);
+  if (selected) return selected;
+  const handles = dir.actors.filter((a) => a.handle && norm(a.handle) === v);
+  const match =
+    handles.find((a) => a.personalOwnerId === undefined) ??
+    handles.find((a) => a.personalOwnerId && a.personalOwnerId === dir.viewerId);
+  if (handles.length > 0) return match ?? null;
+  const names = dir.actors.filter((a) => norm(a.name) === v);
+  return names.length === 1 ? (names[0] ?? null) : null;
 }
 function findPlace(value: string, places: readonly SearchPlace[]) {
   const v = norm(value.replace(/^[#@]/, ""));
@@ -124,7 +135,7 @@ function chipFor(op: SearchOp, raw: string, dir: SearchDirectory, words: SearchW
   switch (op) {
     case "from":
     case "mentions": {
-      const actor = findActor(value, dir.actors);
+      const actor = findActor(value, dir);
       return actor ? { op, actor } : null;
     }
     case "in": {
@@ -235,6 +246,7 @@ export function formatSearch(chips: readonly SearchChip[], text: string): string
     switch (c.op) {
       case "from":
       case "mentions":
+        if (c.actor.personalOwnerId !== undefined) return `${c.op}:@${c.actor.id}`;
         return `${c.op}:${c.actor.handle ? `@${c.actor.handle}` : quoted(c.actor.name)}`;
       case "in":
         return `in:${quoted(c.place.name)}`;

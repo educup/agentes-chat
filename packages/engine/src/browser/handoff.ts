@@ -503,10 +503,10 @@ export async function screenAccess(
   const closed = closedRefusal(membership.standing);
   if (closed) throw closed;
   const [row] = await db
-    .select({ ...OWNER_COLUMNS, machineId: agents.machineId, builtin: agents.builtin })
+    .select({ ...OWNER_COLUMNS, scope: agents.scope, machineId: agents.machineId, builtin: agents.builtin })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
-  if (!row) throw new NotFoundError("Agent not found");
+  if (!row || (row.scope === "personal" && row.ownerUserId !== userId)) throw new NotFoundError("Agent not found");
   const full = screen === "desktop";
   const admin = can(membership, full ? "control_computers" : "control_browsers");
   // The right hand's screens are each person's own seat (ADR 0175): theirs to watch and drive with the same role keys

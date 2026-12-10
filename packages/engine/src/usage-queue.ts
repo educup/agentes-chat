@@ -2,15 +2,22 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
 import { planCheckedAt } from "@agenteschat/ui/plan-state";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
-import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
+import { managesAgent, ownsAgent, personalActivityVisibleSql, REACH_COLUMNS, seesAgentActivity } from "./audience";
 import { cancelRun, mayStopRun, runRequester } from "./cancel";
 import { writtenSince } from "./catch-up";
 import { ANSWER_ANYWAY_MS, type ClosedNote } from "./catch-up-triage";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { requirePermission } from "./organizations";
+import {
+  canReadPlanQuota,
+  loadPrivatePlanQuotas,
+  ownPlanLogin,
+  type PrivatePlanQuotas,
+} from "./personal-agents/plan-quotas";
 import { runState } from "./run-state";
 import { replyThreadOf } from "./runs";
+import { planOfWaitKey } from "./usage-pause";
 
 const { agentRuns, agents, agentWorks, channels, messages, routineRuns, routines } = schema;
 
@@ -94,7 +101,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
     .select({ id: agents.id, ...REACH_COLUMNS })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
-  if (!agent) throw new NotFoundError("Agent not found");
+  if (!agent || !seesAgentActivity(agent, viewerId)) throw new NotFoundError("Agent not found");
   const runs = await db
     .select({
       run: agentRuns,
@@ -104,6 +111,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
       waitKey: sql<string | null>`${runState}->'waitingForBrain'->>'waitKey'`,
       plan: sql<string | null>`${runState}->'waitingForBrain'->>'plan'`,
       resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+      resetKey: sql<string | null>`${runState}->'waitingForBrain'->>'resetKey'`,
       chain: sql<number | null>`(${runState}->'waitingForBrain'->>'chain')::int`,
       since: sql<string>`coalesce(${runState}->'waitingForBrain'->>'since',
         ${runState}->'usageWait'->>'since', ${runState}->'catchUp'->>'since',
@@ -222,19 +230,43 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
             eq(agentRuns.orgId, orgId),
             eq(agentRuns.status, "waiting_input"),
             ne(agentRuns.agentId, agentId),
+            personalActivityVisibleSql(orgId, sql`${agentRuns.agentId}`, viewerId),
             inArray(sql<string>`${runState}->'waitingForBrain'->>'waitKey'`, keys),
           ),
         )
     : [];
   const budget = head?.code === "budget" || head?.source === "budget";
-  const read = !budget && head?.waitKey ? await planKeyRead(db, orgId, head.waitKey, viewerId) : null;
+  let quotas: Promise<PrivatePlanQuotas> | undefined;
+  const readings = new Map<string, ReturnType<typeof planKeyRead>>();
+  const readPlan = (key: string) => {
+    const prior = readings.get(key);
+    if (prior) return prior;
+    quotas ??= loadPrivatePlanQuotas(db, orgId);
+    const reading = quotas.then((privacy) => planKeyRead(db, orgId, key, viewerId, privacy));
+    readings.set(key, reading);
+    return reading;
+  };
+  const read = !budget && head?.waitKey ? await readPlan(head.waitKey) : null;
+  let resetsAt: string | null = null;
+  for (const wait of ordered) {
+    if (!wait.resetsAt) continue;
+    // Older plan waits can have inherited a different account's date when their line was retimed.
+    if (
+      wait.code !== "budget" &&
+      wait.source !== "budget" &&
+      !(wait.resetKey && (await readPlan(wait.resetKey)).visible)
+    )
+      continue;
+    resetsAt = wait.resetsAt;
+    break;
+  }
   // Its owner and who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17) stop all of it.
   const mayAll = ownsAgent(agent, viewerId, membership.roleIds) || managesAgent(agent, viewerId, membership);
   return {
     agentId,
     reason: head ? (budget ? "budget" : "plan") : null,
     plan: head?.plan ?? null,
-    resetsAt: ordered.find((r) => r.resetsAt)?.resetsAt ?? null,
+    resetsAt,
     checkedAt: read?.checkedAt ?? null,
     account: read?.account ?? null,
     chain: (!budget && head?.chain) || null,
@@ -255,25 +287,41 @@ async function planKeyRead(
   orgId: string,
   key: string,
   viewerId: string,
-): Promise<{ checkedAt: string | null; account: { id: string; label: string } | null } | null> {
-  const [, machineId, kind, account] = key.split(":");
-  if (!machineId || !kind || !account) return null;
-  if (account !== "own") {
+  personal: PrivatePlanQuotas,
+): Promise<{ visible: boolean; checkedAt: string | null; account: { id: string; label: string } | null }> {
+  const [, , kind, account] = key.split(":");
+  const hidden = { visible: false, checkedAt: null, account: null };
+  const plan = planOfWaitKey(key);
+  if (!plan?.machineId || !kind || (account !== "own" && !plan.accountId)) return hidden;
+  const { machineId, accountId } = plan;
+  if (accountId) {
+    const { machineAccounts } = schema;
     const [row] = await db
-      .select({ usage: schema.machineAccounts.usage, ...accountNameColumns })
-      .from(schema.machineAccounts)
-      .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, account)));
+      .select({ usage: machineAccounts.usage, payerId: machineAccounts.createdBy, ...accountNameColumns })
+      .from(machineAccounts)
+      .where(
+        and(
+          eq(machineAccounts.orgId, orgId),
+          eq(machineAccounts.machineId, machineId),
+          eq(machineAccounts.id, accountId),
+        ),
+      );
+    if (!row || row.kind !== kind || !canReadPlanQuota(personal, { ...row, machineId, accountId }, viewerId))
+      return hidden;
     return {
-      checkedAt: planCheckedAt(row?.usage as { at?: string; checkedAt?: string } | null | undefined),
-      account: row ? { id: account, label: accountDisplayName(row, viewerId) } : null,
+      visible: true,
+      checkedAt: planCheckedAt(row.usage),
+      account: { id: accountId, label: accountDisplayName(row, viewerId) },
     };
   }
+  const { machines } = schema;
   const [row] = await db
-    .select({ executors: schema.machines.executors })
-    .from(schema.machines)
-    .where(and(eq(schema.machines.orgId, orgId), eq(schema.machines.id, machineId)));
+    .select({ id: machines.id, executors: machines.executors, pairedByUserId: machines.pairedByUserId })
+    .from(machines)
+    .where(and(eq(machines.orgId, orgId), eq(machines.id, machineId)));
+  if (!row || !canReadPlanQuota(personal, ownPlanLogin(row, kind), viewerId)) return hidden;
   const own = row?.executors.ownUsage as Record<string, { at?: string }> | undefined;
-  return { checkedAt: planCheckedAt(own?.[kind]), account: null };
+  return { visible: true, checkedAt: planCheckedAt(own?.[kind]), account: null };
 }
 
 const CLOSED_SHOWN_MS = 24 * 3600_000;

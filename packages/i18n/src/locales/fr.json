@@ -2704,7 +2704,8 @@
     "count_many": "{{count}} agents",
     "count_other": "{{count}} agents",
     "workingIn": "au travail dans #{{channel}}",
-    "ofOwner": "de {{owner}}"
+    "ofOwner": "de {{owner}}",
+    "personalOf": "{{name}} (de {{owner}})"
   },
   "sidebarFavorites": {
     "title": "Favoris",
@@ -6249,6 +6250,12 @@
       "lineBare": "Votre compte s'est connecté sur un autre appareil",
       "app": "app agentes",
       "github": "Le compte GitHub @{{login}} a été associé à votre compte. Ce n’était pas vous ? Dissociez-le dans votre compte."
+    },
+    "personalAgent": {
+      "handleCeded": "Votre {{name}} s'appelle maintenant @{{handle}} : l'espace a un @{{old}}",
+      "held": "Un admin a mis en pause votre {{name}}",
+      "released": "Un admin a relancé votre {{name}}",
+      "deleted": "Un admin a supprimé votre {{name}}"
     },
     "what": {
       "mention": "<b>{{name}}</b> vous a mentionné",
@@ -18340,6 +18347,13 @@
       "ownerBoth": "Le propriétaire est une personne ou un rôle, pas les deux. Choisissez-en un.",
       "ownerRoleUnknown": "Ce rôle n'existe plus dans cet espace de travail. Choisissez un autre propriétaire."
     },
+    "personalAgent": {
+      "disabled": "Les agents personnels sont désactivés dans cet espace. Demandez à un admin de les activer.",
+      "limit": "Vous avez déjà {{limit}} agents personnels. Archivez-en un pour en créer un autre.",
+      "dailyLimit": "Vous avez créé {{limit}} agents personnels aujourd'hui. Réessayez demain.",
+      "ownerOnly": "Un agent personnel ne parle qu'à son propriétaire, qui seul le modifie.",
+      "workspaceKey": "Un agent personnel ne peut pas utiliser une clé d'API de l'espace."
+    },
     "account": {
       "notRestorable": "Ce compte ne peut plus être restauré.",
       "notOwner": "Seule la personne qui a connecté ce compte ou cet abonnement peut faire cela.",
@@ -20606,6 +20620,7 @@
     "defaultBudget": "Budget mensuel par agent (US$)",
     "defaultBudgetHelp": "Les agents sans budget propre utilisent celui-ci. Modifiez le budget d'un agent sur sa page. Les admins voient les montants, les membres les pourcentages.",
     "usageTotal": "{{amount}} au total depuis {{since}}",
+    "usagePersonal": "Agents personnels",
     "kinds": {
       "agent": "Agents",
       "router": "Routeur",

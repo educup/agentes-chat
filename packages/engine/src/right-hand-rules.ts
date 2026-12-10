@@ -68,7 +68,9 @@ const teamOf = (db: Database, orgId: string) =>
       builtin: agents.builtin,
     })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)))
+    .where(
+      and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt), isNull(agents.deletedAt)),
+    )
     .orderBy(asc(agents.createdAt));
 
 /** Once a card is posted for `key`, never again: a job that runs twice posts one. */

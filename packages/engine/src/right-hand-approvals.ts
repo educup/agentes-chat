@@ -282,7 +282,7 @@ async function inReach(
   const targetId = rows[0]?.agentId;
   if (!targetId || rows.some((r) => r.status !== "pending" || r.agentId !== targetId)) return null;
   const agent = await getAgent(db, orgId, targetId);
-  if (!agent || agent.archivedAt || agent.builtin === RIGHT_HAND) return null;
+  if (agent?.scope !== "workspace" || agent.archivedAt || agent.builtin === RIGHT_HAND) return null;
   let added = 0;
   for (const row of rows) {
     if (!(await maySettle(db, forUserId, row))) return null;
@@ -463,6 +463,7 @@ export async function considerCard(deps: RightHandDeps, orgId: string, messageId
   const { db } = deps;
   const message = await getMessage(db, orgId, messageId);
   if (message?.authorType !== "agent" || !message.authorAgentId || !message.agentRunId) return;
+  if ((await getAgent(db, orgId, message.authorAgentId))?.scope !== "workspace") return;
   const proposal = agentProposalOf(message.meta);
   const settingsCard = proposal ? null : settingsCardOf(message.meta);
   if (!proposal && !settingsCard) return;
@@ -500,6 +501,12 @@ export async function considerCard(deps: RightHandDeps, orgId: string, messageId
   // Its own: a card it posted, or one whose chain passed through it (an agent asked it, it asked an agent).
   const chain = await runChain(db, orgId, run.id);
   if (!chain) return note("outside");
+  const [personalSource] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), inArray(agents.id, chain.agentIds), eq(agents.scope, "personal")))
+    .limit(1);
+  if (personalSource) return note("outside");
   if (message.authorAgentId === rightHand.id || chain.agentIds.includes(rightHand.id)) return note("own");
   // No generations: an agent its decisions created never gets its own cards decided by it.
   const [born] = await db
@@ -586,7 +593,9 @@ export async function considerCard(deps: RightHandDeps, orgId: string, messageId
   const team = await db
     .select({ name: agents.name, handle: agents.handle, role: agents.role })
     .from(agents)
-    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt)));
+    .where(
+      and(eq(agents.orgId, orgId), eq(agents.scope, "workspace"), isNull(agents.archivedAt), isNull(agents.deletedAt)),
+    );
   const usd = (n: number) => `US$ ${Math.round(n / USD)}`;
   const limits =
     kind === "agent_new"

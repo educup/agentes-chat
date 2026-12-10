@@ -418,6 +418,8 @@ const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 
 /** Write routes that stay in the app, with why. The `GAP_` ones are owed: the next tool actions to add. */
 const APP_ONLY: Record<string, string> = {
+  "PUT /agents/:agentId/admin-hold":
+    "personal agent moderation requires an administrator in workspace settings (ADR 0283)",
   // ANALYTICS
   "POST /api/app/client-vitals": ANALYTICS,
   "PUT /api/app/me/product-analytics": ANALYTICS,

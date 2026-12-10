@@ -649,7 +649,7 @@ export async function brainAccountFor(
     label: accountDisplayName(row),
     status: row.status === "active" ? "active" : "signed_out",
     ...(row.provider ? { provider: row.provider } : {}),
-    ...(row.hold ? { hold: row.hold.appealUrl ? { appealUrl: row.hold.appealUrl } : {} } : {}),
+    ...(row.hold ? { hold: { appealUrl: row.hold.appealUrl, visibility: row.hold.visibility } } : {}),
   };
 }
 

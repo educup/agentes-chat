@@ -10,6 +10,7 @@ import { cutText } from "./format";
 import { ownTyped } from "./message-origin";
 import { AGENT_CHIME_IN_MAX_HOP, type Message } from "./messages";
 import { BusyJobError, enqueue } from "./outbox";
+import { visibleMessageSql } from "./personal-agents/activity";
 import { CHAT_RECEIPT_MS, type EventMerge, lockBriefly, queueEventRun } from "./routine-events";
 import { neutralizeUntrusted, UNTRUSTED_MAX_CHARS, untrustedBlock } from "./untrusted";
 
@@ -660,9 +661,13 @@ async function chatMessageOf(db: Executor, orgId: string, messageId: string) {
   const [row] = await db
     .select({ message: messages, insertedAt: sourceTime(messages.createdAt) })
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId)));
+    .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId), visibleMessageSql(null)));
   return row && { ...row.message, insertedAt: row.insertedAt };
 }
+
+/** A workspace routine consumes shared events. A personal agent's reaction is part of its own work. */
+const sharedReaction = sql`not exists (select 1 from ${agents} a where a.org_id = ${messageReactions.orgId}
+  and a.id = ${messageReactions.agentId} and a.scope = 'personal')`;
 
 async function reactionOf(db: Executor, orgId: string, ref: ChatReference) {
   if (!ref.reactionId) return undefined;
@@ -674,6 +679,7 @@ async function reactionOf(db: Executor, orgId: string, ref: ChatReference) {
         eq(messageReactions.orgId, orgId),
         eq(messageReactions.messageId, ref.messageId),
         eq(messageReactions.id, ref.reactionId),
+        sharedReaction,
       ),
     );
   return row && { ...row.reaction, insertedAt: row.insertedAt };
@@ -821,6 +827,7 @@ export async function previewChatTrigger(
   const live = and(
     eq(messages.orgId, orgId),
     inArray(messages.channelId, filter.channelIds),
+    visibleMessageSql(null),
     isNull(messages.deletedAt),
     sql`coalesce(${messages.meta} ->> 'confidential', '') <> 'true'`,
     sql`not exists (select 1 from confidential_threads ct where ct.org_id = ${messages.orgId}
@@ -835,7 +842,7 @@ export async function previewChatTrigger(
             messages,
             and(eq(messages.orgId, messageReactions.orgId), eq(messages.id, messageReactions.messageId)),
           )
-          .where(and(live, eq(messageReactions.orgId, orgId), gte(messageReactions.createdAt, since)))
+          .where(and(live, sharedReaction, eq(messageReactions.orgId, orgId), gte(messageReactions.createdAt, since)))
           .orderBy(desc(messageReactions.createdAt), desc(messageReactions.id))
           .limit(CHAT_PREVIEW_SCAN + 1)
       : await db

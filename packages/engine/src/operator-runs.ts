@@ -18,10 +18,11 @@ import {
   sql,
 } from "@agenteschat/db";
 import { z } from "zod";
-import { audienceSql } from "./audience";
+import { audienceSql, personalActivityVisibleSql } from "./audience";
 import { confidentialThreadSql } from "./confidential";
 import { operatorInputDigest } from "./crypto";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { personalDmSql } from "./dms";
 import { ValidationError } from "./errors";
 import { cutText, stringsOf } from "./format";
 import { PLATFORM_CAP } from "./limits";
@@ -44,6 +45,8 @@ import {
   wordOf,
 } from "./operator-paging";
 import { jobsOfRun } from "./outbox";
+import { operatorMessageVisibleSql, personalAgentOwners } from "./personal-agents/activity";
+import { publicPercent, publicReset } from "./personal-agents/plan-quotas";
 import { LEAD } from "./reply-policy";
 import { rightHandReaches } from "./right-hand";
 import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
@@ -63,7 +66,7 @@ import {
 } from "./runs";
 import { type BillingHold, isBillingHold, workRefusal } from "./standing";
 import { monthStartUtc, orgDefaultAgentBudget } from "./usage";
-import { planOfWaitKey } from "./usage-pause";
+import { planOfWaitKey, USAGE_WAIT_CODES } from "./usage-pause";
 
 /**
  * Runs and conversations for the operator API (ADR 0056): what an agent's run did and why a message did or did not
@@ -157,6 +160,7 @@ const runColumns = {
   waitCode: sql<string | null>`coalesce(${WAIT}->>'code', case when ${outageParkedSql} then 'provider_outage' end)`,
   waitSource: sql<string | null>`${WAIT}->>'source'`,
   waitResetsAt: sql<string | null>`${WAIT}->>'resetsAt'`,
+  waitResetKey: sql<string | null>`${WAIT}->>'resetKey'`,
   accountId: sql<string | null>`${runState}->'accountMove'->>'to'`,
   // Which plan it waits on: only what `planOfWaitKey` reads out of it is returned.
   waitPlan: sql<string | null>`${WAIT}->>'waitKey'`,
@@ -170,6 +174,7 @@ const runColumns = {
   heartbeatAt: agentRuns.heartbeatAt,
 };
 
+const operationalRun = () => personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null);
 const selectRuns = (db: Database) => db.select(runColumns).from(agentRuns);
 type RunRow = Awaited<ReturnType<typeof selectRuns>>[number];
 
@@ -203,7 +208,10 @@ function errorCodeOf(error: string | null, canceled: boolean) {
   return canceled && code === "run.failed" ? "run.canceled" : code;
 }
 
-function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt, waitPlan, ...run }: RunRow) {
+async function runOf(
+  db: Database,
+  { error, confidential, model, waitCode, waitSource, waitResetsAt, waitResetKey, waitPlan, ...run }: RunRow,
+) {
   const plan = planOfWaitKey(waitPlan);
   const stop = run.status === "canceled" ? stopOf(error) : null;
   return {
@@ -211,7 +219,15 @@ function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt,
     model: codeOf(model),
     waitCode: codeOf(waitCode),
     waitSource: codeOf(waitSource),
-    waitResetsAt: timeOf(waitResetsAt),
+    waitResetsAt: timeOf(
+      USAGE_WAIT_CODES.has(waitCode ?? "")
+        ? await publicReset(db, run.orgId, {
+            source: waitCode === "budget" || waitSource === "budget" ? "budget" : "plan",
+            resetsAt: waitResetsAt,
+            resetKey: waitResetKey,
+          })
+        : waitResetsAt,
+    ),
     waitAccountId: plan?.accountId ?? null,
     waitAccountMachineId: plan?.machineId ?? null,
     canceled: stop && { ...stop, userId: wordOf(stop.userId), agentId: uuidOf(stop.agentId) },
@@ -222,7 +238,7 @@ function runOf({ error, confidential, model, waitCode, waitSource, waitResetsAt,
   };
 }
 
-export type OperatorRun = ReturnType<typeof runOf>;
+export type OperatorRun = Awaited<ReturnType<typeof runOf>>;
 
 interface RunFilters {
   agentId?: string;
@@ -244,6 +260,7 @@ export interface OperatorRunQuery extends RunFilters, PageQuery {
 const runsIn = (orgId: string, q: RunFilters) =>
   and(
     eq(agentRuns.orgId, orgId),
+    operationalRun(),
     q.agentId ? eq(agentRuns.agentId, q.agentId) : undefined,
     q.channelId ? eq(agentRuns.channelId, q.channelId) : undefined,
     q.threadRootId ? eq(agentRuns.threadRootId, q.threadRootId) : undefined,
@@ -314,7 +331,7 @@ export async function operatorRuns(db: Database, orgId: string, query: OperatorR
     query.limit + 1,
   );
   const page = pageOf(rows, query.limit, (r) => [r.createdAt, r.id]);
-  return { runs: page.items.map(runOf), next: page.next };
+  return { runs: await Promise.all(page.items.map((row) => runOf(db, row))), next: page.next };
 }
 
 /** How far back a count by error looks when no start is given. */
@@ -374,7 +391,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: approvals.decidedByUserId,
       })
       .from(approvals)
-      .where(where(approvals, approvalAt))
+      .where(
+        and(
+          where(approvals, approvalAt),
+          personalActivityVisibleSql(sql`${approvals.orgId}`, sql`${approvals.agentId}`, null),
+        ),
+      )
       .orderBy(asc(approvalAt), asc(approvals.id))
       .limit(limit),
     db
@@ -391,7 +413,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: agentQuestions.answeredByUserId,
       })
       .from(agentQuestions)
-      .where(where(agentQuestions, questionAt))
+      .where(
+        and(
+          where(agentQuestions, questionAt),
+          personalActivityVisibleSql(sql`${agentQuestions.orgId}`, sql`${agentQuestions.agentId}`, null),
+        ),
+      )
       .orderBy(asc(questionAt), asc(agentQuestions.id))
       .limit(limit),
     db
@@ -408,7 +435,12 @@ async function asksWhere(db: Database, where: (t: AskTable, at: SQL<Date>) => SQ
         byUserId: sql<string | null>`null`,
       })
       .from(secretRequests)
-      .where(where(secretRequests, secretAt))
+      .where(
+        and(
+          where(secretRequests, secretAt),
+          personalActivityVisibleSql(sql`${secretRequests.orgId}`, sql`${secretRequests.agentId}`, null),
+        ),
+      )
       .orderBy(asc(secretAt), asc(secretRequests.id))
       .limit(limit),
   ]);
@@ -548,6 +580,7 @@ const stepColumns = {
   pauseSource: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'source' end`,
   pauseUsed: sql<number | null>`case when ${USAGE_WAIT} and jsonb_typeof(${DATA}->'pause'->'used') = 'number'
     then (${DATA}->'pause'->>'used')::float8 end`.mapWith(Number),
+  pauseKey: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'percentKey' end`,
   pauseWindow: sql<string | null>`case when ${USAGE_WAIT} then ${DATA}->'pause'->>'window' end`,
   model: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'model' end`,
   stopReason: sql<string | null>`case when ${KIND} = 'model_call' then ${DATA}->>'stopReason' end`,
@@ -577,7 +610,7 @@ export async function operatorRunTrace(
   /** `secret`: the server's, which keys each tool call's `inputDigest`. */
   query: { limit: number; beforeSeq?: number; secret: string },
 ) {
-  const [run] = await selectRuns(db).where(eq(agentRuns.id, runId));
+  const [run] = await selectRuns(db).where(and(eq(agentRuns.id, runId), operationalRun()));
   if (!run) return null;
   // No index is on the run: the agent's rows since it began are (org, agent, created_at).
   const spent = and(
@@ -646,44 +679,56 @@ export async function operatorRunTrace(
     : [];
 
   const called = new Map<string, Date>();
-  const trail = steps.reverse().map(({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...s }) => {
-    if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
-    const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
-    const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
-    const paused = listedOf(PAUSE_SOURCES, pauseSource);
-    return {
-      ...s,
-      tool: codeOf(s.tool),
-      connector: s.connector ? cutText(s.connector, 100) : null,
-      refusal: codeOf(s.refusal),
-      // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
-      code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
-      errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
-      reason,
-      toRunId: uuidOf(s.toRunId),
-      pause: paused
-        ? { source: paused, usedPercent: pauseUsed, window: listedOf(PLAN_WINDOW_KINDS, pauseWindow) }
-        : null,
-      model: codeOf(s.model),
-      stopReason: codeOf(s.stopReason),
-      inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
-      durationMs: since
-        ? s.at.getTime() - since.getTime()
-        : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
-          ? Math.round(keptMs)
-          : null,
-      messageId: uuidOf(s.messageId),
-      records: s.records ?? [],
-    };
-  });
+  const trail = await Promise.all(
+    steps
+      .reverse()
+      .map(async ({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, pauseKey, keptMs, ...s }) => {
+        if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
+        const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
+        const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
+        const paused = listedOf(PAUSE_SOURCES, pauseSource);
+        return {
+          ...s,
+          tool: codeOf(s.tool),
+          connector: s.connector ? cutText(s.connector, 100) : null,
+          refusal: codeOf(s.refusal),
+          // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
+          code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
+          errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
+          reason,
+          toRunId: uuidOf(s.toRunId),
+          pause: paused
+            ? {
+                source: paused,
+                usedPercent: await publicPercent(db, run.orgId, {
+                  source: paused,
+                  used: pauseUsed,
+                  percentKey: pauseKey,
+                }),
+                window: listedOf(PLAN_WINDOW_KINDS, pauseWindow),
+              }
+            : null,
+          model: codeOf(s.model),
+          stopReason: codeOf(s.stopReason),
+          inputDigest: inputDigestOf(query.secret, run.orgId, inputHash),
+          durationMs: since
+            ? s.at.getTime() - since.getTime()
+            : typeof keptMs === "number" && Number.isFinite(keptMs) && keptMs >= 0
+              ? Math.round(keptMs)
+              : null,
+          messageId: uuidOf(s.messageId),
+          records: s.records ?? [],
+        };
+      }),
+  );
   const sumOf = (field: keyof typeof spentColumns) => usage.reduce((n, u) => n + u[field], 0);
   const claims = runClaims(kept[0]?.profiles);
   return {
-    run: runOf(run),
+    run: await runOf(db, run),
     steps: trail,
     stepCount: counted[0]?.steps ?? 0,
     asks: asks.sort((a, b) => inOrder([a.createdAt, a.id], [b.createdAt, b.id])),
-    jobs: jobs.slice(0, OPERATOR_TRACE_JOBS).map(jobOf),
+    jobs: await Promise.all(jobs.slice(0, OPERATOR_TRACE_JOBS).map((job) => jobOf(db, job))),
     moreJobs: jobs.length > OPERATOR_TRACE_JOBS,
     usage: {
       ...spentOf({
@@ -785,7 +830,7 @@ async function toolCallsIn(db: Database, orgId: string, q: ToolCallFilters, now:
     const [run] = await db
       .select({ createdAt: agentRuns.createdAt })
       .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, q.runId)));
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, q.runId), operationalRun()));
     if (!run) return null;
     began = run.createdAt;
   } else if (!(await orgExists(db, orgId))) return null;
@@ -801,6 +846,7 @@ async function toolCallsIn(db: Database, orgId: string, q: ToolCallFilters, now:
     // The step's own workspace, which is its run's: `agent_run_steps_tool_calls_idx` starts with it.
     eq(agentRunSteps.orgId, orgId),
     eq(agentRuns.orgId, orgId),
+    operationalRun(),
     eq(KIND, "tool_call"),
     gte(agentRunSteps.createdAt, from),
     lt(agentRunSteps.createdAt, to),
@@ -1027,7 +1073,7 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
     const [message] = await db
       .select({ channelId: messages.channelId, createdAt: messages.createdAt })
       .from(messages)
-      .where(and(eq(messages.orgId, orgId), eq(messages.id, query.messageId)));
+      .where(and(eq(messages.orgId, orgId), eq(messages.id, query.messageId), operatorMessageVisibleSql()));
     if (!message) return null;
     around = message.createdAt;
     channelId = message.channelId;
@@ -1036,7 +1082,7 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
   const [channel] = await db
     .select({ id: channels.id })
     .from(channels)
-    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId), sql`not ${personalDmSql}`));
   if (!channel) return null;
 
   const to = query.to ?? new Date((around ?? new Date()).getTime() + (around ? TIMELINE_AROUND_MS : 0));
@@ -1069,20 +1115,20 @@ export async function operatorTimeline(db: Database, orgId: string, query: Opera
     db
       .select(messageColumns)
       .from(messages)
-      .where(within("message")(messages, messageColumns.at))
+      .where(and(within("message")(messages, messageColumns.at), operatorMessageVisibleSql()))
       .orderBy(asc(messageColumns.at), asc(messages.id))
       .limit(more),
     selectRouting(db)
       .where(within("routing")(routingDecisions, routingColumns.at))
       .orderBy(asc(routingColumns.at), asc(routingDecisions.id))
       .limit(more),
-    runsInOrder(db, within("run")(agentRuns, runColumns.createdAt), asc, more),
+    runsInOrder(db, and(within("run")(agentRuns, runColumns.createdAt), operationalRun()), asc, more),
     asksWhere(db, within("ask"), more),
   ]);
   const events = [
     ...written.map((m) => ({ type: "message" as const, ...m })),
     ...decisions.map((d) => ({ type: "routing" as const, ...routingOf(d) })),
-    ...runs.map((r) => ({ type: "run" as const, at: r.createdAt, ...runOf(r) })),
+    ...(await Promise.all(runs.map(async (r) => ({ type: "run" as const, at: r.createdAt, ...(await runOf(db, r)) })))),
     ...asks.map((a) => ({ type: "ask" as const, at: a.createdAt, ...a })),
   ].sort(
     (a, b) =>
@@ -1139,13 +1185,18 @@ export const OPERATOR_EXPLAIN_SKIPS = [
  */
 export async function operatorExplainMessage(db: Database, messageId: string, options: { maxHops: number }) {
   // Every partition's primary key: a message can be stored at another time than its id says.
-  const [message]: Message[] = await db.select().from(messages).where(eq(messages.id, messageId)).limit(1);
+  const [message]: Message[] = await db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.id, messageId), operatorMessageVisibleSql()))
+    .limit(1);
   if (!message) return null;
   const { orgId, channelId, meta } = message;
+  const peopleOwned = await personalAgentOwners(db, orgId);
   const person = message.authorType === "person" ? message.authorUserId : null;
   const typed = parseMentionHandles(message.body);
   const [receipts, taken, decisions, channel, workspace, posted, namedAgents, namedPeople, budget] = await Promise.all([
-    receiptsFor(db, orgId, [message]),
+    receiptsFor(db, orgId, [message], (agentId) => !peopleOwned.has(agentId)),
     // A run already at work that took it, whoever sent it there (the router, an agent's mention): it still waits in
     // the run's inbox, or a step says the run read it. Only the insert's own steering is on the message.
     selectRuns(db)
@@ -1153,6 +1204,7 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
         and(
           eq(agentRuns.orgId, orgId),
           eq(agentRuns.channelId, channelId),
+          operationalRun(),
           gte(agentRuns.createdAt, new Date(message.createdAt.getTime() - 86_400_000)),
           lt(agentRuns.createdAt, message.createdAt),
           sql`(${messageId}::uuid = any(${agentRuns.pendingMessageIds}) or exists (
@@ -1181,6 +1233,10 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
           .where(
             and(
               eq(agents.orgId, orgId),
+              // What a person typed names the shared namespace (ADR 0283 §4); their own personal agents too.
+              person
+                ? or(eq(agents.scope, "workspace"), eq(agents.ownerUserId, person))
+                : eq(agents.scope, "workspace"),
               or(inArray(agents.handle, typed), arrayOverlaps(agents.previousHandles, typed)),
             ),
           )
@@ -1235,7 +1291,11 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
       })
       .from(agents)
       .where(
-        and(eq(agents.orgId, orgId), or(concerned.length ? inArray(agents.id, concerned) : undefined, inConversation)),
+        and(
+          eq(agents.orgId, orgId),
+          eq(agents.scope, "workspace"),
+          or(concerned.length ? inArray(agents.id, concerned) : undefined, inConversation),
+        ),
       )
       .orderBy(
         concerned.length ? desc(sql`${agents.id} = any(${`{${concerned.join(",")}}`}::uuid[])`) : asc(agents.id),
@@ -1247,6 +1307,7 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
       : selectRuns(db).where(
           and(
             eq(agentRuns.orgId, orgId),
+            operationalRun(),
             inArray(
               agentRuns.id,
               handled.map((h) => h.runId),
@@ -1258,37 +1319,39 @@ export async function operatorExplainMessage(db: Database, messageId: string, op
   const steered = new Set([...stringsOf(meta.steeredRunIds), ...taken.map((r) => r.id)]);
   const referenced = new Set(receipt?.referenced ?? []);
   const named = new Set(namedAgents.map((a) => a.id));
-  const explained = listed.map(({ agentId, name, handle, ...now }) => {
-    const row =
-      answering.find((r) => r.id === handled.find((h) => h.agentId === agentId)?.runId) ??
-      taken.find((r) => r.agentId === agentId);
-    const run = row ? runOf(row) : null;
-    return {
-      agentId,
-      name,
-      handle,
-      named: named.has(agentId),
-      mentioned: message.mentionedAgentIds.includes(agentId),
-      referenced: referenced.has(agentId),
-      candidate: routing?.candidates.some((c) => c.agentId === agentId) ?? false,
-      score: routing?.candidates.find((c) => c.agentId === agentId)?.score ?? null,
-      selected: routing?.selectedAgentIds.includes(agentId) ?? false,
-      outcome: !run
-        ? ("none" as const)
-        : run.triggerMessageId === messageId
-          ? ("run" as const)
-          : steered.has(run.id)
-            ? ("joined" as const)
-            : ("answered_question" as const),
-      run,
-      now,
-    };
-  });
+  const explained = await Promise.all(
+    listed.map(async ({ agentId, name, handle, ...now }) => {
+      const row =
+        answering.find((r) => r.id === handled.find((h) => h.agentId === agentId)?.runId) ??
+        taken.find((r) => r.agentId === agentId);
+      const run = row ? await runOf(db, row) : null;
+      return {
+        agentId,
+        name,
+        handle,
+        named: named.has(agentId),
+        mentioned: message.mentionedAgentIds.includes(agentId),
+        referenced: referenced.has(agentId),
+        candidate: routing?.candidates.some((c) => c.agentId === agentId) ?? false,
+        score: routing?.candidates.find((c) => c.agentId === agentId)?.score ?? null,
+        selected: routing?.selectedAgentIds.includes(agentId) ?? false,
+        outcome: !run
+          ? ("none" as const)
+          : run.triggerMessageId === messageId
+            ? ("run" as const)
+            : steered.has(run.id)
+              ? ("joined" as const)
+              : ("answered_question" as const),
+        run,
+        now,
+      };
+    }),
+  );
 
   const standing = workspace[0];
   const billingHold =
     standing && !standing.deletionDueAt && isBillingHold(standing) ? (standing.reason as BillingHold) : null;
-  const job = posted[0] ? jobOf(posted[0]) : null;
+  const job = posted[0] ? await jobOf(db, posted[0]) : null;
   const outcomes = new Set(explained.map((a) => a.outcome));
   const flags = flagsOf(meta);
   // `UNANSWERED` tells the same in SQL, for every message of a range at once: a test holds the two together.

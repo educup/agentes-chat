@@ -2699,7 +2699,8 @@
     "count_many": "{{count}} agenti",
     "count_other": "{{count}} agenti",
     "workingIn": "al lavoro in #{{channel}}",
-    "ofOwner": "di {{owner}}"
+    "ofOwner": "di {{owner}}",
+    "personalOf": "{{name}} (di {{owner}})"
   },
   "sidebarFavorites": {
     "title": "Preferiti",
@@ -6253,6 +6254,12 @@
       "lineBare": "Il tuo account ha fatto l'accesso su un altro dispositivo",
       "app": "app agentes",
       "github": "L’account GitHub @{{login}} è stato collegato al tuo account. Non sei stato tu? Scollegalo dal tuo account."
+    },
+    "personalAgent": {
+      "handleCeded": "Il tuo {{name}} ora è @{{handle}}: il workspace ha un @{{old}}",
+      "held": "Un admin ha messo in pausa il tuo {{name}}",
+      "released": "Un admin ha riattivato il tuo {{name}}",
+      "deleted": "Un admin ha eliminato il tuo {{name}}"
     },
     "what": {
       "mention": "<b>{{name}}</b> ti ha menzionato",
@@ -18361,6 +18368,13 @@
       "ownerBoth": "Il proprietario è una persona o un ruolo, non entrambi. Scegline uno.",
       "ownerRoleUnknown": "Questo ruolo non esiste più in questo workspace. Scegli un altro proprietario."
     },
+    "personalAgent": {
+      "disabled": "Gli agenti personali sono disattivati in questo workspace. Chiedi a un admin di attivarli.",
+      "limit": "Hai già {{limit}} agenti personali. Archiviane uno per crearne un altro.",
+      "dailyLimit": "Oggi hai creato {{limit}} agenti personali. Riprova domani.",
+      "ownerOnly": "Un agente personale parla solo con il suo proprietario, e solo lui lo modifica.",
+      "workspaceKey": "Un agente personale non può usare una chiave API del workspace."
+    },
     "account": {
       "notRestorable": "Questo account non si può più ripristinare.",
       "notOwner": "Solo chi ha collegato questo account o piano può farlo.",
@@ -20627,6 +20641,7 @@
     "defaultBudget": "Budget mensile per agente (US$)",
     "defaultBudgetHelp": "Gli agenti senza un budget proprio usano questo. Il budget di un singolo agente si cambia nella sua pagina. Gli admin vedono gli importi, i membri le percentuali.",
     "usageTotal": "{{amount}} in totale dal {{since}}",
+    "usagePersonal": "Agenti personali",
     "kinds": {
       "agent": "Agenti",
       "router": "Smistamento",

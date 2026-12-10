@@ -10,7 +10,7 @@ import {
   waitsOnViewerIn,
   workStateOf,
 } from "./agent-work";
-import { ACCESS_COLUMNS, managesAgentSql, ownsAgent, ownsAgentSql } from "./audience";
+import { ACCESS_COLUMNS, managesAgentSql, ownsAgent, ownsAgentSql, personalActivityVisibleSql } from "./audience";
 import { runAuthorityById } from "./authority";
 import type { ModelScope } from "./brains/select";
 import { caches, TtlCache } from "./cache";
@@ -21,10 +21,11 @@ import { type CanceledReturn, canceledReturns, type PendingReturn, pendingReturn
 import { type ShownMaintenance, shownMaintenance } from "./machines";
 import { replyExcerpt } from "./messages";
 import { requireActiveMembership } from "./organizations";
+import { publicPercent, publicReset } from "./personal-agents/plan-quotas";
 import { pendingIds } from "./recovery";
 import { canceledBySql, personStopOf, replyThreadOf, shownStatusSql } from "./runs";
 import { channelReaderSql } from "./task-access";
-import { mayContinuePause } from "./usage-pause";
+import { mayContinuePause, USAGE_WAIT_CODES } from "./usage-pause";
 
 /**
  * The task manager (ADR 0128): every task the caller may see, what each one uses right now, each agent's activity
@@ -299,7 +300,7 @@ type Row = {
   steps: number | string | null;
   stopper_name: string | null;
   wait: StoredWait | string | null;
-  wait_pause: { used?: number; window?: string } | string | null;
+  wait_pause: { source?: string; used?: number; window?: string; percentKey?: string } | string | null;
   routine_creator: string | null;
   /** The caller manages its agent (`managesAgentSql`): they stop it as an admin. */
   manages: boolean | string;
@@ -321,6 +322,7 @@ interface StoredWait {
   model?: string | null;
   scope?: ModelScope;
   resetsAt?: string;
+  resetKey?: string;
   waitKey?: string;
   /** Ms. */
   since?: number;
@@ -356,7 +358,9 @@ const managesSql = (userId: string) => managesAgentSql("a", sql`${userId}::text`
  * to who manages that very agent, so a private agent's work stays out of sight of who merely holds "Edit agents".
  * Never NULL, as `seesRunSql`: `not` of it counts the hidden ones.
  */
-const seesSql = (userId: string, orgId: string) => seesRunSql(runColumns(userId), userId, orgId, managesSql(userId));
+const seesSql = (userId: string, orgId: string) =>
+  sql<boolean>`((a.scope = 'workspace' or (a.owner_user_id is not null and a.owner_user_id = ${userId}))
+    and ${seesRunSql(runColumns(userId), userId, orgId, managesSql(userId))})`;
 
 /** The oldest card a run waiting on a person waits on (an approval, a question, a secret): its message. */
 const CARD_OF_RUN = sql`(case when r.status in ('waiting_approval', 'waiting_input') then (
@@ -483,6 +487,7 @@ async function hiddenTasks(db: Database, userId: string, orgId: string): Promise
       join ${channels} c on c.id = r.channel_id and c.org_id = ${orgId}::uuid
       join ${agents} a on a.id = r.agent_id and a.org_id = ${orgId}::uuid
       where r.org_id = ${orgId}::uuid and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')
+        and ${personalActivityVisibleSql(orgId, sql`r.agent_id`, userId)}
         and (c.archived_at is not null or c.kind not in ('channel', 'dm')
           or not ${seesSql(userId, orgId)})
       group by r.agent_id`),
@@ -654,7 +659,7 @@ export function waitModel(wait: Pick<StoredWait, "scope" | "plan" | "model">) {
 }
 
 /** Why a run waits. How far a pause got is on its step, written even for a parked run with no card (a routine's). */
-function waitOf(r: Row): TaskWait | null {
+async function waitOf(db: Database, orgId: string, r: Row): Promise<TaskWait | null> {
   const wait = parsed(r.wait);
   if (r.status !== "waiting_input" || !wait?.code) return null;
   const pause = parsed(r.wait_pause);
@@ -665,9 +670,19 @@ function waitOf(r: Row): TaskWait | null {
     plan: str(wait.plan),
     model: waitModel(wait),
     scope: wait.scope ?? null,
-    percent: pause?.used ?? null,
+    percent: await publicPercent(db, orgId, {
+      source: wait.source === "budget" ? "budget" : "plan",
+      used: pause?.used,
+      percentKey: pause?.percentKey,
+    }),
     window: str(pause?.window),
-    resetsAt: str(wait.resetsAt),
+    resetsAt: USAGE_WAIT_CODES.has(wait.code)
+      ? await publicReset(db, orgId, {
+          source: wait.code === "budget" || wait.source === "budget" ? "budget" : "plan",
+          resetsAt: str(wait.resetsAt),
+          resetKey: str(wait.resetKey),
+        })
+      : str(wait.resetsAt),
     since: typeof wait.since === "number" ? new Date(wait.since).toISOString() : null,
     canContinue: false,
     ...(maintenance ? { moving: true, maintenance } : {}),
@@ -745,33 +760,35 @@ export async function taskManager(
     threadId: threadOfRow(r),
   });
   const routineOf = (r: Row) => (r.routine_id ? { id: r.routine_id, name: r.routine_name ?? "" } : null);
-  const tasks: ManagedTask[] = active.map((r) => ({
-    runId: r.id,
-    agentId: r.agent_id,
-    ...where(r),
-    status: r.status as TaskStatus,
-    startedAt: iso(r.started_at),
-    createdAt: iso(r.created_at) as string,
-    label: labelOf(r),
-    background: truthy(r.background),
-    routine: routineOf(r),
-    plan: planOf(r.work_plan),
-    requester: r.requester_id ? { userId: r.requester_id, name: r.requester_name ?? "" } : null,
-    delegation: delegations.get(r.id) ?? null,
-    subject: delegations.get(r.id)?.from ? consultSubject(r.question) || null : null,
-    helpers: [...runsBelow(edges, r.id)].filter((id) => on.has(id)).length,
-    brain: r.brain,
-    machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
-    now: nowOf(r),
-    steps: Number(r.steps ?? 0),
-    // Unread, a separate request left for after the task (`after_message_ids`) too.
-    pendingMessageIds: pendingIds(r.pending),
-    canStop: truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds),
-    held: heldOf(r),
-    line: null,
-    wait: waitOf(r),
-    work: workOf(r),
-  }));
+  const tasks: ManagedTask[] = await Promise.all(
+    active.map(async (r) => ({
+      runId: r.id,
+      agentId: r.agent_id,
+      ...where(r),
+      status: r.status as TaskStatus,
+      startedAt: iso(r.started_at),
+      createdAt: iso(r.created_at) as string,
+      label: labelOf(r),
+      background: truthy(r.background),
+      routine: routineOf(r),
+      plan: planOf(r.work_plan),
+      requester: r.requester_id ? { userId: r.requester_id, name: r.requester_name ?? "" } : null,
+      delegation: delegations.get(r.id) ?? null,
+      subject: delegations.get(r.id)?.from ? consultSubject(r.question) || null : null,
+      helpers: [...runsBelow(edges, r.id)].filter((id) => on.has(id)).length,
+      brain: r.brain,
+      machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
+      now: nowOf(r),
+      steps: Number(r.steps ?? 0),
+      // Unread, a separate request left for after the task (`after_message_ids`) too.
+      pendingMessageIds: pendingIds(r.pending),
+      canStop: truthy(r.manages) || r.requester_id === userId || ownsAgent(ownerOfRow(r), userId, membership.roleIds),
+      held: heldOf(r),
+      line: null,
+      wait: await waitOf(db, orgId, r),
+      work: workOf(r),
+    })),
+  );
   // Who may press "Continue now" on each paused task: their agents are read once for them all, not once a task.
   const paused = active.flatMap((r, i) => {
     const wait = tasks[i]?.wait;
@@ -831,7 +848,7 @@ export async function taskManager(
     ended: endedTasks,
     hidden,
     computers,
-    activity: await agentActivity(db, orgId, now),
+    activity: await agentActivity(db, orgId, now, userId),
     followUps,
     canceledFollowUps,
     ...(doneToday === undefined ? {} : { doneToday }),
@@ -889,21 +906,28 @@ async function loadComputerSummaries(db: Database, orgId: string): Promise<Compu
  * Tool calls per minute, per agent, over the last `ACTIVITY_MINUTES`: the line on each agent's card. Counts only (no
  * content), from runs that were on in the last hour.
  */
-export const agentActivity = (db: Database, orgId: string, now = new Date()) =>
-  activityCache.getOrLoad(orgId, () => loadAgentActivity(db, orgId, now));
+export const agentActivity = (db: Database, orgId: string, now = new Date(), viewerId: string | null = null) =>
+  activityCache.getOrLoad(`${orgId}:${viewerId ?? ""}`, () => loadAgentActivity(db, orgId, now, viewerId));
 
 // ponytail: per-process, 5 s stale at most: every viewer of a workspace polls this every few seconds, the line is per minute.
 const activityCache = new TtlCache<Record<string, number[]>>(5_000);
 
-async function loadAgentActivity(db: Database, orgId: string, now: Date): Promise<Record<string, number[]>> {
+async function loadAgentActivity(
+  db: Database,
+  orgId: string,
+  now: Date,
+  viewerId: string | null,
+): Promise<Record<string, number[]>> {
   const from = new Date(now.getTime() - ACTIVITY_MINUTES * 60_000);
   const rows = rowsOf<{ agent_id: string; ago: number | string; n: number | string }>(
     await db.execute(sql`select r.agent_id,
         floor(extract(epoch from (${now.toISOString()}::timestamptz - s.created_at)) / 60)::int as ago, count(*) as n
       from ${agentRuns} r
+      join ${agents} a on a.id = r.agent_id and a.org_id = r.org_id
       join ${agentRunSteps} s on s.run_id = r.id and s.org_id = ${orgId}::uuid and s.kind = 'tool_call'
         and s.created_at > ${from.toISOString()}::timestamptz
       where r.org_id = ${orgId}::uuid
+        and (a.scope = 'workspace' or a.owner_user_id = ${viewerId})
         and r.created_at > ${new Date(now.getTime() - 24 * 3600_000).toISOString()}::timestamptz
         and (r.finished_at is null or r.finished_at > ${from.toISOString()}::timestamptz)
       group by 1, 2`),

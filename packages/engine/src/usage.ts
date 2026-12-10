@@ -1,4 +1,4 @@
-import { and, type Database, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { caches } from "./cache";
 import { can, getMembership, requirePermission } from "./organizations";
 import { readRefusal } from "./standing";
@@ -91,6 +91,82 @@ export async function workspaceBudgetPercent(db: Database, orgId: string, now = 
 
 /** Start of the calendar month (UTC) containing `now`: budgets reset then. */
 export const monthStartUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+
+/** Billing views use a fixed UTC month, including when the caller supplies a day inside it. */
+export function billingMonth(at: Date) {
+  return { since: monthStartUtc(at), until: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)) };
+}
+
+type BillingRange = ReturnType<typeof billingMonth>;
+
+function startOfBillingDay(date: Date) {
+  const midnight = new Date(date);
+  midnight.setUTCHours(0, 0, 0, 0);
+  return midnight;
+}
+
+/** Choose the public range and read its totals from one snapshot, even while new usage is being recorded. */
+export function withPublicBillingRange<T>(
+  db: Database,
+  orgId: string,
+  requested: BillingRange,
+  read: (db: Database, range: BillingRange) => Promise<T>,
+  personId?: string,
+): Promise<T> {
+  const since = startOfBillingDay(requested.since);
+  const until = startOfBillingDay(requested.until);
+  if (until.getTime() < requested.until.getTime()) until.setUTCDate(until.getUTCDate() + 1);
+  if (
+    requested.until <= requested.since ||
+    (since.getTime() === requested.since.getTime() && until.getTime() === requested.until.getTime())
+  )
+    return read(db, requested);
+
+  return db.transaction(
+    async (tx) => {
+      // Probe the whole boundary days too. Otherwise a query ending just before a call could reveal its exact time.
+      const [personal] = await tx
+        .select({ id: usageRecords.id })
+        .from(usageRecords)
+        .innerJoin(agents, and(eq(agents.orgId, usageRecords.orgId), eq(agents.id, usageRecords.agentId)))
+        .where(
+          and(
+            orgBilledInMonth(orgId, { since, until }),
+            eq(agents.scope, "personal"),
+            personId === undefined ? undefined : eq(usageRecords.personId, personId),
+          ),
+        )
+        .limit(1);
+      return read(tx, personal ? { since, until } : requested);
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+export function orgBilledInMonth(orgId: string, month: ReturnType<typeof billingMonth>) {
+  return and(
+    eq(usageRecords.orgId, orgId),
+    eq(usageRecords.billedTo, "org"),
+    gte(usageRecords.createdAt, month.since),
+    lt(usageRecords.createdAt, month.until),
+  );
+}
+
+/** Exact workspace-funded money and tokens over the requested billing interval. */
+export async function orgBillingTotals(db: Executor, orgId: string, period: ReturnType<typeof billingMonth>) {
+  const [row] = await db
+    .select({
+      total: sql<number>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`.mapWith(Number),
+      inputTokens:
+        sql<number>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`.mapWith(
+          Number,
+        ),
+      outputTokens: sql<number>`coalesce(sum(${usageRecords.outputTokens}), 0)`.mapWith(Number),
+    })
+    .from(usageRecords)
+    .where(orgBilledInMonth(orgId, period));
+  return row ?? { total: 0, inputTokens: 0, outputTokens: 0 };
+}
 
 /** A budget's month, as `agent_budget_periods.period_start` holds it (`2026-11-01`). */
 export const budgetPeriodOf = (now: Date) => monthStartUtc(now).toISOString().slice(0, 10);

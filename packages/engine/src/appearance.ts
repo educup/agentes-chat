@@ -124,6 +124,6 @@ export async function setAgentAppearance(
     return saved;
   });
   caches.agents.delete(`${orgId}:${agentId}`);
-  await publishAgentsChanged(options.pubsub, orgId);
+  await publishAgentsChanged(options.pubsub, orgId, updated);
   return updated;
 }

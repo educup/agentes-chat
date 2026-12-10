@@ -1,38 +1,57 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { channelTopic, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
+  addChannelMember,
   answerQuestion,
   type Brain,
   type BrainEvent,
   type BrainPlan,
   type BrainTurn,
+  claimJobs,
+  clearOldOutboxPayloads,
   clearPlanLimits,
   createAgent,
   createJobHandlers,
   createRoutine,
   drainOutbox,
+  enqueue,
   executeToolForRun,
+  failJob,
+  getAgent,
+  getMessage,
+  getRun,
   insertMessage,
+  listMachineAccounts,
   listMessages,
+  listRoutines,
   listRuns,
+  liveActivityStateOf,
+  loadAgentStatuses,
   type MachineStatus,
   openPersonAgentDm,
+  operatorJobs,
+  operatorRuns,
+  operatorRunTrace,
   pauseContinuesPastPlan,
   postPersonMessage,
   RESUME_AFTER_MS,
+  retimeLine,
   runRoutineNow,
   STAND_IN_LINE,
   setAccountServes,
   setAgentBrain,
   setPlanKeyFallback,
+  taskManager,
   thinkingAgent,
   usageQueue,
 } from "../src";
 import { agentAiState } from "../src/ai-status";
 import { type AccountSwitch, movedAccountPlan, nextAccountPlan } from "../src/spill";
+import { loadTalkerSnapshot } from "../src/talker-snapshot";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { provePrivacy } from "./personal-privacy";
 
 /** ADR 0041 §6: at its plan's limit a run goes on with the next account of the workspace's order. */
 
@@ -482,6 +501,11 @@ test("every account at its limit: the run waits until the first of them resets, 
   expect(all?.meta.bodyParams).toMatchObject({ accounts: "3", plan: "Claude" });
   expect(all?.meta.usageWait).toMatchObject({ resetsAt: first });
   expect(await movedLines(fx)).toHaveLength(0);
+  if (!run) throw new Error("Missing the run");
+  const trace = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+  expect(trace?.jobs.find((job) => job.cause === "usage")?.nextAttemptAt?.getTime()).toBe(
+    Date.parse(first) + RESUME_AFTER_MS,
+  );
   // The agent's line says the whole order waits, until the first reset.
   expect(await usageQueue(fx.db, fx.owner.id, fx.org.id, fx.agent.id)).toMatchObject({
     reason: "plan",
@@ -489,6 +513,286 @@ test("every account at its limit: the run waits until the first of them resets, 
     resetsAt: first,
   });
 });
+
+async function worldWithProtectedReset() {
+  const { fx, machineId, walter, account, usage } = await world();
+  await account(WALTER_ALL, walter.id);
+  await fx.db.insert(schema.agents).values({
+    orgId: fx.org.id,
+    name: "Personal account user",
+    handle: "personal-account",
+    model: "claude-sonnet-4-5",
+    scope: "personal",
+    ownerUserId: walter.id,
+    audienceMode: "owner",
+    consultable: false,
+    machineId,
+    brain: "claude_code",
+    brainAccountId: WALTER_ALL,
+  });
+  await addChannelMember(fx.db, fx.owner.id, fx.org.id, fx.general.id, { userId: walter.id });
+  const protectedReset = iso(3600_000);
+  await usage(OWN1, 100, iso(3 * 3600_000));
+  await usage(WALTER_ALL, 100, protectedReset);
+  return { fx, machineId, walter, protectedReset, usage };
+}
+
+provePrivacy(import.meta.path)(
+  "a chain reset is visible only to readers of the account that supplied it",
+  async (compare) => {
+    const { fx, machineId, walter, protectedReset } = await worldWithProtectedReset();
+    const { brain } = scripted(() => answers);
+    await ask(fx);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [parked] = await runs(fx);
+    if (!parked) throw new Error("Expected the run to wait for its plan");
+    const queue = (userId: string) => usageQueue(fx.db, userId, fx.org.id, fx.agent.id);
+    const mine = await queue(walter.id);
+    const other = await queue(fx.owner.id);
+    expect(mine).toMatchObject({ chain: 2, resetsAt: protectedReset });
+    expect(other).toMatchObject({ chain: 2, account: { id: OWN1 }, resetsAt: null });
+    compare(mine, other, protectedReset);
+    expect(parked.transcript).toMatchObject({
+      waitingForBrain: {
+        waitKey: `plan:${machineId}:claude_code:${OWN1}`,
+        resetKey: `plan:${machineId}:claude_code:${WALTER_ALL}`,
+      },
+    });
+    // A persisted pre-upgrade chain supplies no evidence of which account's quota gave the date.
+    await fx.db
+      .update(schema.agentRuns)
+      .set({
+        transcript: sql`${schema.agentRuns.transcript} #- '{waitingForBrain,resetKey}'`,
+      })
+      .where(eq(schema.agentRuns.id, parked.id));
+    expect(await queue(fx.owner.id)).toHaveProperty("resetsAt", null);
+    expect(await queue(walter.id)).toHaveProperty("resetsAt", null);
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "shared wait notes and frames never carry a protected account's reset",
+  async (compare) => {
+    const { fx, walter, protectedReset, usage } = await worldWithProtectedReset();
+    const events: unknown[] = [];
+    fx.pubsub.subscribe(channelTopic(fx.general.id), (e) => {
+      const event = e as { type?: string; message?: { meta?: { usageWait?: unknown } } };
+      if (event.type === "message.created" && event.message?.meta?.usageWait) events.push(event);
+    });
+    await ask(fx);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [note] = await fx.db
+      .select({ id: schema.messages.id, meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, fx.general.id), sql`${schema.messages.meta} ? 'usageWait'`));
+    const [ownerNote] = (await listMessages(fx.db, walter.id, fx.org.id, fx.general.id)).filter(
+      (m) => m.meta.usageWait,
+    );
+    const [readerNote] = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+      (m) => m.meta.usageWait,
+    );
+    expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
+    expect(ownerNote?.meta.usageWait).not.toHaveProperty("resetsAt");
+    expect(readerNote?.meta.usageWait).not.toHaveProperty("resetsAt");
+    expect(events).toHaveLength(1);
+    await usage(OWN1, 50);
+    const status = (await loadAgentStatuses(fx.db, fx.org.id, new Date(), [fx.agent.id], fx.owner.id))[0];
+    const [activity] = (await liveActivityStateOf(fx.db, fx.owner.id)).items;
+    const [task] = (await taskManager(fx.db, fx.owner.id, fx.org.id)).tasks;
+    expect(status?.status).toMatchObject({ kind: "out_of_plan", until: null });
+    expect(activity).toMatchObject({ kind: "paused", resumesAt: null });
+    expect(task?.wait).toMatchObject({ code: "plan_limit", resetsAt: null });
+    const [run] = await runs(fx);
+    const diagnostic = (await operatorRuns(fx.db, fx.org.id, { limit: 10 }))?.runs.find((r) => r.id === run?.id);
+    expect(diagnostic).toMatchObject({ waitCode: "plan_limit", waitResetsAt: null });
+    const agent = await getAgent(fx.db, fx.org.id, fx.agent.id);
+    const trigger = run && (await getMessage(fx.db, fx.org.id, run.triggerMessageId));
+    if (!agent || !run || !trigger) throw new Error("Missing the shared waiting run");
+    const snapshot = await loadTalkerSnapshot(fx.db, {
+      run,
+      agent,
+      message: trigger,
+      live: false,
+      waited: null,
+      now: new Date(),
+    });
+    expect(snapshot.waitingOn).toContain("its plan's usage limit to reset (it picks up by itself)");
+    const mine = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(mine, { note, readerNote, events, status, activity, task, diagnostic, snapshot }, protectedReset);
+
+    // Notes persisted before this check might still contain a protected date.
+    if (!note) throw new Error("Missing the wait note");
+    await fx.db
+      .update(schema.messages)
+      .set({
+        meta: sql`jsonb_set(${schema.messages.meta}, '{usageWait,resetsAt}', to_jsonb(${protectedReset}::text))`,
+      })
+      .where(eq(schema.messages.id, note.id));
+    const storedBeforeUpgrade = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).find(
+      (m) => m.id === note.id,
+    );
+    expect(storedBeforeUpgrade?.meta.usageWait).not.toHaveProperty("resetsAt");
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "operator jobs hide a protected usage deadline and preserve the exact scheduler time",
+  async (compare) => {
+    const { fx, walter, machineId, protectedReset } = await worldWithProtectedReset();
+    await ask(fx);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    if (!run) throw new Error("Missing the run");
+    const [timer] = await fx.db
+      .select()
+      .from(schema.outbox)
+      .where(sql`${schema.outbox.dedupeKey} like ${`agent_run.execute:${run.id}:usage:%`}`);
+    expect(timer?.nextAttemptAt.getTime()).toBe(Date.parse(protectedReset) + RESUME_AFTER_MS);
+    const trace = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+    const page = await operatorJobs(fx.db, { orgId: fx.org.id, runId: run.id, limit: 10 });
+    expect(trace?.jobs.find((job) => job.id === timer?.id)).toMatchObject({ nextAttemptAt: null, cause: "usage" });
+    expect(page.jobs.find((job) => job.id === timer?.id)).toMatchObject({ nextAttemptAt: null, cause: "usage" });
+    if (!timer) throw new Error("Missing the scheduled job");
+    await fx.db.update(schema.outbox).set({ payload: {} }).where(eq(schema.outbox.id, timer.id));
+    const legacy = await operatorRunTrace(fx.db, run.id, { limit: 10, secret: "fixture" });
+    expect(legacy?.jobs.find((job) => job.id === timer.id)?.nextAttemptAt).toBeNull();
+    const wait = (run.transcript as { waitingForBrain?: { waitId: string } }).waitingForBrain;
+    if (!wait) throw new Error("Missing the run's plan wait");
+    const causes = ["plan_back", "room_back"];
+    for (const cause of causes) {
+      await enqueue(fx.db, {
+        orgId: fx.org.id,
+        kind: "agent_run.execute",
+        payload: { runId: run.id, wait: wait.waitId },
+        dedupeKey: `agent_run.execute:${run.id}:${cause}:${wait.waitId}`,
+      });
+    }
+    const scheduled = new Date(Date.parse(protectedReset) + RESUME_AFTER_MS);
+    await retimeLine(fx.db, fx.org.id, [run.id], () => scheduled, {
+      at: protectedReset,
+      key: `plan:${machineId}:claude_code:${WALTER_ALL}`,
+    });
+    const claimed = await claimJobs(fx.db, { workerId: "fixture", now: scheduled, batchSize: 50 });
+    const wakes = claimed.filter((job) => causes.some((cause) => job.dedupeKey?.includes(`:${cause}:`)));
+    expect(wakes).toHaveLength(2);
+    for (const job of wakes) {
+      expect(await failJob(fx.db, job, new Error("Fixture failure"), { retryable: false, now: scheduled })).toBe(
+        "failed",
+      );
+    }
+    setSystemTime(new Date(scheduled.getTime() + 31 * 24 * 3600_000));
+    try {
+      await clearOldOutboxPayloads(fx.db);
+    } finally {
+      setSystemTime();
+    }
+    const afterCleanup = await operatorRunTrace(fx.db, run.id, { limit: 20, secret: "fixture" });
+    const afterPage = await operatorJobs(fx.db, { orgId: fx.org.id, runId: run.id, limit: 20 });
+    for (const job of wakes) {
+      const [row] = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.id, job.id));
+      expect(row).toMatchObject({ status: "failed", payload: {}, nextAttemptAt: scheduled });
+      expect(afterCleanup?.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+      expect(afterPage.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+    }
+    const ownerQueue = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(ownerQueue, { trace, page, legacy, afterCleanup, afterPage }, protectedReset);
+
+    // A recorded restricted deadline stays hidden even when the later quota policy has no personal agent to find.
+    await fx.db
+      .delete(schema.agents)
+      .where(and(eq(schema.agents.orgId, fx.org.id), eq(schema.agents.handle, "personal-account")));
+    const afterRemoval = await operatorRunTrace(fx.db, run.id, { limit: 20, secret: "fixture" });
+    for (const job of wakes) {
+      expect(afterRemoval?.jobs.find((entry) => entry.id === job.id)?.nextAttemptAt).toBeNull();
+    }
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "a protected pause keeps the plan percentage out of the card and diagnostic",
+  async (compare) => {
+    const { fx, walter, machineId, usage, protectedReset } = await worldWithProtectedReset();
+    const percent = 99.37;
+    await usage(WALTER_ALL, percent, protectedReset);
+    await fx.db
+      .update(schema.agents)
+      .set({ brainAccountId: WALTER_ALL, brainAccountPinned: true })
+      .where(eq(schema.agents.id, fx.agent.id));
+    await ask(fx);
+    const [started] = await runs(fx);
+    if (!started) throw new Error("Missing the run");
+    await fx.db
+      .update(schema.agentRuns)
+      .set({ transcript: { system: [], messages: [], postedUpTo: 0, postedCount: 0, usagePause: { paused: true } } })
+      .where(eq(schema.agentRuns.id, started.id));
+    const events: unknown[] = [];
+    fx.pubsub.subscribe(channelTopic(fx.general.id), (event) => {
+      const message = event as { type?: string; message?: { meta?: { actionCard?: { kind?: string } } } };
+      if (message.type === "message.created" && message.message?.meta?.actionCard?.kind === "usage_paused")
+        events.push(event);
+    });
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    expect(run?.status).toBe("waiting_input");
+    expect(run?.transcript).toMatchObject({ waitingForBrain: { code: "usage_pause", resetsAt: protectedReset } });
+    const [stored] = await fx.db
+      .select({ body: schema.messages.body, meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'usage_paused'`);
+    const [card] = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+      (m) => (m.meta.actionCard as { kind?: string } | undefined)?.kind === "usage_paused",
+    );
+    expect(card?.meta.actionCard).toMatchObject({ source: "plan", state: "paused" });
+    expect(stored?.meta.actionCard).not.toHaveProperty("percent");
+    expect(stored?.body).not.toContain(`${percent}%`);
+    expect(events).toHaveLength(1);
+    const trace = await operatorRunTrace(fx.db, started.id, { limit: 10, secret: "fixture" });
+    expect(trace?.steps.find((step) => step.pause)?.pause).toMatchObject({ source: "plan", usedPercent: null });
+    expect((await taskManager(fx.db, fx.owner.id, fx.org.id)).tasks[0]?.wait).toMatchObject({ percent: null });
+    const mine = await listMachineAccounts({ db: fx.db }, fx.org.id, machineId, walter.id);
+    compare(mine, { stored, card, trace, events }, String(percent));
+
+    await fx.db.insert(schema.agentRunSteps).values({
+      orgId: fx.org.id,
+      runId: started.id,
+      seq: 100,
+      kind: "error",
+      data: { reason: "usage_wait", pause: { source: "plan", used: percent } },
+    });
+    const legacy = await operatorRunTrace(fx.db, started.id, { limit: 10, secret: "fixture" });
+    expect(legacy?.steps.find((step) => step.seq === 100)?.pause?.usedPercent).toBeNull();
+    const detail = await getRun(fx.db, fx.owner.id, fx.org.id, started.id);
+    expect(detail.steps.find((step) => step.seq === 100)?.data.pause).toEqual({ source: "plan" });
+  },
+);
+
+provePrivacy(import.meta.path)(
+  "routine readers see a plan wait without the protected account's reset",
+  async (compare) => {
+    const { fx, walter, protectedReset } = await worldWithProtectedReset();
+    const deps = { db: fx.db, pubsub: fx.pubsub, context: fx.context };
+    const routine = await createRoutine(deps, fx.owner.id, fx.org.id, {
+      name: "Deploys",
+      agentId: fx.agent.id,
+      prompt: "Check the deploys.",
+      target: { type: "channel", channelId: fx.general.id },
+      trigger: { type: "schedule", phrase: "todo dia às 8h" },
+    });
+    await runRoutineNow(deps, fx.owner.id, fx.org.id, routine.id);
+    const { brain } = scripted(() => answers);
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    const [run] = await runs(fx);
+    expect(run?.transcript).toMatchObject({ waitingForBrain: { resetsAt: protectedReset } });
+    const list = (userId: string) => listRoutines(fx.db, userId, fx.org.id);
+    const view = (await list(fx.owner.id)).find((r) => r.id === routine.id);
+    expect(view).toMatchObject({ state: "usage_paused", usagePause: { source: "plan", resetsAt: null } });
+    const mine = await usageQueue(fx.db, walter.id, fx.org.id, fx.agent.id);
+    compare(mine, view, protectedReset);
+  },
+);
 
 test("every account at its limit with Continuar com a chave de API on: the workspace's key answers instead of waiting", async () => {
   const { fx, walter, account, usage } = await world();

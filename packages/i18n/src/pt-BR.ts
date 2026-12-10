@@ -2749,6 +2749,7 @@ export const ptBR = {
     /** Under an agent's name while it works, lower case like its role. */
     workingIn: "trabalhando em #{{channel}}",
     ofOwner: "de {{owner}}",
+    personalOf: "{{name}} (de {{owner}})",
   },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */
   sidebarFavorites: {
@@ -6523,6 +6524,12 @@ export const ptBR = {
       lineBare: "Sua conta entrou em outro dispositivo",
       app: "app agentes",
       github: "A conta do GitHub @{{login}} foi vinculada à sua conta. Não foi você? Desvincule na sua conta.",
+    },
+    personalAgent: {
+      handleCeded: "Seu {{name}} agora é @{{handle}}: o workspace tem um @{{old}}",
+      held: "Um admin pausou seu {{name}}",
+      released: "Um admin liberou seu {{name}} de novo",
+      deleted: "Um admin apagou seu {{name}}",
     },
     what: {
       mention: "<b>{{name}}</b> mencionou você",
@@ -18521,6 +18528,13 @@ export const ptBR = {
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "Esse cargo não existe mais neste workspace. Escolha outro responsável.",
     },
+    personalAgent: {
+      disabled: "Os agentes pessoais estão desligados neste workspace. Peça a um admin para ligar.",
+      limit: "Você já tem {{limit}} agentes pessoais. Arquive um para criar outro.",
+      dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
+      ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
+      workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
+    },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",
       notOwner: "Só quem conectou esta conta ou plano pode fazer isso.",
@@ -20858,6 +20872,7 @@ export const ptBR = {
     defaultBudgetHelp:
       "Agentes sem orçamento próprio usam este. O de cada agente muda na página dele. Admins veem valores e membros veem porcentagens.",
     usageTotal: "{{amount}} no total desde {{since}}",
+    usagePersonal: "Agentes pessoais",
     kinds: { agent: "Agentes", router: "Roteador", embedding: "Busca", summary: "Resumos", image: "Imagens" },
     usageCalls_one: "{{count}} chamada",
     usageCalls_other: "{{count}} chamadas",

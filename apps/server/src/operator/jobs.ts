@@ -58,13 +58,15 @@ const JobSummary = z
           status: JobStatus,
           jobs: Count,
           oldestDueAt: Time.nullable().openapi({
-            description: "Of its `pending` jobs already due: since when the oldest waits for a worker.",
+            description: "Earliest due time among pending jobs of this kind and status, excluding usage timers.",
           }),
         }),
       )
       .openapi({ description: `By kind, then status; at most ${OPERATOR_JOB_COUNTS}.` }),
     more: z.boolean(),
-    oldestDueAt: Time.nullable().openapi({ description: "The oldest of them all; null: nothing waits." }),
+    oldestDueAt: Time.nullable().openapi({
+      description: "Earliest due time across kinds, excluding usage timers. Null if no eligible job is due.",
+    }),
     oldestDueSeconds: Count.nullable().openapi({ description: "How long that one has waited." }),
   })
   .openapi("OperatorJobSummary");

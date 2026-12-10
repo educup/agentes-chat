@@ -13,6 +13,7 @@ import {
   widgetNoticeOf,
   workspaceHeadline,
 } from "@agenteschat/client/lib/notifications";
+import { personalAgentNoticeLine } from "@agenteschat/client/lib/personal-agents";
 import type { Words } from "@agenteschat/client/lib/routine-view";
 import { teamWatchLine } from "@agenteschat/client/lib/team-watch";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -146,6 +147,12 @@ export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; c
         <Icon name="lock" size={16} />
       </span>
     );
+  if (n.kind === "personal_agent")
+    return (
+      <span className={cx("nt-sys", className)} aria-hidden="true">
+        <Icon name="agent" size={16} />
+      </span>
+    );
   if (n.kind === "usage_limit")
     return (
       <span className={cx("nt-sys", className)} aria-hidden="true">
@@ -273,6 +280,7 @@ export function Headline({
   if (own) return t(own, { name: n.source.label });
   if (n.kind === "app_created") return appCreatedLine(t, n);
   if (n.kind === "new_sign_in") return newSignInLine(t, n);
+  if (n.kind === "personal_agent") return personalAgentNoticeLine(t, n);
   if (deviceNoticeOf(n)) return <DeviceHeadline n={n} dir={dir} />;
   // A board's notice (ADR 0135): the agent who looks after the widget or asks to publish the board.
   const widget = widgetNoticeOf(n);

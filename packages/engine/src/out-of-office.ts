@@ -7,6 +7,7 @@ import { accountsServing } from "./ai-accounts/serves";
 import { brainOf } from "./brain-settings";
 import { planLimitOf } from "./brains/select";
 import { isComputerBrain } from "./brains/types";
+import { canReadPlanQuota, loadPrivatePlanQuotas, ownPlanLogin } from "./personal-agents/plan-quotas";
 import { isRightHand } from "./right-hand";
 import { monthStartUtc, orgDefaultAgentBudget } from "./usage";
 import { nextMonthStart } from "./usage-pause";
@@ -29,6 +30,9 @@ export type OutOfOfficeAgent = Pick<
 
 export interface OutOfOfficeOptions {
   now?: Date;
+  /** Omit for internal routing. Null is the shared status projection. */
+  quotaViewer?: string | null;
+  protectedPlans?: Set<string>;
 }
 
 /**
@@ -47,11 +51,12 @@ export async function outOfOffice(
   const now = options.now ?? new Date();
   const ms = now.getTime();
   const computer = list.filter((a) => isComputerBrain(brainOf(a.brain)) && a.machineId);
-  const [accounts, machines, spent, orgBudget] = await Promise.all([
+  const [accounts, machines, spent, orgBudget, privacy] = await Promise.all([
     accountUsages(db, orgId, computer),
     machineUsages(db, orgId, computer),
     spentThisMonth(db, orgId, now),
     orgDefaultAgentBudget(db, orgId),
+    options.quotaViewer !== undefined && computer.length ? loadPrivatePlanQuotas(db, orgId) : [],
   ]);
   const budgetSpent = (a: OutOfOfficeAgent) => {
     const budget = a.monthlyBudgetNanoUsd ?? orgBudget;
@@ -69,7 +74,15 @@ export async function outOfOffice(
     // The agent's own account thinks when it has one on its computer (`brainAccountFor`), else the computer's sign-in.
     const account = a.brainAccountId ? accounts.get(a.brainAccountId) : undefined;
     const usable = account && account.machineId === a.machineId && account.kind === kind ? account : undefined;
-    const usage = usable ? usable.usage : (machines.get(a.machineId)?.[kind] ?? null);
+    const machine = machines.get(a.machineId);
+    const login = usable ? { ...usable, accountId: usable.id } : machine ? ownPlanLogin(machine, kind) : null;
+    if (options.quotaViewer !== undefined && login && !canReadPlanQuota(privacy, login, options.quotaViewer)) {
+      options.protectedPlans?.add(a.id);
+      continue;
+    }
+    const usage = usable
+      ? usable.usage
+      : ((machine?.executors?.ownUsage as Partial<Record<string, PlanUsage>> | undefined)?.[kind] ?? null);
     const limited = planLimitOf(a.machineId, kind, usable?.id, usage, ms);
     if (limited) out.set(a.id, { reason: "plan", until: limited.until !== null ? new Date(limited.until) : null });
     if (limited && usable && movesOn(a, usable)) chained.push({ agent: a, own: usable, until: limited.until });
@@ -96,9 +109,17 @@ export async function outOfOffice(
   for (const { agent: a, own, until } of chained) {
     let earliest = until;
     let room = false;
+    let protectedFallback = false;
     for (const r of next) {
       if (r.machineId !== own.machineId || r.kind !== own.kind || r.id === own.id) continue;
       if (!serving.get(a.ownerUserId ?? null)?.has(r.id)) continue;
+      if (
+        options.quotaViewer !== undefined &&
+        !canReadPlanQuota(privacy, { ...r, accountId: r.id }, options.quotaViewer)
+      ) {
+        protectedFallback = true;
+        continue;
+      }
       const limit = planLimitOf(own.machineId, brainOf(a.brain), r.id, r.usage as PlanUsage | null, ms);
       if (!limit) {
         room = true;
@@ -106,7 +127,8 @@ export async function outOfOffice(
       }
       if (limit.until !== null && (earliest === null || limit.until < earliest)) earliest = limit.until;
     }
-    if (room) out.delete(a.id);
+    if (protectedFallback) options.protectedPlans?.add(a.id);
+    if (room || protectedFallback) out.delete(a.id);
     else out.set(a.id, { reason: "plan", until: earliest !== null ? new Date(earliest) : null });
   }
   return out;
@@ -128,6 +150,9 @@ function nextAccounts(db: Database, orgId: string, chained: { own: AccountUsage 
       id: machineAccounts.id,
       machineId: machineAccounts.machineId,
       kind: machineAccounts.kind,
+      provider: machineAccounts.provider,
+      payerId: machineAccounts.createdBy,
+      email: machineAccounts.email,
       usage: machineAccounts.usage,
     })
     .from(machineAccounts)
@@ -148,6 +173,8 @@ interface AccountUsage {
   machineId: string;
   kind: string;
   provider: string | null;
+  payerId: string | null;
+  email: string | null;
   usage: PlanUsage | null;
 }
 
@@ -161,6 +188,8 @@ async function accountUsages(db: Database, orgId: string, list: OutOfOfficeAgent
       machineId: machineAccounts.machineId,
       kind: machineAccounts.kind,
       provider: machineAccounts.provider,
+      payerId: machineAccounts.createdBy,
+      email: machineAccounts.email,
       usage: machineAccounts.usage,
     })
     .from(machineAccounts)
@@ -179,15 +208,14 @@ async function machineUsages(db: Database, orgId: string, list: OutOfOfficeAgent
         .filter((id): id is string => Boolean(id)),
     ),
   ];
-  const out = new Map<string, Partial<Record<string, PlanUsage>>>();
-  if (ids.length === 0) return out;
   const { machines } = schema;
+  if (ids.length === 0)
+    return new Map<string, Pick<typeof machines.$inferSelect, "id" | "executors" | "pairedByUserId">>();
   const rows = await db
-    .select({ id: machines.id, executors: machines.executors })
+    .select({ id: machines.id, executors: machines.executors, pairedByUserId: machines.pairedByUserId })
     .from(machines)
     .where(and(eq(machines.orgId, orgId), inArray(machines.id, ids)));
-  for (const r of rows) out.set(r.id, (r.executors?.ownUsage ?? {}) as Partial<Record<string, PlanUsage>>);
-  return out;
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 /** This UTC month's spend of every agent in the organization (nano-USD), as the gateway counts it. */

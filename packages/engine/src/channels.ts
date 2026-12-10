@@ -956,7 +956,7 @@ async function requirePlacesAgent(
     .select(REACH_COLUMNS)
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, channel.orgId), isNull(agents.archivedAt)));
-  if (!agent) throw new ValidationError("That agent does not exist in this organization");
+  if (!agent || agent.scope === "personal") throw new ValidationError("That agent does not exist in this organization");
   if (!ownsAgent(agent, actorId, membership.roleIds) && !managesAgent(agent, actorId, membership)) {
     throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
   }

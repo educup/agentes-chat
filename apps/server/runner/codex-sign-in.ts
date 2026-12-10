@@ -1,3 +1,14 @@
+import { createHash } from "node:crypto";
+
+export function providerLoginIdentity(kind: "claude_code" | "codex", address: unknown) {
+  if (typeof address !== "string") return undefined;
+  const email = address.trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([kind, email]))
+    .digest("hex");
+}
+
 /**
  * How a Codex is signed in, read from what the CLI says: a leaf module (no runner imports), so both the executors' look
  * (`executors.ts`) and the account folders (`accounts.ts`) read it the same way.
@@ -12,6 +23,7 @@ export interface CodexSignIn {
   authMethod?: CodexAuthMethod;
   /** A ChatGPT sign-in's plan (`plus`, `pro`, `team`…), as one short word. */
   plan?: string;
+  loginIdentity?: string;
 }
 
 const word = (v: unknown) => (typeof v === "string" && /^[\w.-]{1,40}$/.test(v) ? v : undefined);
@@ -43,7 +55,13 @@ export function codexAccountOf(result: unknown): CodexSignIn | null {
   if (!isObj(account)) return null;
   if (account.type === "chatgpt") {
     const plan = word(account.planType);
-    return { loggedIn: true, authMethod: "chatgpt", ...(plan ? { plan } : {}) };
+    const loginIdentity = providerLoginIdentity("codex", account.email);
+    return {
+      loggedIn: true,
+      authMethod: "chatgpt",
+      ...(plan ? { plan } : {}),
+      ...(loginIdentity ? { loginIdentity } : {}),
+    };
   }
   if (account.type === "apiKey") return { loggedIn: true, authMethod: "api_key" };
   // A kind of account this runner doesn't know yet: still an account Codex thinks with.

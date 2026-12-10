@@ -140,6 +140,27 @@ const decisions = () => f.db.select().from(schema.rightHandDecisions).orderBy(sc
 const decisionCalls = () => f.provider.calls.filter((c) => isDecision(c.request));
 
 describe("the right hand approves for a person (ADR 0139 §2)", () => {
+  test("a shared approval prompt does not list personal agents", async () => {
+    await world();
+    await on();
+    await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      {
+        name: "Private Research",
+        handle: "private-research",
+        scope: "personal",
+        role: "Privileged personal role",
+      },
+      { model: f.agent.model },
+    );
+    await proposeAndDecide(await runFor({ userId: f.owner.id }));
+    const calls = decisionCalls();
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls[0]?.request.messages)).not.toContain("Privileged personal role");
+  });
+
   test("a new agent another agent proposed from Ana's own request: created as her, no apps, within her cap", async () => {
     const { lodi } = await world();
     await on();

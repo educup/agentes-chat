@@ -12,8 +12,11 @@ import {
   ne,
   or,
   schema,
+  sql,
 } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { caches } from "./cache";
+import { personalAgentOwners } from "./personal-agents/activity";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder, registerReindexSource } from "./search";
 import { maskCredentials } from "./tool-detail";
 import { opensPullRequest, toolKind } from "./tools/run-policy";
@@ -270,6 +273,7 @@ export interface TeamActionInput {
 /** Records one outside action and queues it for search. Never throws into the tool call that made it. */
 export async function recordTeamAction(db: Database, input: TeamActionInput): Promise<void> {
   try {
+    if ((await personalAgentOwners(db, input.orgId, [input.agentId])).has(input.agentId)) return;
     await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(teamActions)
@@ -334,6 +338,7 @@ export async function checkTeamAction(
 ): Promise<TeamCheck> {
   if (!ctx.runId || call.targets.length === 0) return GO;
   if (!(await actionCheckOn(db, ctx.orgId))) return GO;
+  if ((await personalAgentOwners(db, ctx.orgId, [ctx.agentId])).has(ctx.agentId)) return GO;
   const told = await db
     .update(teamActionChecks)
     .set({ outcome: "repeated", reason: call.why?.slice(0, 500) || null })
@@ -352,6 +357,7 @@ export async function checkTeamAction(
     .where(
       and(
         eq(teamActions.orgId, ctx.orgId),
+        personalActivityVisibleSql(ctx.orgId, sql`${teamActions.agentId}`, null),
         arrayOverlaps(teamActions.targets, call.targets),
         gt(teamActions.createdAt, new Date(now.getTime() - TEAM_ACTION_WINDOW_MS)),
         or(isNull(teamActions.runId), ne(teamActions.runId, ctx.runId)),
@@ -484,15 +490,31 @@ export async function runChecksForReply(db: Executor, orgId: string, runId: stri
       ),
     );
   if (rows.length === 0) return [];
+  const matchIds = [...new Set(rows.flatMap((r) => r.matches.map((m) => m.actionId)))];
+  if (!matchIds.length) return [];
+  const shared = await db
+    .select({ id: teamActions.id })
+    .from(teamActions)
+    .where(
+      and(
+        eq(teamActions.orgId, orgId),
+        inArray(teamActions.id, matchIds),
+        personalActivityVisibleSql(orgId, sql`${teamActions.agentId}`, null),
+      ),
+    );
+  const keep = new Set(shared.map((a) => a.id));
+  const visible = rows
+    .map((r) => ({ ...r, matches: r.matches.filter((m) => keep.has(m.actionId)) }))
+    .filter((r) => r.matches.length);
   const names = await namesOf(
     db,
     orgId,
-    rows.flatMap((r) => r.matches),
+    visible.flatMap((r) => r.matches),
   );
-  return rows.map((r) => ({
+  return visible.map((r) => ({
     id: r.id,
     tool: r.tool,
-    targets: r.targets.map(shownTarget),
+    targets: r.targets.filter((target) => r.matches.some((m) => m.targets.includes(target))).map(shownTarget),
     matches: r.matches.map((m) => ({
       agentId: m.agentId,
       agentName: m.agentId ? (names.agents.get(m.agentId) ?? null) : null,
@@ -519,13 +541,20 @@ registerDocumentBuilder("action", async (db, orgId, id) => {
   const [a] = await db
     .select()
     .from(teamActions)
-    .where(and(eq(teamActions.orgId, orgId), eq(teamActions.id, id)));
+    .where(
+      and(
+        eq(teamActions.orgId, orgId),
+        eq(teamActions.id, id),
+        personalActivityVisibleSql(orgId, sql`${teamActions.agentId}`, null),
+      ),
+    );
   // No channel = nobody's to read (an empty list would mean the whole org).
   if (!a?.channelId) return null;
   return {
     orgId,
     kind: "action",
     sourceId: a.id,
+    modelAgentId: a.agentId,
     channelIds: [a.channelId],
     title: a.tool,
     body: [a.summary, ...a.targets.map(shownTarget)].join("\n"),

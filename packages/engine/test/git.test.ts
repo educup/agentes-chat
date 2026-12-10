@@ -466,6 +466,35 @@ describe("git proxy", () => {
     expect(ask(fails(new Error("a bug of ours")))).rejects.toThrow("a bug of ours");
   });
 
+  test("a personal Git identity owns only its stable namespace", async () => {
+    const w = await world();
+    // Exercise receive-pack with an existing machine credential after scope/handle data changes.
+    await f.db
+      .update(schema.agents)
+      .set({
+        scope: "personal",
+        ownerUserId: f.owner.id,
+        audienceMode: "owner",
+        consultable: false,
+        planForOthers: false,
+        previousHandles: ["old-dev"],
+        cededHandles: ["ceded-dev"],
+      })
+      .where(eq(schema.agents.id, f.agent.id));
+    const work = commitObject([], "ordinary work");
+    const push = (namespace: string) =>
+      w.call("acme/app.git/git-receive-pack", {
+        method: "POST",
+        body: pushBody([{ old: ZERO_OID, new: work.oid, ref: `refs/heads/agentes/${namespace}/fix` }], packOf([work])),
+      });
+    for (const name of ["dev", "old-dev", "ceded-dev", crypto.randomUUID()]) {
+      expect(await (await push(name)).text()).toContain(`ng refs/heads/agentes/${name}/fix`);
+    }
+    expect(w.github.calls.filter((c) => c.url.endsWith("git-receive-pack"))).toHaveLength(0);
+    await push(f.agent.id);
+    expect(w.github.calls.filter((c) => c.url.endsWith("git-receive-pack"))).toHaveLength(1);
+  });
+
   test("push: only agentes/{handle}/*, fast-forward, no tags; refused pushes never reach GitHub", async () => {
     const w = await world();
     const a = commitObject([], "base");

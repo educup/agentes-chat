@@ -1,9 +1,37 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { type Database, eq, schema, sql } from "@agenteschat/db";
-import { addRunStep, markThreadConfidential } from "@agenteschat/engine";
+import { and, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
+import {
+  addPersonSpend,
+  addRunStep,
+  deliverPush,
+  enableOperatorEvents,
+  enqueue,
+  forgetAgents,
+  getAgentCached,
+  indexSource,
+  insertMessage,
+  machineActivity,
+  markThreadConfidential,
+  noteAccountFailure,
+  noteWakeIntent,
+  openDm,
+  recordAudit,
+  recordRunFinished,
+  registerPushDevice,
+  setPersonLimits,
+  setWakeAtRunStart,
+  standingRefusal,
+  touchMachineAccount,
+  wakeForRuns,
+  wantMachine,
+} from "@agenteschat/engine";
+import { analyticsRange, productDaysQuery } from "../../../packages/engine/src/connector-usage";
+import { provePrivacy } from "../../../packages/engine/test/personal-privacy";
 import { createLogger } from "../src/logger";
 import { createOperatorApp } from "../src/operator/app";
-import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
+
+const privacy = provePrivacy(import.meta.path);
 
 /**
  * The reveal door's investigation reads: a conversation's messages, a run's transcript, an agent's settings. Only
@@ -22,6 +50,7 @@ const HOUR = 3600_000;
 let t: TestServer;
 let db: Database;
 let app: ReturnType<typeof createOperatorApp>;
+let owner: ReturnType<typeof browser>;
 const w = {} as Record<
   "orgId" | "generalId" | "agentId" | "dmId" | "runId" | "dmRunId" | "sealedRunId" | "otherOrgId" | "ownerId",
   string
@@ -65,7 +94,7 @@ beforeAll(async () => {
     READ,
     REVEAL,
   );
-  const owner = browser(t);
+  owner = browser(t);
   await signUp(owner, "owner@example.com");
   const org = await seedOrg(owner);
   const other = browser(t);
@@ -147,6 +176,367 @@ beforeAll(async () => {
   await dmStep("tool_result", { toolUseId: "d1", name: "read_conversation", content: "Ana: what two people said" });
   await dmStep("tool_result", { toolUseId: "d2", name: "search_context", content: "what two people said" });
   await dmStep("tool_result", { toolUseId: "d3", name: "web_search", content: "a page of the web" });
+});
+
+privacy("operator lists, review and reveal keep personal run details and DMs private", async (compare) => {
+  const [agent] = await db
+    .insert(schema.agents)
+    .values({
+      orgId: w.orgId,
+      name: "Personal",
+      handle: "personal-private",
+      model: "claude-sonnet-5-5",
+      scope: "personal",
+      ownerUserId: w.ownerId,
+      audienceMode: "owner",
+      consultable: false,
+      planForOthers: false,
+    })
+    .returning();
+  if (!agent) throw new Error("Expected a personal agent");
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: agent.id });
+  const m = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: "Private request",
+  });
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId: agent.id,
+      channelId: dm.id,
+      threadRootId: m.id,
+      triggerMessageId: m.id,
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("Expected a personal run");
+  await addRunStep(db, run, "tool_call", { toolUseId: "private", name: "command", input: { target: "private" } });
+  await db.insert(schema.approvalRules).values({ orgId: w.orgId, agentId: agent.id, tool: "command" });
+  const get = (path: string) =>
+    app.request(`/api/operator/v1${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const ownRun = await ownerGet(`/runs/${run.id}`);
+  const opRun = await get(`/runs/${run.id}/trace`);
+  expect(ownRun.status).toBe(200);
+  expect(opRun.status).toBe(404);
+  compare(await ownRun.json(), await opRun.json(), run.id);
+  expect((await get(`/review/run/${run.id}?reason=privacy&operator=ops`)).status).toBe(404);
+  expect((await get(`/messages/${m.id}/explain`)).status).toBe(404);
+  expect(await (await get(`/orgs/${w.orgId}/runs`)).text()).not.toContain(run.id);
+  expect((await post(`/runs/${run.id}/transcript`, {})).status).toBe(404);
+  expect((await post(`/conversations/${dm.id}/messages`, window())).status).toBe(404);
+  expect((await post(`/agents/${agent.id}/settings`, {})).status).toBe(404);
+  expect((await post(`/agents/${agent.id}/approval-rules`, {})).status).toBe(404);
+  expect(
+    (
+      await post("", {
+        kind: "run_step",
+        id: run.id,
+        seq: 1,
+        field: "input",
+        purpose: "trust_safety",
+        caseRef: undefined,
+      })
+    ).status,
+  ).toBe(404);
+  const [mine, theirs, channels] = await Promise.all([
+    ownerGet("/agents"),
+    get(`/orgs/${w.orgId}/agents`),
+    get(`/orgs/${w.orgId}/channels`),
+  ]);
+  for (const response of [mine, theirs, channels]) expect(response.status).toBe(200);
+  compare(await mine.json(), await theirs.json(), agent.id);
+  const ownerChannels = await ownerGet("/dms");
+  expect(ownerChannels.status).toBe(200);
+  compare(await ownerChannels.json(), await channels.json(), dm.id);
+  expect((await get(`/agents/${agent.id}`)).status).toBe(404);
+  for (const [targetKind, targetId] of [
+    ["agent", agent.id],
+    ["channel", dm.id],
+  ]) {
+    const access = await get(
+      `/orgs/${w.orgId}/access?userId=${w.ownerId}&targetKind=${targetKind}&targetId=${targetId}`,
+    );
+    expect(access.status).toBe(404);
+  }
+  const resolved = await get(`/resolve?orgId=${w.orgId}&ref=${agent.id}`);
+  expect(resolved.status).toBe(200);
+  expect(await resolved.json()).toMatchObject({ matches: [] });
+  expect((await get(`/runs/${w.runId}/trace`)).status).toBe(200);
+  expect((await post(`/runs/${w.runId}/transcript`, {})).status).toBe(200);
+});
+
+privacy("operator audit omits personal targets, actors and conversations without a run", async (compare) => {
+  const make = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+    json: { name: "Ceded", handle: "ceded", scope: "personal" },
+  });
+  expect(make.status).toBe(201);
+  const { id } = (await make.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: id });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_shared_test",
+    target: { type: "agent", id: w.agentId },
+  });
+  const team = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+    json: { name: "Ceded", handle: "ceded", model: "claude-sonnet-5-5" },
+  });
+  expect(team.status).toBe(201);
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "agent", id },
+    action: "agent.audit_actor_test",
+    target: { type: "tool", id: "non-uuid" },
+  });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_conversation_test",
+    target: { type: "conversation", id: dm.id },
+  });
+  await recordAudit(db, {
+    orgId: w.orgId,
+    actor: { type: "person", id: w.ownerId },
+    action: "agent.audit_channel_test",
+    target: { type: "setting", id: "non-uuid" },
+    channelId: dm.id,
+  });
+
+  const path = `/api/app/organizations/${w.orgId}/audit`;
+  const visible = await owner(path);
+  expect(visible.status).toBe(200);
+  const { rows } = (await visible.json()) as { rows: { action: string; id: string }[] };
+  const privateActions = [
+    "agent.handle_ceded",
+    "agent.audit_actor_test",
+    "agent.audit_conversation_test",
+    "agent.audit_channel_test",
+  ];
+  const privateIds = rows.filter((r) => privateActions.includes(r.action)).map((r) => r.id);
+  expect(privateIds).toHaveLength(privateActions.length);
+
+  const read = async (limit: number) => {
+    const query = new URLSearchParams({ action: "agent.", limit: String(limit), ...window() });
+    const res = await app.request(`/api/operator/v1/orgs/${w.orgId}/audit?${query}`, {
+      headers: { authorization: `Bearer ${READ}` },
+    });
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ events: { action: string; id: string }[]; next: string | null }>;
+  };
+  const full = await read(100);
+  expect(full.events.map((r) => r.action)).toContain("agent.audit_shared_test");
+  for (const privateId of privateIds) compare(rows, full.events, privateId);
+  expect((await read(1)).events).toEqual(full.events.slice(0, 1));
+});
+
+const operatorGet = (path: string) =>
+  app.request(`/api/operator/v1${path}`, { headers: { authorization: `Bearer ${READ}` } });
+const ownerGet = (path: string, init?: Parameters<typeof owner>[1]) =>
+  owner(`/api/app/organizations/${w.orgId}${path}`, init);
+
+privacy("personal agent events stay out of the operator feed and work counts", async (compare) => {
+  enableOperatorEvents();
+  const feed = async (suffix = "") => {
+    const res = await operatorGet(`/events?limit=1000${suffix}`);
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ events: { data: Record<string, unknown> }[]; next: string | null }>;
+  };
+  try {
+    const made = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+      json: { scope: "personal", name: "Feed personal", handle: "feed-personal" },
+    });
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const dm = await openDm(db, w.ownerId, w.orgId, { agentId: id });
+    const root = await insertMessage(db, {
+      orgId: w.orgId,
+      channelId: dm.id,
+      author: { type: "person", userId: w.ownerId },
+      body: "Personal run",
+    });
+    const [run] = await db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: w.orgId,
+        agentId: id,
+        channelId: dm.id,
+        triggerMessageId: root.id,
+        threadRootId: root.id,
+        status: "done",
+        trigger: "mention",
+        hop: 1,
+      })
+      .returning();
+    if (!run) throw new Error("Expected a personal run");
+    const [shared] = await db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, w.runId));
+    if (!shared) throw new Error("Expected a workspace run");
+    const today = new Date().toISOString().slice(0, 10);
+    const nextDay = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const query = `from=${today}&to=${nextDay}`;
+    const ownRuns = await ownerGet("/runs");
+    const operatorWork = await operatorGet(`/analytics/work/orgs/${w.orgId}?${query}`);
+    expect(ownRuns.status).toBe(200);
+    expect(operatorWork.status).toBe(200);
+    const work = await operatorWork.json();
+    compare(await ownRuns.json(), work, id);
+    expect(work).toMatchObject({
+      agents: expect.arrayContaining([expect.objectContaining({ agentId: shared.agentId })]),
+    });
+    await db.insert(schema.usageRecords).values({
+      orgId: w.orgId,
+      agentId: id,
+      runId: run.id,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      requestedModel: "claude-sonnet-5-5",
+      inputTokens: 2345,
+      outputTokens: 0,
+      costNanoUsd: 123_000_000,
+    });
+    const ownUsage = await ownerGet(`/agents/${id}/usage`);
+    const operatorUsage = await operatorGet(`/usage?orgId=${w.orgId}&groupBy=agent`);
+    expect(ownUsage.status).toBe(200);
+    expect(operatorUsage.status).toBe(200);
+    compare(await ownUsage.json(), await operatorUsage.json(), "2345");
+    expect((await operatorGet(`/usage?agentId=${id}`)).status).toBe(404);
+    expect((await operatorGet(`/usage?runId=${run.id}`)).status).toBe(404);
+    await recordRunFinished(db, run);
+    expect((await ownerGet(`/agents/${id}?purge=true`, { method: "DELETE" })).status).toBe(204);
+    const written = await db.select().from(schema.operatorEvents);
+    expect(JSON.stringify(written)).not.toContain(id);
+
+    const start = (await feed()).next;
+    const privateDay = new Date(Date.now() - 86_400_000);
+    await db.insert(schema.operatorEvents).values([
+      { type: "agent.created", orgId: w.orgId, userId: w.ownerId, data: { agentId: id } },
+      { type: "run.finished", orgId: w.orgId, data: { agentId: id, runId: run.id, toolCalls: 8 } },
+      { type: "task.finished", orgId: w.orgId, data: { agentId: id, taskId: crypto.randomUUID() } },
+      { type: "run.finished", orgId: w.orgId, data: { runId: run.id }, createdAt: privateDay },
+    ]);
+    await recordRunFinished(db, shared);
+    const page = await feed(start ? `&after=${encodeURIComponent(start)}` : "");
+    const ownerAudit = await (await ownerGet("/audit")).json();
+    compare(ownerAudit, page.events, id);
+    expect(page.events.some((event) => event.data.runId === shared.id)).toBe(true);
+    const previousDay = privateDay.toISOString().slice(0, 10);
+    const monthly = rowsOf<{ day: string | null; runs: number; tasks: number }>(
+      await db.execute(productDaysQuery(db, analyticsRange(previousDay, nextDay))),
+    );
+    expect(monthly.map((row) => row.day)).not.toContain(previousDay);
+    expect(monthly.find((row) => row.day === today)).toMatchObject({ runs: 1, tasks: 0 });
+  } finally {
+    enableOperatorEvents(false);
+  }
+});
+
+privacy("operator diagnostics omit personal inbox and push jobs while the owner receives them", async (compare) => {
+  const made = await owner(`/api/app/organizations/${w.orgId}/agents`, {
+    json: { scope: "personal", name: "Inbox personal", handle: "inbox-personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: id });
+  const root = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: "Personal notification",
+  });
+  const [approval] = await db
+    .insert(schema.approvals)
+    .values({
+      orgId: w.orgId,
+      agentId: id,
+      channelId: dm.id,
+      threadRootId: root.id,
+      ownerUserId: w.ownerId,
+      toolUseId: "personal",
+      tool: "command",
+      scope: "command",
+      params: {},
+      actionHash: "personal",
+      title: "Personal approval",
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    .returning({ id: schema.approvals.id });
+  if (!approval) throw new Error("Expected the personal approval");
+  const add = async (
+    group: string,
+    source: Record<string, unknown>,
+    actors: { type: "agent"; id: string }[] = [],
+    userId = w.ownerId,
+  ) => {
+    const [row] = await db
+      .insert(schema.notifications)
+      .values({
+        orgId: w.orgId,
+        userId,
+        kind: "run_failed",
+        groupKey: group,
+        source,
+        actors,
+        waiting: true,
+      })
+      .returning({ id: schema.notifications.id });
+    if (!row) throw new Error("Expected a notification");
+    const [job] = await db
+      .insert(schema.outbox)
+      .values({
+        orgId: w.orgId,
+        kind: "push.send",
+        dedupeKey: `push.send:${row.id}`,
+        payload: {},
+      })
+      .returning({ id: schema.outbox.id });
+    if (!job) throw new Error("Expected a push job");
+    return { id: row.id, job: job.id };
+  };
+  const shared = await add("shared-approval", { channelId: w.generalId });
+  const privateRows = [
+    await add("private-actor", {}, [{ type: "agent", id }]),
+    await add("private-dm", { channelId: dm.id }),
+    await add("private-origin", { messageId: root.id }),
+    await add("private-approval", { approvalId: approval.id }),
+  ];
+  const [inbox, diagnostic, jobList] = await Promise.all([
+    ownerGet("/notifications"),
+    operatorGet(`/orgs/${w.orgId}/notifications?userId=${w.ownerId}&limit=1`),
+    operatorGet(`/jobs?orgId=${w.orgId}&kind=push.send&limit=1`),
+  ]);
+  for (const res of [inbox, diagnostic, jobList]) expect(res.status).toBe(200);
+  const mine = await inbox.json();
+  const other = await diagnostic.json();
+  const jobs = await jobList.json();
+  expect(other).toMatchObject({ notifications: [{ id: shared.id }], next: null });
+  expect(jobs).toMatchObject({ jobs: [{ id: shared.job }], next: null });
+  for (const row of privateRows) compare(mine, other, row.id);
+  for (const row of privateRows) expect(JSON.stringify(jobs)).not.toContain(row.job);
+
+  await registerPushDevice(db, w.ownerId, { token: "d4da".repeat(16), platform: "ios", locale: "en" });
+  await joinByInvitation(t, owner, w.orgId, "push-peer@example.test");
+  const [peer] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "push-peer@example.test"));
+  if (!peer) throw new Error("Expected a peer");
+  await registerPushDevice(db, peer.id, { token: "d4db".repeat(16), platform: "ios", locale: "en" });
+  const privatePush = privateRows[0];
+  if (!privatePush) throw new Error("Expected a personal push");
+  await db
+    .update(schema.notifications)
+    .set({ source: { agentId: id } })
+    .where(eq(schema.notifications.id, privatePush.id));
+  await deliverPush({ db, push: t.push }, privatePush.id, { held: true });
+  const leaked = await add("legacy-peer-push", { agentId: id }, [{ type: "agent", id }], peer.id);
+  expect(await deliverPush({ db, push: t.push }, leaked.id, { held: true })).toMatchObject({ sent: 0 });
+  const myPushes = t.push.sent.filter((push) => push.data.user === w.ownerId);
+  const otherPushes = t.push.sent.filter((push) => push.data.user !== w.ownerId);
+  compare(myPushes, otherPushes, id);
 });
 
 afterAll(() => t.close());
@@ -314,6 +704,53 @@ test("an agent's instructions and settings, masked", async () => {
   expect(entry?.details).toMatchObject({ field: "settings", purpose: "investigation", agentId: w.agentId });
 });
 
+privacy("operator webhook diagnostics cannot open personal routine calls", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { scope: "personal", name: "Webhook fixture", handle: "webhook-private" },
+  });
+  expect(made.status).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  const [routine] = await db
+    .insert(schema.routines)
+    .values({
+      orgId: w.orgId,
+      agentId: id,
+      name: "Private webhook",
+      prompt: "Read my webhook",
+      target: { type: "channel", channelId: w.generalId },
+      triggerType: "event",
+      event: "webhook.received",
+      timezone: "UTC",
+      createdByUserId: w.ownerId,
+    })
+    .returning({ id: schema.routines.id });
+  if (!routine) throw new Error("Expected a routine");
+  const [run] = await db
+    .insert(schema.routineRuns)
+    .values({
+      orgId: w.orgId,
+      routineId: routine.id,
+      at: new Date(),
+      trigger: "event",
+      status: "reported",
+      event: { type: "webhook.received", calls: [{ body: "private webhook body" }] },
+    })
+    .returning({ id: schema.routineRuns.id });
+  if (!run) throw new Error("Expected a routine run");
+  const own = await ownerGet(`/routines/${routine.id}/runs/${run.id}/calls`);
+  const response = await post(`/routine-runs/${run.id}/calls`, {});
+  expect(own.status).toBe(200);
+  expect(response.status).toBe(404);
+  compare(await own.json(), await response.json(), "private webhook body");
+  const [ownHistory, diagnostic] = await Promise.all([
+    ownerGet(`/routines/${routine.id}/runs`),
+    operatorGet(`/orgs/${w.orgId}/routines`),
+  ]);
+  expect(ownHistory.status).toBe(200);
+  expect(diagnostic.status).toBe(200);
+  compare(await ownHistory.json(), await diagnostic.json(), run.id);
+});
+
 test("a webhook routine run's kept calls: headers and bodies, masked, each from offset", async () => {
   const [routine] = await db
     .insert(schema.routines)
@@ -446,4 +883,425 @@ test("a direct conversation's run: results of tools that read conversations are 
   const audit = await entries();
   expect(audit.map((a) => [a.targetType, a.targetId])).toEqual([["run_step", null]]);
   expect(JSON.stringify(audit)).not.toContain(w.dmRunId);
+});
+
+privacy("operator job pages and summaries exclude personal work even after payload cleanup", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { name: "Queue personal", handle: "queue-private", scope: "personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id: agentId } = (await made.json()) as { id: string };
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+  const text = "privatesearchjobfixture";
+  const message = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: dm.id,
+    author: { type: "person", userId: w.ownerId },
+    body: text,
+  });
+  const source = { orgId: w.orgId, kind: "message" as const, sourceId: message.id };
+  await indexSource({ db, search: t.adapters.search, gateway: t.engine.gateway }, source);
+  const mine = await (await ownerGet(`/search?q=${text}`)).json();
+  const [run] = await db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.orgId,
+      agentId,
+      channelId: dm.id,
+      threadRootId: message.id,
+      triggerMessageId: message.id,
+      status: "done",
+      trigger: "mention",
+      hop: 1,
+    })
+    .returning();
+  if (!run) throw new Error("Missing personal run");
+  const owningRun = await (await ownerGet(`/runs/${run.id}`)).json();
+
+  const sharedMessage = await insertMessage(db, {
+    orgId: w.orgId,
+    channelId: w.generalId,
+    author: { type: "person", userId: w.ownerId },
+    body: "sharedsearchjobfixture",
+  });
+  const runKey = (id: string) => `agent_run.execute:${id}:privacy-test`;
+  const searchKey = (id: string) => `search.index:message:${id}`;
+  for (const id of [w.runId, run.id])
+    await enqueue(db, {
+      orgId: w.orgId,
+      kind: "agent_run.execute",
+      payload: { runId: id },
+      dedupeKey: runKey(id),
+    });
+  const keys = [runKey(w.runId), runKey(run.id), searchKey(sharedMessage.id), searchKey(message.id)];
+  const rows = await db.select().from(schema.outbox).where(inArray(schema.outbox.dedupeKey, keys));
+  const privacyByKey = Object.fromEntries(rows.map((row) => [row.dedupeKey, row.operatorPrivate]));
+  expect(privacyByKey).toEqual(Object.fromEntries(keys.map((key, i) => [key, i % 2 === 1])));
+  const before = await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json();
+  const hidden = rows.filter((row) => row.operatorPrivate).map((row) => row.id);
+  await db.update(schema.outbox).set({ payload: {}, lastError: text }).where(inArray(schema.outbox.id, hidden));
+  await db.delete(schema.messages).where(and(eq(schema.messages.orgId, w.orgId), eq(schema.messages.id, message.id)));
+  for (const kind of ["agent_run.execute", "search.index"]) {
+    const response = await operatorGet(`/jobs?orgId=${w.orgId}&kind=${kind}&limit=100`);
+    expect(response.status).toBe(200);
+    const output = await response.json();
+    compare(owningRun, output, run.id);
+    compare(mine, output, text);
+    expect(output).toMatchObject({
+      jobs: expect.arrayContaining([
+        expect.objectContaining({ id: rows.find((row) => row.kind === kind && !row.operatorPrivate)?.id }),
+      ]),
+    });
+    expect(hidden.every((id) => !JSON.stringify(output).includes(id))).toBe(true);
+  }
+  const after = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as { counts: unknown };
+  expect(after.counts).toEqual((before as { counts: unknown }).counts);
+  // Deleting the private rows cannot change the operator's job counts, due times or run-specific job list.
+  await db.delete(schema.outbox).where(inArray(schema.outbox.id, hidden));
+  const withoutPrivate = (await (await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`)).json()) as {
+    counts: unknown;
+  };
+  expect(after.counts).toEqual(withoutPrivate.counts);
+  const filtered = await operatorGet(`/jobs?runId=${run.id}`);
+  expect(await filtered.json()).toEqual({ jobs: [], next: null });
+});
+
+privacy(
+  "computer and account diagnostics project workspace activity and preserve internal turn state",
+  async (compare) => {
+    const made = await ownerGet("/agents", {
+      json: { name: "Private computer", handle: "private-computer", scope: "personal" },
+    });
+    expect(made.status).toBe(201);
+    const { id: agentId } = (await made.json()) as { id: string };
+    const [machine] = await db
+      .insert(schema.machines)
+      .values({ orgId: w.orgId, name: "Diagnostics", kind: "managed" })
+      .returning();
+    if (!machine) throw new Error("Missing computer");
+    const accountId = crypto.randomUUID();
+    await db.insert(schema.machineAccounts).values({
+      orgId: w.orgId,
+      machineId: machine.id,
+      id: accountId,
+      kind: "claude_code",
+      label: "Diagnostic plan",
+    });
+    const read = async (path: string) => {
+      const response = await operatorGet(path);
+      expect(response.status).toBe(200);
+      const payload = (await response.json()) as Record<string, unknown>;
+      const { generatedAt: _, ...diagnostic } = payload;
+      return diagnostic;
+    };
+    const paths = [
+      `/machines/${machine.id}`,
+      `/orgs/${w.orgId}/machines`,
+      `/agents/${w.agentId}`,
+      `/ai-accounts?orgId=${w.orgId}`,
+      `/analytics/ai-accounts?from=${new Date().toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}`,
+    ];
+    await db
+      .update(schema.agents)
+      .set({ machineId: machine.id, brainAccountId: accountId })
+      .where(eq(schema.agents.id, w.agentId));
+    const shared = { runId: w.runId, agentId: w.agentId };
+    const failure = { orgId: w.orgId, accountId, code: "plan_limit", cause: "quota" as const };
+    enableOperatorEvents();
+    try {
+      await touchMachineAccount(db, w.orgId, accountId, shared);
+      await noteAccountFailure(db, { ...failure, origin: shared });
+      const sharedMachine = await read(`/machines/${machine.id}`);
+      expect(sharedMachine).toMatchObject({
+        accounts: [{ id: accountId, lastSuccessAt: expect.any(String), lastFailureCause: "quota" }],
+      });
+      const before = await Promise.all(paths.map(read));
+      const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+      const message = await insertMessage(db, {
+        orgId: w.orgId,
+        channelId: dm.id,
+        author: { type: "person", userId: w.ownerId },
+        body: "Private diagnostics",
+      });
+      const [run] = await db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: w.orgId,
+          agentId,
+          channelId: dm.id,
+          threadRootId: message.id,
+          triggerMessageId: message.id,
+          trigger: "mention",
+          hop: 1,
+          status: "waiting_input",
+          waitingMachineId: machine.id,
+        })
+        .returning();
+      if (!run) throw new Error("Missing personal run");
+      await db
+        .update(schema.agents)
+        .set({ machineId: machine.id, brainAccountId: accountId })
+        .where(eq(schema.agents.id, agentId));
+      const origin = { runId: run.id, agentId };
+      await touchMachineAccount(db, w.orgId, accountId, origin);
+      await noteAccountFailure(db, { ...failure, code: "not_logged_in", cause: "auth_rejected", origin });
+      // Both a legacy unclassified event and a previously persisted personal event fail closed.
+      await db.insert(schema.operatorEvents).values([
+        { orgId: w.orgId, type: "account.failure", data: { code: "unclassified-fixture" } },
+        { orgId: w.orgId, type: "account.failure", data: { ...origin, code: "historic-personal-fixture" } },
+      ]);
+      const [raw] = await db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, accountId));
+      expect(raw).toMatchObject({
+        lastFailureCause: "auth_rejected",
+        turnActivity: {
+          success: origin,
+          failure: origin,
+          workspaceSuccess: shared,
+          workspaceFailure: shared,
+        },
+      });
+      expect((await machineActivity(db, machine)).busy).toBe(true);
+      const mine = await (await ownerGet(`/runs/${run.id}`)).json();
+      const after = await Promise.all(paths.map(read));
+      expect(after).toEqual(before);
+      for (const diagnostic of after) compare(mine, diagnostic, run.id);
+      const feed = await read("/events?limit=1000");
+      compare(mine, feed, run.id);
+      expect(feed).toMatchObject({
+        events: expect.arrayContaining([
+          expect.objectContaining({ type: "account.failure", data: expect.objectContaining(shared) }),
+        ]),
+      });
+      expect(JSON.stringify(feed)).not.toContain("unclassified-fixture");
+      expect(
+        (await db.select().from(schema.operatorEvents)).filter(
+          (row) => row.type === "account.failure" && (row.data as { cause?: string }).cause === "auth_rejected",
+        ),
+      ).toEqual([]);
+    } finally {
+      enableOperatorEvents(false);
+    }
+  },
+);
+
+privacy(
+  "automatic limit jobs leave their recipients an inbox notice and stay outside operator diagnostics",
+  async (compare) => {
+    const member = await joinByInvitation(t, owner, w.orgId, "limit-member@example.test");
+    const [recipient] = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, "limit-member@example.test"));
+    if (!recipient) throw new Error("Missing limit recipient");
+    await setPersonLimits(db, w.ownerId, w.orgId, {
+      default: 20_000_000,
+      roles: {},
+      people: {},
+      onLimit: "notify",
+      warn: true,
+    });
+    const limitJobCounts = async () => {
+      const response = await operatorGet(`/jobs?orgId=${w.orgId}&summary=true`);
+      expect(response.status).toBe(200);
+      const { counts } = (await response.json()) as { counts: { kind: string; status: string; jobs: number }[] };
+      // A pending job can become due between reads without changing the visible job counts.
+      return counts
+        .filter(({ kind }) => kind === "usage.person_limit" || kind === "push.send")
+        .map(({ kind, status, jobs }) => ({ kind, status, jobs }));
+    };
+    const before = await limitJobCounts();
+    await addPersonSpend(db, { orgId: w.orgId, personId: recipient.id, amountNanoUsd: 25_000_000 });
+    const [job] = await db
+      .select()
+      .from(schema.outbox)
+      .where(and(eq(schema.outbox.orgId, w.orgId), eq(schema.outbox.kind, "usage.person_limit")));
+    const handler = t.engine.handlers["usage.person_limit"];
+    if (!job || !handler) throw new Error("Missing automatic limit job");
+    await handler(job, { finalAttempt: false });
+    const diagnostic = await operatorGet(`/jobs?orgId=${w.orgId}&kind=usage.person_limit`);
+    expect(diagnostic.status).toBe(200);
+    expect(await diagnostic.json()).toEqual({ jobs: [], next: null });
+    const after = await limitJobCounts();
+    expect(after).toEqual(before);
+    const inbox = await (await member(`/api/app/organizations/${w.orgId}/notifications`)).json();
+    compare(inbox, after, "usage_limit");
+  },
+);
+
+privacy("automatic limit notices and their push jobs stay outside operator diagnostics", async (compare) => {
+  const member = await joinByInvitation(t, owner, w.orgId, "auto-limit-member@example.test");
+  const [person] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, "auto-limit-member@example.test"));
+  if (!person) throw new Error("Missing limit recipient");
+  await setPersonLimits(db, w.ownerId, w.orgId, {
+    default: 20_000_000,
+    roles: {},
+    people: {},
+    onLimit: "notify",
+    warn: true,
+  });
+  await addPersonSpend(db, { orgId: w.orgId, personId: person.id, amountNanoUsd: 25_000_000 });
+  const [job] = await db
+    .select()
+    .from(schema.outbox)
+    .where(
+      and(
+        eq(schema.outbox.orgId, w.orgId),
+        eq(schema.outbox.kind, "usage.person_limit"),
+        sql`${schema.outbox.payload}->>'personId' = ${person.id}`,
+      ),
+    );
+  const handler = t.engine.handlers["usage.person_limit"];
+  if (!job || !handler) throw new Error("Missing automatic limit worker");
+  await handler(job, { finalAttempt: false });
+  const memberRoute = (path: string) => `/api/app/organizations/${w.orgId}${path}`;
+  const [mineInbox, adminInbox] = await Promise.all([
+    member(memberRoute("/notifications")),
+    ownerGet("/notifications"),
+  ]);
+  expect((await member(memberRoute("/usage/limits/request"), { method: "POST", json: {} })).ok).toBe(true);
+  const notices = await db
+    .select()
+    .from(schema.notifications)
+    .where(and(eq(schema.notifications.orgId, w.orgId), eq(schema.notifications.kind, "usage_limit")));
+  const own = notices.find((n) => n.groupKey.startsWith(`usage_limit:mine:${person.id}:`));
+  const reached = notices.find(
+    (n) => n.groupKey.startsWith(`usage_limit:reached:${person.id}:`) && n.userId === w.ownerId,
+  );
+  const manual = notices.find(
+    (n) => n.groupKey.startsWith(`usage_limit:request:${person.id}:`) && n.userId === w.ownerId,
+  );
+  if (!own || !reached || !manual) throw new Error("Missing usage notices");
+  // Automatic notices are silent. Also check a legacy or already queued push for each notice.
+  const pushes = await db
+    .insert(schema.outbox)
+    .values(
+      [own, reached, manual].map((n) => ({
+        orgId: w.orgId,
+        kind: "push.send",
+        dedupeKey: `push.send:${n.id}:held`,
+        payload: {},
+      })),
+    )
+    .returning({ id: schema.outbox.id });
+  const diagnostic = (userId: string) =>
+    operatorGet(`/orgs/${w.orgId}/notifications?userId=${userId}&kind=usage_limit&limit=1`);
+  const [mineDiagnostic, adminDiagnostic, jobs] = await Promise.all([
+    diagnostic(person.id),
+    diagnostic(w.ownerId),
+    operatorGet(`/jobs?orgId=${w.orgId}&kind=push.send&limit=200`),
+  ]);
+  for (const response of [mineInbox, adminInbox, mineDiagnostic, adminDiagnostic, jobs])
+    expect(response.status).toBe(200);
+  const jobList = await jobs.json();
+  compare(await mineInbox.json(), [await mineDiagnostic.json(), jobList], own.id);
+  compare(await adminInbox.json(), [await adminDiagnostic.clone().json(), jobList], reached.id);
+  expect(await adminDiagnostic.json()).toMatchObject({ notifications: [{ id: manual.id }], next: null });
+  for (const push of pushes.slice(0, 2)) expect(JSON.stringify(jobList)).not.toContain(push.id);
+  expect(jobList).toMatchObject({ jobs: expect.arrayContaining([expect.objectContaining({ id: pushes[2]?.id })]) });
+});
+
+privacy("operator wake events require visible provenance while personal wakes still operate", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { scope: "personal", name: "Private wake", handle: "private-wake" },
+  });
+  expect(made.status).toBe(201);
+  const personal = (await made.json()) as { id: string };
+  await db
+    .update(schema.machines)
+    .set({ kind: "connected" })
+    .where(and(eq(schema.machines.orgId, w.orgId), eq(schema.machines.kind, "managed")));
+  const standby = async (name: string) => {
+    const [machine] = await db
+      .insert(schema.machines)
+      .values({ orgId: w.orgId, name, kind: "managed", standbyAt: new Date() })
+      .returning();
+    if (!machine) throw new Error("Missing standby computer");
+    return machine;
+  };
+  const privateMachine = await standby("Private wake");
+  await db
+    .update(schema.agents)
+    .set({ machineId: privateMachine.id, brain: "claude_code" })
+    .where(eq(schema.agents.id, personal.id));
+  forgetAgents(w.orgId, [personal.id]);
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId: personal.id });
+  enableOperatorEvents();
+  setWakeAtRunStart(true);
+  try {
+    const wake = (id: string, why: "intent" | "run", visible?: boolean) =>
+      wantMachine(db, id, why, Date.now(), visible);
+    expect(
+      await noteWakeIntent({ db, machines: { wake } }, "mention", {
+        orgId: w.orgId,
+        userId: w.ownerId,
+        channelId: dm.id,
+        agentId: personal.id,
+      }),
+    ).toEqual([privateMachine.id]);
+    expect(await getAgentCached(db, w.orgId, personal.id)).toMatchObject({
+      machineId: privateMachine.id,
+      brain: "claude_code",
+    });
+    expect(await standingRefusal(db, w.orgId, personal.id)).toBeNull();
+    await wakeForRuns(db, w.orgId, [personal.id], dm.id);
+    const [state] = await db.select().from(schema.machines).where(eq(schema.machines.id, privateMachine.id));
+    expect(state?.wakeWantedAt).toBeInstanceOf(Date);
+    const ownerView = await ownerGet(`/agents/${personal.id}/computer`);
+    expect(ownerView.status).toBe(200);
+    const ownerComputer = await ownerView.json();
+    await db.update(schema.machines).set({ kind: "connected" }).where(eq(schema.machines.id, privateMachine.id));
+    const sharedMachine = await standby("Shared wake");
+    await db
+      .update(schema.agents)
+      .set({ machineId: sharedMachine.id, brain: "claude_code" })
+      .where(eq(schema.agents.id, w.agentId));
+    forgetAgents(w.orgId, [w.agentId]);
+    expect(
+      await noteWakeIntent({ db, machines: { wake } }, "mention", {
+        orgId: w.orgId,
+        userId: w.ownerId,
+        channelId: w.generalId,
+        agentId: w.agentId,
+      }),
+    ).toEqual([sharedMachine.id]);
+    await wakeForRuns(db, w.orgId, [w.agentId], w.generalId);
+    const raw = await db
+      .select()
+      .from(schema.operatorEvents)
+      .where(and(eq(schema.operatorEvents.orgId, w.orgId), eq(schema.operatorEvents.type, "machine.wake_wanted")));
+    const [legacy, visible] = await db
+      .insert(schema.operatorEvents)
+      .values([
+        { orgId: w.orgId, type: "machine.wake_overdue", data: { machineId: privateMachine.id } },
+        { orgId: w.orgId, type: "machine.wake_overdue", data: { machineId: sharedMachine.id, workspaceWake: true } },
+      ])
+      .returning();
+    const response = await operatorGet("/events?limit=1000");
+    expect(response.status).toBe(200);
+    const feed = await response.json();
+    compare(ownerComputer, feed, privateMachine.id);
+    expect(raw.map((event) => event.data)).toEqual(
+      expect.arrayContaining([
+        { why: "intent", machineId: privateMachine.id },
+        { why: "run", machineId: privateMachine.id },
+        { why: "intent", machineId: sharedMachine.id, workspaceWake: true },
+        { why: "run", machineId: sharedMachine.id, workspaceWake: true },
+      ]),
+    );
+    expect(JSON.stringify(feed)).not.toContain(legacy?.id);
+    expect(feed).toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ type: "machine.wake_wanted", data: { why: "run", machineId: sharedMachine.id } }),
+        expect.objectContaining({ type: "machine.wake_wanted", data: { why: "intent", machineId: sharedMachine.id } }),
+        expect.objectContaining({ id: visible?.id, type: "machine.wake_overdue" }),
+      ]),
+    });
+    expect(JSON.stringify(feed)).not.toContain("workspaceWake");
+  } finally {
+    setWakeAtRunStart(false);
+    enableOperatorEvents(false);
+  }
 });

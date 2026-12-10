@@ -23,6 +23,7 @@ import { isAgentOnlyDm } from "./dms";
 import { publishChannelEvent } from "./events";
 import { cutText } from "./format";
 import type { Message } from "./messages";
+import { personalMessageSql } from "./personal-agents/manage";
 import { stripSentinel } from "./reply-policy";
 import { holdsMessages } from "./run-hold";
 import { inChannelRun } from "./run-scope";
@@ -103,7 +104,18 @@ export async function queueOnRun(tx: Executor, runId: string, messageId: string)
         then ${agentRuns.pendingMessageIds} else array_append(${agentRuns.pendingMessageIds}, ${messageId}::uuid) end`,
       updatedAt: new Date(),
     })
-    .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])))
+    .where(
+      and(
+        eq(agentRuns.id, runId),
+        inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
+        personalMessageSql(
+          sql`${agentRuns.agentId}`,
+          sql`${agentRuns.orgId}`,
+          sql`${messageId}::uuid`,
+          sql`${agentRuns.threadRootId}`,
+        ),
+      ),
+    )
     .returning({ id: agentRuns.id });
   return queued.length > 0;
 }

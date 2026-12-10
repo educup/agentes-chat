@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, type Database, eq, ne, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
+import { and, eq, ne, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
 import {
   addRunStep,
   countComposio,
@@ -144,6 +144,8 @@ const PLACES: [what: string, table: string, value: string, where?: string][] = [
   ["a step's tool input", "agent_run_steps", "data->>'input'", "kind = 'tool_call'"],
   ["a step's tool result", "agent_run_steps", "data->>'content'", "kind = 'tool_result'"],
   ["a memory", "context_items", "content"],
+  ["a proposed instruction", "context_proposals", "proposed_text"],
+  ["a mission goal", "missions", "goal"],
   ["an agent's instructions", "agents", "instructions"],
   ["a job's payload with a link", "outbox", "payload->'template'->>'url'"],
   ["an audit entry's details", "audit_log", "details::text"],
@@ -289,6 +291,25 @@ beforeAll(async () => {
     .from(schema.agentRuns)
     .where(eq(schema.agentRuns.triggerMessageId, look));
   if (!run) throw new Error("no run for the first message");
+  await db.insert(schema.contextProposals).values({
+    orgId,
+    agentId,
+    proposedByAgentId: agentId,
+    target: "agent_instructions",
+    baseHash: "canary base hash",
+    proposedText: "canary proposed instructions",
+    diff: "canary proposed diff",
+    rationale: "canary proposal rationale",
+  });
+  await db.insert(schema.missions).values({
+    orgId,
+    agentId,
+    channelId,
+    threadRootId: look,
+    mainSessionId: crypto.randomUUID(),
+    title: "canary mission title",
+    goal: "canary mission goal",
+  });
   // What the time per task reads beside the runs: the ask's kind as Jev read it, and the long work it stepped into.
   await db.insert(schema.askKinds).values({ messageId: look, orgId, kind: "canary-kind words", p: 0.9 });
   const [work] = await db

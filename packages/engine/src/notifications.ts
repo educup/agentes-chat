@@ -340,6 +340,13 @@ export const NOTIFICATION_KINDS = [
    * GitHub account linked on a server that sends no email (`recordGitHubLinked`): `reason` `github`, the login in `title`.
    */
   "new_sign_in",
+  /**
+   * Something happened to the person's own personal agent that they didn't do (ADR 0283): them alone, the agent in
+   * `source.agentId` with its name in `source.label`, `latest.reason` what: `handle_ceded` (the workspace took its
+   * handle; the new one in `latest.title`, the one it lost in `latest.detail`), `held` or `released` (an admin paused it
+   * or let it go, the admin as actor), `deleted` (an admin deleted it). `latest.text` says it in English. Inbox only.
+   */
+  "personal_agent",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
