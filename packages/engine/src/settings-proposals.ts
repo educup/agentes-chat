@@ -364,6 +364,9 @@ export const settingsPerson = (p: Pick<Proposal, "settings">) => p.settings?.fin
  * A row's lines as `viewerId` may read them, in the history and the audit: a line on a person's own AI (`person`, ADR
  * 0137 §11) keeps its values for that person alone; anyone else reads only that the setting changed (`withheld`).
  */
+export const seesSettingValues = (lines: SettingLine[] | null | undefined, viewerId: string) =>
+  !(lines ?? []).some((l) => l.person && l.person !== viewerId);
+
 export function settingsSeenBy(lines: SettingLine[], viewerId: string): SettingLine[] {
   return lines.map((l) =>
     l.person && l.person !== viewerId ? { field: l.field, from: null, to: null, person: l.person, withheld: true } : l,

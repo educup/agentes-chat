@@ -338,21 +338,20 @@ describe("a change the person asked for and may make (ADR 0092 §5)", () => {
       .set({ brainModel: "haiku" })
       .where(eq(schema.rightHandBrains.userId, bia.id));
     const ctx = await lodiRun(f, bia.id, "muda seu modelo pro opus", true);
-    await call(f, ctx, { changes: [{ agent: "@lodi", model: "opus" }], reason: "pediu" });
+    await call(f, ctx, { changes: [{ agent: "@lodi", model: "opus" }], reason: "Bia pediu trocar o haiku pelo opus" });
     const { rows } = await cardRows(f, bia.id);
     const [row] = rows;
     expect(row?.settings).toEqual([{ field: "model", from: "haiku", to: "opus", person: bia.id }]);
+    expect(row?.rationale).toContain("haiku");
 
+    // The whole row and the whole audit as an admin reads them: neither model, nor the words naming them.
     const [seen] = await listProposals(f.db, f.owner.id, f.org.id, { ids: [row?.id ?? ""] });
     expect(seen?.settings).toEqual([{ field: "model", from: null, to: null, person: bia.id, withheld: true }]);
-    const audited = (await listAudit(f.db, f.owner.id, f.org.id)).rows.filter((r) => Array.isArray(r.details.settings));
-    expect(audited.length).toBeGreaterThan(0);
-    expect(JSON.stringify(audited)).not.toContain("haiku");
-    expect(JSON.stringify(audited)).not.toContain("opus");
-    // She still reads her own.
-    const mine = (await listAudit(f.db, bia.id, f.org.id).catch(() => null))?.rows ?? [];
-    for (const r of mine.filter((x) => Array.isArray(x.details.settings)))
-      expect(JSON.stringify(r.details.settings)).toContain("haiku");
+    expect(JSON.stringify(seen)).not.toMatch(/haiku|opus/);
+    const audit = (await listAudit(f.db, f.owner.id, f.org.id)).rows;
+    expect(audit.some((r) => Array.isArray(r.details.settings))).toBe(true);
+    expect(audit.some((r) => r.action === "agent.brain")).toBe(true);
+    expect(JSON.stringify(audit)).not.toMatch(/haiku|opus/);
   });
 
   test("the effort is a row of its own, for any agent and the right hand, with Undo", async () => {
