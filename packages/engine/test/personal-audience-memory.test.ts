@@ -4485,4 +4485,32 @@ describe("thirty-seventh round: no email routine without its watch (M7, introduc
     ).rejects.toThrow();
     expect(await f.db.select().from(schema.routines)).toEqual([]);
   });
+
+  test("an edit to a folder the policy leaves out is refused before it is written", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    await f.db.update(schema.mailAccounts).set({ status: "active" }).where(eq(schema.mailAccounts.id, box.id));
+    await onlyFolders(f.agent.id, box.id, ["INBOX"]);
+    clearCaches();
+    const routine = await createRoutine(routineDeps(f), w.bruno.id, f.org.id, {
+      name: "Pedidos",
+      agentId: f.agent.id,
+      prompt: "Responda.",
+      target: { type: "channel", channelId: f.general.id },
+      trigger: { type: "email", accountId: box.id, folder: "INBOX" },
+    });
+    const { updateRoutine } = await import("../src/routines");
+    const [before] = await f.db.select().from(schema.routines).where(eq(schema.routines.id, routine.id));
+    await expect(
+      updateRoutine(routineDeps(f), w.bruno.id, f.org.id, routine.id, {
+        trigger: { type: "email", accountId: box.id, folder: "Finance" },
+      }),
+    ).rejects.toThrow();
+    const watches = await f.db.select().from(schema.mailWatches).where(eq(schema.mailWatches.routineId, routine.id));
+    expect(watches.map((x) => x.folder)).toEqual(["INBOX"]);
+    // Nothing of the edit is written: the routine as it was.
+    const [after] = await f.db.select().from(schema.routines).where(eq(schema.routines.id, routine.id));
+    expect(after).toEqual(before);
+  });
 });
