@@ -3020,3 +3020,70 @@ describe("a question to an external agent carries the asker's reach as it asked 
     expect(again?.askerReached).toBe(false);
   });
 });
+
+describe("the gateway's held recheck refuses no consultation of an external agent (ADR 0283 §13, phase 2's twenty-third round)", () => {
+  for (const reached of [false, true]) {
+    test(`a held run that ${reached ? "reached" : "reached nothing"} hands its owner's personal external agent a note`, async () => {
+      f = await setup();
+      const bruno = await member("bruno");
+      const dot = await personalExternal(bruno.id);
+      const pia = await createAgent(
+        f.db,
+        f.owner.id,
+        f.org.id,
+        { name: "Pia", handle: "pia", credentialId: f.credential.id },
+        { model: "claude-sonnet-5-5" },
+      );
+      await makePersonal(f.db, pia.id, bruno.id);
+      const dm = await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id });
+      await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: dm.id, agentId: dot.agentId });
+      const trigger = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: dm.id,
+        author: { type: "person", userId: bruno.id },
+        body: "@pia tell dot",
+      });
+      const [run] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: pia.id,
+          channelId: dm.id,
+          threadRootId: trigger.id,
+          triggerMessageId: trigger.id,
+          trigger: "dm",
+          hop: 1,
+          status: "running",
+        })
+        .returning();
+      if (!run) throw new Error("no run");
+      await ensurePersonalAudience(f.db, run);
+      if (reached) await absorb(f.db, f.org.id, run.id, { reached: true });
+      const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
+        {
+          db: f.db,
+          orgId: f.org.id,
+          agentId: pia.id,
+          runId: run.id,
+          channelId: dm.id,
+          threadRootId: trigger.id,
+          triggerMessageId: trigger.id,
+        },
+        {
+          toolUseId: `tu_${crypto.randomUUID()}`,
+          name: "tell_agent",
+          input: { agent: "dot", message: "Watch the deploy." },
+        },
+      );
+      if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+      const out = res.output as { isError?: boolean; data?: { code?: string } };
+      expect(out.data?.code).not.toBe("personal_agent.tool_refused");
+      expect(out.isError ?? false).toBe(false);
+      const notes = await f.db
+        .select()
+        .from(schema.agentConsultations)
+        .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
+      expect(notes.map((n) => n.kind)).toEqual(["note"]);
+    });
+  }
+});

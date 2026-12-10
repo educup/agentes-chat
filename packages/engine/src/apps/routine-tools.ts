@@ -259,7 +259,7 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       }
       if (args.run_id) {
         needFields("run_id", { routine_id: args.routine_id });
-        const calls = await routineRunCalls(deps.db, await managed(args.routine_id as string), args.run_id);
+        const calls = await routineRunCalls(deps.db, await managed(args.routine_id as string), args.run_id, p.userId);
         return {
           calls: calls.map((c) => ({
             n: c.n,

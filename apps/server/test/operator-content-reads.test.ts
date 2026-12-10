@@ -733,7 +733,8 @@ privacy("operator webhook diagnostics cannot open personal routine calls", async
       at: new Date(),
       trigger: "event",
       status: "reported",
-      event: { type: "webhook.received", calls: [{ body: "private webhook body" }] },
+      // A call to its own address names it (ADR 0283 §13): one naming no source is shown to nobody.
+      event: { type: "webhook.received", calls: [{ body: "private webhook body", origin: "raw" }] },
     })
     .returning({ id: schema.routineRuns.id });
   if (!run) throw new Error("Expected a routine run");

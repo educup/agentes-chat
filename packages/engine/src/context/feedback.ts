@@ -330,15 +330,19 @@ export async function addAgentReaction(
   });
   await publishReactions(db, pubsub, input.orgId, message.channelId, input.messageId);
   // What the agent is answered with: the reactions anyone who reads the message sees, and its own.
-  // A restricted one only when it is this agent's and everyone this run keeps (someone, at least) is among its readers
-  // (twenty-first and twenty-second rounds): another run's may have been checked for fewer people, another agent's is
-  // not its to relay.
+  // A restricted one only when this very run gave it and everyone it keeps (someone, at least) is among its readers
+  // (twenty-first to twenty-third rounds): another run's, of this agent or another, is not its to relay.
   const { storedAudience } = await import("../personal-agents/reach");
   const mine = options.runId ? await storedAudience(db, input.orgId, options.runId) : null;
   const reactions = groupReactions(
     (await reactionRowsOf(db, input.orgId, [input.messageId])).filter(
       (r) =>
-        !r.audience || (r.agentId === input.agentId && !!mine?.length && mine.every((id) => r.audience?.includes(id))),
+        !r.audience ||
+        (r.agentId === input.agentId &&
+          !!options.runId &&
+          r.runId === options.runId &&
+          !!mine?.length &&
+          mine.every((id) => r.audience?.includes(id))),
     ),
   );
   // The person's own message from the outside chat: they see the reaction there, and hear of it nowhere else.

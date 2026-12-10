@@ -102,7 +102,7 @@ import {
 } from "@agenteschat/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@agenteschat/client/lib/audience";
 import { newerBlockState } from "@agenteschat/client/lib/blocks";
-import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
+import { deviceWaitEventOf, deviceWaitMerged } from "@agenteschat/client/lib/devices";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { formatPercent } from "@agenteschat/client/lib/format";
 import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
@@ -893,9 +893,9 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // An agent's wait for a device ended (or changed): its card flips to how it ended, without a reload.
       const deviceWait = deviceWaitEventOf(event);
       if (deviceWait) {
-        cacheMessageMeta(qc, orgId, deviceWait.channelId, deviceWait.messageId, () => ({
-          deviceWait: deviceWait.deviceWait,
-        }));
+        cacheMessageMeta(qc, orgId, deviceWait.channelId, deviceWait.messageId, (meta) =>
+          deviceWaitMerged(meta, deviceWait.deviceWait),
+        );
         if (deviceWait.threadId)
           void qc.invalidateQueries({ queryKey: keys.thread(orgId, deviceWait.channelId, deviceWait.threadId) });
       }

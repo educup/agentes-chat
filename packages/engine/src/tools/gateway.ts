@@ -1315,7 +1315,10 @@ export function createToolGateway(deps: {
       if (await heldRefuses(ctx, tool, approval.params)) return BOUNDED_TOOL_REFUSAL;
       // Rules about the arguments again: a repository or recipient may have been removed while waiting.
       const check = await checkToolCall(tool, approval.params, ctx);
-      return check.ok ? null : check.message;
+      if (!check.ok) return check.message;
+      // And the held policy after them, for a call that does more than read (twenty-third round): they may have read
+      // what holds the run.
+      return !tool.readsOutside && (await heldRefuses(ctx, tool, approval.params)) ? BOUNDED_TOOL_REFUSAL : null;
     };
     let output: ToolOutput;
     let outside = false;
@@ -1751,6 +1754,15 @@ export function createToolGateway(deps: {
       // The call's arguments (GitHub repositories, mail folders and recipients…), before running or asking anyone.
       const check = await checkToolCall(tool, call.input, ctx);
       if (!check.ok) return finish({ content: check.message, isError: true, data: check.data ?? {} }, "refused");
+      // Decided again after the call's own checks (ADR 0283 R3, twenty-third round): they may have read what holds the
+      // run (a forward reads its original), so the held policy judges a call that does more than read (a send, a write)
+      // for the audience it holds now. A read's own answer is what holds it, as the gateway takes it in after.
+      if (!(listedDefinition ?? tool).readsOutside && (await heldRefuses(ctx, listedDefinition ?? tool, call.input))) {
+        return finish(
+          { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
+          "refused",
+        );
+      }
       // "Aprovar sempre": a call of a kind someone approved for good runs like an allowed one, why or not.
       const ruled = tool;
       /** The first saved rule that covers the call, kept for its line in the chat and the audit. */

@@ -14,6 +14,8 @@ import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
+import { runReachedLocked } from "../personal-agents/files";
+import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
@@ -236,24 +238,40 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     fn: (p: MailProvider) => Promise<T>,
     reads = true,
   ) {
-    const provider = await openAccount({ ...deps, db: at.db }, account);
     const admit = async () => {
-      if (reads && !(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
+      if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
     };
+    // Opening it is inside too (twenty-third round): its error (a server's name, a refusal) is the mailbox's answer.
+    let provider: MailProvider | null = null;
     try {
-      const out = await fn(provider);
-      await admit();
+      provider = await openAccount({ ...deps, db: at.db }, account);
+      const opened = provider;
+      const out = await fn(opened);
+      if (reads) await admit();
       return out;
     } catch (error) {
       if (!(error instanceof MailWithheld)) await admit();
       throw error;
     } finally {
-      await provider.close().catch(() => {});
+      await provider?.close().catch(() => {});
     }
   }
 
-  async function read(at: { db: Database; orgId: string; runId?: string }, account: MailAccountRow, id: string) {
-    const m = await withMailbox(at, account, (p) => p.read(id));
+  /**
+   * One message, as the run may use it (twenty-third round): `refuse` (the agent's folder, sender and age policy) is
+   * applied first, and only a message it lets through is taken in (`admitAppResult`) and kept for the card; one it
+   * refuses is neither (`MailRefused`).
+   */
+  async function read(
+    at: { db: Database; orgId: string; runId?: string },
+    account: MailAccountRow,
+    id: string,
+    refuse?: (m: MailMessage) => string | null,
+  ) {
+    const m = await withMailbox(at, account, (p) => p.read(id), false);
+    const refused = refuse?.(m) ?? null;
+    if (refused) throw new MailRefused(refused);
+    if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
     remember(account.id, m);
     return m;
   }
@@ -261,6 +279,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
   /** A mailbox failure as the model sees it; refused credentials mark the account for reconnecting. */
   async function failure(db: Database, account: MailAccountRow, error: unknown): Promise<ToolOutput> {
     if (error instanceof MailWithheld) return { content: APP_RESULT_WITHHELD, isError: true };
+    if (error instanceof MailHeld) return { content: `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`, isError: true };
     if (error instanceof MailAuthError) {
       await markNeedsReconnect(db, account.id, error.message).catch(() => {});
       return {
@@ -341,10 +360,11 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     const checkMessage = async (ctx: ToolContext, id: string): Promise<CallCheck> => {
       const { db } = ctx;
       try {
-        const m = await read(ctx, account, id);
-        const refused = messageRefusal(policy, m, now());
-        return refused ? { ok: false, message: refused, data: { mailAccountId: account.id } } : { ok: true };
+        await read(ctx, account, id, (m) => messageRefusal(policy, m, now()));
+        return { ok: true };
       } catch (error) {
+        if (error instanceof MailRefused)
+          return { ok: false, message: error.message, data: { mailAccountId: account.id } };
         return checkFailure(db, account, error);
       }
     };
@@ -677,7 +697,12 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             ...(verb === "reply" ? { inReplyTo: str(input.message_id) } : {}),
             ...(verb === "forward" ? { forwardOf: str(input.message_id) } : {}),
           };
-          const sent = await withMailbox(ctx, account, (provider) => provider.send(mail), false);
+          // Sent under a share lock on the run's row, held through the send (ADR 0283 R3/R6, twenty-third round): a run
+          // that reached something private (the original just read, say) sends nothing out of the workspace.
+          const sent = await ctx.db.transaction(async (tx) => {
+            if (await runReachedLocked(tx, ctx.orgId, ctx.runId)) throw new MailHeld();
+            return withMailbox({ ...ctx, db: tx }, account, (provider) => provider.send(mail), false);
+          });
           const recipients = [...p.to, ...p.cc, ...p.bcc];
           await ctx.db.insert(mailSends).values({
             orgId: ctx.orgId,
@@ -945,5 +970,21 @@ class MailWithheld extends Error {
   constructor() {
     super(APP_RESULT_WITHHELD);
     this.name = "MailWithheld";
+  }
+}
+
+/** A send by a run that reached something private (`executeSend`): nothing was sent. */
+class MailHeld extends Error {
+  constructor() {
+    super(BOUNDED_TOOL_REFUSAL);
+    this.name = "MailHeld";
+  }
+}
+
+/** A message the agent's mail policy refuses (`read`): neither taken in nor kept. */
+class MailRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MailRefused";
   }
 }
