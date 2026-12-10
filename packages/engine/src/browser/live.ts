@@ -28,10 +28,10 @@ import {
   browserMachineOf,
   browserOnDesktop,
   CONTROL_GRACE_MS,
+  dispatchHandoffInfo,
   expireControl,
   type HandoffDeps,
   type HandoffLiveHooks,
-  handoffInfo,
   handoffView,
   openElsewhere,
   openHandoffOf,
@@ -761,10 +761,13 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
 
   /** Tells the computer (when its socket is here) the agent's open handoff, or that there is none: its tray shows it. */
   const tellComputer = async (machineId: string, orgId: string, agentId: string) => {
-    if (!deps.hub.sendBrowserHandoff || !deps.hub.isLocal(machineId)) return;
+    const sendTo = deps.hub.sendBrowserHandoff;
+    if (!sendTo || !deps.hub.isLocal(machineId)) return;
     const row = await openHandoffOf(deps.db, orgId, agentId);
-    const info = row && row.machineId === machineId ? await handoffInfo(deps.db, row) : null;
-    deps.hub.sendBrowserHandoff(machineId, agentId, info);
+    // Decided and sent under the computer's lock (R6, twenty-seventh round: `dispatchHandoffInfo`).
+    if (row && row.machineId === machineId)
+      await dispatchHandoffInfo(deps.db, row, (info) => sendTo(machineId, agentId, info));
+    else sendTo(machineId, agentId, null);
   };
 
   // The computer's desktop app hears every change, from whichever replica made it.
@@ -1353,8 +1356,10 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           .then(async (rows) => {
             for (const row of rows) {
               if (!ofBrowser(row.screen)) continue;
-              const info = await handoffInfo(deps.db, row);
-              deps.hub.sendBrowserHandoff?.(machineId, row.agentId, info);
+              // A reconnect's resync, under the computer's lock as the live path (`dispatchHandoffInfo`).
+              await dispatchHandoffInfo(deps.db, row, (info) =>
+                deps.hub.sendBrowserHandoff?.(machineId, row.agentId, info),
+              );
             }
           })
           .catch((error) => deps.log?.warn("browser handoffs resync failed", { machineId, error: String(error) }));

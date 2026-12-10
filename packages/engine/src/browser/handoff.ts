@@ -54,7 +54,7 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
-import { computerUseRefusal, ownerPrivateComputer } from "../personal-agents/computer";
+import { computerUseRefusal, lockComputer, ownerPrivateComputer } from "../personal-agents/computer";
 import { heldReached } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { isRightHand, isRightHandId } from "../right-hand";
@@ -896,6 +896,22 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
     ...(row.instructions && told ? { request: row.instructions.slice(0, 300) } : {}),
     link,
   };
+}
+
+/**
+ * Tells a computer's desktop app an open handoff (`handoffInfo`), decided and sent under the computer's lock (ADR 0283
+ * R6, twenty-seventh round): a change that opens the computer to others waits until it is sent, so what was asked goes
+ * only to a computer that was its owner's alone as it was sent. Both the live path and a reconnect's resync send so.
+ */
+export async function dispatchHandoffInfo(
+  db: import("@agenteschat/db").Database,
+  row: BrowserHandoffRow,
+  send: (info: BrowserHandoffInfo | null) => void,
+) {
+  await db.transaction(async (tx) => {
+    await lockComputer(tx, row.machineId);
+    send(await handoffInfo(tx, row));
+  });
 }
 
 /**

@@ -327,3 +327,10 @@ export interface ToolSource {
   readonly name: string;
   tools(ctx: ToolContext): Promise<ToolDefinition[]>;
 }
+
+/** A card whose detail is the whole of what it does (`fullDetail`: an email): longer is refused, never cut (R8). */
+export const FULL_DETAIL_CHARS = 250_000;
+
+/** What a call is told when what a person would approve is too long to show whole on a card (R8). */
+export const TOO_LONG_FOR_A_CARD =
+  "This is too long to show whole on an approval card (its recipients and text), so nothing was asked or sent: make it shorter.";

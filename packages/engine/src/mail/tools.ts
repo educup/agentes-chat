@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import {
+  forwardBody,
   MailAuthError,
   MailError,
   type MailMessage,
   type MailProvider,
   type MailSummary,
   type OutgoingMail,
+  replyHeaders,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, gte, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, createFileArtifact, fileForModel, fileReach } from "../artifacts";
@@ -22,6 +25,7 @@ import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { replyThreadOf } from "../runs";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import { TOO_LONG_FOR_A_CARD } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import {
   connectorFor,
@@ -35,7 +39,7 @@ import {
   orgMailAccounts,
 } from "./accounts";
 import { agentMailPolicies, type MailPolicy } from "./policies";
-import { type MailPreview, mailDetail, mailDetailHash, mailHash, withoutReplyPrefix } from "./preview";
+import { type MailPreview, mailDetail, mailDetailFits, mailDetailHash, mailHash, withoutReplyPrefix } from "./preview";
 import {
   addressDomain,
   cutBody,
@@ -99,7 +103,9 @@ const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => ty
 const addresses = (v: unknown) => list(v).map(normalizeAddress).filter(Boolean);
 const shown = (rules: string[]) => rules.join(", ");
 
-const ARRAY_OF_ADDRESSES = { type: "array", items: { type: "string", maxLength: 320 }, maxItems: 50 };
+/** The most recipients in each of to, cc and bcc: as written or derived (a reply-all's). */
+const MAX_RECIPIENTS = 50;
+const ARRAY_OF_ADDRESSES = { type: "array", items: { type: "string", maxLength: 320 }, maxItems: MAX_RECIPIENTS };
 const MESSAGE_ID = { type: "string", minLength: 1, maxLength: 500, description: "The message id from search results." };
 
 /** The day (UTC) a send counts toward the cap. */
@@ -167,7 +173,24 @@ interface Planned {
   bcc: string[];
   subject: string;
   body: string;
+  /** A reply's threading headers, resolved here (R8, twenty-seventh round): what its card shows and what goes out. */
+  inReplyTo?: string;
+  references?: string[];
+  /** A forward's attachments, read here: named on its card with their size and hash, sent exactly so (R8). */
+  attachments?: ForwardedFile[];
 }
+
+/** One attachment of a forwarded message, as read before the forward was approved (R8). */
+interface ForwardedFile {
+  filename: string;
+  contentType: string;
+  size: number;
+  sha256: string;
+  data: Uint8Array;
+}
+
+/** The most a forward's attachments may weigh together (as IMAP sends them). */
+const FORWARDED_BYTES = 25 * 1024 * 1024;
 
 function summaryLine(m: MailSummary) {
   const flags = [m.unread ? "unread" : null, m.flagged ? "flagged" : null, m.hasAttachments ? "attachments" : null]
@@ -231,6 +254,15 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
   };
   const recalled = (runId: string | undefined, accountId: string, id: string) =>
     originals.get(`${runId ?? ""}|${accountId}|${id}`)?.message ?? null;
+  /** A forwarded message's attachments, read by a run's `checkCall` (R8): kept by run, as the originals are. */
+  const forwardedFiles = new Map<string, { at: number; files: ForwardedFile[] }>();
+  const keepForwarded = (runId: string | undefined, accountId: string, id: string, files: ForwardedFile[]) => {
+    const t = Date.now();
+    for (const [k, v] of forwardedFiles) if (t - v.at > ORIGINAL_TTL_MS) forwardedFiles.delete(k);
+    forwardedFiles.set(`${runId ?? ""}|${accountId}|${id}`, { at: t, files });
+  };
+  const forwarded = (runId: string | undefined, accountId: string, id: string) =>
+    forwardedFiles.get(`${runId ?? ""}|${accountId}|${id}`)?.files ?? null;
 
   /**
    * The mailbox, for one call of a run (`at`). What it answers (a message, a search, folders, an attachment, its
@@ -293,6 +325,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
   async function failure(db: Database, account: MailAccountRow, error: unknown): Promise<ToolOutput> {
     if (error instanceof MailWithheld) return { content: APP_RESULT_WITHHELD, isError: true };
     if (error instanceof MailHeld) return { content: `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`, isError: true };
+    if (error instanceof MailInexact) return { content: error.message, isError: true, local: true };
     if (error instanceof MailAuthError) {
       await markNeedsReconnect(db, account.id, error.message).catch(() => {});
       return {
@@ -590,8 +623,12 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           bcc: addresses(input.bcc),
           subject: prefixed("Re:", original.subject),
           body,
+          ...replyHeaders(original),
         };
       }
+      // A forward's whole payload (R8): the quoted original below the text, and its attachments as read for this run.
+      const files = original.attachments.length > 0 ? forwarded(runId, account.id, original.id) : [];
+      if (!files) return null;
       return {
         kind: "forward",
         from: askedFrom(input) ?? answerFrom(original),
@@ -599,9 +636,34 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         cc: addresses(input.cc),
         bcc: addresses(input.bcc),
         subject: prefixed("Fwd:", original.subject),
-        body,
+        body: forwardBody(body, original),
+        attachments: files,
       };
     };
+
+    /** A forward's attachments, read now for this run (R8): what its card names and what goes out. */
+    const readForwarded = async (ctx: ToolContext, id: string) => {
+      const original = recalled(ctx.runId, account.id, id);
+      if (!original || original.attachments.length === 0) return null;
+      const files: ForwardedFile[] = [];
+      let total = 0;
+      for (const a of original.attachments) {
+        const got = await withMailbox(ctx, account, (p) => p.attachment(id, a.id), false);
+        total += got.data.byteLength;
+        if (total > FORWARDED_BYTES) return "The forwarded attachments are too large to send.";
+        files.push({
+          filename: got.filename,
+          contentType: got.contentType,
+          size: got.data.byteLength,
+          sha256: createHash("sha256").update(got.data).digest("hex"),
+          data: got.data,
+        });
+      }
+      keepForwarded(ctx.runId, account.id, id, files);
+      return null;
+    };
+    /** A forward's attachments as its card names them and its hash covers them: no bytes. */
+    const manifest = (p: Planned) => p.attachments?.map(({ filename, size, sha256 }) => ({ filename, size, sha256 }));
 
     /** The hash of the message a send resolves to (`mailHash`): what its card shows and its approved send must match. */
     const hashOf = (verb: "send" | "reply" | "forward", input: Record<string, unknown>, p: Planned) =>
@@ -613,6 +675,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         subject: p.subject,
         body: p.body,
         answers: verb === "send" ? null : `${verb}:${str(input.message_id)}`,
+        ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
+        ...(p.references ? { references: p.references } : {}),
+        ...(p.attachments ? { attachments: manifest(p) } : {}),
       });
 
     /** The message a reply, forward or reply draft answers, when its own run's `checkCall` read it. */
@@ -645,6 +710,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
             subject: p.subject,
             body: p.body,
             original: verb === "send" ? null : originalOf(str(input.message_id), ctx?.runId),
+            ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
+            ...(p.references ? { references: p.references } : {}),
+            ...(p.attachments?.length ? { attachments: manifest(p) } : {}),
           }),
         };
       };
@@ -687,8 +755,18 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           const read = await checkMessage(ctx, str(input.message_id));
           if (!read.ok) return read;
         }
+        if (verb === "forward") {
+          const tooLarge = await readForwarded(ctx, str(input.message_id));
+          if (tooLarge) return { ok: false, message: tooLarge };
+        }
         const p = plan(verb, input, ctx.runId);
         if (!p) return { ok: false, message: "Could not read the original message." };
+        // What a reply derives counts as if it was written (R8, twenty-seventh round): within a card's limits, and its
+        // whole payload shown whole, else refused before any card.
+        if (p.to.length > MAX_RECIPIENTS || p.cc.length > MAX_RECIPIENTS || p.bcc.length > MAX_RECIPIENTS) {
+          return { ok: false, message: `Too many recipients: at most ${MAX_RECIPIENTS} in each of to, cc and bcc.` };
+        }
+        if (!mailDetailFits(describeSend(verb)(input, ctx).detail)) return { ok: false, message: TOO_LONG_FOR_A_CARD };
         const recipients = [...p.to, ...p.cc, ...p.bcc];
         if (p.to.length === 0) return { ok: false, message: "Give at least one recipient in to." };
         const invalid = recipients.find((a) => !isEmailAddress(a));
@@ -727,6 +805,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         try {
           if (verb !== "send" && !recalled(ctx.runId, account.id, str(input.message_id)))
             await read(ctx, account, str(input.message_id));
+          if (verb === "forward" && !forwarded(ctx.runId, account.id, str(input.message_id))) {
+            const tooLarge = await readForwarded(ctx, str(input.message_id));
+            if (tooLarge) return { content: tooLarge, isError: true, local: true };
+          }
           const p = plan(verb, input, ctx.runId);
           if (!p) return { content: "Could not read the original message.", isError: true };
           // An approved send goes out exactly as its card showed it (twenty-fifth round): the message it resolves to now
@@ -739,15 +821,42 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               local: true,
             };
           }
-          const mail: OutgoingMail = {
+          // Exactly the payload resolved and shown (R8, twenty-seventh round), on a provider that sends it as given.
+          const ids = {
+            ...(verb === "reply" ? { inReplyTo: str(input.message_id) } : {}),
+            ...(verb === "forward" ? { forwardOf: str(input.message_id) } : {}),
+          };
+          const exact: OutgoingMail = {
             ...fromField(p.from),
             to: p.to,
             cc: p.cc,
             bcc: p.bcc,
             subject: p.subject,
             text: p.body,
-            ...(verb === "reply" ? { inReplyTo: str(input.message_id) } : {}),
-            ...(verb === "forward" ? { forwardOf: str(input.message_id) } : {}),
+            ...ids,
+            // A plain send has nothing to resolve: its text and recipients are the whole of it.
+            ...(verb === "send"
+              ? {}
+              : {
+                  resolved: {
+                    ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
+                    ...(p.references ? { references: p.references } : {}),
+                    attachments: (p.attachments ?? []).map(({ filename, contentType, data }) => ({
+                      filename,
+                      contentType,
+                      data,
+                    })),
+                  },
+                }),
+          };
+          // A provider that builds a reply or forward itself (a native forward, a server-side draft) gets the typed text
+          // and builds it: never for an approved one, whose payload it can't send exactly.
+          const { resolved: _resolved, ...unresolved } = exact;
+          const theirs: OutgoingMail = { ...unresolved, text: str(input.body) };
+          const send = (provider: MailProvider) => {
+            if (provider.exactSend) return provider.send(exact);
+            if (ctx.approved && verb !== "send") throw new MailInexact();
+            return provider.send(verb === "send" ? exact : theirs);
           };
           // Sent under a share lock on the run's row, held through the send (ADR 0283 R3/R6, twenty-third round): a run
           // that reached something private (the original just read, say) sends nothing out of the workspace.
@@ -758,15 +867,16 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
           try {
             sent = await ctx.db.transaction(async (tx) => {
               // The conversation's readers read under the audience lock (twenty-fifth round): none is added before the
-              // send goes.
+              // send goes. The audience lock first, then the run's row (R9, twenty-seventh round).
+              await lockAudience(tx, ctx.orgId);
               if (await runReachedLocked(tx, ctx.orgId, ctx.runId)) {
-                await lockAudience(tx, ctx.orgId);
                 if (!(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
               }
-              return withMailbox({ ...ctx, db: tx }, account, (provider) => provider.send(mail), false, false);
+              return withMailbox({ ...ctx, db: tx }, account, send, false, false);
             });
           } catch (error) {
-            if (!(error instanceof MailHeld || error instanceof MailWithheld)) await admitError(ctx, account);
+            if (!(error instanceof MailHeld || error instanceof MailWithheld || error instanceof MailInexact))
+              await admitError(ctx, account);
             throw error;
           }
           const recipients = [...p.to, ...p.cc, ...p.bcc];
@@ -1065,5 +1175,18 @@ class MailRefused extends Error {
   constructor(message: string) {
     super(message);
     this.name = "MailRefused";
+  }
+}
+
+/**
+ * An approved reply or forward on a provider that builds it itself (a native forward, a server-side draft): it can't
+ * send exactly what was approved (R8, twenty-seventh round), so nothing is sent.
+ */
+class MailInexact extends Error {
+  constructor() {
+    super(
+      "This mailbox's provider builds replies and forwards itself, so it can't send exactly the approved email: nothing was sent.",
+    );
+    this.name = "MailInexact";
   }
 }
