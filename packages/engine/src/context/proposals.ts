@@ -62,7 +62,7 @@ import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
 import { sealedItemSql } from "../personal-agents/reach";
 import { isRightHand } from "../right-hand";
-import { deliverNoticeIfHeard, deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard } from "../run-resume";
 import { userVisibleChannels } from "../search";
 import {
   applySettings,
@@ -208,6 +208,9 @@ export const SERVER_REASONS: Record<string, "asked" | "budget" | "no_channel" | 
   [IDLE_REASON]: "idle",
   [LIGHT_WORK_REASON]: "light_work",
 };
+/** Whether `text` is a reason the server wrote: its own key, never one an object inherits ("toString", "__proto__"). */
+export const isServerReason = (text: string | null | undefined): text is string =>
+  typeof text === "string" && Object.hasOwn(SERVER_REASONS, text);
 /** Reasons added after the first app builds: those builds have no words for the code, so they get the sentence too. */
 export const LATER_REASONS: ReadonlySet<string> = new Set(["idle", "light_work"]);
 
@@ -555,7 +558,7 @@ export async function proposalStands(db: Database, p: Proposal) {
   // Its words: its text or a setting's, and a reason the server didn't write (thirty-seventh round, M8: a budget or any
   // other ordinary setting's free-text reason is rechecked too).
   const words =
-    !SERVER_REASONS[p.rationale] ||
+    !isServerReason(p.rationale) ||
     (p.target !== "agent_access" && (p.target !== "agent_settings" || (p.settings ?? []).some(textBearing)));
   if (!words) return true;
   const { isPersonalAgentId } = await import("../personal-agents/reach");
@@ -1320,7 +1323,7 @@ export async function askProposal(
       ...(card ? { messageId: card.messageId, channelId: card.channelId } : {}),
       ...(target ? { agentId: target.id, label: target.name } : {}),
     },
-    latest: SERVER_REASONS[row.rationale] ? {} : { text: cutText(row.rationale, 280) },
+    latest: isServerReason(row.rationale) ? {} : { text: cutText(row.rationale, 280) },
   }).catch(() => {});
   return row;
 }
@@ -2023,7 +2026,7 @@ export async function proposeSettings(
       );
     // Its reason is the asker's words too (thirty-third round, H1), stored on every row and sent to who decides: gated
     // on its own, kept only where the run's words may become standing context, else the server's neutral reason.
-    const free = rows.some((r) => !SERVER_REASONS[r.rationale ?? ""]);
+    const free = rows.some((r) => !isServerReason(r.rationale));
     const said = !free || (await standingAllowed(tx, input.orgId, { runId, agentId: input.agentId }, { shared: true }));
     // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
     return tx

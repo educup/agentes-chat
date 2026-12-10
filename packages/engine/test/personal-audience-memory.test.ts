@@ -4514,3 +4514,98 @@ describe("thirty-seventh round: no email routine without its watch (M7, introduc
     expect(after).toEqual(before);
   });
 });
+
+describe("thirty-ninth round: a watch on a folder its agent's policy left out since (C4, C5)", () => {
+  /** Bruno's mailbox with routines watching `folders`, made before the policy narrowed to INBOX. */
+  const narrowed = async (folders: string[]) => {
+    f = await setup();
+    const w = await world("admin");
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    await f.db.update(schema.mailAccounts).set({ status: "active" }).where(eq(schema.mailAccounts.id, box.id));
+    const made = [];
+    for (const folder of folders)
+      made.push(
+        await createRoutine(routineDeps(f), w.bruno.id, f.org.id, {
+          name: `Pedidos ${folder}`,
+          agentId: f.agent.id,
+          prompt: "Responda.",
+          target: { type: "channel", channelId: f.general.id },
+          trigger: { type: "email", accountId: box.id, folder },
+        }),
+      );
+    await onlyFolders(f.agent.id, box.id, ["INBOX"]);
+    clearCaches();
+    return { w, box, made };
+  };
+  const watchOf = async (routineId: string) =>
+    (await f.db.select().from(schema.mailWatches).where(eq(schema.mailWatches.routineId, routineId)))[0];
+
+  test("a reconnect restarts every watch, the refused one marked as its error", async () => {
+    const { box, made } = await narrowed(["Finance", "INBOX"]);
+    const { restartMailWatches } = await import("../src/mail/watches");
+    await restartMailWatches({ db: f.db }, box.id);
+    expect((await watchOf(made[0]?.id ?? ""))?.lastError).toBe("mail.folder_not_allowed");
+    expect((await watchOf(made[0]?.id ?? ""))?.status).toBe("error");
+    expect((await watchOf(made[1]?.id ?? ""))?.status).toBe("active");
+  });
+
+  test("an edit that leaves the trigger is written and its watch marked, never refused after writing", async () => {
+    const { w, made } = await narrowed(["Finance"]);
+    const { updateRoutine } = await import("../src/routines");
+    await updateRoutine(routineDeps(f), w.bruno.id, f.org.id, made[0]?.id ?? "", { name: "Outro nome" });
+    const [row] = await f.db
+      .select()
+      .from(schema.routines)
+      .where(eq(schema.routines.id, made[0]?.id ?? ""));
+    expect(row?.name).toBe("Outro nome");
+    expect((await watchOf(made[0]?.id ?? ""))?.status).toBe("error");
+  });
+
+  test("a copy is refused before it is written", async () => {
+    const { w, made } = await narrowed(["Finance"]);
+    const { duplicateRoutine } = await import("../src/routines");
+    await expect(duplicateRoutine(routineDeps(f), w.bruno.id, f.org.id, made[0]?.id ?? "")).rejects.toThrow();
+    expect(await f.db.select().from(schema.routines)).toHaveLength(1);
+  });
+
+  test("turning it on again is refused before it is written", async () => {
+    const { w, made } = await narrowed(["Finance"]);
+    await f.db
+      .update(schema.routines)
+      .set({ active: false })
+      .where(eq(schema.routines.id, made[0]?.id ?? ""));
+    const { setRoutineActive } = await import("../src/routines");
+    await expect(setRoutineActive(routineDeps(f), w.bruno.id, f.org.id, made[0]?.id ?? "", true)).rejects.toThrow();
+    const [row] = await f.db
+      .select()
+      .from(schema.routines)
+      .where(eq(schema.routines.id, made[0]?.id ?? ""));
+    expect(row?.active).toBe(false);
+  });
+});
+
+describe("thirty-ninth round: a reason the server wrote is its own key only (C6)", () => {
+  test("a personal agent's reason named like an object's own property is its words, rechecked", async () => {
+    f = await setup();
+    const w = await world();
+    const { proposalStands } = await import("../src/context/proposals");
+    for (const rationale of ["toString", "constructor", "__proto__"]) {
+      const [p] = await f.db
+        .insert(schema.contextProposals)
+        .values({
+          orgId: f.org.id,
+          target: "agent_access",
+          agentId: f.agent.id,
+          proposedByAgentId: w.dot.id,
+          baseHash: "x",
+          proposedText: "",
+          diff: "",
+          rationale,
+        })
+        .returning();
+      if (!p) throw new Error("no proposal");
+      // Neither run nor items behind it: a personal agent's words are withheld.
+      expect(await proposalStands(f.db, p)).toBe(false);
+    }
+  });
+});
