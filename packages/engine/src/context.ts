@@ -2099,6 +2099,38 @@ export async function chatSourceBlock(
   };
 }
 
+/**
+ * A routine's mail event (`email.received`: senders, subjects, snippets) as a personal agent's run reads it (ADR 0283
+ * §13, seventeenth round, R1): a mailbox is its connector's alone, a private source outside the run's conversation. Its
+ * messages come in only when everyone the run answers is that person (`decideHeld` with audience {connector}); taken in,
+ * the run keeps that audience and is reached. Otherwise only how many arrived. Any other agent's run reads it as before.
+ */
+export async function mailEventAsRun<T extends Record<string, unknown> | null>(
+  db: Database,
+  run: AgentRun,
+  agent: Agent,
+  event: T,
+): Promise<T> {
+  if (event?.type !== "email.received" || agent.scope !== "personal") return event;
+  const accountId = typeof event.accountId === "string" && UUID.test(event.accountId) ? event.accountId : null;
+  const [account] = accountId
+    ? await db
+        .select({ owner: schema.mailAccounts.createdByUserId })
+        .from(schema.mailAccounts)
+        .where(and(eq(schema.mailAccounts.orgId, run.orgId), eq(schema.mailAccounts.id, accountId)))
+    : [];
+  const shown = Array.isArray(event.messages) ? event.messages.length : 0;
+  const withheld = { ...event, messages: [], extra: shown + (typeof event.extra === "number" ? event.extra : 0) } as T;
+  // A mailbox no one connected can't be placed: its mail stays out.
+  if (!account?.owner) return withheld;
+  const decision = await decideHeld(db, run.orgId, run.id, [{ id: "mail", audience: [account.owner] }]);
+  if (!decision.admitted.has("mail")) return withheld;
+  await decision.takeIn(["mail"], { mark: false });
+  // Read from outside its conversation, and not everyone's: reached (`unknown`: a mailbox is no conversation).
+  await markRead(db, run.orgId, run.id, [{ id: "mail", unknown: true }]);
+  return event;
+}
+
 async function routineContext(
   db: Database,
   run: AgentRun,
@@ -2193,7 +2225,12 @@ async function routineContext(
   // what it does, so this run speaks even when nothing is news.
   const speaks = brief.report === "always" || (brief.trigger === "manual" && !last);
   const lastAt = last ? (last.startedAt ?? last.at) : null;
-  const event = current?.event && Object.keys(current.event).length > 0 ? current.event : null;
+  const event = await mailEventAsRun(
+    db,
+    run,
+    agent,
+    current?.event && Object.keys(current.event).length > 0 ? current.event : null,
+  );
   const name = brief.name || row?.name || "routine";
   const who = creator ?? "its creator";
 
@@ -2463,7 +2500,7 @@ async function userNameOf(db: Database, userId: string) {
  * (the person behind each message's question or note, `authority.ts`; for a routine, its creator's
  * routines: `readerOf`), and for nobody only when nobody is behind this run either. The trigger always stays. `runIds`: the runs behind what stays.
  */
-async function forSamePerson(db: Database, run: AgentRun, history: Message[], triggerId: string) {
+export async function forSamePerson(db: Database, run: AgentRun, history: Message[], triggerId: string) {
   const authority = await runAuthority(db, run);
   const personId = authority.kind === "person" ? authority.personId : null;
   const reader = readerOf(authority);
@@ -2616,7 +2653,8 @@ async function quotedSourcesAsRun(db: Database, orgId: string, runId: string, hi
           audience: r.audience,
           producerRunId: r.agentRunId,
           channelId: r.channelId,
-          threadRootId: r.threadId ?? r.id,
+          // Where it is: its thread's root, or the channel's top level (seventeenth round).
+          threadRootId: r.threadId,
         }
       : { id, messageId: id, unknown: true };
   };
@@ -2678,7 +2716,7 @@ async function quotedAsRun<
     audience: m.audience,
     producerRunId: m.agentRunId,
     channelId: m.channelId,
-    threadRootId: m.threadId ?? m.id,
+    threadRootId: m.threadId,
   }));
   return fillAdmitted(db, orgId, new Set(admitted.map((m) => m.id)), admitted);
 }
