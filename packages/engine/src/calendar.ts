@@ -1084,6 +1084,7 @@ export async function findFreeTime(
   const duration = options.durationMinutes * 60_000;
   const slots: { start: string; end: string }[] = [];
   const step = 30 * 60_000;
+  const shaping = new Map<string, { id: string; channelId: string | null }>();
   let t = Math.ceil(options.from.getTime() / step) * step;
   while (t + duration <= to.getTime() && slots.length < (options.limit ?? 3)) {
     const p = zonedParts(new Date(t), options.timezone);
@@ -1094,21 +1095,17 @@ export async function findFreeTime(
       weekday !== 6 &&
       p.hour >= 9 &&
       (endParts.hour < 18 || (endParts.hour === 18 && endParts.minute === 0));
-    const clash = blocks.some((b) => b.start.getTime() < t + duration && b.end.getTime() > t);
+    // Only a slot it would have offered is one a block changed (twenty-first round): one out of hours never was.
+    const clashing = inHours ? blocks.filter((b) => b.start.getTime() < t + duration && b.end.getTime() > t) : [];
+    for (const b of clashing) shaping.set(b.row.id, { id: b.row.id, channelId: b.row.channelId });
+    const clash = clashing.length > 0;
     if (inHours && !clash) {
       slots.push({ start: new Date(t).toISOString(), end: new Date(t + duration).toISOString() });
       t += duration;
     } else t += step;
   }
-  // Searched from `from` up to its last slot's end when it found all it wanted, else to the window's end: a block
-  // there could have changed what it found (twentieth round: none beyond it).
-  const limit = options.limit ?? 3;
-  const last = slots.at(-1);
-  const searched = slots.length >= limit && last ? new Date(last.end).getTime() : to.getTime();
-  const shaping = blocks.filter((b) => b.start.getTime() < searched && b.end.getTime() > options.from.getTime());
-  options.shapedBy?.([
-    ...new Map(shaping.map((b) => [b.row.id, { id: b.row.id, channelId: b.row.channelId }])).values(),
-  ]);
+  // What shaped the answer: the events that took a slot it would have offered.
+  options.shapedBy?.([...shaping.values()]);
   return slots;
 }
 

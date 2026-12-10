@@ -219,19 +219,17 @@ async function callAudience(
   call: Record<string, unknown>,
 ): Promise<string[] | "workspace" | null> {
   const connectionId = str(call.connectionId);
-  // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round).
-  if (!connectionId && call.origin === "raw") return "workspace";
-  if (connectionId && !UUID.test(connectionId)) return null;
-  if (!routine.id) return connectionId ? null : "workspace";
+  // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round). One that names neither can't
+  // be placed, whatever the routine is now (twenty-first round): switched from a connected app to its own address, its
+  // hook no longer says the app was ever behind it.
+  if (!connectionId) return call.origin === "raw" ? "workspace" : null;
+  if (!UUID.test(connectionId) || !routine.id) return null;
   const { connectorTriggerAllowed, sourceOf } = await import("../connector-triggers");
   const [hook] = await db
     .select({ source: schema.routineHooks.source })
     .from(schema.routineHooks)
     .where(and(eq(schema.routineHooks.orgId, orgId), eq(schema.routineHooks.routineId, routine.id)));
   const source = sourceOf(hook?.source);
-  // A call kept before calls named their source: a connected app's routine's can't be placed (withheld); any other
-  // routine's was a call to its own address.
-  if (!connectionId) return source ? null : "workspace";
   if (!source || source.connectionId !== connectionId) return null;
   if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
   return sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });

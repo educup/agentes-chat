@@ -91,6 +91,7 @@ import {
   itemVisibleIn,
   itemWords,
   REFUSED_CHANGE,
+  stillUnreached,
 } from "./items";
 
 const {
@@ -1528,6 +1529,11 @@ export async function proposeChange(
     access?: { agentId: string; lines: AccessLine[] }[];
     rationale: string;
     requesterId: string;
+    /**
+     * The run proposing (twenty-first round, R6): its rows are inserted only while it is unreached, checked under its
+     * row lock in the insert's own transaction.
+     */
+    runId?: string;
   },
 ): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; skipped: string[] }> {
   const { db } = deps;
@@ -1636,7 +1642,11 @@ export async function proposeChange(
     undefined,
     await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
   );
-  const proposals = await db.insert(contextProposals).values(fresh).returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const proposals = await db.transaction(async (tx) => {
+    if (runId) await stillUnreached(tx, runId);
+    return tx.insert(contextProposals).values(fresh).returning();
+  });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
