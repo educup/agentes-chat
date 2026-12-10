@@ -147,19 +147,32 @@ export interface ReflectResult {
  * agent is an outcome. Bounded per thread; it reads messages and outcomes
  * only (never its own outputs) and posts nothing, so it can't start chains.
  */
-/** Where outcomes happened: their channel, else their run's; by outcome id (none: placed nowhere). */
+/** Where outcomes happened: their channel, else their run's, else their thread's; by outcome id (none: nowhere). */
 async function placesOfOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
   const runIds = [...new Set(rows.flatMap((o) => (!o.channelId && o.runId ? [o.runId] : [])))];
-  const runs = runIds.length
-    ? await db
-        .select({ id: schema.agentRuns.id, channelId: schema.agentRuns.channelId })
-        .from(schema.agentRuns)
-        .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, runIds)))
-    : [];
+  const rootIds = [...new Set(rows.flatMap((o) => (!o.channelId && o.threadRootId ? [o.threadRootId] : [])))];
+  const [runs, roots] = await Promise.all([
+    runIds.length
+      ? db
+          .select({ id: schema.agentRuns.id, channelId: schema.agentRuns.channelId })
+          .from(schema.agentRuns)
+          .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, runIds)))
+      : [],
+    rootIds.length
+      ? db
+          .select({ id: schema.messages.id, channelId: schema.messages.channelId })
+          .from(schema.messages)
+          .where(and(eq(schema.messages.orgId, orgId), inArray(schema.messages.id, rootIds)))
+      : [],
+  ]);
   const runPlace = new Map(runs.map((r) => [r.id, r.channelId]));
+  const rootPlace = new Map(roots.map((r) => [r.id, r.channelId]));
   return new Map(
     rows.map((o) => {
-      const place = o.channelId ?? (o.runId ? runPlace.get(o.runId) : undefined);
+      const place =
+        o.channelId ??
+        (o.runId ? runPlace.get(o.runId) : undefined) ??
+        (o.threadRootId ? rootPlace.get(o.threadRootId) : undefined);
       return [o.id, place ? [place] : []];
     }),
   );

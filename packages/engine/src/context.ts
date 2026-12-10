@@ -2105,7 +2105,7 @@ export async function chatSourceBlock(
  * messages come in only when everyone the run answers is that person (`decideHeld` with audience {connector}); taken in,
  * the run keeps that audience and is reached. Otherwise only how many arrived. Any other agent's run reads it as before.
  */
-async function mailEventAsRun<T extends Record<string, unknown> | null>(
+export async function mailEventAsRun<T extends Record<string, unknown> | null>(
   db: Database,
   run: AgentRun,
   agent: Agent,

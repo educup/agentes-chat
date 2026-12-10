@@ -289,7 +289,8 @@ async function everyoneReadsItem(db: Database, item: ContextItem) {
           where not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
               where m.org_id = ci.org_id and m.id = s.id and ${everyonesChannelSql("mc")})
             and not exists (select 1 from outcomes o left join agent_runs orr on orr.id = o.run_id
-              join channels oc on oc.id = coalesce(o.channel_id, orr.channel_id)
+              left join messages om on om.org_id = o.org_id and om.id = o.thread_root_id
+              join channels oc on oc.id = coalesce(o.channel_id, orr.channel_id, om.channel_id)
               where o.org_id = ci.org_id and o.id = s.id and ${everyonesChannelSql("oc")})) as ok
       from context_items ci where ci.id = ${item.id}::uuid and ci.org_id = ${item.orgId}::uuid`),
   );
