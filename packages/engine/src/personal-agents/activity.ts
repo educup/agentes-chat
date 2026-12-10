@@ -191,10 +191,21 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
       ? frame.artifactId
       : undefined;
   const audiences = typeof fileId === "string" ? await heldFileAudiences(db, fileId) : [];
-  const project =
+  const fileProject =
     audiences.length === 0
       ? projected
       : (viewerId: string) => (audiences.every((a) => a.includes(viewerId)) ? projected(viewerId) : null);
+  // A reached run's reaction goes live only to the readers it was checked for (nineteenth round), never the list.
+  const checked = event.type === "message.reactions" && Array.isArray(frame.audience) ? frame.audience : null;
+  const project = checked
+    ? (viewerId: string) => {
+        if (!checked.includes(viewerId)) return null;
+        const shown = fileProject(viewerId);
+        return shown
+          ? (Object.fromEntries(Object.entries(shown).filter(([k]) => k !== "audience")) as typeof shown)
+          : shown;
+      }
+    : fileProject;
   const runId = frame.runId;
   // A message's words are its own audience's (`message.created`); a handled message's outcome is its run's.
   if (

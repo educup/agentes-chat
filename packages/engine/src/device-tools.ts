@@ -39,7 +39,14 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
-import { computerUseRefusal, hostLog, personalArgsRefusal, workspaceRefusal } from "./personal-agents/computer";
+import {
+  computerUseRefusal,
+  fencedSend,
+  HostRefusal,
+  hostLog,
+  personalArgsRefusal,
+  workspaceRefusal,
+} from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
@@ -124,6 +131,8 @@ type Reached = {
   session?: { id: string; shown: boolean; removed: boolean };
   /** A line the answer ends with: the phone joined the session, or why it doesn't show there. */
   note?: string;
+  /** The tool's own words for what it does there (`phoneTool`): the holder's label once the run's can't go. */
+  ownLabel?: string;
 };
 
 /** The phone ops whose success adds the phone to its agent's code session (ADR 0215 §18): repairing one never does. */
@@ -269,10 +278,12 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     label: string,
   ): Promise<MachineReplies[Op] | ToolOutput> {
     const hub = hubOf() as MachineCaller;
-    const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label });
-    // Words the run chose (an app's id, a flow, a filter) go to the host as its program's arguments (eighteenth round):
-    // a personal agent's only to its owner's private computer. Checked first: it marks nothing.
-    if (Object.values(extra as Record<string, unknown>).some((v) => typeof v === "string" && v !== "")) {
+    const own = r.ownLabel ?? label;
+    // Words the run chose (an app's id, a flow, a filter, the holder's label) go to the host as its program's arguments
+    // (eighteenth and nineteenth rounds): a personal agent's only to its owner's private computer. Checked first: it
+    // marks nothing.
+    const extraWords = Object.values(extra as Record<string, unknown>).some((v) => typeof v === "string" && v !== "");
+    if (extraWords || label !== own) {
       const words = await personalArgsRefusal(ctx.db, ctx, r.host.id);
       if (words) return refusal(words, "device.not_allowed");
     }
@@ -280,17 +291,26 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     // a personal agent's run held to its owner as it reads the phone (the gateway leaves it to here, `selfMarkedDevice`).
     const kept = await computerUseRefusal(ctx.db, ctx, r.host.id);
     if (kept) return refusal(kept, "device.not_allowed");
-    try {
-      const reply = await hub.call<Op>(r.host.id, {
+    // The label is chosen after that admission (nineteenth round): a run it reached (or a confidential one) shows the
+    // tool's own words to the host, its owner and the phone's status.
+    const held = ctx.confidential || Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
+    const shown = held ? own : label;
+    const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label: shown });
+    const send = () =>
+      hub.call<Op>(r.host.id, {
         op,
         ...phoneTargetOf(r.phone, holder),
         agent: r.scope,
         ...extra,
       } as unknown as Extract<MachineRequest, { op: Op }>);
-      await noteDeviceInUse(deps, ctx, r.target, r.requester, label);
+    try {
+      // The run's words, checked again under the computer's lock at the send itself (`fencedSend`).
+      const reply = await (extraWords || shown !== own ? fencedSend(ctx.db, ctx, r.host.id, send) : send());
+      await noteDeviceInUse(deps, ctx, r.target, r.requester, shown);
       if (JOINING_OPS.has(op)) await joinOnUse(ctx, r).catch(() => undefined);
       return reply;
     } catch (error) {
+      if (error instanceof HostRefusal) return refusal(error.message, "device.not_allowed");
       return phoneFailure(ctx.db, r, error);
     }
   }
@@ -356,8 +376,8 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         const label = (ctx.confidential || held ? "" : str(input.label).trim()) || defaultLabel;
         const r = await reach(ctx, str(input.phone), label);
         if (isOutput(r)) return r;
-        reached = r;
-        return aboutPhone(await body(ctx, r, input, label), r);
+        reached = { ...r, ownLabel: defaultLabel };
+        return aboutPhone(await body(ctx, reached, input, label), reached);
       } catch (error) {
         return reached ? aboutPhone(failed(error), reached) : failed(error);
       }

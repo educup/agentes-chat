@@ -18,7 +18,7 @@ import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
 import { can, getMembership } from "./organizations";
-import { computerWriteRefusal } from "./personal-agents/computer";
+import { fencedHostWrite } from "./personal-agents/computer";
 import { personBehindCall } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
@@ -176,12 +176,11 @@ export function createSkillToolSource(
     const pull = { db: ctx.db, blobs: deps.blobs, publicUrl: computer.publicUrl };
     return withSandbox(computer, ctx, async (c) => {
       // A file other than text goes to the computer (ADR 0283, sixteenth round): checked on the computer it is written
-      // to, right before; a text read writes nothing and is checked on nothing.
-      const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
-      if (kept) throw new Error(kept);
+      // to, inside the widening fence through the copy (nineteenth round); a text read writes nothing.
       const at = sessionFolder(ctx, c);
       const path = pathIn(at);
-      await copyToComputer(pull, ctx, c, path, file);
+      const copied = await fencedHostWrite(ctx.db, ctx, c.machineId, () => copyToComputer(pull, ctx, c, path, file));
+      if ("refused" in copied) throw new Error(copied.refused);
       return { saved: path, at };
     }).catch((error: unknown) => ({ why: error instanceof Error ? error.message : String(error) }));
   };

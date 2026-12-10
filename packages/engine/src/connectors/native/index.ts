@@ -4,6 +4,7 @@ import { type ArtifactDeps, fileBytesOf } from "../../artifacts";
 import { UUID } from "../../authority";
 import { NotFoundError, TooManyError } from "../../errors";
 import { connectorBudgetLeft } from "../../limits";
+import { fileStillSendable } from "../../personal-agents/files";
 import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../../personal-agents/tool-policy";
 import { fireRoutineEvent } from "../../routines";
 import { replyThreadOf } from "../../runs";
@@ -140,11 +141,12 @@ export function createNativeConnectorToolSource(
       const secret = await connectionSecret({ ...deps, db: ctx.db }, connection);
       if (!secret)
         throw local(new NativeError("connector.needs_reconnect", `${connection.label} has no sign-in: reconnect it.`));
-      const files = nativeFiles(deps, ctx);
+      const { dispatch, ...files } = nativeFiles(deps, ctx);
       const call: NativeCall = {
         secret,
         connection,
-        http,
+        // Every request to the vendor after a Drive file was read rechecks it at the dispatch (nineteenth round).
+        http: dispatch(http),
         db: ctx.db,
         ctx,
         ...files,
@@ -319,7 +321,7 @@ export function nativeFiles(
     media?: (orgId: string, artifactId: string, version: number) => Promise<string | null>;
   },
   ctx: ToolContext,
-): Pick<NativeCall, "file" | "mediaLink"> {
+): Pick<NativeCall, "file" | "mediaLink"> & { dispatch: (http: typeof fetch) => typeof fetch } {
   const actor = {
     type: "agent" as const,
     agentId: ctx.agentId,
@@ -327,18 +329,38 @@ export function nativeFiles(
     threadId: replyThreadOf(ctx),
     runId: ctx.runId,
   };
-  const out: Pick<NativeCall, "file" | "mediaLink"> = {
+  /** The files read for the vendor, by id: the version each admitted read read. */
+  const sent = new Map<string, number>();
+  const out: Pick<NativeCall, "file" | "mediaLink"> & { dispatch: (http: typeof fetch) => typeof fetch } = {
     // A file goes to the app only if reading it leaves the run as the gateway judged it (ADR 0283 R3/R5, sixteenth
     // round): one that would hold the run is refused, and its read marks nothing.
     file: async (id) => {
       const artifacts = deps.artifacts;
       if (!artifacts) throw local(new NativeError("connector.failed", "The Drive isn't available on this server."));
+      // A file not found, not readable or not a file is our answer, before the vendor is asked (nineteenth round).
       const read = await readUnlessReached(ctx, (db) =>
         fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
-      );
+      ).catch((error: unknown) => {
+        throw local(
+          error instanceof NativeError
+            ? error
+            : new NativeError("connector.refused", error instanceof Error ? error.message : String(error)),
+        );
+      });
       if (!read.ok) throw local(new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`));
+      sent.set(id, read.value.version);
       return read.value;
     },
+    // Each request to the vendor once a file was read (ADR 0283 R3/R6, nineteenth round): every file read is still at
+    // the version read and held by no reached run, and the run reached nothing since, under their locks
+    // (`fileStillSendable`); else nothing more goes.
+    dispatch: (http) =>
+      (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        for (const [id, version] of sent)
+          if (!(await fileStillSendable(ctx.db, ctx, id, version)))
+            throw local(new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`));
+        return http(input, init);
+      }) as typeof fetch,
     // A link names the version just read: the vendor fetches that one, and none a held run wrote (`openConnectorMedia`).
     // The link names exactly the version the admitted read read (seventeenth round), never one written since.
     mediaLink: async (id) => {

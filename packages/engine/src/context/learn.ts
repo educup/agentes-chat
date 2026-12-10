@@ -661,6 +661,10 @@ export async function learnRun(
   } catch {
     return { ...out, skipped: "no_model" };
   }
+  // What it read to learn may have reached the run (ADR 0283 R3, nineteenth round): checked before the workspace's model
+  // is asked, which reads none of a reached run's words (the gateway refuses it too).
+  if (await (await import("../personal-agents/reach")).heldReached(deps.db, run.orgId, run.id))
+    return { ...out, skipped: "learning_off" };
   let result: Awaited<ReturnType<typeof deps.gateway.complete>>;
   try {
     result = await deps.gateway.complete({

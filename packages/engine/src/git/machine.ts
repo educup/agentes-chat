@@ -573,13 +573,32 @@ const syncOn = async (
     ),
   );
 
-/** `host` (a `git.sync`) inside the widening fence (`fencedHostWrite`); refused there, it throws and sends nothing. */
-async function fenced<T>(
+/** How long a clone the computer goes on with after it answered (`cloning`) is followed, at most. */
+export const CLONE_FOLLOW_MS = 30 * 60_000;
+
+/**
+ * `host` (a `git.sync`) inside the widening fence (`fencedHostWrite`); refused there, it throws and sends nothing. A
+ * repository it answers `cloning` is still being written there (the runner goes on apart from the request): the same
+ * request is asked again until no repository is (the runner joins its clone), up to `CLONE_FOLLOW_MS`, and the write
+ * stays admitted all along (nineteenth round, R6).
+ */
+async function fenced<T extends { repos: readonly GitSyncRepo[] }>(
   deps: MachineGitDeps,
   at: { orgId: string; agentId: string; machineId: string },
   host: () => Promise<T>,
 ): Promise<T> {
-  const done = await fencedHostWrite(deps.db, at, at.machineId, host);
+  const cloning = (reply: T) => reply.repos.some((r) => r.status === "cloning");
+  const follow = async () => {
+    const until = Date.now() + CLONE_FOLLOW_MS;
+    while (Date.now() < until) {
+      const again = await host().catch(() => null);
+      if (again && !cloning(again)) return;
+      if (!again) await Bun.sleep(15_000);
+    }
+  };
+  const done = await fencedHostWrite(deps.db, at, at.machineId, host, {
+    goesOn: (reply) => (cloning(reply) ? follow() : null),
+  });
   if ("refused" in done) throw new Error(done.refused);
   return done.value;
 }
