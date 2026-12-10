@@ -486,14 +486,15 @@ Decided where words are kept or served, default deny, rather than at each caller
 | `run_approved_action` | Runs a stored action | Judged as that action, again right before it is claimed. |
 | `web_search`, `image_search`, `web_fetch`, `browser_back`, `browser_scroll`, `browser_wait`, `browser_tabs` (list), `phone_logs` | Requests out, a view moved | The accepted web boundary (ninth round); the browser and phone carry no typed words (`phone_logs` the tool's own label). |
 
-Refused in this round: `create_wiki_page`, `update_wiki_page`, `link_to_wiki` (the wiki keeps no audience) and `write_file`, `upload_file`, `import_file`, `export_file` (a computer's workspace keeps none). Refused in the fourteenth: `propose_instruction_change`, and a rule through `remember` or `update_memory`.
+Refused in this round: `create_wiki_page`, `update_wiki_page`, `link_to_wiki` (the wiki keeps no audience) and `write_file`, `upload_file`, `import_file`, `export_file` (a computer's workspace keeps none). Refused in the fourteenth: `propose_instruction_change`, and a rule through `remember` or `update_memory`. Refused in the fourteenth round: a held file's bytes on a computer or a phone (`review_media` from the Drive, `import_file`, `phone_install`).
 
 **Sweep 2: every model-facing reader a workspace run reaches, and its door.**
 
 | What | Readers | Door |
 | --- | --- | --- |
 | Messages | Trigger and inbox, history, `read_conversation`, `get_summary`, `expand`, `search_context`, agents' DM reads, run steps | `readAsRun`, `admitHeldMessages`, `heldMessageSql`: withheld from a workspace run, delivered or not. |
-| Files | `read_artifact`, `read_document`, `read_spreadsheet`, `read_presentation`, `read_canvas`, live file reads, `search_context` file hits, `list_artifacts` | `admitFile` per file; `admitFiles` for the listing (a held file not admitted doesn't show, nor does a match on its title). |
+| Files | `read_artifact`, `read_document`, `read_spreadsheet`, `read_presentation`, `read_canvas`, live file reads, `search_context` file hits, `list_artifacts`, `share_artifact`, attachments | `admitFile` per file; `fileHeldFromSql` in SQL before ranking and limits (a held file not admitted doesn't show, nor does a match on its title); held files are never indexed or embedded. |
+| People, Drive | Opening, downloading, versions, live access, sharing, the Drive list and counts, trash, search | `personCanRead` with `fileHeldFromSql`: the person must be in every producing run's audience. |
 | Memory | Retrieval (the "Also in your memory" titles too), recall, shared prompt parts, a long thread's automatic summary, the notebook | `admitHeldItems` (the summary as `get_summary` reads it); `heldItemSql` for shared prompts; the notebook by its page's producing run (`admitHeld`). |
 | Wiki | `search_wiki`, `read_wiki_page` | No held run writes the wiki; a personal agent's earlier pages keep `wikiPageRunVisibleSql`. |
 | Consultations | `handOffsFrom`, `handedFor`, `heldHere`, `offer_approvals`, consultation notices and reports, hand-back aggregation, `goOnBetween` | `admitHeld` by the asking and the producing run; held outcomes relay a withheld answer or a typed code (`heldOutcome`). |
