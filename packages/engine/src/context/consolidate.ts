@@ -13,7 +13,7 @@ import {
   wordSet,
   wordSetSimilarity,
 } from "./items";
-import { decide, findCandidates, judgeRelations } from "./judgments";
+import { decide, findCandidates, itemAudienceChannels, judgeRelations } from "./judgments";
 import { learnConfig } from "./learn";
 import { decayAgentSkills, promoteHowTos, shareAcrossAgents } from "./learned-skills";
 import { proposeFromItem } from "./proposals";
@@ -346,7 +346,9 @@ export async function consolidateByMeaning(deps: ContextDeps, orgId: string, now
   for (const item of recent) {
     if (SUMMARY_KINDS.has(item.kind) || gone.has(item.id)) continue;
     const input = asNew(item);
-    const candidates = (await findCandidates(db, input)).filter(
+    // Beside it only what is read where it is (twenty-third round): its own conversations and those every member reads.
+    const allowed = await itemAudienceChannels(db, orgId, item.channelIds);
+    const candidates = (await findCandidates(db, input, undefined, allowed)).filter(
       (c) =>
         c.id !== item.id &&
         !gone.has(c.id) &&
