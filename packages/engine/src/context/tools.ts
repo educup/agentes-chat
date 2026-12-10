@@ -20,7 +20,7 @@ import {
 import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
 import { accessLevelNote, accessLinesAt, resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
-import { agentsByHandle, getAgentCached, handleOf } from "../agents";
+import { agentsByHandle, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
 import { personalAgentReadsFiles } from "../artifacts";
 import { runAuthorityById, UUID } from "../authority";
