@@ -927,10 +927,12 @@ export async function personalAnswerRelays(
   const personal = await personalOwnerOf(tx, row.orgId, row.targetAgentId);
   // A personal external agent answers from outside (phase 4): its run here only hands off and keeps no audience, so
   // what it says is its owner's alone, as a personal agent's words are: it goes on only where its owner alone reads
-  // (and may post).
+  // (and may post). Its run here may keep an audience its asker handed it (the question's): that narrows it, never
+  // widens it past its owner.
   const stored = row.targetRunId ? await storedAudience(tx, row.orgId, row.targetRunId) : null;
-  const kept =
-    stored ?? (personal?.owner && (await isExternalAgent(tx, row.orgId, row.targetAgentId)) ? [personal.owner] : null);
+  const owner = personal?.owner ?? null;
+  const external = owner ? await isExternalAgent(tx, row.orgId, row.targetAgentId) : false;
+  const kept = owner && external ? (stored ? stored.filter((id) => id === owner) : [owner]) : stored;
   if (!personal && !kept) return null;
   if (!kept || (personal && !personal.owner)) return false;
   const { noticeDestination } = await import("./run-resume");
@@ -2793,7 +2795,7 @@ async function answerLate(
       .for("update");
     if (!onTime && (await onTimeAnswerQueued(tx, row, messageId)))
       throw new BusyJobError("an on-time answer to this question settles first", ON_TIME_FIRST_MS);
-    const [late] = await tx
+    let [late] = await tx
       .update(agentConsultations)
       .set({
         status: "expired",
@@ -2823,7 +2825,19 @@ async function answerLate(
       asker,
       between ? { wake: false } : {},
     );
+    // Withheld: the row keeps the withheld text, not the words, as a close does (`closeInTx`), so no view of the
+    // consultation shows them either.
+    if (checked.status !== "answered") {
+      const [withheld] = await tx
+        .update(agentConsultations)
+        .set({ answer: checked.answer })
+        .where(eq(agentConsultations.id, late.id))
+        .returning();
+      if (withheld) late = withheld;
+    }
     const shown = checked.status === "answered" ? late : { ...late, answer: checked.answer };
+    // What came back carries where the answering run's words came from, as on time (`takeAnswerOrigins`).
+    const origins = await takeAnswerOrigins(tx, late, asker.id);
     if (checked.status === "answered") await takeExternalReach(tx, checked, asker.id);
     const notice = consultationNotice(shown, handle, {
       hidden: await keptFromPeople(tx, late),
@@ -2831,7 +2845,12 @@ async function answerLate(
       external: true,
       late: true,
     });
-    const delivered = await deliverNoticeToRun(tx, asker, notice, between ? { wake: false, audience } : { audience });
+    const delivered = await deliverNoticeToRun(
+      tx,
+      asker,
+      notice,
+      between ? { wake: false, audience, origins } : { audience, origins },
+    );
     await tx.update(agentConsultations).set({ reportedAt: new Date() }).where(eq(agentConsultations.id, late.id));
     return { late, delivered, asker };
   });

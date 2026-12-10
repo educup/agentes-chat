@@ -13,6 +13,7 @@ import {
   CONSULTATION_TTL_MS,
   clearCaches,
   consentView,
+  consultationConversation,
   consultationsIn,
   continueRun,
   createAgent,
@@ -70,7 +71,7 @@ import { enqueueRunJob } from "../src/mission-runs";
 import type { OutboxJob } from "../src/outbox";
 import { admitFile, admitHeldMessages } from "../src/personal-agents/admit";
 import { absorb } from "../src/personal-agents/provenance";
-import { audienceOfAnchors } from "../src/personal-agents/reach";
+import { audienceOfAnchors, ensurePersonalAudience } from "../src/personal-agents/reach";
 import { settleReach } from "../src/reach";
 import { handOnMessages } from "../src/run-inbox";
 import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
@@ -2783,12 +2784,13 @@ describe("the unheld exception for a workspace external agent (ADR 0283 §13, ph
   });
 });
 
-describe("a personal external agent's late answer relays as an on-time one (ADR 0283 §13, phase 2's thirteenth round)", () => {
+describe("a personal external agent's answer goes on only where its owner alone reads (ADR 0283 §13)", () => {
   /**
-   * Bruno's personal agent Pia asks his personal external agent Dot from `where` (Pia's run there); the question
-   * expires, then Dot answers late. Returns the conversation the late answer's notice lands in.
+   * Bruno's personal agent Pia asks his personal external agent Dot from `where` (Pia's run there, held to who reads
+   * there as the executor holds it: `ensurePersonalAudience`); Dot answers on time, or after the question expired.
+   * Returns the notice the answer's relay wrote there, the row, and Dot's run here.
    */
-  async function lateAnswer(where: "dm" | "general") {
+  async function dotAnswers(where: "dm" | "general", timing: "onTime" | "late", dotOrigin?: string) {
     f = await setup();
     const bruno = await member("bruno");
     const dot = await personalExternal(bruno.id);
@@ -2823,6 +2825,10 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
       })
       .returning();
     if (!run) throw new Error("no run");
+    // Held to everyone who reads there, as every personal run is before it works.
+    const held = await ensurePersonalAudience(f.db, run);
+    expect(held).toContain(bruno.id);
+    if (where === "general") expect(held?.length ?? 0).toBeGreaterThan(1);
     const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
       {
         db: f.db,
@@ -2843,12 +2849,16 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
       .from(schema.agentConsultations)
       .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
     if (!row) throw new Error("no question");
-    await expireConsultations({ db: f.db, pubsub: f.pubsub }, new Date(Date.now() + 16 * 60_000));
-    await postAsExternalAgent(traffic(), dot.principal, { replyTo: row.messageId, text: "Late: it is 42" });
+    if (timing === "late")
+      await expireConsultations({ db: f.db, pubsub: f.pubsub }, new Date(Date.now() + 16 * 60_000));
+    // Dot's run here read something from `dotOrigin` (after the expiry, for a late answer): its answer carries it.
+    if (dotOrigin && row.targetRunId)
+      await absorb(f.db, f.org.id, row.targetRunId, { origins: [{ channelId: dotOrigin, messageId: null }] });
+    await postAsExternalAgent(traffic(), dot.principal, { replyTo: row.messageId, text: "Dot says: it is 42" });
     await drainOutbox(f.db, f.handlers);
-    const [late] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id));
-    expect(late).toMatchObject({ closeReason: "answered_late", answer: "Late: it is 42" });
-    // The late notice: the last consult_reply written there.
+    const [after] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id));
+    if (timing === "late") expect(after).toMatchObject({ closeReason: "answered_late" });
+    // The answer's notice: the last consult_reply written there.
     const notices = await f.db
       .select()
       .from(schema.messages)
@@ -2860,8 +2870,8 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
       )
       .orderBy(asc(schema.messages.createdAt));
     const notice = notices.at(-1);
-    if (!notice) throw new Error("no late notice");
-    const [held] = await f.db
+    if (!notice) throw new Error("no notice");
+    const [heldText] = await f.db
       .select()
       .from(schema.messageHeldText)
       .where(eq(schema.messageHeldText.messageId, notice.id));
@@ -2869,33 +2879,65 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
     const [carried] = rowsOf<{ p: { reached?: boolean } }>(
       await f.db.execute(sql`select run_provenance_of(m) as p from messages m where m.id = ${notice.id}::uuid`),
     );
-    const [dotRun] = late?.targetRunId
-      ? await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, late.targetRunId))
+    const [dotRun] = after?.targetRunId
+      ? await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, after.targetRunId))
       : [];
-    return { bruno, notice, words: held?.body ?? notice.body, carriesReached: carried?.p.reached === true, dotRun };
+    // Every view of the consultation, for its owner and for the workspace's owner.
+    const views = JSON.stringify([
+      await consultationsIn(f.db, f.org.id, channelId, bruno.id),
+      await consultationsIn(f.db, f.org.id, channelId, f.owner.id),
+      await consultationConversation(f.db, f.org.id, channelId, row.id, { viewerId: bruno.id, whole: true }),
+      await consultationConversation(f.db, f.org.id, channelId, row.id, { viewerId: f.owner.id, whole: true }),
+    ]);
+    const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+    return {
+      bruno,
+      asker,
+      notice,
+      row: after,
+      views,
+      words: heldText?.body ?? notice.body,
+      carriesReached: carried?.p.reached === true,
+      dotRun,
+    };
   }
 
-  test("where only its owner reads, it is relayed held to that audience", async () => {
-    const { bruno, notice, words, carriesReached, dotRun } = await lateAnswer("dm");
-    // Relayed with the audience checked for it (`relayed`): without it, no audience would be stored.
-    expect(notice.audience).toEqual([bruno.id]);
-    expect(words).toContain("Late: it is 42");
-    // What it said may carry its owner's conversations from outside: its run here is marked, and the notice carries
-    // `reached` to whoever reads it (phase 2's consultation rule), the asker included.
-    expect(dotRun?.personalReached).toBe(true);
-    expect(carriesReached).toBe(true);
-  });
+  for (const timing of ["onTime", "late"] as const) {
+    test(`${timing}: where only its owner reads, it is relayed held to that audience`, async () => {
+      const { bruno, notice, words, carriesReached, dotRun } = await dotAnswers("dm", timing);
+      // Relayed with the audience checked for it (`relayed`): without it, no audience would be stored.
+      expect(notice.audience).toEqual([bruno.id]);
+      expect(words).toContain("Dot says: it is 42");
+      // What it said may carry its owner's conversations from outside: its run here is marked, and the notice carries
+      // `reached` to whoever reads it (phase 2's consultation rule), the asker included.
+      expect(dotRun?.personalReached).toBe(true);
+      expect(carriesReached).toBe(true);
+    });
 
-  test("where others read too, it is withheld", async () => {
-    const { notice, words, carriesReached, dotRun } = await lateAnswer("general");
-    // Withheld (`relayed`): without it, its words would reach #general.
-    expect(words).not.toContain("Late: it is 42");
-    expect(words).toContain("can't reach here");
-    expect(notice.audience).toBeNull();
-    // Withheld, it reached nothing: neither its run nor the notice carries `reached`.
-    expect(dotRun?.personalReached ?? false).toBe(false);
-    expect(carriesReached).toBe(false);
-  });
+    test(`${timing}: where others read too, it is withheld, though its run took the asker's wider audience`, async () => {
+      const { bruno, row, views, words, carriesReached, dotRun } = await dotAnswers("general", timing);
+      // Its run here took the question's audience (#general's readers): that narrows its owner, never widens it.
+      expect(dotRun?.personalAudience ?? []).toContain(bruno.id);
+      expect((dotRun?.personalAudience ?? []).length).toBeGreaterThan(1);
+      // Withheld (`relayed`): without it, its words would reach #general.
+      expect(words).not.toContain("Dot says: it is 42");
+      expect(words).toContain("can't reach here");
+      // The row keeps the withheld text, not its words, so no view of it shows them.
+      expect(row?.answer ?? "").not.toContain("Dot says: it is 42");
+      expect(views).not.toContain("Dot says: it is 42");
+      // Withheld, it reached nothing: neither its run nor the notice carries `reached`.
+      expect(dotRun?.personalReached ?? false).toBe(false);
+      expect(carriesReached).toBe(false);
+    });
+
+    test(`${timing}: the asker keeps where the answering run's words came from`, async () => {
+      const elsewhere = crypto.randomUUID();
+      const { asker, notice } = await dotAnswers("dm", timing, elsewhere);
+      // `takeAnswerOrigins`, on time and late alike: the asker keeps them, and so does the notice.
+      expect((asker?.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(elsewhere);
+      expect(JSON.stringify(notice.meta?.noticeOrigins ?? [])).toContain(elsewhere);
+    });
+  }
 });
 
 describe("a question to an external agent carries the asker's reach as it asked (ADR 0283 §13, phase 2's twentieth round)", () => {
