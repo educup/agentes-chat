@@ -24,7 +24,7 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -309,12 +309,14 @@ async function replyAsPerson(
     .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)));
   // Other agents may be in the channel: the answer goes to the one that asked.
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
-  return postPersonMessage(deps, userId, orgId, a.channelId, {
+  // A held card's answer (thirty-fifth round): to the agent that asked alone, read by no shared judge (its words are
+  // the card's), before anything routes it.
+  return postPersonMessage(audience ? { db: deps.db, pubsub: deps.pubsub } : deps, userId, orgId, a.channelId, {
     body,
     threadId: a.threadId,
     clientId,
     meta,
-    ...(audience ? { audience } : {}),
+    ...(audience ? { audience, ...(where?.handle ? { onlyAgent: where.handle } : {}) } : {}),
   });
 }
 

@@ -1704,6 +1704,11 @@ export async function postPersonMessage(
      * §13, thirty-third round, R14): held to it too, checked by the gate before it is posted or routed.
      */
     audience?: string[] | null;
+    /**
+     * The one agent this message goes to (its handle), whatever it names (thirty-fifth round): an answer to a held card,
+     * whose copied words may name others or everyone, reaches the agent that asked and no classifier.
+     */
+    onlyAgent?: string;
     /** Quote reply: the message this one answers (same channel; in a thread, that thread). Stored as `meta.replyTo`. */
     replyTo?: string | null;
     /** Files (artifact ids) uploaded for this message, or files of this channel. Stored as `meta.artifacts`. */
@@ -1741,7 +1746,12 @@ export async function postPersonMessage(
   if (closed) throw closed;
   if (!can(membership, "post")) throw postRefusal(workspace);
   await requireDmWriter(deps.db, orgId, membership, channel);
-  const mentions = await resolveActiveMentions(deps.db, orgId, input.body, userId);
+  const mentions = await resolveActiveMentions(
+    deps.db,
+    orgId,
+    input.onlyAgent ? `@${input.onlyAgent}` : input.body,
+    userId,
+  );
   // A task's conversation (ADR 0145): an agent mentioned there that sees the task joins it, so the mention wakes it,
   // and so does the task's agent, which answers what names nobody there (`taskAgentSql`).
   if (channel.kind === "task") {
@@ -1776,9 +1786,9 @@ export async function postPersonMessage(
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
-    deps.judge ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
+    deps.judge && !input.onlyAgent ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
     // A mention of everyone: one answer for the room, one each, or none (`classifyEveryone`).
-    channel.kind !== "dm" && can(membership, "mention_everyone")
+    channel.kind !== "dm" && can(membership, "mention_everyone") && !input.onlyAgent
       ? classifyEveryone(deps.db, deps.judge, judged, { mentions })
       : null,
   ]);
