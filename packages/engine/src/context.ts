@@ -1180,7 +1180,7 @@ export async function buildRunContext(
     options.team ? speakerFor(db, run.orgId, trigger.authorUserId) : NO_PERSON,
     // No person reads the agents' DM: the asking agent words the answer for its person.
     personNotes(db, run, trigger.authorUserId, { language: !background, style: !agentsDm }),
-    originNotes(db, run.orgId, agent.id, run.channelId, history, trigger.authorUserId),
+    originNotes(db, run.orgId, agent.id, run.channelId, history, trigger.authorUserId, run.id),
     handedHere,
     // Whom the agent DMed for someone is marked only where that person reads the run alone: their own DM with it.
     options.team
@@ -2496,8 +2496,15 @@ async function personNotes(
  */
 async function lastSaidBy(db: Database, run: AgentRun, person: string) {
   const channelId = (await consultationOrigin(db, run.orgId, run.id))?.channelId ?? run.channelId;
-  const [m] = await db
-    .select({ body: messages.body, meta: messages.meta })
+  const [found] = await db
+    .select({
+      id: messages.id,
+      channelId: messages.channelId,
+      body: messages.body,
+      meta: messages.meta,
+      audience: messages.audience,
+      agentRunId: messages.agentRunId,
+    })
     .from(messages)
     .where(
       and(
@@ -2510,7 +2517,11 @@ async function lastSaidBy(db: Database, run: AgentRun, person: string) {
     )
     .orderBy(desc(messages.createdAt))
     .limit(1);
-  return m?.body.trim() && !isConfidential(m.meta) ? quotedUntrusted(m.body, 120) : null;
+  if (!found || isConfidential(found.meta)) return null;
+  // Quoted from the conversation a consultation began in (ADR 0283 §13, fifteenth round): read as the run reads it,
+  // admitted and marked (`readAsRun`); withheld, no quote.
+  const [m] = await readAsRun(db, run.orgId, run.id, [found], { withheld: (w) => ({ ...w, body: "" }) });
+  return m?.body.trim() ? quotedUntrusted(m.body, 120) : null;
 }
 
 /** A zone the formatter knows, else "UTC". */
@@ -2593,6 +2604,7 @@ async function originNotes(
   hereId: string,
   history: Message[],
   requester: string | null,
+  runId: string,
 ): Promise<Map<string, string>> {
   const from = new Map<string, string>();
   for (const m of history) {
@@ -2622,6 +2634,34 @@ async function originNotes(
     if (member.has(o.channelId) && !isPublic(o) && !(await peopleAllIn(db, orgId, hereId, o.channelId)))
       member.delete(o.channelId);
   }
+  // What is quoted is read as the run reads it (ADR 0283 §13, fifteenth round): admitted and marked (`readAsRun`), only
+  // the messages actually quoted, after the membership checks above; withheld, the note names the place alone.
+  const quoted = [...origins.values()].filter((o) => member.has(o.channelId));
+  const rows = quoted.length
+    ? await db
+        .select({
+          id: messages.id,
+          channelId: messages.channelId,
+          body: messages.body,
+          meta: messages.meta,
+          audience: messages.audience,
+          agentRunId: messages.agentRunId,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            inArray(
+              messages.id,
+              quoted.map((o) => o.id),
+            ),
+          ),
+        )
+    : [];
+  const read = new Map(
+    (await readAsRun(db, orgId, runId, rows, { withheld: (w) => ({ ...w, body: "" }) })).map((r) => [r.id, r.body]),
+  );
+  for (const o of quoted) if (!read.get(o.id)?.trim()) member.delete(o.channelId);
   const notes = new Map<string, string>();
   for (const [id, originId] of from) {
     const o = origins.get(originId);
@@ -2629,7 +2669,7 @@ async function originNotes(
     // Who asked in a DM stays in that DM, as what they said there does.
     const who = member.has(o.channelId) || o.channelKind !== "dm" ? o.who.replace(/ \(@[^)]*\)$/, "") : "Someone";
     if (member.has(o.channelId)) {
-      const said = o.body.replace(/\s+/g, " ").trim();
+      const said = (read.get(o.id) ?? "").replace(/\s+/g, " ").trim();
       const quote = said.length > ORIGIN_QUOTE ? `${cutText(said, ORIGIN_QUOTE).trimEnd()}…` : said;
       notes.set(
         id,

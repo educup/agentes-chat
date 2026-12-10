@@ -1,4 +1,5 @@
-import { and, desc, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { and, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { heldItemSql } from "../personal-agents/admit";
 import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
 import { type ContextItem, type ContextKind, evidenceWeight, type NewContextItem, normalizeSubject } from "./items";
@@ -104,6 +105,8 @@ export async function findCandidates(db: Executor, input: NewContextItem, limit 
         input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
         // One person's items are never another's candidates: the judge would read them and could link the two.
         input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
+        // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
+        sql`not ${heldItemSql('"context_items"')}`,
       ),
     )
     .orderBy(desc(contextItems.updatedAt))

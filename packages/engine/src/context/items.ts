@@ -474,6 +474,13 @@ export interface MemoryJudging {
   writtenBy?: { userId: string; words: string };
 }
 
+/** Whether the writer behind `judging` (its run, else none: a job) may read `old`, held words included. */
+async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {
+  const { admitHeldItems } = await import("../personal-agents/admit");
+  const reader = judging.source?.runId || null;
+  return (await admitHeldItems(tx, orgId, reader, [old])).has(old.id);
+}
+
 /**
  * Adds a fact, decision, preference or lesson, consolidating with what
  * exists on the same subject in the same scope (same agent for lessons):
@@ -540,7 +547,10 @@ export async function consolidateItem(
       .orderBy(desc(contextItems.createdAt))
       .limit(1)
       .for("update");
-    const old = existing[0];
+    const match = existing[0];
+    // An item made of held words (ADR 0283 §13, fifteenth round) is a candidate only for a writer it is admitted to
+    // (`admitHeldItems`, which marks what it read): any other writer takes none of its text and changes nothing of it.
+    const old = match && (await admitsCandidate(tx, input.orgId, judging, match)) ? match : undefined;
     if (!old) return { action: "created", item: await insertContextItem(tx, input) };
 
     if (similarity(old.content, input.content) >= SAME_ITEM_SIMILARITY) {

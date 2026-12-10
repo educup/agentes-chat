@@ -908,9 +908,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         // held run (fourteenth round).
         if (held && input.kind === "rule") return { content: HELD_RULE_REFUSAL, isError: true };
         try {
-          // What is kept for the whole team holds nothing of one person's: the right hand saves it where it was said.
-          if (input.for === "team" && (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
-            return { content: "A personal agent can save memory for itself or its owner.", isError: true };
+          // A personal agent's run that reached nothing private keeps team memory as a workspace agent's would there
+          // (ADR 0283 §13, fifteenth round: unreached parity), with the same checks below; a reached one is refused above.
           const kept = input.for === "team" ? { person: null } : await rightHandKeeps(ctx);
           if ("refused" in kept) return { content: kept.refused, isError: true };
           const content = str(input.content);
@@ -1801,7 +1800,7 @@ async function changeableItem(ctx: ToolContext, id: string, requester: string | 
     if (!author || author !== requester || !(await mayEditItem(ctx.db, author, item))) return NOT_YOUR_RULE_CHANGE;
   }
   if (!requester) {
-    if (item.agentId === ctx.agentId && item.createdByKind !== "person") return item;
+    if (item.agentId === ctx.agentId && item.createdByKind !== "person") return admittedItem(ctx, item);
     return notRequested.content;
   }
   if (!item.agentId) {
@@ -1810,7 +1809,17 @@ async function changeableItem(ctx: ToolContext, id: string, requester: string | 
       return "Only an admin can change what the whole organization knows; suggest asking one.";
     }
   }
-  return item;
+  return admittedItem(ctx, item);
+}
+
+/**
+ * `item` once the run is allowed to change it (ADR 0283 §13, fifteenth round): made of held words, only where they fit
+ * the run (`admitHeldItems`, marking what it read, after every other check passed); else it is not found, its text
+ * neither shown nor reused.
+ */
+async function admittedItem(ctx: ToolContext, item: ContextItem): Promise<ContextItem | string> {
+  const fit = await admitHeldItems(ctx.db, ctx.orgId, ctx.runId || null, [item]);
+  return fit.has(item.id) ? item : "Not found.";
 }
 
 /**

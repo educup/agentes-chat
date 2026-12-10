@@ -1,5 +1,6 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
+import { heldItemSql } from "../personal-agents/admit";
 import { recordAgentActions } from "../agent-actions";
 import { getAgentCached } from "../agents";
 import { runCalls } from "../continuation";
@@ -731,6 +732,10 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         eq(contextItems.disputed, false),
         sql`${contextItems.agentId} is not null`,
         or(eq(contextItems.kind, "lesson"), howToSql()),
+        // The team reads what is shared (ADR 0283 §5, §13, fifteenth round): never a personal agent's memory (its
+        // owner's alone), nor an item made of held words.
+        sql`not exists (select 1 from agents sa where sa.id = ${contextItems.agentId} and sa.scope = 'personal')`,
+        sql`not ${heldItemSql('"context_items"')}`,
       ),
     );
   const groups = new Map<string, ContextItem[]>();

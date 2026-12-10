@@ -1,5 +1,6 @@
 import { and, asc, type Database, eq, inArray, isNull, lt, lte, ne, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { isPlaybook } from "../audience";
+import { heldItemSql } from "../personal-agents/admit";
 import { dailySlot } from "../format";
 import { enqueue, enqueueBatch } from "../outbox";
 import {
@@ -148,6 +149,7 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
     }
   }
 
+  await purgeHeldMemoryIndex(deps, orgId);
   const judged = await consolidateByMeaning(deps, orgId, now).catch(() => ({ moved: 0, linked: 0 }));
   merged += judged.moved;
 
@@ -253,6 +255,8 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
         eq(contextItems.trust, "high"),
         eq(contextItems.verified, true),
         inArray(contextItems.kind, ["lesson", "preference", "decision", "fact"]),
+        // A proposal shows the item to who reviews it, and once accepted every run reads it: none of held words.
+        sql`not ${heldItemSql('"context_items"')}`,
       ),
     );
   // The agent's own technical lessons (its playbook) stay in memory; the rest goes to the review (ADR 0219).
@@ -277,6 +281,21 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
 export const DAILY_JUDGING = { maxItems: 100, sinceDays: 2 };
 
 const SUMMARY_KINDS = new Set(["thread_summary", "period_summary", "entity_profile"]);
+
+/**
+ * Takes out of the shared index (words and embedding) every item made of held words (ADR 0283 §13, fifteenth round),
+ * including documents written before the builder left them out (`registerDocumentBuilder("context_item")`). Daily,
+ * with the rest of memory's upkeep.
+ */
+export async function purgeHeldMemoryIndex(deps: Pick<ContextDeps, "db" | "search">, orgId: string) {
+  const held = rowsOf<{ id: string }>(
+    await deps.db.execute(sql`select id from ${contextItems}
+      where org_id = ${orgId}::uuid and ${heldItemSql("context_items")}`),
+  );
+  if (held.length === 0) return;
+  const index = await deps.search.forOrg(orgId);
+  await index.delete(held.map((r) => ({ kind: "context_item" as const, sourceId: r.id })));
+}
 
 /** An existing item as if it were being written now (the newer side of each comparison). */
 const asNew = (item: ContextItem): NewContextItem => ({
@@ -315,6 +334,10 @@ export async function consolidateByMeaning(deps: ContextDeps, orgId: string, now
         eq(contextItems.status, "active"),
         isNull(contextItems.supersededBy),
         sql`${contextItems.updatedAt} >= ${since.toISOString()}::timestamptz`,
+        // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words, nor a
+        // personal agent's (as `consolidateItem` never judges one by meaning).
+        sql`not ${heldItemSql('"context_items"')}`,
+        sql`not exists (select 1 from agents ja where ja.id = ${contextItems.agentId} and ja.scope = 'personal')`,
       ),
     )
     .orderBy(asc(contextItems.updatedAt))

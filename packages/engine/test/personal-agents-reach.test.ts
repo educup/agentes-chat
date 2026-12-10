@@ -1030,9 +1030,11 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
     const alone = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "os arquivos?");
     const actor = { type: "agent" as const, agentId: w.dot.id, channelId: w.withDot.id, runId: alone.runId };
     expect(await personalAgentReadsFiles(f.db, actor, f.org.id, [closed.id, open.id])).toEqual(new Set([open.id]));
-    // The shared notebook: never a personal agent's, nor from a consultation's DM; its owner's page in their DM.
+    // The shared notebook: never a reached personal run's (fifteenth round: an unreached one writes it as a workspace
+    // agent's would), nor from a consultation's DM; its owner's page in their DM.
     const notebook = [createNotebookToolSource()];
     const general = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot anote");
+    await absorb(f.db, f.org.id, general.runId, { audience: [w.bruno.id], reached: true });
     expect((await use(notebook, general, "notebook_write", { content: "o orçamento é 42" })).isError).toBe(true);
     // Its owner's page from a run that read nothing outside the DM; the run that read #finance's file is refused.
     const fresh = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "anote");
@@ -1948,8 +1950,11 @@ describe("round 6: held words are stored out of band, read through two doors (AD
     await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: held.id });
     const docs = await f.db.select().from(schema.searchDocuments);
     expect(JSON.stringify(docs)).not.toContain("segredo-42");
-    // Learning refuses a held run, queued or running.
-    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    // Learning refuses a held run (reached: fifteenth round), queued or running.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", personalReached: true })
+      .where(eq(schema.agentRuns.id, ctx.runId));
     expect((await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId })).skipped).toBe("learning_off");
     expect(JSON.stringify(f.provider.calls)).not.toContain("segredo-42");
   });
