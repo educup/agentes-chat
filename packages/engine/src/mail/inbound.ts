@@ -44,6 +44,8 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
 interface QueuedMail {
   /** The mailbox it came from: kept with it, so a batch that outlives a change of mailbox keeps each one's. */
   accountId?: string;
+  /** The folder it was read in (twenty-second round): a watch moved to another folder keeps it out. */
+  folder?: string;
   id: string;
   from: string;
   subject: string;
@@ -117,6 +119,7 @@ export async function ingestMail(
     .map(
       (m): QueuedMail => ({
         accountId: account.id,
+        folder: watch.folder,
         id: oneLine(m.id, 200),
         from: oneLine(formatAddress(m.from), 120),
         subject: oneLine(m.subject, 150),
@@ -188,10 +191,14 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
   if (original !== watch.accountId) return false;
   const [account] = await db.select().from(mailAccounts).where(eq(mailAccounts.id, watch.accountId));
   if (!account || account.revokedAt) return false;
+  // Only the mail read in the folder the watch still reads (twenty-second round): one kept without its folder can't be
+  // placed, and stays out.
+  const kept = (event.messages as { folder?: unknown }[]).filter((m) => m.folder === watch.folder);
+  if (kept.length === 0) return false;
   const merge = await mailMerge(db, routine.orgId, account, watch.folder);
   const released = merge(
     { type: "email.received", accountId: account.id, watchId: watch.id, messages: [], extra: 0, summary: "" },
-    run.event ?? {},
+    { ...(run.event ?? {}), messages: kept },
   ) as RoutineEventPayload;
   await holdForNextRun({ db }, routine, released, merge);
   return true;

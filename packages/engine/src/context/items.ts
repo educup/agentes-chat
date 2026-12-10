@@ -523,6 +523,19 @@ export async function stillUnreached(tx: Executor, orgId: string, runId: string,
  * In an agents' DM, the writing run's same-person rule for a candidate (`agentsDmReads.item`, as retrieval reads it);
  * undefined anywhere else (or for a write with no run).
  */
+/** The conversations the writing run reads where it answers (`injectableChannels`); undefined for a write with no run. */
+async function writerChannels(db: Database, orgId: string, judging: MemoryJudging) {
+  const runId = judging.source?.runId;
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return undefined;
+  const [run] = await db
+    .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
+    .from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
+  if (!run) return [];
+  const { injectableChannels } = await import("./tools");
+  return injectableChannels(db, orgId, run.agentId, run.channelId, { runId });
+}
+
 async function sameReaderOf(db: Database, orgId: string, judging: MemoryJudging) {
   const runId = judging.source?.runId;
   if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return undefined;
@@ -602,7 +615,15 @@ export async function consolidateItem(
       (source.confidential || (await getAgentCached(source.db, input.orgId, source.agentId))?.scope === "personal")
     )
   ) {
-    const plan = await planConsolidation(db, judge, input, await sameReaderOf(db, input.orgId, judging));
+    // As retrieval reads them (twenty-second round, R1): only candidates of the conversations the writing run reads where
+    // it answers (`injectableChannels`), and in an agents' DM the same person's, ever reach the shared judge.
+    const plan = await planConsolidation(
+      db,
+      judge,
+      input,
+      await sameReaderOf(db, input.orgId, judging),
+      await writerChannels(db, input.orgId, judging),
+    );
     if (plan) {
       const done = await db.transaction(async (tx) => {
         await judging.beforeWrite?.(tx, input);

@@ -598,8 +598,9 @@ export const fileHeldFromSql = (
 };
 
 /**
- * Whom a held file must hold for run `readerRunId` to read it: who reads where its answer goes; null for a reader that
- * keeps no audience (no run, a workspace agent's run).
+ * Whom a held file must hold for run `readerRunId` to read it: the audience the run keeps (twenty-second round, as
+ * `decideHeld` admits words), someone who left a place since included; before it took one, who reads where its answer
+ * goes. Null for a reader that keeps no audience (no run, a workspace agent's run).
  */
 export async function fileReadersOfRun(
   db: Executor,
@@ -607,7 +608,10 @@ export async function fileReadersOfRun(
   readerRunId: string | null,
 ): Promise<string[] | null> {
   if (!readerRunId || !(await holdsAudience(db, orgId, readerRunId))) return null;
-  return audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
+  return (
+    (await storedAudience(db, orgId, readerRunId)) ??
+    audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId))
+  );
 }
 
 /** Whether person `userId` is outside the audience of a reached run that produced file `artifactId`. */

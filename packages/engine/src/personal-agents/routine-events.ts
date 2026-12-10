@@ -183,7 +183,7 @@ async function mailStillWatched(
 ) {
   if (routine.id) {
     const [watch] = await db
-      .select({ id: schema.mailWatches.id })
+      .select({ id: schema.mailWatches.id, folder: schema.mailWatches.folder })
       .from(schema.mailWatches)
       .where(
         and(
@@ -193,6 +193,8 @@ async function mailStillWatched(
         ),
       );
     if (!watch) return false;
+    // Read in the folder the watch still reads (twenty-second round): one kept without its folder can't be placed.
+    if (str(message.folder) !== watch.folder) return false;
   }
   const { agentMailPolicy } = await import("../mail/policies");
   const { matchesAddressRules } = await import("../mail/text");

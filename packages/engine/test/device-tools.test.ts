@@ -791,6 +791,21 @@ describe("waiting for a device", () => {
   };
   const cardOf = async () => (await cardMessageOf())?.meta.deviceWait as Record<string, unknown>;
 
+  test("an unreached personal run's wait card is any card: it is found and completed (ADR 0283, twenty-second round)", async () => {
+    const w = await world({ reply: waitingReply as never });
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone", state: "offline" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const run = await runOf("@dev record the pixel");
+    expect(run.status).toBe("waiting_input");
+    const posted = await cardMessageOf();
+    expect(posted?.audience ?? null).toBeNull();
+    expect(await deviceWaitAction({ db: f.db }, f.owner.id, f.org.id, run.id, "stop")).toEqual({ resumed: true });
+    expect((await cardOf()).state).toBe("stopped");
+  });
+
   test("an unplugged phone parks the run with a card; it goes on by itself once the host reports it free", async () => {
     const w = await world({ reply: waitingReply as never });
     await f.db

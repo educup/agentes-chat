@@ -4972,3 +4972,99 @@ describe("round 21: the core (ADR 0283 §13)", () => {
     ).rejects.toBeInstanceOf(HeldOnTheWay);
   });
 });
+
+describe("round 22: the core (ADR 0283 §13)", () => {
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+
+  test("L1: another agent's restricted reaction is not in this agent's answer, whatever the run keeps", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await say(w.bruno.id, w.finance.id, "fechou o orçamento-270");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    const eve = await personal(w.bruno.id, "Eve", "eve");
+    const other = await runOf(eve.id, w.bruno.id, w.finance.id, "@eve reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: other.runId, agentId: eve.id });
+    await markReached(f.db, f.org.id, other.runId, { unknown: true });
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: eve.id, reaction: "👍" }, f.pubsub, {
+      runId: other.runId,
+      notify: false,
+    });
+    // Dot's run keeps the same readers: Eve's 👍 is still not Dot's to answer with.
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    const answered = await addAgentReaction(
+      f.db,
+      { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "🎉" },
+      f.pubsub,
+      { runId: run.runId, notify: false },
+    );
+    expect(JSON.stringify(answered.reactions)).toContain("🎉");
+    expect(JSON.stringify(answered.reactions)).not.toContain("👍");
+  });
+
+  test("L1: a run that keeps nobody is answered with no restricted reaction", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await say(w.bruno.id, w.finance.id, "fechou o orçamento-271");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    const reached = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reached.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, reached.runId, { unknown: true });
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: reached.runId,
+      notify: false,
+    });
+    const empty = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await f.db.update(schema.agentRuns).set({ personalAudience: [] }).where(eq(schema.agentRuns.id, empty.runId));
+    const answered = await addAgentReaction(
+      f.db,
+      { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "🎉" },
+      f.pubsub,
+      { runId: empty.runId, notify: false },
+    );
+    expect(JSON.stringify(answered.reactions)).not.toContain("👍");
+  });
+
+  test("L2: a held file is read against the audience the run keeps, someone who left the place since included", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const writer = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot edite");
+    await f.db.insert(schema.liveDocUpdates).values({
+      artifactId: file.id,
+      orgId: f.org.id,
+      seq: 1,
+      update: "AA==",
+      bytes: 1,
+      actorType: "agent",
+      actorId: w.dot.id,
+      runId: writer.runId,
+    });
+    // Held to who reads #finance once Carla left it.
+    const reader = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot o plano?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    expect((await runRow(reader.runId)).personalAudience).toContain(w.carla.id);
+    await f.db
+      .delete(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.channelId, w.finance.id), eq(schema.channelMembers.userId, w.carla.id)));
+    await absorb(f.db, f.org.id, writer.runId, {
+      audience: await audienceOfAnchors(f.db, f.org.id, [w.finance.id]),
+      reached: true,
+    });
+    const { filesAdmissible } = await import("../src/personal-agents/admit");
+    expect([...(await filesAdmissible(f.db, f.org.id, reader.runId, [file.id]))]).toEqual([]);
+    // A run that took its audience after Carla left reads it.
+    const later = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot o plano?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: later.runId, agentId: w.dot.id });
+    expect([...(await filesAdmissible(f.db, f.org.id, later.runId, [file.id]))]).toEqual([file.id]);
+  });
+});

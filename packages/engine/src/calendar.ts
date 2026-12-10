@@ -1090,10 +1090,14 @@ export async function findFreeTime(
     const p = zonedParts(new Date(t), options.timezone);
     const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
     const endParts = zonedParts(new Date(t + duration), options.timezone);
+    // Starts and ends on the same local workday, within 09:00–18:00 (twenty-second round: never across midnight).
+    const sameDay = endParts.year === p.year && endParts.month === p.month && endParts.day === p.day;
     const inHours =
       weekday !== 0 &&
       weekday !== 6 &&
+      sameDay &&
       p.hour >= 9 &&
+      p.hour < 18 &&
       (endParts.hour < 18 || (endParts.hour === 18 && endParts.minute === 0));
     // Only a slot it would have offered is one a block changed (twenty-first round): one out of hours never was.
     const clashing = inHours ? blocks.filter((b) => b.start.getTime() < t + duration && b.end.getTime() > t) : [];
