@@ -1111,8 +1111,10 @@ describe("round 3 review fixes (ADR 0283 phase 2)", () => {
   test("what goes out after a reply is written (live event, notification) reaches only its checked audience", async () => {
     f = await setup();
     const w = await world();
-    const { reply } = await delivered(w, "@dora o orçamento fecha em 42");
+    const { ctx, reply } = await delivered(w, "@dora o orçamento fecha em 42");
     expect(await deliveredAudience(f.db, f.org.id, reply.id)).toEqual(new Set([f.owner.id, w.bruno.id, w.carla.id]));
+    // A reached run's reply (an unreached one's goes live to the channel, twenty-seventh round).
+    await markReached(f.db, f.org.id, ctx.runId, { unknown: true });
     // Dora joins after it was written: she gets neither the live body nor a notification of it.
     await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
     const event = {
