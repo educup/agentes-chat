@@ -28,12 +28,15 @@ import {
   type ToolSource,
 } from "../src";
 import { clearCaches } from "../src/cache";
+import { createCalendarToolSource } from "../src/calendar-tools";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
+import { learnFromRefusal } from "../src/context/feedback";
 import { findCandidates } from "../src/context/judgments";
 import { proposeFromItem } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
+import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
@@ -1130,15 +1133,13 @@ describe("seventeenth round: a routine's mail event as a personal run reads it (
       .values({ orgId: f.org.id, provider: "imap", via: "imap", createdByUserId: w.bruno.id })
       .returning();
     // Dot reads it (nineteenth round: checked live wherever its mail is read).
-    await f.db
-      .insert(schema.agentScopes)
-      .values({
-        orgId: f.org.id,
-        agentId: w.dot.id,
-        connectionId: account?.id,
-        scope: "mail:read",
-        grantedByUserId: w.bruno.id,
-      });
+    await f.db.insert(schema.agentScopes).values({
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      connectionId: account?.id,
+      scope: "mail:read",
+      grantedByUserId: w.bruno.id,
+    });
     const event = {
       type: "email.received",
       accountId: account?.id,
@@ -1248,7 +1249,7 @@ async function connection(owner: string | null) {
 describe("eighteenth round: what fired a routine, as its run may read it (R1)", () => {
   test("a person's own Telegram connection feeds only their routines; the workspace's feeds all, reached when shown", async () => {
     f = await setup();
-    const w = await world();
+    const w = await world("admin");
     const telegram = (connectionId: string) => ({
       type: "telegram.message",
       summary: "Cliente escreveu: o segredo-230",
@@ -1623,5 +1624,261 @@ describe("eighteenth round: learning's memory titles in an agents' DM (R1)", () 
     await learnRun(f.context, { orgId: f.org.id, runId: run.id, signal: "correction" });
     expect(seen.prompt).toContain("aprendido-210");
     expect(seen.prompt).not.toContain("segredo-242");
+  });
+});
+
+describe("nineteenth round: what fired a routine, checked live, entry by entry (R1)", () => {
+  test("a connected app's call whose connection is gone reads as its type and count", async () => {
+    f = await setup();
+    const w = await world();
+    const gone = await connection(null);
+    await f.db
+      .update(schema.connectorConnections)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.connectorConnections.id, gone.id));
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const event = {
+      type: "webhook.received",
+      summary: "1 webhook call",
+      calls: [{ connectionId: gone.id, body: "o segredo-250" }],
+    };
+    const gated = await routineEventAsRun(
+      f.db,
+      await runRow(run.runId),
+      { scope: "workspace" },
+      { id: crypto.randomUUID(), agentId: f.agent.id, creatorUserId: w.bruno.id },
+      event,
+    );
+    expect(JSON.stringify(gated)).not.toContain("segredo-250");
+    expect(gated).toMatchObject({ withheld: true });
+  });
+
+  test("queued mail reads as a count once the mailbox is gone or the agent no longer reads it", async () => {
+    f = await setup();
+    const w = await world();
+    const [account] = await f.db
+      .insert(schema.mailAccounts)
+      .values({ orgId: f.org.id, provider: "imap", via: "imap", createdByUserId: w.bruno.id })
+      .returning();
+    const event = {
+      type: "email.received",
+      accountId: account?.id,
+      messages: [{ id: "1", from: "c@x.com", subject: "o segredo-251", date: "", snippet: "" }],
+      summary: "o segredo-251",
+    };
+    const routine = { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id };
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const read = async () =>
+      JSON.stringify(await routineEventAsRun(f.db, await runRow(run.runId), { scope: "workspace" }, routine, event));
+    // The agent never read it.
+    expect(await read()).not.toContain("segredo-251");
+    await f.db.insert(schema.agentScopes).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: account?.id,
+      scope: "mail:read",
+      grantedByUserId: w.bruno.id,
+    });
+    clearCaches();
+    expect(await read()).toContain("segredo-251");
+    await f.db
+      .update(schema.mailAccounts)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.mailAccounts.id, account?.id ?? ""));
+    expect(await read()).not.toContain("segredo-251");
+  });
+
+  test("joined events are decided each on its own source; a member's personal routine gets no workspace bot", async () => {
+    f = await setup();
+    const w = await world();
+    const gone = await connection(null);
+    await f.db
+      .update(schema.connectorConnections)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.connectorConnections.id, gone.id));
+    const bot = await connection(null);
+    const entry = (id: string, text: string) => ({ summary: text, text, source: { kind: "connection", id } });
+    const event = {
+      type: "telegram.message",
+      events: [entry(gone.id, "o segredo-252"), entry(bot.id, "o público-253")],
+      extra: 0,
+      summary: "2 events: o segredo-252, o público-253",
+    };
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = await routineEventAsRun(
+      f.db,
+      await runRow(run.runId),
+      { scope: "workspace" },
+      { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id },
+      event,
+    );
+    expect(JSON.stringify(gated)).toContain("público-253");
+    expect(JSON.stringify(gated)).not.toContain("segredo-252");
+    // Bruno, a member, doesn't manage the workspace's connections: his personal agent's routine doesn't get its bot.
+    const dots = await dotRun(w, w.withDot.id);
+    const dot = await dotAgent(w);
+    expect(
+      await routineEventAsRun(
+        f.db,
+        await runRow(dots.runId),
+        dot,
+        { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id },
+        {
+          type: "telegram.message",
+          summary: "o público-253",
+          source: { kind: "connection", id: bot.id },
+        },
+      ),
+    ).toMatchObject({ withheld: true });
+  });
+
+  test("a new task reaches a routine only when its creator and everyone the run answers see it, marked", async () => {
+    f = await setup();
+    const w = await world();
+    const dora = await member("dora");
+    const task = await createIssue({ db: f.db }, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Orçamento segredo-254",
+      channelId: w.finance.id,
+    });
+    const event = { type: "issue.created", summary: `New issue #${task.number} (id ${task.id})`, issueId: task.id };
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const forDora = await routineEventAsRun(
+      f.db,
+      await runRow(run.runId),
+      { scope: "workspace" },
+      { id: null, agentId: f.agent.id, creatorUserId: dora.id },
+      event,
+    );
+    expect(forDora).toMatchObject({ withheld: true });
+    const dot = await dotAgent(w);
+    const dotsRoutine = { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id };
+    const wide = await dotRun(w, f.general.id);
+    expect(await routineEventAsRun(f.db, await runRow(wide.runId), dot, dotsRoutine, event)).toMatchObject({
+      withheld: true,
+    });
+    const alone = await dotRun(w, w.withDot.id);
+    expect(JSON.stringify(await routineEventAsRun(f.db, await runRow(alone.runId), dot, dotsRoutine, event))).toContain(
+      task.id,
+    );
+    expect(await reachedRow(alone.runId)).toBe(true);
+  });
+});
+
+describe("nineteenth round: memory and its lineage (R2)", () => {
+  test("a personal agent's refused card teaches no memory and its outcome keeps no title", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await dotRun(w, w.withDot.id);
+    const approval = {
+      id: crypto.randomUUID(),
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      runId: ctx.runId,
+      status: "refused",
+      tool: "send_email",
+      title: "Enviar o segredo-255",
+      reason: "não mande o segredo-255",
+      channelId: w.withDot.id,
+      threadRootId: ctx.triggerMessageId,
+    };
+    expect(await learnFromRefusal({ db: f.db }, approval as never)).toBeNull();
+    expect(JSON.stringify(await f.db.select().from(schema.contextItems))).not.toContain("segredo-255");
+    expect(JSON.stringify(await f.db.select().from(schema.outcomes))).not.toContain("segredo-255");
+  });
+
+  test("a proposal never comes of an item made of a confidential thread's message", async () => {
+    f = await setup();
+    await world();
+    const root = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "confidencial",
+    });
+    await f.db
+      .insert(schema.confidentialThreads)
+      .values({ orgId: f.org.id, channelId: f.general.id, rootMessageId: root.id });
+    const strong = {
+      kind: "decision",
+      trust: "high",
+      verified: true,
+      confidence: 0.95,
+      relevance: 0.95,
+      recurrence: 5,
+    };
+    const item = await itemOf(null, null, "Deploy às sextas.", { ...strong, subject: "f", sourceIds: [root.id] });
+    expect(await proposeFromItem({ db: f.db }, item)).toBeNull();
+  });
+
+  test("reflection's summary names the outcomes it was written with", async () => {
+    f = await setup({
+      reply: (req) =>
+        systemText(req.system).includes("You maintain the shared memory of a team")
+          ? { chunks: [JSON.stringify({ items: [], summary: "O deploy subiu." })] }
+          : { chunks: ["ok"] },
+    });
+    await world();
+    const [o] = await f.db
+      .insert(schema.outcomes)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        kind: "deploy",
+        polarity: "positive",
+        source: "tool",
+        summary: "subiu",
+        channelId: f.general.id,
+      })
+      .returning();
+    const root = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "como foi o deploy?",
+    });
+    const ran = await runOf(f.agent.id, f.owner.id, f.general.id);
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: root.id,
+      author: { type: "agent", agentId: f.agent.id, runId: ran.runId, hop: 1 },
+      body: "Subiu.",
+    });
+    await reflectThread(f.context, { orgId: f.org.id, threadRootId: root.id });
+    const [summary] = (await f.db.select().from(schema.contextItems)).filter((i) => i.kind === "thread_summary");
+    expect(summary?.sourceIds).toContain(o?.id);
+  });
+});
+
+describe("nineteenth round: free time places the run by what shaped it (R1)", () => {
+  test("its owner's own event that shaped the slots reaches the run", async () => {
+    f = await setup();
+    const w = await world();
+    const now = Date.now();
+    const [event] = await f.db
+      .insert(schema.calendarEvents)
+      .values({
+        orgId: f.org.id,
+        title: "Consulta",
+        startAt: new Date(now - 3_600_000),
+        endAt: new Date(now + 3 * 86_400_000),
+        createdByType: "person",
+        createdById: w.bruno.id,
+      })
+      .returning();
+    await f.db.insert(schema.calendarAttendees).values({
+      orgId: f.org.id,
+      eventId: event?.id ?? "",
+      attendeeType: "person",
+      attendeeId: w.bruno.id,
+      status: "accepted",
+    });
+    const ctx = await dotRun(w, w.withDot.id);
+    await direct(createCalendarToolSource({ db: f.db }), ctx, "find_free_time", {
+      participants: ["@bruno"],
+      duration_minutes: 30,
+      days: 7,
+    });
+    expect(await reachedRow(ctx.runId)).toBe(true);
   });
 });

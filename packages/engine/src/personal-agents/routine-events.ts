@@ -241,7 +241,7 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   const kept: number[] = [];
   for (const [i, a] of audiences.entries()) {
     if (!a) continue;
-    if (Array.isArray(a) && !held?.admitted.has(String(i))) continue;
+    if (personal && Array.isArray(a) && !held?.admitted.has(String(i))) continue;
     if (!(await issueFits(entries[i] as Record<string, unknown>))) continue;
     kept.push(i);
   }
