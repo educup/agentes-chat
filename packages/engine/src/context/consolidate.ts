@@ -18,7 +18,7 @@ import { learnConfig } from "./learn";
 import { decayAgentSkills, promoteHowTos, shareAcrossAgents } from "./learned-skills";
 import { proposeFromItem } from "./proposals";
 import { REFLECT_DEFAULTS } from "./reflect";
-import { standingReadableSql } from "./standing";
+import { NotEveryonesWords, standingReadableSql, standingWriteGate } from "./standing";
 import { type ContextDeps, ensurePeriodSummary, judgeOf, summaryModelReady } from "./summaries";
 
 const { contextItems, messages, threadReflections, channels } = schema;
@@ -123,7 +123,27 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
   for (const items of groups.values()) {
     for (const [keep, dup] of await duplicatePairs(items)) {
       const evidence = mergeEvidence(keep.evidence, dup.evidence);
-      await db.transaction(async (tx) => {
+      const joined = await db.transaction(async (tx) => {
+        // A shared item takes the other's sources: the standing-context gate on both (R10 a, thirty-first round);
+        // refused, both stay as they are.
+        if (!keep.agentId) {
+          const allowed = await standingWriteGate(
+            tx,
+            orgId,
+            {
+              sourceIds: [...new Set([...keep.sourceIds, ...dup.sourceIds])],
+              channelIds: [...new Set([...keep.channelIds, ...dup.channelIds])],
+            },
+            { shared: true },
+          ).then(
+            () => true,
+            (error: unknown) => {
+              if (error instanceof NotEveryonesWords) return false;
+              throw error;
+            },
+          );
+          if (!allowed) return false;
+        }
         await tx
           .update(contextItems)
           .set({
@@ -143,7 +163,9 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
           .where(eq(contextItems.id, dup.id));
         for (const id of [keep.id, dup.id])
           await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: id } });
+        return true;
       });
+      if (!joined) continue;
       keep.recurrence += dup.recurrence;
       keep.evidence = evidence;
       merged++;
@@ -291,7 +313,7 @@ const SUMMARY_KINDS = new Set(["thread_summary", "period_summary", "entity_profi
 export async function purgeHeldMemoryIndex(deps: Pick<ContextDeps, "db" | "search">, orgId: string) {
   const held = rowsOf<{ id: string }>(
     await deps.db.execute(sql`select id from ${contextItems}
-      where org_id = ${orgId}::uuid and ${heldItemSql("context_items")}`),
+      where org_id = ${orgId}::uuid and (${heldItemSql("context_items")} or not ${standingReadableSql("context_items")})`),
   );
   if (held.length === 0) return;
   const index = await deps.search.forOrg(orgId);

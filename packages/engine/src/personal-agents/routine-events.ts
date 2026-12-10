@@ -183,7 +183,7 @@ async function mailStillWatched(
 ) {
   if (routine.id) {
     const [watch] = await db
-      .select({ id: schema.mailWatches.id, folder: schema.mailWatches.folder })
+      .select({ id: schema.mailWatches.id, folder: schema.mailWatches.folder, filter: schema.mailWatches.filter })
       .from(schema.mailWatches)
       .where(
         and(
@@ -195,6 +195,9 @@ async function mailStillWatched(
     if (!watch) return false;
     // Read in the folder the watch still reads (twenty-second round): one kept without its folder can't be placed.
     if (str(message.folder) !== watch.folder) return false;
+    // Its filter as it is now (thirty-first round): a watch narrowed since keeps out what only its old filter matched.
+    const { queuedMatchesFilter } = await import("../mail/inbound");
+    if (!queuedMatchesFilter((watch.filter ?? {}) as never, message)) return false;
   }
   const { agentMailPolicy } = await import("../mail/policies");
   const { matchesAddressRules } = await import("../mail/text");
@@ -219,7 +222,7 @@ async function callAudience(
   routine: GatedRoutine,
   personal: boolean,
   call: Record<string, unknown>,
-  runId: string,
+  _runId: string,
 ): Promise<string[] | "workspace" | null> {
   const connectionId = str(call.connectionId);
   // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round). One that names neither can't
@@ -237,20 +240,21 @@ async function callAudience(
   if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
   const live = await sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
   if (!live) return null;
-  // Who it was for when it came (twenty-ninth round): the audience stored with the call, intersected with who may
-  // read the connection now; a connected app's call kept without one can't be placed. A connection moved to the
-  // workspace since doesn't widen what was one person's.
+  // Who it was for when it came (twenty-ninth round), intersected with who may read the connection now: both stored
+  // forms through one intersection (thirty-first round, M7). A connected app's call kept without one can't be placed;
+  // a connection moved to the workspace since doesn't widen what was one person's, nor one narrowed since what is now.
   const stored = call.audience;
   if (stored !== "workspace" && !Array.isArray(stored)) return null;
-  if (stored === "workspace") return live;
-  const was = (stored as unknown[]).filter((id): id is string => typeof id === "string");
-  const both = live === "workspace" ? was : was.filter((id) => live.includes(id));
-  if (both.length === 0) return null;
-  // A personal run is held to it (`decideHeld`); any other run's readers are all among them, or it isn't shown.
-  if (personal) return both;
-  const { readersOfRun } = await import("./consultation-audience");
-  const readers = await readersOfRun(db, orgId, runId);
-  return readers.length > 0 && readers.every((id) => both.includes(id)) ? "workspace" : null;
+  const was =
+    stored === "workspace"
+      ? ("workspace" as const)
+      : (stored as unknown[]).filter((id): id is string => typeof id === "string");
+  const effective = was === "workspace" ? live : live === "workspace" ? was : was.filter((id) => live.includes(id));
+  if (effective === "workspace") return "workspace";
+  if (effective.length === 0) return null;
+  // A restricted call reaches a personal run held to it (`decideHeld`); never a workspace agent's run, whose words and
+  // ledger others read, whoever its report goes to now.
+  return personal ? effective : null;
 }
 
 /**

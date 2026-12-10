@@ -100,6 +100,11 @@ export interface ContextEvidence {
    * 0167). Its title is the agent's wording, for people only: a model reads the quote alone.
    */
   quote?: boolean;
+  /**
+   * `human` only: the run that saved it (ADR 0283 §13, thirty-first round): where its words came from, among the runs
+   * its message started (the standing-context resolver reads it).
+   */
+  runId?: string;
 }
 
 /**

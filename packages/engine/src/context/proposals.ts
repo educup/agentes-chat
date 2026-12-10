@@ -551,26 +551,32 @@ async function mayReadProposal(db: Database, userId: string, p: Proposal, known?
  * none; one with neither run nor items (made before runs were kept) is withheld.
  */
 async function proposalStands(db: Database, p: Proposal) {
-  if (!p.proposedByAgentId) return true;
-  const { isPersonalAgentId } = await import("../personal-agents/reach");
-  if (!(await isPersonalAgentId(db, p.orgId, p.proposedByAgentId))) return true;
   const words =
     p.target !== "agent_access" &&
     (p.target !== "agent_settings" || (p.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
   if (!words) return true;
-  const own = p.target !== "org_context" && p.agentId === p.proposedByAgentId;
-  const sink = own ? { own: p.proposedByAgentId } : { shared: true as const };
-  if (p.sourceRunId) return standingAllowed(db, p.orgId, { runId: p.sourceRunId, agentId: p.proposedByAgentId }, sink);
-  if (p.itemIds.length === 0) return false;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  const personal = p.proposedByAgentId ? await isPersonalAgentId(db, p.orgId, p.proposedByAgentId) : false;
+  // Any proposal that carries where it came from is checked again, whoever proposed it (thirty-first round, M3): a
+  // promotion with no proposing agent included. One that carries nothing: a personal agent's is withheld.
+  if (!p.sourceRunId && p.itemIds.length === 0) return !personal;
+  const sink = { shared: true as const };
+  if (
+    p.sourceRunId &&
+    !(await standingAllowed(db, p.orgId, { runId: p.sourceRunId, agentId: p.proposedByAgentId }, sink))
+  )
+    return false;
+  if (p.itemIds.length === 0) return true;
+  // Every item it names resolves, or it can't be placed (fail closed).
   const items = await getContextItems(db, p.orgId, p.itemIds);
-  if (items.length === 0) return false;
+  if (items.length !== new Set(p.itemIds).size) return false;
   return standingAllowed(
     db,
     p.orgId,
     {
       sourceIds: items.flatMap((i) => i.sourceIds),
       channelIds: items.flatMap((i) => i.channelIds),
-      agentId: p.proposedByAgentId,
+      agentId: p.proposedByAgentId ?? items.find((i) => i.agentId)?.agentId ?? null,
     },
     sink,
   );
@@ -723,7 +729,7 @@ const proposalReachableSql = (orgId: string, actorId: string) =>
       // is structurally the whole workspace's (the standing-context gate), so who edits that agent opens and decides
       // it, the proposing agent left unnamed (`withoutPersonalProposer`). Its target is never a personal agent here.
       and(
-        inArray(contextProposals.target, ["agent_instructions", "agent_role"]),
+        inArray(contextProposals.target, ["agent_instructions", "agent_role", "agent_settings"]),
         sql`${contextProposals.agentId} is distinct from ${contextProposals.proposedByAgentId}`,
         sql`${contextProposals.agentId} is not null`,
       ),
@@ -827,11 +833,50 @@ export async function listProposals(
  * twenty-ninth round): their change (the lines it adds) and its status, never the rest of the context before or after.
  */
 function requesterView<T extends Proposal>(r: T): T {
-  const added = r.diff
-    .split("\n")
-    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-    .map((l) => l.slice(1));
-  return { ...r, proposedText: added.join("\n"), diff: added.map((l) => `+${l}`).join("\n"), baseHash: "" };
+  const edits = requestedEdits(r.diff);
+  return { ...r, proposedText: edits.join("\n"), diff: edits.map((l) => `+${l}`).join("\n"), baseHash: "" };
+}
+
+/**
+ * The edit itself, from a line diff (thirty-first round, M4): each added line alone, and for lines it replaced only
+ * what changed in them (their common start and end with the old lines taken off), so none of the text around it
+ * shows. A removal shows as nothing.
+ */
+export function requestedEdits(diff: string): string[] {
+  const out: string[] = [];
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    if (added.length > 0) {
+      const before = removed.join("\n");
+      const after = added.join("\n");
+      if (removed.length === 0) out.push(...added);
+      else {
+        let start = 0;
+        while (start < before.length && start < after.length && before[start] === after[start]) start++;
+        let end = 0;
+        while (
+          end < before.length - start &&
+          end < after.length - start &&
+          before[before.length - 1 - end] === after[after.length - 1 - end]
+        )
+          end++;
+        const edit = after.slice(start, after.length - end).trim();
+        if (edit) out.push(edit);
+      }
+    }
+    removed = [];
+    added = [];
+  };
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("-")) {
+      if (added.length > 0) flush();
+      removed.push(line.slice(1));
+    } else if (line.startsWith("+")) added.push(line.slice(1));
+    else flush();
+  }
+  flush();
+  return out;
 }
 
 /**
@@ -953,6 +998,14 @@ export async function decideProposal(
   const events = holdEvents(options.pubsub);
   const decided = await db.transaction(async (tx) => {
     const as = tx as unknown as Database;
+    // Accepting: where it came from checked last, under the audience lock taken first in this transaction (M3, R9,
+    // R13): a conversation that changed since it was listed can't apply it.
+    if (decision === "accept") {
+      const { lockAudience } = await import("../personal-agents/reach");
+      await lockAudience(tx, orgId);
+      if (!(await proposalStands(as, p)))
+        throw new ForbiddenError("This change comes from a conversation not everyone reads: it can't be applied");
+    }
     let status: Proposal["status"] = decision === "accept" ? "accepted" : "rejected";
     if (decision === "accept" && p.target === "skill") {
       if (!(await appliedToSkill({ db: as, blobs }, p))) status = "stale";
@@ -1700,11 +1753,18 @@ export async function proposeChange(
   };
   const rows: (typeof contextProposals.$inferInsert)[] = [];
   const skipped: string[] = [];
-  const textChange = (current: string, what: string, max: number, heading: boolean) => {
+  // The current text goes back only to an agent whose requester may read it (thirty-first round, M4): the team's
+  // context to who configures the workspace, an agent's instructions to who sees its details.
+  const membership = await getMembership(db, input.requesterId, orgId);
+  const textChange = (current: string, what: string, max: number, heading: boolean, readable = false) => {
     const next = input.whole ?? changedText(current, change, replaces, heading);
     if (next === null) {
       const where = current.includes(replaces ?? "") ? "appears more than once in" : "isn't in";
-      skipped.push(`The text to swap ${where} ${what}. It reads: """${cutText(current, CURRENT_CHARS)}"""`);
+      skipped.push(
+        readable
+          ? `The text to swap ${where} ${what}. It reads: """${cutText(current, CURRENT_CHARS)}"""`
+          : `The text to swap ${where} ${what}. Ask the person for the exact words to change.`,
+      );
     } else if (next === current) skipped.push(`${what} already says this.`);
     else if (next.length > max) skipped.push(`${what} would pass ${max} characters: shorten them first.`);
     else return { baseHash: sha256(current), proposedText: next, diff: lineDiff(current, next) };
@@ -1713,7 +1773,7 @@ export async function proposeChange(
   if (input.target === "org_context") {
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId));
     if (!org) throw new NotFoundError("Organization not found");
-    const text = textChange(org.context, "the org context", TEXT_MAX.context, true);
+    const text = textChange(org.context, "the org context", TEXT_MAX.context, true, can(membership, "configure"));
     if (text) rows.push({ ...base, target: "org_context", agentId: null, ...text });
   } else {
     const instructed = input.agentIds ?? [input.agentId];
@@ -1723,7 +1783,13 @@ export async function proposeChange(
       const agent = team.get(id) as Agent;
       const who = `@${agent.handle}`;
       if (instructed.includes(id)) {
-        const text = textChange(agent.instructions, `${who}'s instructions`, TEXT_MAX.instructions, false);
+        const text = textChange(
+          agent.instructions,
+          `${who}'s instructions`,
+          TEXT_MAX.instructions,
+          false,
+          seesAgentDetails(agent, input.requesterId, membership),
+        );
         if (text) rows.push({ ...base, target: "agent_instructions", agentId: id, ...text });
       }
       const role = roles
@@ -1798,10 +1864,15 @@ export async function proposeChange(
   const proposals = await db.transaction(async (tx) => {
     // The standing-context gate (R10 a): the audience lock, then the run's row (R6, R9), then where the words came from
     // (R7). Its own agent's instructions or role also from what only its owner reads.
-    if (runId) {
-      const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
-      await standingWriteGate(tx, orgId, { runId }, own ? { own: input.agentId } : { shared: true });
-    }
+    // Every proposal, a run's or not (thirty-first round, per branch): the proposing agent's words placed by the run,
+    // or by nothing (a personal agent's without a run is never public).
+    const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
+    await standingWriteGate(
+      tx,
+      orgId,
+      { runId, agentId: input.agentId },
+      own ? { own: input.agentId } : { shared: true },
+    );
     // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
     return tx
       .insert(contextProposals)
@@ -1881,10 +1952,14 @@ export async function proposeSettings(
   const proposals = await db.transaction(async (tx) => {
     // A name, a group or a look others read is standing context (ADR 0283 §13, twenty-ninth round, R10 a): the gate,
     // its own personal agent's also from what only its owner reads.
-    if (runId && texts) {
-      const own = rows.every((r) => r.agentId === input.agentId);
-      await standingWriteGate(tx, input.orgId, { runId }, own ? { own: input.agentId } : { shared: true });
-    }
+    const own = rows.every((r) => r.agentId === input.agentId);
+    if (texts)
+      await standingWriteGate(
+        tx,
+        input.orgId,
+        { runId, agentId: input.agentId },
+        own ? { own: input.agentId } : { shared: true },
+      );
     // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
     return tx
       .insert(contextProposals)

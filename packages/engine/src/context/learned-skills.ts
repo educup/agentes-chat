@@ -273,6 +273,10 @@ export async function changeSkillAsAgent(
     const blobs = deps.blobs && textFiles.length > 0 ? await pinBlobs(deps.blobs, ctx.orgId) : deps.blobs;
     next = await ctx.db.transaction(async (tx) => {
       const db = tx as unknown as Database;
+      // A skill others' runs load is standing context: the gate on this run's words (R10 a, thirty-first round). A
+      // person's own skill is theirs alone.
+      if (!skill.ownerUserId)
+        await standingWriteGate(tx, ctx.orgId, { runId: ctx.runId || null, agentId: ctx.agentId }, { shared: true });
       const row = await writeSkillChange({ db, blobs }, skill, {
         body: bodyChanged ? (text as string) : skill.body,
         files: textFiles.map((f) => ({ path: f.path, data: new TextEncoder().encode(f.content) })),
@@ -392,6 +396,10 @@ export async function createSkillAsAgent(
     throw new ValidationError("You made enough skills today: save this one with save_how_to and make it tomorrow.");
   const created = await ctx.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // A team skill others' runs load is standing context: the gate on this run's words (R10 a, thirty-first round). A
+    // person's own skill is theirs alone.
+    if (!owner)
+      await standingWriteGate(tx, ctx.orgId, { runId: ctx.runId || null, agentId: ctx.agentId }, { shared: true });
     const [skill] = await db
       .insert(skills)
       .values({
@@ -662,6 +670,13 @@ async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string,
     .orderBy(desc(contextUsage.createdAt))
     .limit(1);
   await db.transaction(async (tx) => {
+    // The skill is made of these notes: the gate on what they were made of (R10 a, thirty-first round).
+    await standingWriteGate(
+      tx,
+      orgId,
+      { sourceIds: cluster.flatMap((n) => n.sourceIds), channelIds: cluster.flatMap((n) => n.channelIds) },
+      { shared: true },
+    );
     const [skill] = await tx
       .insert(skills)
       .values({

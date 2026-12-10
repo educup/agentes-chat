@@ -27,6 +27,7 @@ import { prefixService, toolPrefixOf, toolPrefixOfConnection } from "./connector
 import { isCustom } from "./connectors/custom";
 import { MCP_PRESETS } from "./connectors/presets";
 import { normalizeNote } from "./consultations";
+import { requireCardWords } from "./context/standing";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
@@ -864,6 +865,12 @@ export async function createProposedAgent(
     delegated?: { by: string; budgetNanoUsd: number };
   } = {},
 ) {
+  // The card's words are its run's (thirty-first round, R7, R10 a): checked before anything is claimed or made.
+  const [posted] = await deps.db
+    .select({ agentRunId: schema.messages.agentRunId })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.orgId, orgId), eq(schema.messages.id, messageId)));
+  if (posted) await requireCardWords(deps.db, orgId, posted);
   const found = await claim(deps, userId, orgId, messageId, "creating");
   const { draft } = found.card.params;
   const { delegated } = options;

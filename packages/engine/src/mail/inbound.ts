@@ -41,6 +41,20 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
   return true;
 }
 
+/**
+ * Whether a queued message still matches the watch's filter now (thirty-first round, low): a watch narrowed since
+ * never hands on what only its old filter matched. Its sender is kept as a line ("Name <address>").
+ */
+export function queuedMatchesFilter(filter: MailFilter, m: { from?: unknown; subject?: unknown; snippet?: unknown }) {
+  const from = typeof m.from === "string" ? m.from : "";
+  const address = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  return matchesMailFilter(filter, {
+    from: address ? { address, name: "" } : null,
+    subject: typeof m.subject === "string" ? m.subject : "",
+    snippet: typeof m.snippet === "string" ? m.snippet : "",
+  } as unknown as MailSummary);
+}
+
 interface QueuedMail {
   /** The mailbox it came from: kept with it, so a batch that outlives a change of mailbox keeps each one's. */
   accountId?: string;
@@ -128,7 +142,7 @@ export async function ingestMail(
       }),
     );
   if (added.length === 0) return { added: 0, fired: false };
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
+  const merge = await mailMerge(db, routine.orgId, account, watch.folder, watch.filter);
   // Bursts become one run (§6.3, §6.8): the new messages join the run still queued with its job alive,
   // or the run waiting to start (gathered while another works, or emails held from a run that didn't finish).
   const { outcome } = await queueEventRun({ db }, routine, {
@@ -148,6 +162,7 @@ async function mailMerge(
   orgId: string,
   account: { id: string; address: string },
   folder: string,
+  filter: MailFilter,
 ): Promise<EventMerge> {
   const slugs = mailSlugs((await orgMailAccounts(db, orgId)).filter((a) => a.address));
   const readTool = `mail_${slugs.get(account.id) ?? "mailbox"}_read`;
@@ -157,7 +172,7 @@ async function mailMerge(
     // take the place of mail the run may read, then be dropped as the run reads its event.
     const listed = (e: Record<string, unknown>) =>
       (Array.isArray(e.messages) ? (e.messages as QueuedMail[]) : []).filter(
-        (m) => (m.accountId ?? e.accountId) === account.id && m.folder === folder,
+        (m) => (m.accountId ?? e.accountId) === account.id && m.folder === folder && queuedMatchesFilter(filter, m),
       );
     const counted = (e: Record<string, unknown>) => (typeof e.extra === "number" ? e.extra : 0);
     const all = [...listed(current), ...listed(incoming)];
@@ -199,7 +214,7 @@ export async function releaseRoutineEmails(deps: { db: Database }, routineRunId:
     (m) => (m.accountId ?? batchAccount) === watch.accountId && m.folder === watch.folder,
   );
   if (kept.length === 0) return false;
-  const merge = await mailMerge(db, routine.orgId, account, watch.folder);
+  const merge = await mailMerge(db, routine.orgId, account, watch.folder, watch.filter);
   const released = merge(
     { type: "email.received", accountId: account.id, watchId: watch.id, messages: [], extra: 0, summary: "" },
     { ...(run.event ?? {}), messages: kept },

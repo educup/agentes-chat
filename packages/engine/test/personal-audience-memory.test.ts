@@ -54,9 +54,11 @@ import {
 } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
+import { provenanceOf, standingAllowed } from "../src/context/standing";
 import { memoryJudging } from "../src/context/summaries";
 import { teamMemoryForPrompt } from "../src/context/tools";
 import { ForbiddenError } from "../src/errors";
+import { exportBundle } from "../src/exports";
 import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
 import { ingestMail, releaseRoutineEmails } from "../src/mail/inbound";
@@ -66,6 +68,7 @@ import { chatEventsAsRun, connectorNotesAsRun, routineEventAsRun } from "../src/
 import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
 import { routineRunCalls } from "../src/routine-hooks";
 import { addRunStep } from "../src/runs";
+import { searchVisible } from "../src/search";
 import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -3204,15 +3207,17 @@ describe("twenty-seventh round: a personal agent's instructions and role by wher
     });
   };
 
-  test("its own from its owner's DM waits for its owner; from a shared private channel, or for another agent, refused", async () => {
+  test("its own from #general waits for its owner; from its owner's DM, a private channel, or for another agent from them, refused", async () => {
+    // Thirty-first round (R7 amended): no owner-only exception; any configuration from a run needs public provenance.
     f = await setup();
     const w = await world();
-    const own = await propose(w, w.withDot.id, [w.dot.id], "Sempre o segredo-326.");
+    const own = await propose(w, f.general.id, [w.dot.id], "Sempre o público-326.");
     expect(own.proposals).toHaveLength(1);
+    await expect(propose(w, w.withDot.id, [w.dot.id], "Sempre o segredo-326.")).rejects.toThrow();
     await expect(propose(w, w.finance.id, [w.dot.id], "Sempre o segredo-327.")).rejects.toThrow();
     await expect(propose(w, w.withDot.id, [f.agent.id], "Sempre o segredo-328.")).rejects.toThrow();
-    expect(await everything()).not.toContain("segredo-327");
-    expect(await everything()).not.toContain("segredo-328");
+    for (const secret of ["segredo-326", "segredo-327", "segredo-328"])
+      expect(await everything()).not.toContain(secret);
     const [p] = own.proposals;
     // The review never applies it; its owner does.
     await expect(
@@ -3531,5 +3536,331 @@ describe("twenty-ninth round: remember names the run whenever it keeps an audien
     await use(contextTools(), ctx, "remember", { content: "O almoço-353 é meio-dia." });
     const [row] = (await f.db.select().from(schema.contextItems)).filter((r) => r.content.includes("almoço-353"));
     expect(row?.sourceIds).toContain(ctx.runId);
+  });
+});
+
+/** A MillionSend connection of `owner` (null: the workspace's), granted to the workspace agent, as a routine's hook. */
+async function millionSendHook(routineId: string, owner: string | null) {
+  const [app] = await f.db
+    .insert(schema.connectorConnections)
+    .values({
+      orgId: f.org.id,
+      connector: "mcp_millionsend",
+      label: "MillionSend",
+      serverUrl: "https://api.millionsend.com/mcp",
+      authType: "none",
+      toolPrefix: `ms${crypto.randomUUID().slice(0, 6)}`,
+      ownerUserId: owner,
+    })
+    .returning();
+  if (!app) throw new Error("no connection");
+  await f.db
+    .insert(schema.agentScopes)
+    .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: app.id, scope: `custom:${app.id}:read` });
+  await f.db.insert(schema.routineHooks).values({
+    routineId,
+    orgId: f.org.id,
+    keyId: "k",
+    tokenHash: crypto.randomUUID(),
+    source: { connectionId: app.id, event: "millionsend.email.received", filter: {} },
+  });
+  clearCaches();
+  return app;
+}
+
+describe("thirty-first round: any configuration from a run needs public provenance (R7 amended)", () => {
+  test("a personal agent's own name from its owner's DM is refused; from #general it is proposed", async () => {
+    f = await setup();
+    const w = await world();
+    const name = async (channelId: string, to: string) => {
+      const ctx = await runOf(w.dot.id, w.bruno.id, channelId, "mude seu nome");
+      return proposeSettings(
+        { db: f.db },
+        {
+          orgId: f.org.id,
+          agentId: w.dot.id,
+          targets: [{ agentId: w.dot.id, lines: [{ field: "name", to }] }],
+          rationale: "Pedido.",
+          requesterId: w.bruno.id,
+          runId: ctx.runId,
+        },
+      );
+    };
+    await expect(name(w.withDot.id, "Segredo-360")).rejects.toThrow();
+    expect(await everything()).not.toContain("Segredo-360");
+    expect((await name(f.general.id, "Dotty")).proposals).toHaveLength(1);
+  });
+});
+
+describe("thirty-first round: the read predicate at every read of shared rows (R12)", () => {
+  test("a team row whose lineage is now private: not found by search, expand, export, and its document is purged", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o orçamento",
+    });
+    const row = await teamItem(w, "O orçamento segredo-361.", [said.id], "fact");
+    await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: row.id });
+    // Its lineage now names a personal run in #finance (rows written before the gate): no read gives it.
+    const dots = await runOf(w.dot.id, w.bruno.id, w.finance.id, "x");
+    await f.db
+      .update(schema.contextItems)
+      .set({ sourceIds: [dots.triggerMessageId] })
+      .where(eq(schema.contextItems.id, row.id));
+    const hits = await searchVisible(f.context, {
+      orgId: f.org.id,
+      text: "orçamento segredo-361",
+      visibleChannelIds: [f.general.id],
+      kinds: ["context_item"],
+      limit: 10,
+    });
+    expect(hits.map((h) => h.sourceId)).not.toContain(row.id);
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "abra");
+    expect((await use(contextTools(), ctx, "expand", { item_id: row.id })).content).not.toContain("segredo-361");
+    expect(JSON.stringify(await exportBundle(f.db, f.owner.id, f.org.id))).not.toContain("segredo-361");
+    await purgeHeldMemoryIndex(f.context, f.org.id);
+    const indexed = await f.db.select().from(schema.searchDocuments).where(eq(schema.searchDocuments.sourceId, row.id));
+    expect(indexed).toEqual([]);
+  });
+});
+
+describe("thirty-first round: one resolver places every source or fails closed (R12, M5)", () => {
+  test("a malformed run, an outcome whose run is gone, an outcome in a confidential thread", async () => {
+    f = await setup();
+    const w = await world();
+    expect(await standingAllowed(f.db, f.org.id, { runId: "not-a-run" }, { shared: true })).toBe(false);
+    const [orphan] = await f.db
+      .insert(schema.outcomes)
+      .values({
+        orgId: f.org.id,
+        kind: "pr_merged",
+        polarity: "positive",
+        runId: crypto.randomUUID(),
+        channelId: f.general.id,
+        subject: "x",
+        source: "tool",
+      })
+      .returning();
+    expect((await provenanceOf(f.db, f.org.id, { sourceIds: [orphan?.id ?? ""] })).unplaced).toBe(true);
+    const dots = await runOf(w.dot.id, w.bruno.id, f.general.id, "x");
+    // The outcome's own thread is confidential; its run's isn't.
+    const sealed = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "selado",
+    });
+    await f.db.insert(schema.confidentialThreads).values({
+      orgId: f.org.id,
+      rootMessageId: sealed.id,
+      channelId: f.general.id,
+    });
+    const [secret] = await f.db
+      .insert(schema.outcomes)
+      .values({
+        orgId: f.org.id,
+        kind: "pr_merged",
+        polarity: "positive",
+        runId: dots.runId,
+        channelId: f.general.id,
+        threadRootId: sealed.id,
+        subject: "x",
+        source: "tool",
+      })
+      .returning();
+    await teamItem(w, "Sempre o segredo-362.", [secret?.id ?? ""]);
+    clearCaches();
+    expect(await teamMemoryForPrompt(f.db, f.org.id)).not.toContain("segredo-362");
+  });
+});
+
+describe("thirty-first round: a proposal with provenance is checked again whoever proposed it (M3)", () => {
+  test("a promotion with no proposing agent whose item is now private is withheld and can't be applied", async () => {
+    f = await setup();
+    const w = await world();
+    const dots = await runOf(w.dot.id, w.bruno.id, w.finance.id, "x");
+    const item = await teamItem(w, "O segredo-363 do mês.", [dots.triggerMessageId], "fact");
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "org_context",
+        agentId: null,
+        proposedByAgentId: null,
+        baseHash: "x",
+        proposedText: "O segredo-363 do mês.",
+        diff: "+O segredo-363 do mês.",
+        rationale: "Seen.",
+        itemIds: [item.id],
+      })
+      .returning();
+    expect((await listProposals(f.db, f.owner.id, f.org.id)).map((r) => r.id)).not.toContain(p?.id);
+    await expect(decideProposal(f.db, f.owner.id, f.org.id, p?.id ?? "", "accept")).rejects.toThrow();
+  });
+});
+
+describe("thirty-first round: a requester reads the edit they asked for, never the context around it (M4)", () => {
+  test("a partial swap shows only what changed; a failed swap names no current text", async () => {
+    f = await setup();
+    const w = await world();
+    await f.db
+      .update(schema.organizations)
+      .set({ context: "A linha segredo-364 termina em fim." })
+      .where(eq(schema.organizations.id, f.org.id));
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "troque fim por começo");
+    const made = await proposeChange(f.context, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      target: "org_context",
+      change: "começo",
+      replaces: "fim",
+      rationale: "Pedido.",
+      requesterId: w.bruno.id,
+      runId: ctx.runId,
+    });
+    expect(made.proposals).toHaveLength(1);
+    const [mine] = await listProposals(f.db, w.bruno.id, f.org.id, { status: "pending" });
+    expect(mine?.proposedText).toContain("começo");
+    expect(JSON.stringify(mine)).not.toContain("segredo-364");
+    const missed = await proposeChange(f.context, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      target: "org_context",
+      change: "x",
+      replaces: "inexistente",
+      rationale: "Pedido.",
+      requesterId: w.bruno.id,
+      runId: ctx.runId,
+    });
+    expect(JSON.stringify(missed.skipped)).not.toContain("segredo-364");
+  });
+});
+
+describe("thirty-first round: a write is bound to the run that made it (M6)", () => {
+  test("a reviewer's team rule through a workspace agent stands, though their message also started a personal run", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const ctx = await runOf(f.agent.id, w.bruno.id, w.finance.id, "guardem para o time: o fechamento-365 é sexta");
+    // The same message started Dot too.
+    await f.db.insert(schema.agentRuns).values({
+      orgId: f.org.id,
+      agentId: w.dot.id,
+      channelId: w.finance.id,
+      threadRootId: ctx.triggerMessageId,
+      triggerMessageId: ctx.triggerMessageId,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    });
+    const res = await use(contextTools(), ctx, "remember", {
+      kind: "rule",
+      content: "O fechamento-365 é sexta.",
+      for: "team",
+    });
+    expect(res.isError ?? false).toBe(false);
+    clearCaches();
+    expect(await teamMemoryForPrompt(f.db, f.org.id)).toContain("fechamento-365");
+  });
+
+  test("a personal agent's settings proposal for a workspace agent from #general reaches its editors", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "renomeie o dev");
+    const { proposals } = await proposeSettings(
+      { db: f.db },
+      {
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        targets: [{ agentId: f.agent.id, lines: [{ field: "name", to: "Devo" }] }],
+        rationale: "Pedido.",
+        requesterId: w.bruno.id,
+        runId: ctx.runId,
+      },
+    );
+    // Sent on by who asked (a settings row waits for that), it reaches who edits the agent, its proposer unnamed.
+    for (const p of proposals) await askProposal({ db: f.db }, w.bruno.id, f.org.id, p.id);
+    const listed = await listProposals(f.db, f.owner.id, f.org.id, { ids: proposals.map((p) => p.id) });
+    expect(listed.map((r) => r.proposedByAgentId)).toEqual([null]);
+  });
+});
+
+describe("thirty-first round: a restricted webhook call never reaches a workspace agent's run (M7)", () => {
+  test("stored as one person's, or narrowed to one person since: withheld whoever the run's readers are", async () => {
+    f = await setup();
+    const w = await world();
+    const routine = await routineRow(f.agent.id, w.carla.id);
+    const team = await millionSendHook(routine.id, null);
+    // A channel only Carla reads: the workspace run's readers are exactly her.
+    const hers = await createChannel(f.db, w.carla.id, f.org.id, { name: "carla-only", visibility: "private" });
+    const run = await runOf(f.agent.id, w.carla.id, hers.id);
+    const gate = (calls: Record<string, unknown>[]) =>
+      routineEventAsRun(
+        f.db,
+        { orgId: f.org.id, id: run.runId },
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.carla.id },
+        { type: "webhook.received", summary: "", calls },
+      );
+    expect(
+      JSON.stringify(await gate([{ connectionId: team.id, audience: [w.carla.id], body: "o segredo-366" }])),
+    ).not.toContain("segredo-366");
+    // The connection is Carla's own now; the call came as the workspace's.
+    await f.db
+      .update(schema.connectorConnections)
+      .set({ ownerUserId: w.carla.id })
+      .where(eq(schema.connectorConnections.id, team.id));
+    expect(
+      JSON.stringify(await gate([{ connectionId: team.id, audience: "workspace", body: "o segredo-367" }])),
+    ).not.toContain("segredo-367");
+  });
+});
+
+describe("thirty-first round: a narrowed mail watch keeps out what only its old filter matched (low)", () => {
+  test("queued mail is shown only while the watch's filter still matches it", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        accountId: box.id,
+        folder: "INBOX",
+        filter: { subject: "pedido" },
+      })
+      .returning();
+    const entry = (subject: string) => ({
+      accountId: box.id,
+      folder: "INBOX",
+      id: subject,
+      from: "c@x.com",
+      subject,
+      date: new Date().toISOString(),
+      snippet: "",
+    });
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        {
+          type: "email.received",
+          accountId: box.id,
+          watchId: watch?.id,
+          messages: [entry("o segredo-368"), entry("pedido 369")],
+          extra: 0,
+          summary: "",
+        },
+      ),
+    );
+    expect(gated).toContain("pedido 369");
+    expect(gated).not.toContain("segredo-368");
   });
 });
