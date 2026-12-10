@@ -2362,7 +2362,8 @@ export async function fileBytesOf(deps: ArtifactDeps, actor: ArtifactActor, orgI
   const v = await versionRow(deps.db, a);
   const { body } = await readVersion(deps, a, v);
   const name = v.fileName ?? "file";
-  return { name, contentType: fileContentType(name, v.contentType), bytes: body };
+  // The version read: a link made from this read names exactly it (seventeenth round).
+  return { name, contentType: fileContentType(name, v.contentType), bytes: body, version: v.version };
 }
 
 /**

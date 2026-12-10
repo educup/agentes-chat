@@ -57,7 +57,7 @@ import {
 } from "../src";
 import { boundedPolicyOf, classifiedName } from "../src/personal-agents/tool-policy";
 import { createToolGateway } from "../src/tools/gateway";
-import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { addMember, addUser, type Fixture, makePersonal, setup } from "./fixtures";
 import { until } from "./live-fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -1916,5 +1916,35 @@ describe("a held run's view of the hand-over tools (ADR 0283, sixteenth round)",
         "function",
       ]);
     }
+  });
+});
+
+describe("a held run's hand-over (ADR 0283, seventeenth round)", () => {
+  test("goes to no one outside its audience: the recipients the code computes, checked in the tool itself", async () => {
+    await start();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const run = await runFor(f.owner.id);
+    // It reached something kept from its owner: the owner, who drives this computer, is outside its audience.
+    const other = (await f.db.select().from(schema.users)).find((u) => u.id !== f.owner.id)?.id ?? "someone-else";
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: [other], personalReached: true })
+      .where(eq(schema.agentRuns.id, run.runId));
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId));
+    if (!row) throw new Error("no run");
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.runId,
+      channelId: row.channelId,
+      threadRootId: row.threadRootId,
+      triggerMessageId: row.triggerMessageId,
+    };
+    const tool = (await askSource().tools(ctx)).find((t) => t.name === "browser_ask_person");
+    if (!tool) throw new Error("no hand-over tool");
+    const out = await tool.execute({ instructions: "Sign in to Stripe" }, ctx);
+    expect(out.isError).toBe(true);
+    expect(await handoffs()).toEqual([]);
   });
 });

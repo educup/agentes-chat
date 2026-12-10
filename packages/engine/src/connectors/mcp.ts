@@ -710,10 +710,12 @@ export function createConnectorToolSource(
             } catch (error) {
               return composioFailure(deps, connection, error);
             }
+            // Refused here, before Composio (a file it may not send, an id that is none): nothing of the app's.
             if (typeof prepared === "string")
               return {
                 content: prepared,
                 isError: true,
+                local: true,
                 data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: true },
               };
             args = prepared;

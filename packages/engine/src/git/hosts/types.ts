@@ -87,6 +87,11 @@ export interface GitHost {
    * access to it. Null when a question went unanswered or the list is longer than asked for (whoever asks refuses).
    */
   readers?(at: HostAt, token: string, path: string): Promise<HostReaders | null>;
+  /**
+   * The apps a person installed that reach repository `path`, by app id, asked with that person's own token (ADR 0283,
+   * seventeenth round). Null when a question went unanswered or the list is longer than asked for.
+   */
+  installations?(at: HostAt, ownerToken: string, path: string): Promise<string[] | null>;
   /** Deletes one branch. The host's status (2xx: gone), or null when it didn't answer. */
   deleteBranch?(at: HostAt, token: string, path: string, branch: string): Promise<number | null>;
 }

@@ -828,7 +828,9 @@ export function createToolGateway(deps: {
     // A connected app's answer, or its provider's error (ADR 0283 §13, fifteenth round), called now or approved: one
     // path for both (sixteenth round), before anything stores or returns it. Its readers are the app's, which nothing
     // here verifies: a person's own app holds a personal run to them; any other reaches it.
-    if (tool.connectionId && ctx.runId) {
+    // An answer given here, before or instead of the app (`local`: a check, a refusal, a read rolled back), marks nothing
+    // (seventeenth round, R5).
+    if (tool.connectionId && ctx.runId && !output.local) {
       if (tool.ownerUserId) await absorb(ctx.db, ctx.orgId, ctx.runId, { audience: [tool.ownerUserId], reached: true });
       else await markReached(ctx.db, ctx.orgId, ctx.runId, { unknown: true });
     }

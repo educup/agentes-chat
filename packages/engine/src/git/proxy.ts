@@ -40,7 +40,7 @@ import {
 import { hostAt } from "./hosts/reach";
 import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
-import { personalPushRun, repoReadersFit } from "./personal-push";
+import { personalPushRun, repoReaders } from "./personal-push";
 import { agentBranchNamespace, agentRepositoryList } from "./repos";
 
 const { machines, agents, connectorConnections } = schema;
@@ -77,6 +77,11 @@ export interface GitProxyDeps {
   upstream?: { gitUrl: string; apiUrl: string; fetch: typeof fetch };
   /** Preferred over the connection's token when the app is installed on the repo. */
   app?: GitHubAppConfig | null;
+  /**
+   * A member's own connected account's token, to ask the host what they installed (ADR 0283, seventeenth round).
+   * Default: the connection's stored token (`hostConnectionToken`).
+   */
+  ownerToken?: (connection: typeof connectorConnections.$inferSelect) => Promise<string | null>;
   limits?: Partial<typeof GIT_LIMITS>;
   now?: () => Date;
 }
@@ -414,22 +419,46 @@ async function proxyGit(
    * something private pushes only where everyone who reads the repository is in it. Before the advertisement, and again
    * right before the pack is forwarded. Null: it may.
    */
+  /** Who reads the repository, as its host proved it, asked once per request (`repoReaders`). */
+  let proven: Promise<string[] | null> | null = null;
+  const readersOfRepo = () => {
+    proven ??= repoReaders(deps.db, claims.orgId, host, at, bearer, parsed.path, {
+      ownerToken: async (connectionId) => {
+        const [own] = await deps.db
+          .select()
+          .from(connectorConnections)
+          .where(and(eq(connectorConnections.id, connectionId), eq(connectorConnections.orgId, claims.orgId)));
+        if (!own) return null;
+        return deps.ownerToken ? deps.ownerToken(own) : hostConnectionToken(deps.connectors, own);
+      },
+      ownApp: connection.authType === GITHUB_APP_AUTH && deps.app ? String(deps.app.appId) : null,
+    });
+    return proven;
+  };
   const judgePersonalPush = async (): Promise<Response | null> => {
     if (!personalPush) return null;
-    const now = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
-    if (!now.ok)
-      return pushRefused(
-        now.code,
-        now.runId,
+    const ended = (runId: string | null, code: string) =>
+      pushRefused(
+        code,
+        runId,
         `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
       );
-    if (now.bound && !(await repoReadersFit(deps.db, claims.orgId, host, at, bearer, parsed.path, now.bound)))
-      return pushRefused(
+    const outside = (runId: string) =>
+      pushRefused(
         "readers",
-        now.runId,
+        runId,
         `${repoName} is read by people outside who reads where ${agent.handle} answers (or ${host.label} can't show who reads it): it pushes there nothing of this run`,
       );
-    return null;
+    const before = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
+    if (!before.ok) return ended(before.runId, before.code);
+    const readers = before.bound ? await readersOfRepo() : null;
+    // The runs read again once the host's proof is in (seventeenth round, R6): one may have ended or reached something
+    // while it was asked.
+    const now = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
+    if (!now.ok) return ended(now.runId, now.code);
+    if (!now.bound) return null;
+    const people = readers ?? (await readersOfRepo());
+    return people?.every((id) => now.bound?.includes(id)) ? null : outside(now.runId);
   };
   const judged = await judgePersonalPush();
   if (judged) return judged;
@@ -624,7 +653,14 @@ async function proxyGit(
   let res = personToken ? await forward(body, basic(host.gitLogin(personToken))) : null;
   const asPerson = res !== null && res.status !== 401 && res.status !== 403 && res.status !== 404;
   if (res && !asPerson) await res.body?.cancel().catch(() => undefined);
-  if (!res || !asPerson) res = await forward(body);
+  if (!res || !asPerson) {
+    // Another attempt is another send (seventeenth round): judged again right before it.
+    if (res) {
+      const again = await judgePersonalPush();
+      if (again) return again;
+    }
+    res = await forward(body);
+  }
   if (res.ok) {
     await recordAudit(deps.db, {
       orgId: claims.orgId,

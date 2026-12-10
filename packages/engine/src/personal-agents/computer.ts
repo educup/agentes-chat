@@ -126,7 +126,7 @@ export async function personalWorkspaceOwner(db: Executor, orgId: string, machin
  * finish its turn, or reattach to it, with a shell where others now read. The next turn of any run there is locked.
  */
 export async function revokePrivateTurns(
-  deps: { db: import("@agenteschat/db").Database; pubsub?: import("@agenteschat/adapters").PubSub },
+  deps: { db: Executor; pubsub?: import("@agenteschat/adapters").PubSub },
   orgId: string,
   machineId: string,
   /** The change about to be written widens it (sixteenth round): fence first, before anyone else gets in. */
@@ -146,11 +146,50 @@ export async function revokePrivateTurns(
   for (const { id } of live) {
     const [run] = await deps.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
     if (!run) continue;
-    await stopRun(deps, orgId, run, null, { type: "system", reason: "computer_shared" })
-      .then(() => stopped.push(id))
-      .catch(() => undefined);
+    // A run that can't be stopped fails the change that would open the computer (seventeenth round): never swallowed.
+    await stopRun(deps as never, orgId, run, null, { type: "system", reason: "computer_shared" });
+    stopped.push(id);
   }
   return stopped;
+}
+
+/**
+ * The lock that serializes a computer being opened to others with a personal agent's turn going to it (ADR 0283 R6,
+ * seventeenth round): the widening change takes it in the transaction that stops personal runs and writes the change;
+ * a personal turn takes it to check the computer and record its workspace before anything is sent. Until the
+ * transaction ends.
+ */
+export async function lockComputer(tx: Executor, machineId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`personal-computer:${machineId}`}, 0))`);
+}
+
+/**
+ * Whether a personal agent's computer turn may go to its computer now, any profile, chat included (ADR 0283, seventeenth
+ * round): under the computer's lock (`lockComputer`), it must be its owner's alone (`personalHostRefusal`), and it is
+ * recorded as holding its owner's workspace before anything is sent, since the CLI keeps the turn's transcript there.
+ * Null: it may. Any other agent's turn: null, nothing recorded.
+ */
+export async function admitPersonalHost(
+  db: import("@agenteschat/db").Database,
+  turn: { orgId: string; agentId: string; machineId: string | null | undefined },
+): Promise<string | null> {
+  const row = await agentOf(db, turn.orgId, turn.agentId).catch(() => null);
+  if (!row) return PERSONAL_HOST_REFUSAL;
+  if (row.scope !== "personal") return null;
+  const machineId = turn.machineId;
+  if (!row.owner || !machineId) return PERSONAL_HOST_REFUSAL;
+  const owner = row.owner;
+  try {
+    return await db.transaction(async (tx) => {
+      await lockComputer(tx, machineId);
+      const refused = await personalHostRefusal(tx, turn);
+      if (refused) return refused;
+      await recordPersonalWorkspace(tx, { orgId: turn.orgId, machineId, owner, agentId: turn.agentId });
+      return null;
+    });
+  } catch {
+    return PERSONAL_HOST_REFUSAL;
+  }
 }
 
 /** A personal workspace among the computers of `orgId` named `name` (another device a tool names by name). */
@@ -275,8 +314,7 @@ export async function computerUseRefusal(
     const row = await agentOf(db, ctx.orgId, ctx.agentId);
     if (!row) return COMPUTER_HELD_REFUSAL;
     // Someone else's personal workspace (sixteenth round): no other agent uses it, another owner's personal ones neither.
-    const holder = await personalWorkspaceOwner(db, ctx.orgId, machineId);
-    if (holder && (row.scope !== "personal" || holder !== row.owner)) return PERSONAL_WORKSPACE_REFUSAL;
+    if (await keptOut(db, ctx.orgId, row, machineId)) return PERSONAL_WORKSPACE_REFUSAL;
     // A request that reads nothing there (a screen's layout of the run's own markup) holds nothing to its owner.
     if (row.scope === "personal" && !reads) return null;
     if (row.scope === "personal")
@@ -285,6 +323,23 @@ export async function computerUseRefusal(
   } catch {
     return COMPUTER_HELD_REFUSAL;
   }
+}
+
+/** Whether a computer holding someone's personal workspace keeps `row`'s agent out: any agent but that owner's own. */
+async function keptOut(db: Executor, orgId: string, row: AgentRow, machineId: string) {
+  const holder = await personalWorkspaceOwner(db, orgId, machineId);
+  return Boolean(holder && (row.scope !== "personal" || holder !== row.owner));
+}
+
+/**
+ * Whose workspace first (ADR 0283, seventeenth round): whether `ctx`'s agent is kept out of `machineId` because it holds
+ * someone else's personal workspace, checked before anything else a device path does there (an access request to its
+ * owner included). Marks nothing. Null: it isn't. Unreadable: kept out.
+ */
+export async function workspaceRefusal(db: Executor, ctx: { orgId: string; agentId: string }, machineId: string) {
+  const row = await agentOf(db, ctx.orgId, ctx.agentId).catch(() => null);
+  if (!row) return PERSONAL_WORKSPACE_REFUSAL;
+  return (await keptOut(db, ctx.orgId, row, machineId).catch(() => true)) ? PERSONAL_WORKSPACE_REFUSAL : null;
 }
 
 /** What a personal agent's turn is told when its computer is not its owner's alone (sixteenth round). */
@@ -444,4 +499,23 @@ export async function turnStillAllowed(
   } catch {
     return false;
   }
+}
+
+/** What a personal agent's run is told when a browser command would carry its words to a computer others read. */
+export const PERSONAL_ARGS_REFUSAL =
+  "That would send your words (a selector, a text, an address) to a computer other people use, as its program's arguments. Do it on your owner's own computer, or without them.";
+
+/**
+ * Whether a command carrying words the model chose (a browser's selector, a text or an address to wait for) may go to
+ * `machineId` (ADR 0283, seventeenth round): they show there as a program's arguments, so a personal agent's only on its
+ * owner's private computer. Null: they may. Any other agent: null.
+ */
+export async function personalArgsRefusal(db: Executor, ctx: { orgId: string; agentId: string }, machineId: string) {
+  const row = await agentOf(db, ctx.orgId, ctx.agentId).catch(() => null);
+  if (!row) return PERSONAL_ARGS_REFUSAL;
+  if (row.scope !== "personal") return null;
+  if (!row.owner) return PERSONAL_ARGS_REFUSAL;
+  return (await ownerPrivateComputer(db, ctx.orgId, row.owner, machineId).catch(() => false))
+    ? null
+    : PERSONAL_ARGS_REFUSAL;
 }

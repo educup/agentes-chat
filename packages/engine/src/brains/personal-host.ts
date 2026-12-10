@@ -1,5 +1,5 @@
 import type { Database } from "@agenteschat/db";
-import { personalHostRefusal } from "../personal-agents/computer";
+import { admitPersonalHost } from "../personal-agents/computer";
 import type { Brain } from "./types";
 
 /**
@@ -9,8 +9,9 @@ import type { Brain } from "./types";
  * error; its warm start (which carries no words) is left out too.
  */
 export function guardPersonalHost(db: Database, brain: Brain): Brain {
+  // Checked and recorded under the computer's lock (seventeenth round): a turn in any mode keeps its transcript there.
   const refusal = (turn: Parameters<Brain["run"]>[0]) =>
-    personalHostRefusal(db, { orgId: turn.orgId, agentId: turn.agentId, machineId: turn.session?.machineId });
+    admitPersonalHost(db, { orgId: turn.orgId, agentId: turn.agentId, machineId: turn.session?.machineId });
   return {
     ...brain,
     async *run(turn, io) {

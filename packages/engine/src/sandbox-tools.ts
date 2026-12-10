@@ -1211,6 +1211,9 @@ export function createSandboxToolSource(
           const wrote = await run(
             ctx,
             async (c) => {
+              // Checked on the computer it is written to, right before (ADR 0283, seventeenth round).
+              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
+              if (kept) throw new SandboxUnavailableError(kept);
               const at = sessionFolder(ctx, c);
               const path = toolPath(str(input.path), computerInfo, at);
               if (!path || path === at) throw new Error("path is required");
@@ -1663,6 +1666,9 @@ export function createSandboxToolSource(
           const copied = await run(
             ctx,
             async (c) => {
+              // Checked on the computer it is written to, right before (ADR 0283, seventeenth round).
+              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
+              if (kept) throw new SandboxUnavailableError(kept);
               // In a code session's worktree the default is out of git (`.agentes/`), never a change of the session.
               const at = sessionFolder(ctx, c);
               const path = toolPath(
