@@ -343,16 +343,26 @@ test("an inbox watch named by its default name finds an Outlook inbox by Graph's
       signed,
       JSON.stringify({ type: "mail.received", triggerId, connectedAccountId, message }),
     );
-  expect(await deliver(mail("o1", "a@b.com", "x", { folder: "AAPrivate" }))).toMatchObject({ fired: 0 });
-  // A folder only named like the inbox is not the inbox.
-  expect(await deliver(mail("o3", "a@b.com", "x", { folder: "AACustom" }))).toMatchObject({ fired: 0 });
-  // Graph doesn't say which is its inbox: withheld.
+  // Graph doesn't say which is its inbox: withheld (and nothing is kept, so it is asked again).
   m.box.state.inboxId = null;
   expect(await deliver(mail("o4", "a@b.com", "x", { folder: "AAInbox" }))).toMatchObject({ fired: 0 });
   m.box.state.inboxId = "AAInbox";
+  expect(await deliver(mail("o1", "a@b.com", "x", { folder: "AAPrivate" }))).toMatchObject({ fired: 0 });
+  // A folder only named like the inbox is not the inbox.
+  expect(await deliver(mail("o3", "a@b.com", "x", { folder: "AACustom" }))).toMatchObject({ fired: 0 });
   // The delivery named no folder: the mailbox placed it in its inbox.
   m.box.add({ id: "o2", folder: "AAInbox" });
   expect(await deliver(mail("o2", "a@b.com", "x", { folder: undefined }))).toMatchObject({ fired: 1 });
+  // Graph is asked for its inbox once, not on every delivery.
+  const asked = m.box.state.inboxLookups;
+  await deliver(mail("o5", "a@b.com", "x", { folder: "AAInbox" }));
+  await deliver(mail("o6", "a@b.com", "x", { folder: "AAInbox" }));
+  expect(m.box.state.inboxLookups).toBe(asked);
+  // Both still placed in the inbox (merged into the run waiting to start).
+  const queued = (await m.f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id)))
+    .flatMap((r) => ((r.event ?? {}) as { messages?: { id: string }[] }).messages ?? [])
+    .map((x) => x.id);
+  expect(queued).toEqual(expect.arrayContaining(["o5", "o6"]));
 });
 
 test("an Outlook delivery with only the message's id is read back whole: a filtered watch sees its real sender and subject", async () => {
@@ -495,6 +505,39 @@ test("a waiting batch drops mail the narrowed policy no longer allows before the
   expect(event.extra).toBe(0);
   expect(event.summary).not.toContain("boss@example.com");
   expect(event.summary).not.toContain("more not listed");
+});
+
+test("an upgrade that fails keeps the older trigger working and is tried again; a watch a failed try left bare is too", async () => {
+  m = await mailSetup();
+  const gmail = await gmailAccount(m);
+  await giveMail(m, gmail.accountId, "read");
+  const routine = await emailRoutine(m, gmail.accountId, {}, "Label_9");
+  const before = await watchOf(m, routine.id);
+  const older = before?.externalTriggerId ?? "";
+  await m.f.db
+    .update(schema.mailWatches)
+    .set({ triggerVersion: 1 })
+    .where(eq(schema.mailWatches.id, before?.id ?? ""));
+  // Composio hiccups at deploy time: the older trigger stays, still delivering, and the watch stays active on it.
+  m.composio.state.failWith = new MailError("Composio is down", true);
+  expect(await reconcileComposioAccounts(m.deps)).toMatchObject({ upgraded: 0 });
+  expect(await watchOf(m, routine.id)).toMatchObject({ externalTriggerId: older, triggerVersion: 1, status: "active" });
+  expect(m.composio.state.deletedTriggers).not.toContain(older);
+  // The next tick makes the new one, then lets the older one go.
+  m.composio.state.failWith = null;
+  expect(await reconcileComposioAccounts(m.deps)).toMatchObject({ upgraded: 1 });
+  const after = await watchOf(m, routine.id);
+  expect(after).toMatchObject({ triggerVersion: MAIL_TRIGGER_VERSION, status: "active" });
+  expect(after?.externalTriggerId).not.toBe(older);
+  expect(m.composio.state.deletedTriggers).toContain(older);
+
+  // A watch an earlier try left with no trigger and an error is picked up too.
+  await m.f.db
+    .update(schema.mailWatches)
+    .set({ externalTriggerId: null, triggerVersion: 1, status: "error", lastError: "Composio is down" })
+    .where(eq(schema.mailWatches.id, after?.id ?? ""));
+  expect(await reconcileComposioAccounts(m.deps)).toMatchObject({ upgraded: 1 });
+  expect(await watchOf(m, routine.id)).toMatchObject({ triggerVersion: MAIL_TRIGGER_VERSION, status: "active" });
 });
 
 test("IMAP polling starts from now, tracks UIDs, resets on UIDVALIDITY and stops on refused credentials", async () => {

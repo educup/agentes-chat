@@ -1,5 +1,5 @@
 import type { MailAdapters } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNotNull, isNull, lt, or, schema } from "@agenteschat/db";
 import { ValidationError } from "../errors";
 import { isRightHandId } from "../right-hand";
 import { hasScope } from "../tools/scopes";
@@ -177,17 +177,12 @@ export async function syncMailWatch(
     return row ?? null;
   }
   if (row.externalTriggerId && row.triggerVersion >= MAIL_TRIGGER_VERSION) return row;
-  if (row.externalTriggerId) {
-    // Made by an older shape: replaced with one that asks for its folder.
-    await dropTrigger(deps, row);
-    [row] = await deps.db
-      .update(mailWatches)
-      .set({ externalTriggerId: null, updatedAt: now })
-      .where(eq(mailWatches.id, row.id))
-      .returning();
-    if (!row) return null;
-  }
+  // A trigger an older server made keeps working until its replacement exists: made first, then swapped, so a
+  // failure leaves the watch as it was for the next try (`upgradeMailTriggers`). `ingestMail` checks every delivery's
+  // folder itself, so the older trigger's wider subscription hands the routine nothing it shouldn't get meanwhile.
+  const older = row.externalTriggerId ? row : null;
   if (!client || !account.externalAccountId || account.status !== "active") {
+    if (older) return row;
     [row] = await deps.db
       .update(mailWatches)
       .set({ status: "needs_reconnect", lastError: "account_unavailable", updatedAt: now })
@@ -217,10 +212,16 @@ export async function syncMailWatch(
       })
       .where(eq(mailWatches.id, watchId))
       .returning();
+    if (older) await dropTrigger(deps, older);
   } catch (error) {
     [row] = await deps.db
       .update(mailWatches)
-      .set({ status: "error", lastError: String(error).slice(0, 300), updatedAt: now })
+      .set({
+        // The older trigger still delivers: the watch stays active on it.
+        ...(older ? {} : { status: "error" }),
+        lastError: String(error).slice(0, 300),
+        updatedAt: now,
+      })
       .where(eq(mailWatches.id, watchId))
       .returning();
   }
@@ -250,7 +251,8 @@ export async function restartMailWatches(deps: SyncDeps, accountId: string) {
 
 /**
  * Worker tick: watches whose Composio trigger an older server made (`MAIL_TRIGGER_VERSION`) get one of the current
- * shape, a few at a time. Returns how many were made again.
+ * shape, a few at a time; so do active routines' Composio watches left with no trigger by a failed try (`error`), an
+ * earlier upgrade's included. Returns how many got one.
  */
 export async function upgradeMailTriggers(deps: SyncDeps, limit = 50) {
   if (!deps.mail?.composio) return 0;
@@ -258,7 +260,19 @@ export async function upgradeMailTriggers(deps: SyncDeps, limit = 50) {
     .select({ watch: mailWatches, routine: routines })
     .from(mailWatches)
     .innerJoin(routines, eq(routines.id, mailWatches.routineId))
-    .where(and(isNotNull(mailWatches.externalTriggerId), lt(mailWatches.triggerVersion, MAIL_TRIGGER_VERSION)))
+    .innerJoin(mailAccounts, eq(mailAccounts.id, mailWatches.accountId))
+    .where(
+      and(
+        lt(mailWatches.triggerVersion, MAIL_TRIGGER_VERSION),
+        eq(mailAccounts.via, "composio"),
+        isNull(mailAccounts.revokedAt),
+        or(
+          isNotNull(mailWatches.externalTriggerId),
+          and(eq(mailWatches.status, "error"), eq(routines.active, true), isNull(routines.deletedAt)),
+        ),
+      ),
+    )
+    .orderBy(mailWatches.updatedAt)
     .limit(limit);
   let upgraded = 0;
   for (const { watch, routine } of rows) {

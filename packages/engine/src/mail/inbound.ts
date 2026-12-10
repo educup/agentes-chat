@@ -389,6 +389,26 @@ export async function handleComposioWebhook(
   return { type: event.type, fired: 0 };
 }
 
+/** Outlook's inbox id per mailbox (and connected account, which a reconnect changes), for an hour: one lookup an hour. */
+const inboxIds = new Map<string, { id: string; at: number }>();
+const INBOX_ID_TTL_MS = 3600_000;
+
+async function inboxIdOf(
+  account: { id: string; externalAccountId: string | null },
+  provider: { inboxId?: () => Promise<string | null> },
+): Promise<string | null> {
+  const key = `${account.id}:${account.externalAccountId ?? ""}`;
+  const kept = inboxIds.get(key);
+  if (kept && Date.now() - kept.at < INBOX_ID_TTL_MS) return kept.id;
+  const id = (await provider.inboxId?.()) ?? null;
+  // Only what the provider said is kept: a failed or empty answer asks again next time.
+  if (id) {
+    if (inboxIds.size > 5000) inboxIds.clear();
+    inboxIds.set(key, { id, at: Date.now() });
+  }
+  return id;
+}
+
 /**
  * A delivered message as its mailbox reports it. A delivery that names no folder (an Outlook trigger may send only
  * the message's id) is read back whole, so the watch's filter and the policy see its real sender, subject and date.
@@ -432,7 +452,7 @@ async function withEstablishedFolders(
         known = reportedFolders(summary);
       }
       if (!inFolder(known, folder) && folder.toUpperCase() === "INBOX" && provider.inboxId) {
-        const inbox = await provider.inboxId();
+        const inbox = await inboxIdOf(account, provider);
         if (inbox && known.includes(inbox)) known = [...known, folder];
       }
     } finally {
