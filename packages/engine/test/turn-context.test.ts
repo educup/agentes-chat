@@ -575,6 +575,14 @@ describe("a routine's background run", () => {
       .insert(schema.mailAccounts)
       .values({ orgId: f.org.id, provider: "imap", via: "imap", createdByUserId: f.owner.id })
       .returning();
+    // The agent reads it: checked live where its mail is read (nineteenth round).
+    await f.db.insert(schema.agentScopes).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: mailbox?.id,
+      scope: "mail:read",
+      grantedByUserId: f.owner.id,
+    });
     const [current] = await f.db
       .insert(schema.routineRuns)
       .values({
