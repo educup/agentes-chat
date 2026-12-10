@@ -1185,19 +1185,34 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A title describing the old text would be shown above the new one: none rather than a stale one.
               title: quote ? str(input.title).trim() || cutText(str(input.content), 200) : str(input.title).trim(),
               content: text,
-              sourceIds: [...item.sourceIds, ctx.triggerMessageId, ...(held || ruleByRun ? [ctx.runId] : [])],
+              // A shared item (the team's) names its writing run in its evidence, apart from its sources (thirty-third
+              // round, M4): attribution for the standing resolver, never what makes it held; an agent's own names it
+              // among its sources when it keeps an audience.
+              sourceIds: [
+                ...item.sourceIds,
+                ctx.triggerMessageId,
+                ...(item.agentId && (held || ruleByRun) ? [ctx.runId] : []),
+              ],
               channelIds: item.kind === "rule" ? [] : [...new Set([...item.channelIds, ctx.channelId])],
               trust,
-              evidence: requester
+              evidence: (requester
                 ? [
                     {
-                      type: "human",
+                      type: "human" as const,
                       ref: ctx.triggerMessageId,
                       at: new Date().toISOString(),
                       ...(quote ? { quote: true } : {}),
                     },
                   ]
-                : [{ type: "self", ref: ctx.triggerMessageId, agentId: ctx.agentId, at: new Date().toISOString() }],
+                : [
+                    {
+                      type: "self" as const,
+                      ref: ctx.triggerMessageId,
+                      agentId: ctx.agentId,
+                      at: new Date().toISOString(),
+                    },
+                  ]
+              ).map((e) => (!item.agentId && UUID.test(ctx.runId) ? { ...e, runId: ctx.runId } : e)),
               confidence: requester ? 0.95 : trust === "low" ? 0.5 : 0.75,
               pinned: item.pinned,
               createdByKind: requester ? "person" : (item.createdByKind as "agent" | "job"),
@@ -1919,6 +1934,15 @@ async function changeableItem(ctx: ToolContext, id: string, requester: string | 
   const allowed = scope ? scope.channels : await agentVisibleChannels(ctx.db, ctx.orgId, ctx.agentId);
   if (item?.status !== "active" || item.supersededBy || !item.channelIds.every((c) => allowed.includes(c))) {
     return "Not found.";
+  }
+  // A shared item by the standing-context read predicate before it is changed or forgotten and its receipt written
+  // (thirty-third round, M3).
+  if (!item.agentId) {
+    const [standing] = await ctx.db
+      .select({ id: contextItems.id })
+      .from(contextItems)
+      .where(and(eq(contextItems.id, item.id), standingReadableSql()));
+    if (!standing) return "Not found.";
   }
   if (item.agentId && item.agentId !== ctx.agentId) return "That memory belongs to another agent.";
   // The right hand is in every person's DM: of its own memory, only this person's is theirs to change.

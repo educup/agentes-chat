@@ -101,8 +101,9 @@ export interface ContextEvidence {
    */
   quote?: boolean;
   /**
-   * `human` only: the run that saved it (ADR 0283 §13, thirty-first round): where its words came from, among the runs
-   * its message started (the standing-context resolver reads it).
+   * The run that wrote it, on a shared item (ADR 0283 §13, thirty-first and thirty-third rounds): where its words came
+   * from, among the runs its message started (the standing-context resolver reads it). Attribution, apart from
+   * `source_ids`: naming it never makes the item held.
    */
   runId?: string;
 }

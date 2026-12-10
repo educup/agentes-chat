@@ -970,7 +970,15 @@ export function createSetupToolSource(deps: {
           if (targets.length === 0) return { content: `Nothing to propose: ${left.join("; ")}.`, isError: true };
           const { proposals, skipped } = await proposeSettings(
             { db: ctx.db },
-            { orgId: ctx.orgId, agentId: ctx.agentId, targets, rationale: reason, requesterId: forUserId },
+            // The run proposing it (thirty-third round, H1): its reason is gated by where it was said.
+            {
+              orgId: ctx.orgId,
+              agentId: ctx.agentId,
+              targets,
+              rationale: reason,
+              requesterId: forUserId,
+              runId: ctx.runId,
+            },
           );
           if (proposals.length === 0) return { content: `Nothing to change. ${skipped.join(" ")}`, isError: true };
           const words = await askedWords(ctx.db, ctx, forUserId);

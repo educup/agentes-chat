@@ -63,6 +63,11 @@ interface LineageInput {
   agent: SQL;
   /** The run writing it: uuid or null. */
   run: SQL;
+  /**
+   * The runs a stored row's evidence names as its producers (`runId`, thirty-first and thirty-third rounds): uuid[].
+   * Attribution apart from its sources, so naming them never makes the row held (`heldItemSql` reads sources only).
+   */
+  attributed: SQL;
 }
 
 const UUID_SQL = "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'";
@@ -93,7 +98,7 @@ const runAnchorSql = (r: string) =>
 function lineageSql(i: LineageInput) {
   const confidential = (thread: SQL) => confidentialThreadSql(i.org, thread);
   const named = sql`(select ln_x.id from agent_runs ln_x where ln_x.org_id = ${i.org}
-        and (ln_x.id = ${i.run} or ln_x.id = any(${i.sources}))
+        and (ln_x.id = ${i.run} or ln_x.id = any(${i.sources}) or ln_x.id = any(${i.attributed}))
       union select ln_m.agent_run_id from messages ln_m where ln_m.org_id = ${i.org} and ln_m.id = any(${i.sources})
         and ln_m.agent_run_id is not null
       union select ln_o.run_id from outcomes ln_o where ln_o.org_id = ${i.org} and ln_o.id = any(${i.sources})
@@ -157,6 +162,7 @@ export async function provenanceOf(db: Executor, orgId: string, src: StandingSou
     channels: ids(channels),
     agent: src.agentId ? sql`${src.agentId}::uuid` : sql`null::uuid`,
     run: src.runId ? sql`${src.runId}::uuid` : sql`null::uuid`,
+    attributed: ids([]),
   });
   const [row] = rowsOf<{ unplaced: boolean | string; personal: boolean | string; public: boolean | string }>(
     await db.execute(
@@ -216,11 +222,11 @@ export const standingReadableSql = (ci = '"context_items"'): SQL => {
     sources: sql`${r}.source_ids`,
     channels: sql`${r}.channel_ids`,
     agent: sql`null::uuid`,
-    // The run that saved it, when its evidence names one still kept (thirty-first round, M6): its words came from that
-    // run, not from every run its message started.
-    run: sql`(select sr_x.id from agent_runs sr_x, jsonb_array_elements(${r}.evidence) sr_e
-      where sr_e->>'runId' ~* ${sql.raw(UUID_SQL)} and sr_x.org_id = ${r}.org_id and sr_x.id = (sr_e->>'runId')::uuid
-      limit 1)`,
+    run: sql`null::uuid`,
+    // Every run its evidence names as a producer (thirty-first round M6, thirty-third round M4): its words came from
+    // them, each one checked, not from every run its message started. One pruned since is no producer here.
+    attributed: sql`array(select (sr_e->>'runId')::uuid from jsonb_array_elements(${r}.evidence) sr_e
+      where sr_e->>'runId' ~* ${sql.raw(UUID_SQL)})`,
   });
   return sql`(${r}.agent_id is not null or not ${lineage.personal} or ${lineage.public})`;
 };
