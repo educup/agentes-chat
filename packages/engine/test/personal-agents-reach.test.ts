@@ -4769,3 +4769,206 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     expect(reactionsSeenBy(rows, w.carla.id)).toHaveLength(1);
   });
 });
+
+describe("round 21: the core (ADR 0283 §13)", () => {
+  const reachedOf = async (runId: string) =>
+    (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0]?.personalReached;
+  async function runRow(id: string) {
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, id));
+    if (!row) throw new Error("no run");
+    return row;
+  }
+  /** Dot's run in #finance, its audience taken while Carla still read it; then Carla leaves #finance. */
+  async function financeRunCarlaLeft(w: Awaited<ReturnType<typeof world>>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot o que chegou?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    expect((await runRow(run.runId)).personalAudience).toContain(w.carla.id);
+    await f.db
+      .delete(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.channelId, w.finance.id), eq(schema.channelMembers.userId, w.carla.id)));
+    return run;
+  }
+  const dotAgent = async (id: string) => {
+    const [dot] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    if (!dot) throw new Error("no agent");
+    return dot;
+  };
+
+  test("M1: a task event is withheld from a run that keeps a reader who left the place since", async () => {
+    f = await setup();
+    const w = await world();
+    const task = await createIssue({ db: f.db }, { type: "person", userId: w.bruno.id }, f.org.id, {
+      title: "Orçamento segredo-260",
+      channelId: w.finance.id,
+    });
+    const event = { type: "issue.created", summary: `New issue #${task.number} (id ${task.id})`, issueId: task.id };
+    const { routineEventAsRun } = await import("../src/personal-agents/routine-events");
+    const routine = { id: null, agentId: w.dot.id, creatorUserId: w.bruno.id };
+    const run = await financeRunCarlaLeft(w);
+    const got = await routineEventAsRun(f.db, await runRow(run.runId), await dotAgent(w.dot.id), routine, event);
+    expect(got).toMatchObject({ withheld: true });
+    expect(JSON.stringify(got)).not.toContain(task.id);
+  });
+
+  test("M1: a chat event is withheld from a run that keeps a reader who left the place since", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await financeRunCarlaLeft(w);
+    // Held to no audience of its own: only where it was said decides, and Carla no longer reads it.
+    const said = await say(w.bruno.id, w.finance.id, "o segredo-261");
+    const events = [{ messageId: said.id, channel: { id: w.finance.id }, text: "o segredo-261" }];
+    const { chatEventsAsRun } = await import("../src/personal-agents/routine-events");
+    expect((await chatEventsAsRun(f.db, { orgId: f.org.id, id: run.runId }, true, events)).events).toEqual([]);
+  });
+
+  test("M1: a rule given where a reader left since is withheld from a run that keeps them", async () => {
+    f = await setup();
+    const w = await world();
+    const saving = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "sempre me chame de chefe-262");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: saving.runId, agentId: w.dot.id });
+    const saved = await use([createContextToolSource(f.context)], saving, "remember", {
+      kind: "rule",
+      content: "Chamar o Bruno de chefe-262.",
+    });
+    expect(saved.isError).toBeFalsy();
+    const [rule] = (await f.db.select().from(schema.contextItems)).filter((i) => i.kind === "rule");
+    if (!rule) throw new Error("no rule");
+    // Made of a run in #finance (admitted by the audience it kept) and placed there.
+    const source = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot anote");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: source.runId, agentId: w.dot.id });
+    // Placed in #finance by the run that saved it (admitted by its audience), and by where it was given.
+    await f.db
+      .update(schema.contextItems)
+      .set({ sourceIds: [source.runId], channelIds: [w.finance.id] })
+      .where(eq(schema.contextItems.id, rule.id));
+    const { rulesForRun } = await import("../src/context/rules");
+    const agent = { id: w.dot.id, ownerUserId: w.bruno.id, scope: "personal" };
+    const before = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot oi");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: before.runId, agentId: w.dot.id });
+    expect((await rulesForRun(f.db, await runRow(before.runId), agent)).text).toContain("chefe-262");
+    const run = await financeRunCarlaLeft(w);
+    expect((await rulesForRun(f.db, await runRow(run.runId), agent)).text).not.toContain("chefe-262");
+  });
+
+  test("M2: what was handed for the person is not shown when taking it in fails", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o orçamento-263?" });
+    const dot = await dotAgent(w.dot.id);
+    const failing = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot e agora?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: failing.runId, agentId: w.dot.id });
+    // The hand-off's notice in the DM is past its history: what was handed is shown only in its own section.
+    await f.db
+      .update(schema.messages)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(schema.messages.channelId, w.withDot.id), sql`${schema.messages.meta} ? 'notice'`));
+    // Taking in the question (marking the run reached by #finance) fails.
+    await f.db.execute(
+      sql.raw(`create function r21_fail() returns trigger language plpgsql as $$ begin
+        if new.id = '${failing.runId}'::uuid and new.personal_reached and not old.personal_reached then
+          raise exception 'take-in failed'; end if; return new; end $$`),
+    );
+    await f.db.execute(
+      sql`create trigger r21_fail before update on agent_runs for each row execute function r21_fail()`,
+    );
+    const built = JSON.stringify(await buildRunContext(f.db, await runRow(failing.runId), dot, { maxMessages: 30 }));
+    expect(built).not.toContain("orçamento-263");
+    expect(await reachedOf(failing.runId)).toBe(false);
+    // Taken in, the same question is shown.
+    await f.db.execute(sql`drop trigger r21_fail on agent_runs`);
+    const shown = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot o que te pediram?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: shown.runId, agentId: w.dot.id });
+    expect(JSON.stringify(await buildRunContext(f.db, await runRow(shown.runId), dot, { maxMessages: 30 }))).toContain(
+      "orçamento-263",
+    );
+  });
+
+  test("L1: an agent's restricted reaction from another run is not in a wider run's answer", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await say(w.bruno.id, w.finance.id, "fechou o orçamento-264");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    const narrow = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: narrow.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, narrow.runId, { unknown: true });
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: narrow.runId,
+      notify: false,
+    });
+    // A run whose answer reaches #general (Dora, the owner): Bruno and Carla's 👍 is not theirs to see.
+    const wide = await runOf(w.dot.id, w.bruno.id, f.general.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: wide.runId, agentId: w.dot.id });
+    const answered = await addAgentReaction(
+      f.db,
+      { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "🎉" },
+      f.pubsub,
+      { runId: wide.runId, notify: false },
+    );
+    const shown = JSON.stringify(answered.reactions);
+    expect(shown).toContain("🎉");
+    expect(shown).not.toContain("👍");
+  });
+
+  test("L2: an agent's reaction its message's author may not see notifies nobody, nor reaches the outside chat", async () => {
+    f = await setup();
+    const w = await world();
+    const said = await say(w.carla.id, w.finance.id, "fechou o orçamento-265");
+    await f.db
+      .delete(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.channelId, w.finance.id), eq(schema.channelMembers.userId, w.carla.id)));
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const { addAgentReaction } = await import("../src/context/feedback");
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: run.runId,
+    });
+    const [row] = await f.db
+      .select()
+      .from(schema.messageReactions)
+      .where(eq(schema.messageReactions.messageId, said.id));
+    expect(row?.audience).not.toContain(w.carla.id);
+    const told = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.userId, w.carla.id), eq(schema.notifications.kind, "reaction")));
+    expect(told).toEqual([]);
+    const { surfaceReactionOn } = await import("../src/surfaces/reactions");
+    expect(await surfaceReactionOn(f.db, f.org.id, said.id)).toBeNull();
+  });
+
+  test("L3: a shared write is refused for a run it can't find in the item's workspace", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot lembre");
+    const { HeldOnTheWay, sharedWriteGuard } = await import("../src/context/items");
+    const item = {
+      orgId: f.org.id,
+      kind: "fact" as const,
+      scopeType: "channel" as const,
+      scopeId: w.withDot.id,
+      agentId: w.dot.id,
+      content: "x",
+    };
+    // Its own run, unreached, in its workspace: written.
+    await f.db.transaction((tx) => sharedWriteGuard(run.runId, w.dot.id)(tx as never, item as never));
+    // A run that isn't there, or one read under another workspace: refused.
+    await expect(
+      f.db.transaction((tx) => sharedWriteGuard(crypto.randomUUID(), w.dot.id)(tx as never, item as never)),
+    ).rejects.toBeInstanceOf(HeldOnTheWay);
+    await expect(
+      f.db.transaction((tx) =>
+        sharedWriteGuard(run.runId, w.dot.id)(tx as never, { ...item, orgId: crypto.randomUUID() } as never),
+      ),
+    ).rejects.toBeInstanceOf(HeldOnTheWay);
+  });
+});

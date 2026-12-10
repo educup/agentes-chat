@@ -101,7 +101,7 @@ async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelI
 ): Promise<T[]> {
   if (rules.length === 0) return rules;
   const { decideHeldItems } = await import("../personal-agents/admit");
-  const { anchorsOfRun } = await import("../personal-agents/consultation-audience");
+  const { readersOfRun } = await import("../personal-agents/consultation-audience");
   const { audienceOfAnchors } = await import("../personal-agents/reach");
   const decision = await decideHeldItems(
     db,
@@ -140,7 +140,8 @@ async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelI
   const placesOf = (r: T) => [
     ...new Set([...r.channelIds, ...r.sourceIds.flatMap((id) => (placeOf.get(id) ? [placeOf.get(id) as string] : []))]),
   ];
-  const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+  // The audience the run keeps (twenty-first round), someone who left a place since included.
+  const readers = await readersOfRun(db, run.orgId, run.id);
   const readersOf = new Map<string, Set<string>>();
   for (const place of new Set(rules.flatMap(placesOf)))
     readersOf.set(place, new Set(await audienceOfAnchors(db, run.orgId, [place])));

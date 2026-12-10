@@ -1,9 +1,9 @@
 import { type PubSub, type RateLimiter, retryInSeconds } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, gt, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gt, isNull, schema, sql } from "@agenteschat/db";
 import { addReaction, isValidReaction, normalizeReaction, removeReaction } from "../context/feedback";
 import { personAgentDmKey } from "../dms";
 import { ConflictError, NotFoundError, TooManyError } from "../errors";
-import { getMessage, type Message, sentWithClientId } from "../messages";
+import { getMessage, type Message, reactionRowsOf, reactionsSeenBy, sentWithClientId } from "../messages";
 import { getMembership } from "../organizations";
 import { lodiFor } from "../right-hand-proactive";
 import { surfaceOn } from "./config";
@@ -16,7 +16,7 @@ import { activeLinkOf, requireSenderLink } from "./links";
  * message from the surface is a `reaction` delivery, so the person sees it on their message there.
  */
 
-const { messages, messageReactions, surfaceDeliveries, channels } = schema;
+const { messages, surfaceDeliveries, channels } = schema;
 
 /**
  * The chat accepts a reaction only while the person's conversation is open there, which it counts from their last
@@ -144,17 +144,12 @@ export async function queueSurfaceReaction(
  * reaction per sender and every agent speaks there as one account. Null when none is left.
  */
 export async function surfaceReactionOn(db: Database, orgId: string, messageId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ reaction: messageReactions.reaction })
-    .from(messageReactions)
-    .where(
-      and(
-        eq(messageReactions.orgId, orgId),
-        eq(messageReactions.messageId, messageId),
-        isNotNull(messageReactions.agentId),
-      ),
-    )
-    .orderBy(desc(messageReactions.createdAt))
-    .limit(1);
+  // The outside chat is its message's author's: only what they may see (ADR 0283 §13, twenty-first round).
+  const message = await getMessage(db, orgId, messageId);
+  if (!message?.authorUserId) return null;
+  const seen = reactionsSeenBy(await reactionRowsOf(db, orgId, [messageId]), message.authorUserId).filter(
+    (r) => r.agentId !== null,
+  );
+  const row = seen.at(-1);
   return row ? (EMOJI_OF[row.reaction] ?? row.reaction) : null;
 }

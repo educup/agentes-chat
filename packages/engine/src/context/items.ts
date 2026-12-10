@@ -496,12 +496,20 @@ export class HeldOnTheWay extends Error {
  */
 export const sharedWriteGuard = (runId: string, agentId: string) => async (tx: Executor, input: NewContextItem) => {
   if (input.scopeType === "agent" && input.agentId === agentId) return;
+  // In the item's own workspace (twenty-first round), and closed when the run can't be read: a write it can't check is
+  // no write.
   const [row] = await tx
     .select({ reached: schema.agentRuns.personalReached })
     .from(schema.agentRuns)
-    .where(and(eq(schema.agentRuns.id, runId), eq(schema.agentRuns.agentId, agentId)))
+    .where(
+      and(
+        eq(schema.agentRuns.orgId, input.orgId),
+        eq(schema.agentRuns.id, runId),
+        eq(schema.agentRuns.agentId, agentId),
+      ),
+    )
     .for("update");
-  if (row?.reached) throw new HeldOnTheWay();
+  if (!row || row.reached) throw new HeldOnTheWay();
 };
 
 async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {

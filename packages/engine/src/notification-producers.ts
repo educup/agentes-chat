@@ -55,7 +55,6 @@ const {
   missions,
   missionParticipants,
   routines,
-  messageReactions,
   machines,
   approvals,
   notifications,
@@ -436,11 +435,14 @@ export async function notifyReaction(
     .select({ kind: channels.kind, name: channels.name })
     .from(channels)
     .where(eq(channels.id, message.channelId));
-  const given = await db
-    .select({ reaction: messageReactions.reaction, userId: messageReactions.userId })
-    .from(messageReactions)
-    .where(and(eq(messageReactions.orgId, input.orgId), eq(messageReactions.messageId, message.id)))
-    .orderBy(asc(messageReactions.createdAt));
+  // Only what its author may see (ADR 0283 §13, twenty-first round): a reached run's reaction checked for other
+  // readers neither notifies them nor shows among the emoji.
+  const { reactionRowsOf, reactionsSeenBy } = await import("./messages");
+  const rows = await reactionRowsOf(db, input.orgId, [message.id]);
+  const given = reactionsSeenBy(rows, message.authorUserId);
+  // The agent's reaction that calls this is its latest row: one its author may not see notifies no one.
+  const latest = input.agentId ? rows.filter((r) => r.agentId === input.agentId).at(-1) : undefined;
+  if (input.agentId && (!latest || !given.includes(latest))) return;
   const emojis = [
     ...new Set(
       given.filter((g) => g.userId !== message.authorUserId).map((g) => REACTION_EMOJI[g.reaction] ?? g.reaction),

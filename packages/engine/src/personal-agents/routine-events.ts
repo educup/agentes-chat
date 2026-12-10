@@ -299,10 +299,10 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   const issueFits = async (e: Record<string, unknown>) => {
     const source = sourceOfEvent(e);
     if (!personal || source?.kind !== "issue") return true;
-    const { anchorsOfRun } = await import("./consultation-audience");
-    const { audienceOfAnchors } = await import("./reach");
+    const { readersOfRun } = await import("./consultation-audience");
     const { personSeesIssueId } = await import("../issues");
-    const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+    // The audience the run keeps (twenty-first round), someone who left the report's place since included.
+    const readers = await readersOfRun(db, run.orgId, run.id);
     if (readers.length === 0) return false;
     for (const id of readers) if (!(await personSeesIssueId(db as never, id, run.orgId, source.id))) return false;
     return true;
@@ -414,7 +414,7 @@ export async function chatEventsAsRun<T extends { messageId: string; channel: { 
 ): Promise<{ events: T[]; takeIn: (shown: readonly T[]) => Promise<void> }> {
   if (!personal || events.length === 0) return { events: [...events], takeIn: async () => {} };
   const { inArray } = await import("@agenteschat/db");
-  const { anchorsOfRun } = await import("./consultation-audience");
+  const { readersOfRun } = await import("./consultation-audience");
   const { audienceOfAnchors } = await import("./reach");
   const ids = [...new Set(events.map((e) => e.messageId))];
   const rows = await db
@@ -428,7 +428,8 @@ export async function chatEventsAsRun<T extends { messageId: string; channel: { 
     .from(schema.messages)
     .where(and(eq(schema.messages.orgId, run.orgId), inArray(schema.messages.id, ids)));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+  // The audience the run keeps (twenty-first round), someone who left the report's place since included.
+  const readers = await readersOfRun(db, run.orgId, run.id);
   const readersOf = new Map<string, Set<string>>();
   for (const place of new Set(events.map((e) => e.channel.id)))
     readersOf.set(place, new Set(await audienceOfAnchors(db, run.orgId, [place])));
