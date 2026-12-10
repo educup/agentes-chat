@@ -52,3 +52,54 @@ describe("held cards: one state writer, one live projection (R16)", () => {
     expect([...published].filter((type) => !(type in CARD_EVENTS))).toEqual([]);
   });
 });
+
+/**
+ * Every top-level key of a message's meta the engine writes after the message exists (thirty-fifth round, R16): an
+ * update of a held message keeps the readers it was checked for (`personal_audience_gate`: no reader check for a
+ * message updated where it is, its words held to its stored audience), so none of these gets stuck after someone joins;
+ * and the live event that carries the change, scoped to those readers (`PRIVATE_CARD_EVENTS` or `CARD_EVENTS`), or none.
+ */
+const META_WRITES: Record<string, string> = {
+  actionCard: "action_card.updated, agent.proposal.updated, card.delegate: the message's stored audience",
+  actionNotes: "message.actions: a personal agent's notes to its owner alone",
+  calendarProposal: "calendar.proposal.updated: the message's stored audience",
+  canceled: "no live event of its own (run.continued names the run)",
+  codeSession: "no live event (who was told)",
+  codeSuggestion: "code.suggestion: the message's stored audience",
+  feedbackOffer: "feedback_offer.updated: the message's stored audience",
+  heldAsks: "no live event (bookkeeping)",
+  missionSuggestion: "mission.updated: the mission's thread, never the suggestion's words",
+  notice: "no live event (a notice's refs)",
+  question: "question.answered: the message's stored audience",
+  reach: "agent.consulting: no words",
+  replyChips: "no live event (the reply's chips, read with the message)",
+  resolved: "no live event (bookkeeping)",
+  secretRequest: "secret.updated: the message's stored audience",
+  steeredRunIds: "no live event (bookkeeping)",
+  stopOfRunIds: "no live event (bookkeeping)",
+  stoppedRunIds: "no live event (bookkeeping)",
+  surfaceOffer: "no live event (read with the message)",
+  threadStart: "thread.updated: counts, never words (a known limit: a held reply's existence)",
+  triage: "no live event (bookkeeping)",
+  usageWait: "no live event (the pause's card, read with the message)",
+  // Keys a statement merges whole (`meta || …`) or names at run time (a run's ending): bookkeeping and codes.
+  "(merge)": "a body code or a run's ending: codes and ids",
+};
+
+test("every key the engine writes on an existing message's meta is listed with its live event", () => {
+  const written = new Set<string>();
+  for (const f of files) {
+    for (const m of f.text.matchAll(/jsonb_set\(\$\{(?:schema\.)?messages\.meta\}, '\{([A-Za-z]+)/g))
+      written.add(m[1] ?? "");
+    for (const m of f.text.matchAll(/\$\{(?:schema\.)?messages\.meta\} - '([A-Za-z]+)'/g)) written.add(m[1] ?? "");
+    if (/\$\{(?:schema\.)?messages\.meta\} \|\| |jsonb_set\(\$\{(?:schema\.)?messages\.meta\}, array\[/.test(f.text))
+      written.add("(merge)");
+  }
+  const card = new Set<string>(CARD_STATE_KEYS);
+  expect([...written].filter((k) => !(k in META_WRITES) && !card.has(k)).sort()).toEqual([]);
+  expect(
+    Object.keys(META_WRITES)
+      .filter((k) => !written.has(k))
+      .sort(),
+  ).toEqual([]);
+});

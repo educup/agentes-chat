@@ -5731,4 +5731,77 @@ describe("round 35: the core (ADR 0283 §13)", () => {
     });
     expect(live(w.dora.id)).toBeNull();
   });
+
+  /** A reached run's card in #finance (held to Bruno and Carla), then Dora joins #finance. */
+  async function heldCardAfterJoin(w: Awaited<ReturnType<typeof world>>, meta: Record<string, unknown>) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot prepare");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const card = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Um card",
+      meta,
+    });
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    return card;
+  }
+
+  const KINDS: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    [
+      "actionCard",
+      { kind: "workspace_action", state: "pending", title: "segredo-a" },
+      { state: "done", title: "segredo-a2" },
+    ],
+    ["question", { state: "open", text: "segredo-q" }, { state: "answered", answer: "segredo-q2" }],
+    ["secretRequest", { status: "pending", label: "segredo-s" }, { status: "done" }],
+    ["feedbackOffer", { state: "open", text: "segredo-f" }, { state: "sent" }],
+    ["codeSuggestion", { status: "open", summary: "segredo-c" }, { status: "opened" }],
+    ["calendarProposal", { status: "pending", title: "segredo-p" }, { status: "accepted" }],
+    ["missionSuggestion", { status: "open", text: "segredo-m" }, { status: "accepted" }],
+    ["usageWait", { resetsAt: "2026-12-11T00:00:00.000Z", why: "segredo-u" }, { ended: true }],
+    ["threadStart", { replies: 1 }, { replies: 2 }],
+  ];
+
+  for (const [key, before, patch] of KINDS)
+    test(`R16: a held ${key} changes after someone joins; its words stay with who it was checked for`, async () => {
+      f = await setup();
+      const w = await world();
+      const card = await heldCardAfterJoin(w, { [key]: before });
+      await f.db.execute(sql`update messages set meta = jsonb_set(meta, ${`{${key}}`}::text[],
+        coalesce(meta->${key}::text, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb) where id = ${card.id}::uuid`);
+      const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, card.id));
+      expect(row?.audience).not.toContain(w.dora.id);
+      const { heldWordsForRun } = await import("../src/personal-agents/held-text");
+      const [full] = await heldWordsForRun(f.db, f.org.id, [row as NonNullable<typeof row>], [card.id]);
+      expect(((full?.meta ?? {}) as Record<string, Record<string, unknown>>)[key]).toMatchObject({
+        ...before,
+        ...patch,
+      });
+      expect(JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id))).not.toContain("segredo");
+    });
+
+  test("R16: every card event on a held message reaches who it was checked for, never who joined since", async () => {
+    f = await setup();
+    const w = await world();
+    const card = await heldCardAfterJoin(w, { actionCard: { kind: "workspace_action", state: "pending" } });
+    const at = { channelId: w.finance.id, threadId: null, messageId: card.id };
+    const frames = [
+      { type: "action_card.updated", ...at, card: {} },
+      { type: "agent.proposal.updated", ...at, state: "superseded" },
+      { type: "calendar.proposal.updated", ...at, proposal: {} },
+      { type: "code.suggestion", ...at, suggestion: {} },
+      { type: "feedback_offer.updated", ...at, offer: {} },
+      { type: "device_wait.updated", ...at, card: {} },
+      { type: "question.answered", channelId: w.finance.id, threadId: null, question: { messageId: card.id } },
+      { type: "secret.updated", channelId: w.finance.id, threadId: null, secretRequest: { messageId: card.id } },
+    ];
+    for (const frame of frames) {
+      const view = await channelActivityForViewers(f.db, f.org.id, frame as never);
+      expect([frame.type, view(w.dora.id)]).toEqual([frame.type, null]);
+      // Its agent's own card: its owner, who it was checked for, gets it.
+      expect([frame.type, view(w.bruno.id) === null]).toEqual([frame.type, false]);
+    }
+  });
 });
