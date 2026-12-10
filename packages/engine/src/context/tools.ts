@@ -725,7 +725,15 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           };
         }
         const person = await personRequester(ctx);
+        // A shared item by the standing-context read predicate, even by an id seen before (R12, thirty-first round).
+        const [standing] = item.agentId
+          ? [{ id: item.id }]
+          : await ctx.db
+              .select({ id: contextItems.id })
+              .from(contextItems)
+              .where(and(eq(contextItems.id, item.id), standingReadableSql()));
         if (
+          !standing ||
           !item?.channelIds.every((c) => allowed.includes(c)) ||
           // A summary of a thread sealed since, or memory made of sealed text (ADR 0283 §5), even by an id seen before.
           (personal && (await sealedItemIds(ctx.db, ctx.orgId, [item.id])).size > 0) ||
@@ -1832,6 +1840,8 @@ async function saveForTeam(
           ref: ctx.triggerMessageId,
           at: new Date().toISOString(),
           ...(input.quoted ? { quote: true } : {}),
+          // The run that saved it (thirty-first round, M6): its words are this run's, not every run the message started.
+          ...(sources.runId && /^[0-9a-f-]{36}$/i.test(sources.runId) ? { runId: sources.runId } : {}),
         },
       ],
       confidence: 0.95,

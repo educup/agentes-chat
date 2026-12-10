@@ -38,6 +38,7 @@ import {
 } from "./channels";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
 import { askedFor } from "./context/asked";
+import { requireCardWords } from "./context/standing";
 import type { ContextDeps } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm, personAgentDmKey } from "./dms";
@@ -536,6 +537,8 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   const membership = await requirePermission(deps.db, userId, orgId, "create_agents");
   const { message, card } = found;
   if (card.state !== "pending") throw decided();
+  // The card's words are its run's (thirty-first round, R7, R10 a).
+  await requireCardWords(deps.db, orgId, message);
   if (Date.parse(card.expiresAt) <= Date.now()) {
     throw new ConflictError("This team card expired", "team_proposal.expired");
   }

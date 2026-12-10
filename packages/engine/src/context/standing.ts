@@ -1,4 +1,4 @@
-import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "../confidential";
 
 /*
@@ -42,148 +42,150 @@ const ids = (xs: readonly string[]) => sql`${`{${xs.join(",")}}`}::uuid[]`;
 export const everyonesChannelSql = (c: string) =>
   sql.raw(`(${c}.kind = 'channel' and ${c}.visibility = 'public' and cardinality(${c}.audience_role_ids) = 0)`);
 
-/** Where text came from, resolved once (R10 a). */
+/** Where text came from, resolved once (R10 a, R12). */
 export interface Provenance {
-  /** A personal agent's run is among its producers, or a source can't be placed (fail closed). */
+  /** A personal agent produced it (it, or a run of it), or a source or place can't be resolved (fail closed). */
   personal: boolean;
   /** Every place is structurally the whole workspace's, none confidential, held or of a reached run. */
   public: boolean;
-  /** Its personal producers' runs, to check an owner-only source (`own`). */
-  personalRuns: { id: string; agentId: string; owner: string | null }[];
-  /** A source or a place it names can't be placed. */
+  /** A source, a place or the writing run can't be resolved. */
   unplaced: boolean;
 }
 
+/** What the resolver reads: SQL for the lineage of a row (`standingReadableSql`) or of a write (`provenanceOf`). */
+interface LineageInput {
+  org: SQL;
+  /** uuid[] */
+  sources: SQL;
+  /** uuid[] */
+  channels: SQL;
+  /** The agent whose item it was (a promotion): uuid or null. */
+  agent: SQL;
+  /** The run writing it: uuid or null. */
+  run: SQL;
+}
+
+const UUID_SQL = "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'";
+
 /**
- * Where `src` came from, resolved centrally: the run writing it, each source as a message (its place, its writing run,
- * the run it started), a run (its anchors), or an outcome (its run and its place); the conversations it names. A
- * source that resolves to none of them can't be placed, and counts as personal and private (fail closed).
+ * Where a run's words are read (its effective anchor), in SQL: its routine's report destination for a routine's room,
+ * none for an agents-only DM (whose chains can't be placed here: fail closed), else its own conversation.
+ */
+const runAnchorSql = (r: string) =>
+  sql.raw(`(select case
+      when ra_c.dm_key like 'routine|%' then (select case when bm.meta->'routineBrief'->'deliverTo'->>'channelId' ~* ${UUID_SQL}
+            then (bm.meta->'routineBrief'->'deliverTo'->>'channelId')::uuid end
+          from messages bm where bm.org_id = ${r}.org_id and bm.id = ${r}.trigger_message_id)
+      when ra_c.kind = 'dm' and ra_c.dm_key is not null and ra_c.dm_key not like '%u:%' then null
+      else ${r}.channel_id end
+    from channels ra_c where ra_c.id = ${r}.channel_id)`);
+
+/**
+ * THE lineage and placement resolver (R10, R12): one SQL expression the write gate evaluates for what is about to be
+ * written and the read predicate for every stored row. Its producing runs: the writing run, the runs named among its
+ * sources, the runs that wrote its source messages, the runs of its source outcomes; the runs a source message started
+ * only when none of those is named (a person's message starts several runs: a new write names its own, twenty-ninth
+ * round M6). Unplaced (fail closed): a writing run, a source or a conversation that can't be found, an outcome whose run
+ * is gone or that has no place. Public: every conversation it names, every source message's, every producing run's
+ * effective anchor (`runAnchorSql`) and every outcome's is a public channel without audience roles; none of their
+ * threads confidential, no source message held to an audience, no producing run reached.
+ */
+function lineageSql(i: LineageInput) {
+  const confidential = (thread: SQL) => confidentialThreadSql(i.org, thread);
+  const named = sql`(select ln_x.id from agent_runs ln_x where ln_x.org_id = ${i.org}
+        and (ln_x.id = ${i.run} or ln_x.id = any(${i.sources}))
+      union select ln_m.agent_run_id from messages ln_m where ln_m.org_id = ${i.org} and ln_m.id = any(${i.sources})
+        and ln_m.agent_run_id is not null
+      union select ln_o.run_id from outcomes ln_o where ln_o.org_id = ${i.org} and ln_o.id = any(${i.sources})
+        and ln_o.run_id is not null)`;
+  const producers = sql`(${named} union select ln_t.id from agent_runs ln_t where ln_t.org_id = ${i.org}
+      and ln_t.trigger_message_id = any(${i.sources}) and ${i.run} is null and not exists (select 1 from ${named} ln_n))`;
+  const unplaced = sql`((${i.run} is not null and not exists (select 1 from agent_runs ln_w
+        where ln_w.org_id = ${i.org} and ln_w.id = ${i.run}))
+      or exists (select 1 from unnest(${i.sources}) ln_s(id)
+        where not exists (select 1 from messages m where m.org_id = ${i.org} and m.id = ln_s.id)
+          and not exists (select 1 from agent_runs x where x.org_id = ${i.org} and x.id = ln_s.id)
+          and not exists (select 1 from outcomes o where o.org_id = ${i.org} and o.id = ln_s.id))
+      or exists (select 1 from unnest(${i.channels}) ln_c(id)
+        where not exists (select 1 from channels c where c.org_id = ${i.org} and c.id = ln_c.id))
+      or exists (select 1 from outcomes ln_uo left join agent_runs ln_uor on ln_uor.id = ln_uo.run_id
+          left join messages ln_uom on ln_uom.org_id = ln_uo.org_id and ln_uom.id = ln_uo.thread_root_id
+        where ln_uo.org_id = ${i.org} and ln_uo.id = any(${i.sources})
+          and ((ln_uo.run_id is not null and ln_uor.id is null)
+            or coalesce(ln_uo.channel_id, ln_uor.channel_id, ln_uom.channel_id) is null)))`;
+  const personal = sql`(${unplaced}
+      or exists (select 1 from agents ln_a where ln_a.org_id = ${i.org} and ln_a.id = ${i.agent} and ln_a.scope = 'personal')
+      or exists (select 1 from agent_runs ln_pr join agents ln_pa on ln_pa.id = ln_pr.agent_id
+        where ln_pr.org_id = ${i.org} and ln_pr.id in ${producers} and ln_pa.scope = 'personal'))`;
+  const pub = everyonesChannelSql;
+  const isPublic = sql`(not ${unplaced}
+      and not exists (select 1 from channels c where c.org_id = ${i.org} and c.id = any(${i.channels}) and not ${pub("c")})
+      and not exists (select 1 from messages ln_sm join channels ln_smc on ln_smc.id = ln_sm.channel_id
+        where ln_sm.org_id = ${i.org} and ln_sm.id = any(${i.sources})
+          and (not ${pub("ln_smc")} or ln_sm.audience is not null
+            or ${confidential(sql`coalesce(ln_sm.thread_id, ln_sm.id)`)}))
+      and not exists (select 1 from agent_runs ln_r left join channels ln_rc on ln_rc.id = ${runAnchorSql("ln_r")}
+        where ln_r.org_id = ${i.org} and ln_r.id in ${producers}
+          and (ln_rc.id is null or not ${pub("ln_rc")} or ln_r.personal_reached
+            or ${confidential(sql`ln_r.thread_root_id`)}))
+      and not exists (select 1 from outcomes ln_o left join agent_runs ln_or on ln_or.id = ln_o.run_id
+          left join messages ln_om on ln_om.org_id = ln_o.org_id and ln_om.id = ln_o.thread_root_id
+          left join channels ln_oc on ln_oc.id = coalesce(ln_o.channel_id, ln_or.channel_id, ln_om.channel_id)
+        where ln_o.org_id = ${i.org} and ln_o.id = any(${i.sources})
+          and (ln_oc.id is null or not ${pub("ln_oc")}
+            or ${confidential(sql`coalesce(ln_o.thread_root_id, ln_or.thread_root_id)`)}))
+      -- Personal with nothing to place it by is never public.
+      and (cardinality(${i.channels}) + cardinality(${i.sources}) > 0 or ${i.run} is not null or not ${personal}))`;
+  return { unplaced, personal, public: isPublic };
+}
+
+/**
+ * Where `src` came from, by the one resolver (`lineageSql`). A malformed reference can't be placed (fail closed).
  */
 export async function provenanceOf(db: Executor, orgId: string, src: StandingSources): Promise<Provenance> {
   const sources = [...new Set(src.sourceIds ?? [])];
-  const placeable = sources.filter((s) => UUID.test(s));
-  let unplaced = placeable.length < sources.length;
-  const places = new Set((src.channelIds ?? []).filter((c) => UUID.test(c)));
-  if ((src.channelIds ?? []).some((c) => !UUID.test(c))) unplaced = true;
-  const runs = new Set<string>(src.runId && UUID.test(src.runId) ? [src.runId] : []);
-  let held = false;
-  const threads = new Set<string>();
-  if (placeable.length > 0) {
-    const found = rowsOf<{
-      id: string;
-      kind: string;
-      channel: string | null;
-      thread: string | null;
-      run: string | null;
-      held: boolean | string;
-    }>(
-      await db.execute(sql`select m.id, 'message' as kind, m.channel_id as channel, coalesce(m.thread_id, m.id) as thread,
-            m.agent_run_id as run, (m.audience is not null) as held
-          from ${schema.messages} m where m.org_id = ${orgId}::uuid and m.id = any(${ids(placeable)})
-        union all select r.id, 'run', null, null, r.id, false
-          from ${schema.agentRuns} r where r.org_id = ${orgId}::uuid and r.id = any(${ids(placeable)})
-        union all select o.id, 'outcome', coalesce(o.channel_id, orr.channel_id, om.channel_id),
-            coalesce(o.thread_root_id, orr.thread_root_id), o.run_id, false
-          from outcomes o left join ${schema.agentRuns} orr on orr.id = o.run_id
-            left join ${schema.messages} om on om.org_id = o.org_id and om.id = o.thread_root_id
-          where o.org_id = ${orgId}::uuid and o.id = any(${ids(placeable)})
-        union all select t.trigger_message_id, 'trigger', null, null, t.id, false
-          from ${schema.agentRuns} t where t.org_id = ${orgId}::uuid and t.trigger_message_id = any(${ids(placeable)})`),
-    );
-    const known = new Set(found.filter((f) => f.kind !== "trigger").map((f) => f.id));
-    if (placeable.some((s) => !known.has(s))) unplaced = true;
-    for (const f of found) {
-      if (f.channel) places.add(f.channel);
-      else if (f.kind === "outcome") unplaced = true;
-      if (f.thread) threads.add(f.thread);
-      if (f.run) runs.add(f.run);
-      if (f.held === true || f.held === "t") held = true;
-    }
-  }
-  // Each producing run by where it answers (its anchors), its thread and whether it reached something private.
-  const personalRuns: Provenance["personalRuns"] = [];
-  let runsPublic = true;
-  const { anchorsOfRun } = await import("../personal-agents/consultation-audience");
-  for (const id of runs) {
-    const [run] = rowsOf<{
-      scope: string;
-      agent_id: string;
-      owner: string | null;
-      reached: boolean | string;
-      kept: boolean | string;
-      confidential: boolean | string;
-    }>(
-      await db.execute(sql`select a.scope, a.id as agent_id, a.owner_user_id as owner, r.personal_reached as reached,
-          (r.personal_audience is not null) as kept,
-          ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential
-        from ${schema.agentRuns} r join ${schema.agents} a on a.id = r.agent_id
-        where r.org_id = ${orgId}::uuid and r.id = ${id}::uuid`),
-    );
-    // The writing run itself must be found; a message's writer or a trigger's run may have been pruned since (the
-    // message stays placed by its own conversation).
-    if (!run) {
-      if (id === src.runId) unplaced = true;
-      continue;
-    }
-    const yes = (v: boolean | string) => v === true || v === "t";
-    if (run.scope === "personal") personalRuns.push({ id, agentId: run.agent_id, owner: run.owner });
-    if (yes(run.reached) || yes(run.confidential)) runsPublic = false;
-    const anchors = await anchorsOfRun(db, orgId, id);
-    if (anchors.length === 0) runsPublic = false;
-    for (const a of anchors) places.add(a);
-  }
-  const placed = [...places];
-  const everyones = placed.length
-    ? Number(
-        rowsOf<{ n: number | string }>(
-          await db.execute(sql`select count(*) as n from ${schema.channels} c
-            where c.org_id = ${orgId}::uuid and c.id = any(${ids(placed)}) and ${everyonesChannelSql("c")}`),
-        )[0]?.n ?? 0,
-      )
-    : 0;
-  const confidential = threads.size
-    ? rowsOf<{ n: number | string }>(
-        await db.execute(sql`select count(*) as n from ${schema.confidentialThreads} ct
-          where ct.org_id = ${orgId}::uuid and ct.root_message_id = any(${ids([...threads])})`),
-      )[0]
-    : undefined;
-  const [owner] = src.agentId
-    ? rowsOf<{ scope: string }>(
-        await db.execute(
-          sql`select scope from ${schema.agents} where org_id = ${orgId}::uuid and id = ${src.agentId}::uuid`,
-        ),
-      )
-    : [];
-  const personal = unplaced || personalRuns.length > 0 || owner?.scope === "personal";
-  return {
-    personal,
-    // Personal with nothing to place it by is never public.
-    public:
-      !unplaced &&
-      !held &&
-      runsPublic &&
-      (!personal || placed.length > 0) &&
-      everyones === placed.length &&
-      Number(confidential?.n ?? 0) === 0,
-    personalRuns,
-    unplaced,
-  };
+  const channels = [...new Set(src.channelIds ?? [])];
+  const malformed =
+    sources.some((s) => !UUID.test(s)) ||
+    channels.some((c) => !UUID.test(c)) ||
+    (!!src.runId && !UUID.test(src.runId)) ||
+    (!!src.agentId && !UUID.test(src.agentId));
+  if (malformed) return { personal: true, public: false, unplaced: true };
+  const lineage = lineageSql({
+    org: sql`${orgId}::uuid`,
+    sources: ids(sources),
+    channels: ids(channels),
+    agent: src.agentId ? sql`${src.agentId}::uuid` : sql`null::uuid`,
+    run: src.runId ? sql`${src.runId}::uuid` : sql`null::uuid`,
+  });
+  const [row] = rowsOf<{ unplaced: boolean | string; personal: boolean | string; public: boolean | string }>(
+    await db.execute(
+      sql`select ${lineage.unplaced} as unplaced, ${lineage.personal} as personal, ${lineage.public} as public`,
+    ),
+  );
+  const yes = (v: boolean | string | undefined) => v === true || v === "t";
+  return { unplaced: yes(row?.unplaced), personal: yes(row?.personal), public: yes(row?.public) };
 }
 
-/** Whether `src` may become what `sink`'s readers read (R7), checked without a lock (an early answer, a view). */
-export async function standingAllowed(db: Executor, orgId: string, src: StandingSources, sink: StandingSink) {
+/**
+ * Whether `src` may become standing context, checked without a lock (an early answer, a view): a personal producer's
+ * words only from what is structurally public. R7 as amended (thirty-first round): no owner-only exception; any agent
+ * configuration from a run, its own included, needs public provenance (`sink` kept for its callers' wording).
+ */
+export async function standingAllowed(db: Executor, orgId: string, src: StandingSources, _sink: StandingSink) {
   const p = await provenanceOf(db, orgId, src);
-  if (!p.personal || p.public) return true;
-  // A personal agent's own instructions or role: its own runs only, each answering its owner alone, who then decides
-  // them reading the whole text. A source it can't place is never its owner's alone.
-  if (!("own" in sink) || p.unplaced || p.personalRuns.length === 0) return false;
-  const { readersOfRun } = await import("../personal-agents/consultation-audience");
-  for (const run of p.personalRuns) {
-    if (run.agentId !== sink.own || !run.owner) return false;
-    const readers = await readersOfRun(db, orgId, run.id);
-    if (readers.length !== 1 || readers[0] !== run.owner) return false;
-  }
-  return true;
+  return !p.personal || p.public;
+}
+
+/**
+ * A card a run posted (a new agent, a team, ADR 0137): what it sets up is standing context, so its words are the
+ * posting run's (R7, R10 a, thirty-first round). Refuses (`NotEveryonesWords`) unless that run's provenance allows it;
+ * a card no run posted (a person's, the right hand's weekly one) passes.
+ */
+export async function requireCardWords(db: Executor, orgId: string, message: { agentRunId: string | null }) {
+  if (!message.agentRunId) return;
+  if (!(await standingAllowed(db, orgId, { runId: message.agentRunId }, { shared: true })))
+    throw new NotEveryonesWords();
 }
 
 /**
@@ -202,53 +204,23 @@ export async function standingWriteGate(tx: Executor, orgId: string, src: Standi
 }
 
 /**
- * THE read predicate of standing context (R10 b), for a `context_items` row aliased `ci`: an agent's own item is its
- * agent's to read (true); a shared one (no agent) is read as the team's only when it isn't made of held words and,
- * when a personal agent's run is among its producers (a source that is that run, a message it wrote or that started
- * it, an outcome of it) or a source can't be placed, every place it came from is structurally the whole workspace's:
- * the conversations it names, its source messages', its outcomes', its producing runs' (and none of their threads
- * confidential, none of them reached). Rows written before the gate too.
+ * THE read predicate of standing context (R10 b, R12), for a `context_items` row aliased `ci`: an agent's own item is
+ * its agent's to read (true); a shared one (no agent) by the same resolver as the gate (`lineageSql`): not a personal
+ * producer's, or structurally public. Applied at every read of shared rows: prompt, retrieval, lists, search before
+ * ranking, reads by id, export, index cleanup. Rows written before the gate too.
  */
 export const standingReadableSql = (ci = '"context_items"'): SQL => {
   const r = sql.raw(ci);
-  const pub = everyonesChannelSql;
-  return sql`(${r}.agent_id is not null or (
-    not exists (select 1 from ${schema.messages} sr_h left join ${schema.agentRuns} sr_hr on sr_hr.id = sr_h.agent_run_id
-      where sr_h.org_id = ${r}.org_id and sr_h.id = any(${r}.source_ids)
-        and (sr_h.audience is not null or sr_hr.personal_audience is not null and sr_hr.personal_reached))
-    and (
-      -- No personal producer and every source placed: the workspace's rules (R11).
-      (not exists (select 1 from unnest(${r}.source_ids) sr_u(id)
-          where not exists (select 1 from ${schema.messages} m where m.org_id = ${r}.org_id and m.id = sr_u.id)
-            and not exists (select 1 from ${schema.agentRuns} x where x.org_id = ${r}.org_id and x.id = sr_u.id)
-            and not exists (select 1 from outcomes o where o.org_id = ${r}.org_id and o.id = sr_u.id))
-        and not exists (select 1 from ${schema.agentRuns} sr_r join ${schema.agents} sr_a on sr_a.id = sr_r.agent_id
-          left join ${schema.messages} sr_m on sr_m.org_id = sr_r.org_id and sr_m.agent_run_id = sr_r.id
-            and sr_m.id = any(${r}.source_ids)
-          left join outcomes sr_o on sr_o.org_id = sr_r.org_id and sr_o.run_id = sr_r.id and sr_o.id = any(${r}.source_ids)
-          where sr_r.org_id = ${r}.org_id and sr_a.scope = 'personal'
-            and (sr_r.id = any(${r}.source_ids) or sr_r.trigger_message_id = any(${r}.source_ids)
-              or sr_m.id is not null or sr_o.id is not null)))
-      or (
-        -- Else every place structurally the whole workspace's.
-        not exists (select 1 from ${schema.channels} c where c.id = any(${r}.channel_ids) and not ${pub("c")})
-        and not exists (select 1 from ${schema.messages} sm join ${schema.channels} smc on smc.id = sm.channel_id
-          where sm.org_id = ${r}.org_id and sm.id = any(${r}.source_ids)
-            and (not ${pub("smc")} or exists (select 1 from ${schema.confidentialThreads} ct
-              where ct.org_id = sm.org_id and ct.root_message_id = coalesce(sm.thread_id, sm.id))))
-        and not exists (select 1 from ${schema.agentRuns} sx join ${schema.channels} sxc on sxc.id = sx.channel_id
-          where sx.org_id = ${r}.org_id
-            and (sx.id = any(${r}.source_ids) or sx.trigger_message_id = any(${r}.source_ids)
-              or exists (select 1 from ${schema.messages} sxm where sxm.agent_run_id = sx.id and sxm.id = any(${r}.source_ids))
-              or exists (select 1 from outcomes sxo where sxo.run_id = sx.id and sxo.id = any(${r}.source_ids)))
-            and (not ${pub("sxc")} or sx.personal_reached
-              or ${confidentialThreadSql(sql`sx.org_id`, sql`sx.thread_root_id`)}))
-        and not exists (select 1 from outcomes so left join ${schema.agentRuns} sor on sor.id = so.run_id
-          left join ${schema.messages} som on som.org_id = so.org_id and som.id = so.thread_root_id
-          left join ${schema.channels} soc on soc.id = coalesce(so.channel_id, sor.channel_id, som.channel_id)
-          where so.org_id = ${r}.org_id and so.id = any(${r}.source_ids) and (soc.id is null or not ${pub("soc")}))
-        and not exists (select 1 from unnest(${r}.source_ids) su(id)
-          where not exists (select 1 from ${schema.messages} m where m.org_id = ${r}.org_id and m.id = su.id)
-            and not exists (select 1 from ${schema.agentRuns} x where x.org_id = ${r}.org_id and x.id = su.id)
-            and not exists (select 1 from outcomes o where o.org_id = ${r}.org_id and o.id = su.id))))))`;
+  const lineage = lineageSql({
+    org: sql`${r}.org_id`,
+    sources: sql`${r}.source_ids`,
+    channels: sql`${r}.channel_ids`,
+    agent: sql`null::uuid`,
+    // The run that saved it, when its evidence names one still kept (thirty-first round, M6): its words came from that
+    // run, not from every run its message started.
+    run: sql`(select sr_x.id from agent_runs sr_x, jsonb_array_elements(${r}.evidence) sr_e
+      where sr_e->>'runId' ~* ${sql.raw(UUID_SQL)} and sr_x.org_id = ${r}.org_id and sr_x.id = (sr_e->>'runId')::uuid
+      limit 1)`,
+  });
+  return sql`(${r}.agent_id is not null or not ${lineage.personal} or ${lineage.public})`;
 };
