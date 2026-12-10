@@ -59,7 +59,7 @@ import { ownersAgentByHandle } from "./personal-agents/consult";
 import { audienceFirst } from "./personal-agents/gate";
 import { heldFailure } from "./personal-agents/held-steps";
 import { absorb } from "./personal-agents/provenance";
-import { isPersonalAgentId, storedAudience } from "./personal-agents/reach";
+import { heldReached, isPersonalAgentId, storedAudience } from "./personal-agents/reach";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
@@ -179,7 +179,7 @@ const refuse = (content: string): ToolOutput => ({ content, isError: true });
  */
 async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: string | null }, handle: string) {
   if (target.scope === "personal" || !ctx.runId) return null;
-  if (!(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return null;
+  if (!(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return null;
   return {
     content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
     isError: true,
@@ -980,6 +980,17 @@ const relayed = async <T extends AgentConsultationRow>(
   return { row, audience: withAsker(checked) };
 };
 
+/** The audiences these runs are held to, intersected; null when none is held. */
+async function runsAudience(db: Executor, orgId: string, runIds: readonly string[]) {
+  const { storedAudience } = await import("./personal-agents/reach");
+  let audience: string[] | null = null;
+  for (const id of new Set(runIds)) {
+    const kept = await storedAudience(db, orgId, id);
+    if (kept) audience = audience ? audience.filter((x) => kept.includes(x)) : [...kept];
+  }
+  return audience;
+}
+
 /**
  * Where the words of an answer may come from (ADR 0283 §13): what the run that answered absorbed, and where it
  * worked (`originsOfRuns`). The asking run keeps them (`absorb`, origins only: its audience is the relay's), in the
@@ -1003,6 +1014,24 @@ async function takeAnswerOrigins(
 function heldOutcome<T extends Pick<AgentConsultationRow, "status" | "answer">>(row: T): T {
   if (row.status === "answered") return { ...row, status: "failed" as const, answer: PERSONAL_ANSWER_WITHHELD };
   return { ...row, answer: heldFailure(row.answer) };
+}
+
+/**
+ * A personal external agent's answer that goes on marks the run it reaches as having reached something private from
+ * elsewhere (ADR 0283 §13, phase 2's fourteenth round): it reads its owner's conversations from outside, and no run of
+ * ours traces what it read, so what it says may carry them. A workspace external agent's doesn't: it is consulted only
+ * where it may read every source of the asking run. A withheld answer reaches nothing.
+ */
+async function takeExternalReach(
+  tx: Executor,
+  row: Pick<AgentConsultationRow, "orgId" | "targetAgentId" | "status" | "answer">,
+  askerRunId: string,
+) {
+  if (row.status !== "answered" || !row.answer || row.answer === PERSONAL_ANSWER_WITHHELD) return;
+  if (!(await isExternalAgent(tx, row.orgId, row.targetAgentId))) return;
+  const { personalOwnerOf } = await import("./personal-agents/reach");
+  if (!(await personalOwnerOf(tx, row.orgId, row.targetAgentId))) return;
+  await absorb(tx, row.orgId, askerRunId, { reached: true });
 }
 
 /** A personal agent's run on a question or note whose row now exists (ADR 0283 §13): started, and the row tied to it. */
@@ -1644,6 +1673,7 @@ async function closeInTx(
   // What came back carries where the answering run's words came from: the asker keeps them (ADR 0283 §13), and so
   // does every run that reads what is delivered for it.
   const origins = asker ? await takeAnswerOrigins(tx, closed, asker.id) : [];
+  if (asker) await takeExternalReach(tx, closed, asker.id);
   const handle = await handleOf(tx, closed.orgId, closed.targetAgentId);
   const between = Boolean(asker && isAsyncConsultation(closed) && (await inAgentsDm(tx, asker)));
   const delivered =
@@ -1932,6 +1962,9 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       handed,
     }).catch((error: unknown) => !judgeCannotAnswer(error, asker.id)));
   if (!goesOn) return false;
+  // The notice quotes the questions it owes (their askers' words) and what it handed on (its own): held to every one
+  // of those runs' audiences that is held (ADR 0283 §13, fourteenth round).
+  const quotedAudience = await runsAudience(deps.db, asker.orgId, [asker.id, ...owing.map((r) => r.askerRunId)]);
   const notice: Notice = {
     kind: "consult_reply",
     from: handed.map((h) => h.to).join(", "),
@@ -1984,6 +2017,7 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       forRunId: asker.id,
       after: asker,
       wake: false,
+      audience: quotedAudience,
       // The run that goes on carries where the earlier run's words and every result it brings came from (ADR 0283
       // §13): the run it starts or joins keeps them, with what the notice says.
       origins: await originsOfRuns(tx, asker.orgId, [asker.id, ...back.map((r) => r.targetRunId)]),
@@ -2248,6 +2282,7 @@ export async function reportHandOffs(deps: Deps, asker: AgentRun) {
       });
       // A routine's run never reads them itself: all of them land where it reports, so none is lost when it ends unread.
       const origins = await takeAnswerOrigins(tx, row, asker.id);
+      await takeExternalReach(tx, row, asker.id);
       out.push(await deliverNoticeToRun(tx, asker, notice, { wake, joinRun: !asker.background, audience, origins }));
     }
     const last = out.at(-1)?.message.id;
@@ -2715,6 +2750,7 @@ async function answerLate(
       between ? { wake: false } : {},
     );
     const shown = checked.status === "answered" ? late : { ...late, answer: checked.answer };
+    if (checked.status === "answered") await takeExternalReach(tx, checked, asker.id);
     const notice = consultationNotice(shown, handle, {
       hidden: await keptFromPeople(tx, late),
       readOutside: true,
@@ -3081,7 +3117,7 @@ export async function consultationsIn(
     if (!(await producerFits(db, orgId, r.targetRunId, await readersHere))) hidden.add(r.targetRunId);
   }
   const reads = await consultationReader(db, orgId, rows, viewerId);
-  return rows.map((r) => {
+  return rows.filter(reads.visible).map((r) => {
     const kept = (!!r.targetRunId && hidden.has(r.targetRunId)) || !reads.answer(r);
     const view = consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null);
     if (view.status === "open" && externals.has(r.consultedAgentId))
@@ -3101,12 +3137,18 @@ export async function consultationsIn(
 async function consultationReader(
   db: Executor,
   orgId: string,
-  rows: readonly { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string }[],
+  rows: readonly {
+    runId: string;
+    targetRunId: string | null;
+    answer: string | null;
+    consultedAgentId: string;
+    agentId: string;
+  }[],
   viewerId: string,
 ) {
   const ids = [...new Set(rows.flatMap((r) => [r.runId, ...(r.targetRunId ? [r.targetRunId] : [])]))];
   // A personal agent's run is its owner's to see (phase 1's boundary): its id, its wait and its times too.
-  const consulted = [...new Set(rows.map((r) => r.consultedAgentId))];
+  const consulted = [...new Set(rows.flatMap((r) => [r.consultedAgentId, r.agentId]))];
   const owners = new Map(
     (consulted.length
       ? await db
@@ -3117,6 +3159,8 @@ async function consultationReader(
     ).map((a) => [a.id, a.owner] as const),
   );
   const othersRun = (agentId: string) => owners.has(agentId) && owners.get(agentId) !== viewerId;
+  // Asked by someone else's personal agent: its run, its question and all it did are its owner's (phase 1's boundary).
+  const visible = (r: { agentId: string }) => !othersRun(r.agentId);
   const found = ids.length
     ? await db
         .select({ id: agentRuns.id, audience: agentRuns.personalAudience })
@@ -3132,6 +3176,7 @@ async function consultationReader(
   const answer = (r: { targetRunId: string | null; answer: string | null }) => !r.answer || readsRun(r.targetRunId);
   return {
     answer,
+    visible,
     project: <T extends { question: string; answer: string | null }>(
       r: { runId: string; targetRunId: string | null; answer: string | null; consultedAgentId: string },
       view: T,
@@ -3355,6 +3400,7 @@ export async function consultationConversation(
       : [];
   const { list, hidden } = await exchangeMessages(db, orgId, channelId, [row, ...rest], options.viewerId);
   const reads = await consultationReader(db, orgId, [row], options.viewerId);
+  if (!reads.visible(row)) return null;
   return {
     consultation: reads.project(
       row,
@@ -4279,6 +4325,11 @@ export async function traceHandOff(
 ) {
   const to = await traceDm(tx, c);
   if (!to) return null;
+  // The question is its asking run's words (ADR 0283 §13, fourteenth round): its copy keeps that run's audience, and
+  // goes only to a person in it.
+  const { storedAudience } = await import("./personal-agents/reach");
+  const asked = await storedAudience(tx, c.orgId, c.askerRunId);
+  if (asked && !asked.includes(to.person)) return null;
   // Only a DM the person already has: opening one would put an empty conversation at the top of their lists.
   const [dm] = await tx
     .select({ id: channels.id })
@@ -4331,6 +4382,7 @@ export async function traceHandOff(
     stretchId: null,
     notice,
     wake: false,
+    ...(asked ? { audience: asked } : {}),
     readOutside: await runReadOutsideById(tx, c.orgId, c.askerRunId),
   });
   return message;

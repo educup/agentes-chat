@@ -342,7 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { readAsRun, runMessage } from "./personal-agents/admit";
+import { admitHeldItems, readAsRun, runMessage } from "./personal-agents/admit";
 import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
@@ -355,6 +355,7 @@ import {
   lockAudience,
   reachKey,
   reachSettingsOf,
+  rememberReader,
   storedAudience,
 } from "./personal-agents/reach";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
@@ -1696,6 +1697,8 @@ async function executeRunInner(
   // Asked in the main timeline, the run answers there; asked in a thread, in that thread.
   // A top-level trigger is read here, together with the channel, and reused for the context below.
   const topLevel = run.threadRootId === run.triggerMessageId;
+  // The read doors know where this run answers from here on: its own conversation's reads mark nothing (`markReached`).
+  rememberReader(run.id, { channelId: run.channelId });
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
     // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
@@ -2104,6 +2107,8 @@ async function executeRunInner(
   // (ADR 0283 §5), and it answers only where its owner may post, to that audience (§7).
   // Read from the process's agent cache, which the run reads below anyway: a workspace agent's run pays nothing here.
   const personalRun = (await getAgentCached(db, run.orgId, run.agentId))?.scope === "personal";
+  // The read doors know this run from here on (`markReached`): no statement of theirs for a workspace agent's run.
+  rememberReader(run.id, { channelId: run.channelId, personal: personalRun });
   if (personalRun) await ensurePersonalAudience(db, run);
   const postRefusal = personalRun ? await personalPostRefusal(db, run) : null;
   if (postRefusal) {
@@ -3221,13 +3226,19 @@ async function executeRunInner(
       const dm = found
         ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id)
         : null;
-      const summary = found && (!dm || (await dm.item(found))) ? found : null;
+      // A summary of held words (ADR 0283 §13, fourteenth round): only where they fit this run, which keeps their
+      // audience, as `get_summary` reads it. Withheld, the run reads none (nor is told one is coming).
+      const readable = found && (!dm || (await dm.item(found))) ? found : null;
+      const withheld =
+        readable !== null &&
+        !(await admitHeldItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
+      const summary = withheld ? null : readable;
       if (summary)
         system.push({
           conversation: true,
           text: `# Earlier in this thread (summary)\n${itemLabel(summary)} ${summary.content}`,
         });
-      else if (asks) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
+      else if (asks && !withheld) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
       prof.part("summary");
     }
     // Per turn like memory: who the run acts for picks the rules, so they never move the cached prompt.

@@ -20879,6 +20879,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "personal_reached": {
+          "name": "personal_reached",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "state": {
           "name": "state",
           "type": "jsonb",

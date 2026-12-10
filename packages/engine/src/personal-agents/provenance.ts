@@ -22,17 +22,23 @@ import { forgetStoredAudiences } from "./reach";
 export interface Provenance {
   /** The people its words may reach: the run keeps only those in both. */
   audience?: readonly string[] | null;
+  /**
+   * It reached something private from outside the conversation it works in (ADR 0283 §13, fourteenth round): every
+   * refusal applies to a run that absorbs this (`agent_runs.personal_reached`).
+   */
+  reached?: boolean;
   /** The conversations its words may come from: the run keeps them all (ADR 0283 §13). */
   origins?: readonly ConsultationOrigin[] | null;
 }
 
 /** Two provenances as one reader absorbing both would keep them (audience ∩, origins ∪). */
 export function combineProvenance(a: Provenance, b: Provenance): Provenance {
+  const reached = a.reached || b.reached ? { reached: true } : {};
   const origins = a.origins?.length || b.origins?.length ? { origins: mergeOrigins(a.origins, b.origins) } : {};
-  if (!a.audience) return { ...b, ...origins };
-  if (!b.audience) return { ...a, ...origins };
+  if (!a.audience) return { ...b, ...reached, ...origins };
+  if (!b.audience) return { ...a, ...reached, ...origins };
   const set = new Set(b.audience);
-  return { ...a, ...b, audience: a.audience.filter((id) => set.has(id)), ...origins };
+  return { ...a, ...b, audience: a.audience.filter((id) => set.has(id)), ...reached, ...origins };
 }
 
 /**
@@ -49,11 +55,12 @@ export const runCarriesMoreSql = (r: SQL): SQL => sql`(${r}.absorbed_origins is 
 export const messageCarriesMoreSql = (m: SQL): SQL => sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins')`;
 
 /** Whether `p` changes nothing. */
-export const emptyProvenance = (p: Provenance) => !p.audience && !p.origins?.length;
+export const emptyProvenance = (p: Provenance) => !p.audience && !p.reached && !p.origins?.length;
 
 const json = (p: Provenance) =>
   JSON.stringify({
     ...(p.audience ? { audience: p.audience } : {}),
+    ...(p.reached ? { reached: true } : {}),
     ...(p.origins?.length ? { origins: mergeOrigins(p.origins) } : {}),
   });
 

@@ -55,7 +55,8 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
-import { storedAudience } from "../personal-agents/reach";
+import { computerSourced, computerToolRefusal } from "../personal-agents/computer";
+import { heldReached, storedAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
@@ -806,13 +807,22 @@ export function createToolGateway(deps: {
     return presentTools(await granted(ctx), isSensitive, ctx.loadedGroups);
   }
 
-  /** A connector's call counts toward its usage (ADR 0103), whatever it returned. `approvalsGiven` 1: an approved one. */
+  /**
+   * A connector's call counts toward its usage (ADR 0103), whatever it returned. `approvalsGiven` 1: an approved one.
+   * `listed`: the definition as its source listed it (`tool` may be a copy). A computer's tool passes the computer's
+   * door first (`computerToolRefusal`, ADR 0283 §13): a personal agent's run is held to its owner before it reads.
+   */
   async function run(
     tool: ToolDefinition,
     input: Record<string, unknown>,
     ctx: ToolContext,
     approvalsGiven = 0,
+    listed: ToolDefinition = tool,
   ): Promise<ToolOutput> {
+    if (computerSourced(listed)) {
+      const refused = await computerToolRefusal(ctx, listed, input);
+      if (refused) return refused;
+    }
     const output = await outputOf(tool, input, ctx);
     if (tool.connector) {
       const { orgId, agentId } = ctx;
@@ -1247,7 +1257,8 @@ export function createToolGateway(deps: {
     if (!ctx.runId) return false;
     const bounded = boundedPolicyOf(tool, input);
     if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
-    const bound = await storedAudience(ctx.db, ctx.orgId, ctx.runId);
+    // Held for the refusals (fourteenth round): only once it reached something private from elsewhere.
+    const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
     if (!bound) return false;
     return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
   }
@@ -1970,7 +1981,7 @@ export function createToolGateway(deps: {
       const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId };
       // Our own tools only (`schedule_action`), never a connected server's.
       if (!tool.connectionId) runCtx.prepareAhead = (request) => prepareAhead(runCtx, authority, request);
-      let output = withRepo(await run(tool, call.input, runCtx));
+      let output = withRepo(await run(tool, call.input, runCtx, 0, listedDefinition ?? tool));
       // The computer held a command for a person (a merge, a deploy): the card goes out now, so it never rests on
       // the agent calling again. Approved, it runs the approved way.
       const held = tool.whyAsks && ctx.runId && !ctx.approved ? heldCommandReason(output) : null;
@@ -1982,7 +1993,7 @@ export function createToolGateway(deps: {
         // our git proxy refuses) comes back refused again.
         const heldKinds = never ? [] : await rememberKinds(tool, call.input, authority, level);
         if (never || (await coveredBy(heldKinds))) {
-          output = withRepo(await run(tool, call.input, { ...runCtx, approved: true }));
+          output = withRepo(await run(tool, call.input, { ...runCtx, approved: true }, 0, listedDefinition ?? tool));
           unasked = never;
         } else if (held || stillAsks) {
           return askPerson(why || (held ?? ""), heldKinds[0] ?? null);

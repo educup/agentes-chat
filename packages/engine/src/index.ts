@@ -84,6 +84,7 @@ export * from "./code-suggestions";
 export * from "./codes";
 export * from "./computer-down";
 export * from "./computer-queue";
+export * from "./computer-turn-permissions";
 export * from "./confidential";
 export * from "./confidential-prune";
 export * from "./connector-triggers";

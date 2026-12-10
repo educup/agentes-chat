@@ -10,7 +10,7 @@ import { releaseRoutineEmails } from "./mail/inbound";
 import { notifyRoutineFailed, notifyRoutineFinished, resolveRoutineTrouble } from "./notification-producers";
 import { enqueue } from "./outbox";
 import { audienceFirst } from "./personal-agents/gate";
-import { storedAudience } from "./personal-agents/reach";
+import { heldReached, storedAudience } from "./personal-agents/reach";
 import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
@@ -284,7 +284,7 @@ async function reportEveryTime(
         .set({
           status: "skipped",
           code: block,
-          summary: (await storedAudience(tx, run.orgId, run.id)) ? "" : record,
+          summary: (await heldReached(tx, run.orgId, run.id)) ? "" : record,
           finishedAt: new Date(),
         })
         .where(
@@ -317,7 +317,7 @@ async function finishRoutineRow(deps: LedgerDeps, ref: RoutineRunRef, end: Routi
   let set: Record<string, unknown>;
   // A held run's final text (ADR 0283 §13) is no record anyone else reads: the record keeps none of its words.
   const held = sql`exists (select 1 from agent_runs hr where hr.id = ${routineRuns.agentRunId}
-    and hr.personal_audience is not null)`;
+    and hr.personal_reached)`;
   if (end.status === "done") {
     const said = recordOf(end.text);
     const record = said ? sql`case when ${held} then '' else ${said} end` : said;

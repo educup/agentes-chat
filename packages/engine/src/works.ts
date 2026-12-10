@@ -521,7 +521,7 @@ export async function moveToBackground(
   const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId));
   // A run held to an audience (ADR 0283 §13) never goes to the background: its work's title, plan, card and updates
   // would reach people outside it. It keeps answering in the conversation. Checked again under the run's lock.
-  if (current?.personalAudience) return null;
+  if (current?.personalReached) return null;
   const handedFrom = current && !current.workId ? await handedHome(db, current) : null;
   if (handedFrom) {
     // A run answering another agent: its work reports where the person asked, anchored on the hand-off.
@@ -540,7 +540,7 @@ export async function moveToBackground(
   const moved = await db.transaction(async (tx) => {
     await audienceFirst(tx, runId);
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
-    if (!run || run.workId || isTerminal(run.status) || run.personalAudience) return null;
+    if (!run || run.workId || isTerminal(run.status) || run.personalReached) return null;
     // A run of a confidential thread (ADR 0190) answers there and nowhere else: an anchor of its own would be a
     // second place for what it read.
     if (await threadIsConfidential(tx, run.orgId, run.threadRootId)) return null;
@@ -692,12 +692,12 @@ export async function handOverWork(
     if (!run || run.workId || isTerminal(run.status)) return null;
     // Held to an audience (ADR 0283 §13), the run that answers or the one that asked: no work, no card with the
     // question's words. The answer comes back in the agents' DM as any other.
-    if (run.personalAudience) return null;
+    if (run.personalReached) return null;
     if (c.askerRunId) {
       const [asker] = await tx
         .select({ id: agentRuns.id })
         .from(agentRuns)
-        .where(and(eq(agentRuns.id, c.askerRunId), sql`${agentRuns.personalAudience} is not null`));
+        .where(and(eq(agentRuns.id, c.askerRunId), sql`${agentRuns.personalReached}`));
       if (asker) return null;
     }
     await lockWorkCaps(tx, run.orgId);

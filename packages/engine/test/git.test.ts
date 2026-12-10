@@ -6,7 +6,7 @@ import {
   NO_TERMINAL_COMMANDS,
   otherBranchPointer,
 } from "@agenteschat/adapters/command-policy";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   agentCommitEmail,
   type ConnectorDeps,
@@ -468,19 +468,23 @@ describe("git proxy", () => {
 
   test("a personal Git identity owns only its stable namespace", async () => {
     const w = await world();
-    // Exercise receive-pack with an existing machine credential after scope/handle data changes.
-    await f.db
-      .update(schema.agents)
-      .set({
-        scope: "personal",
-        ownerUserId: f.owner.id,
-        audienceMode: "owner",
-        consultable: false,
-        planForOthers: false,
-        previousHandles: ["old-dev"],
-        cededHandles: ["ceded-dev"],
-      })
-      .where(eq(schema.agents.id, f.agent.id));
+    // Exercise receive-pack with an existing machine credential after scope/handle data changes. A scope is fixed when
+    // the agent is created (`agents_scope_fixed`, ADR 0283): the test changes it past the triggers, as if made so.
+    await f.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(schema.agents)
+        .set({
+          scope: "personal",
+          ownerUserId: f.owner.id,
+          audienceMode: "owner",
+          consultable: false,
+          planForOthers: false,
+          previousHandles: ["old-dev"],
+          cededHandles: ["ceded-dev"],
+        })
+        .where(eq(schema.agents.id, f.agent.id));
+    });
     const work = commitObject([], "ordinary work");
     const push = (namespace: string) =>
       w.call("acme/app.git/git-receive-pack", {

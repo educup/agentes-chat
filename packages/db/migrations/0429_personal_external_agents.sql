@@ -42,24 +42,30 @@ CREATE OR REPLACE FUNCTION run_origins_of_run(r agent_runs) RETURNS jsonb LANGUA
     else jsonb_build_array(jsonb_build_object('channelId', r.channel_id, 'messageId', to_jsonb(r.trigger_message_id)))
     end)
 $$;--> statement-breakpoint
--- The audience as 0428 keeps it (only a personal agent's run is held, phase 2's twelfth round); the sources for every
--- run, a workspace agent's included: they decide which external agent it may consult, whoever it works for.
+-- Phase 2's provenance (0427, 0428: the audience, only a personal agent's run held, and `reached`) is kept whole under
+-- other names (`…_core`); each wrapper asks it and adds the sources, kept for every run, a workspace agent's included:
+-- they decide which external agent a run may consult, whoever it works for. Every caller (the taint trigger,
+-- `run_absorb_messages`, `run_absorb_runs`) calls them by name, so it reaches the wrappers.
+-- deploy-safe: renamed and replaced in the same migration; only the database's own functions call them, by name
+ALTER FUNCTION run_absorb(agent_runs, jsonb) RENAME TO run_absorb_core;--> statement-breakpoint
+-- deploy-safe: renamed and wrapped at once; only the database's own functions call it, by name
+ALTER FUNCTION run_provenance_of(messages) RENAME TO run_provenance_of_core;--> statement-breakpoint
+-- deploy-safe: renamed and wrapped at once; only the database's own functions call it, by name
+ALTER FUNCTION run_provenance_of_run(agent_runs) RENAME TO run_provenance_of_run_core;--> statement-breakpoint
+-- deploy-safe: renamed and wrapped at once; only the database's own functions call it, by name
+ALTER FUNCTION run_provenance_combine(jsonb, jsonb) RENAME TO run_provenance_combine_core;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION run_absorb(r agent_runs, p jsonb) RETURNS agent_runs LANGUAGE plpgsql STABLE AS $$
 BEGIN
-  IF p ? 'audience' AND jsonb_typeof(p->'audience') = 'array'
-    AND EXISTS (SELECT 1 FROM agents a WHERE a.org_id = r.org_id AND a.id = r.agent_id AND a.scope = 'personal') THEN
-    r.personal_audience := personal_audience_both(r.personal_audience,
-      array(SELECT jsonb_array_elements_text(p->'audience')));
-  END IF;
+  r := run_absorb_core(r, p);
   IF p ? 'origins' AND jsonb_typeof(p->'origins') = 'array' AND jsonb_array_length(p->'origins') > 0 THEN
     r.absorbed_origins := run_origins_union(r.absorbed_origins, p->'origins');
   END IF;
   RETURN r;
 END $$;--> statement-breakpoint
--- What a message carries into the run that reads it: its audience, and the sources of another agent's question or note
+-- What a message carries into the run that reads it: phase 2's, and the sources of another agent's question or note
 -- (`meta.consultation.origins`; none recorded: unknown) or of an answer delivered as a notice (`meta.origins`).
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  select (case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end)
+  select run_provenance_of_core(m)
     || (case when m.meta ? 'consultation' or m.meta ? 'origins' then jsonb_build_object('origins', run_origins_union(
         case when not (m.meta ? 'consultation') then null
           when jsonb_typeof(m.meta -> 'consultation' -> 'origins') = 'array'
@@ -68,31 +74,27 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
         case when jsonb_typeof(m.meta -> 'origins') = 'array' then m.meta -> 'origins' end))
       else '{}'::jsonb end)
 $$;--> statement-breakpoint
--- What a run carries into the one that goes on from it, or reads what it produced.
+-- What a run carries into the one that goes on from it, or reads what it produced: phase 2's, and its sources.
 CREATE OR REPLACE FUNCTION run_provenance_of_run(r agent_runs) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  select (case when r.personal_audience is null then '{}'::jsonb
-      else jsonb_build_object('audience', to_jsonb(r.personal_audience)) end)
-    || jsonb_build_object('origins', run_origins_of_run(r))
+  select run_provenance_of_run_core(r) || jsonb_build_object('origins', run_origins_of_run(r))
 $$;--> statement-breakpoint
--- Two provenances as one reader absorbing both keeps them (audience ∩, origins ∪).
+-- Two provenances as one reader absorbing both keeps them: phase 2's rules, and the sources of both (∪).
 CREATE OR REPLACE FUNCTION run_provenance_combine(a jsonb, b jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
-  select (case when a ? 'audience' and b ? 'audience'
-      then a || b || jsonb_build_object('audience', to_jsonb(personal_audience_both(
-        array(select jsonb_array_elements_text(a->'audience')), array(select jsonb_array_elements_text(b->'audience')))))
-      else a || b end)
+  select run_provenance_combine_core(a, b)
     || (case when a ? 'origins' or b ? 'origins'
       then jsonb_build_object('origins', run_origins_union(a->'origins', b->'origins')) else '{}'::jsonb end)
 $$;--> statement-breakpoint
--- Absorbs `p` into the run `p_run`: one statement, written only when it changes something. Both properties are
--- computed from the row the UPDATE locks (`r`, re-read after a concurrent writer commits), never from a second read:
--- two absorptions at once each keep the other's narrowing and sources.
+-- Absorbs `p` into the run `p_run`: one statement, written only when it changes something. Every property (the
+-- audience, `reached`, the sources) is computed from the row the UPDATE locks (`r`, re-read after a concurrent writer
+-- commits), never from a second read: two absorptions at once each keep the other's.
 CREATE OR REPLACE FUNCTION run_absorb_into(p_run uuid, p jsonb) RETURNS void LANGUAGE sql AS $$
   update agent_runs r set personal_audience = (run_absorb(r, p)).personal_audience,
+    personal_reached = (run_absorb(r, p)).personal_reached,
     absorbed_origins = (run_absorb(r, p)).absorbed_origins
   where r.id = p_run and ((run_absorb(r, p)).personal_audience is distinct from r.personal_audience
+    or (run_absorb(r, p)).personal_reached is distinct from r.personal_reached
     or (run_absorb(r, p)).absorbed_origins is distinct from r.absorbed_origins)
-$$;
---> statement-breakpoint
+$$;--> statement-breakpoint
 -- ADR 0283 §13: a held message's sources stay on its row, as ids (phase 2's allowlist, `held_meta_rule`, extended:
 -- the paths of a question's or note's sources and of an answer's, each a uuid or `unknown`), so the run that takes it
 -- still absorbs them (`run_provenance_of`) and an external agent's read still checks them. Phase 2's rule is kept

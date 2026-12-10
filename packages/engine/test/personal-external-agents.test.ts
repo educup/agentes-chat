@@ -2657,7 +2657,8 @@ describe("external agents under phase 2's structural cut (ADR 0283 §13, twelfth
       })
       .returning();
     if (!run) throw new Error("no run");
-    await absorb(f.db, f.org.id, run.id, { audience: [bruno.id] });
+    // Held and reached (phase 2's fourteenth round: refusals key on both).
+    await absorb(f.db, f.org.id, run.id, { audience: [bruno.id], reached: true });
     const ctx = {
       db: f.db,
       orgId: f.org.id,
@@ -2781,21 +2782,26 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
       .select()
       .from(schema.messageHeldText)
       .where(eq(schema.messageHeldText.messageId, notice.id));
-    return { bruno, notice, words: held?.body ?? notice.body };
+    const [asker] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+    return { bruno, notice, words: held?.body ?? notice.body, asker };
   }
 
   test("where only its owner reads, it is relayed held to that audience", async () => {
-    const { bruno, notice, words } = await lateAnswer("dm");
+    const { bruno, notice, words, asker } = await lateAnswer("dm");
     // Relayed with the audience checked for it (`relayed`): without it, no audience would be stored.
     expect(notice.audience).toEqual([bruno.id]);
     expect(words).toContain("Late: it is 42");
+    // What it said may carry its owner's conversations from outside: the run it reached has reached them too.
+    expect(asker?.personalReached).toBe(true);
   });
 
   test("where others read too, it is withheld", async () => {
-    const { notice, words } = await lateAnswer("general");
+    const { notice, words, asker } = await lateAnswer("general");
     // Withheld (`relayed`): without it, its words would reach #general.
     expect(words).not.toContain("Late: it is 42");
     expect(words).toContain("can't reach here");
     expect(notice.audience).toBeNull();
+    // Withheld, it reached nothing.
+    expect(asker?.personalReached).toBe(false);
   });
 });

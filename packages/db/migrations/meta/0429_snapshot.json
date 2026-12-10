@@ -1,5 +1,5 @@
 {
-  "id": "c617acb1-2025-41cf-a696-b9fb9b9c13ad",
+  "id": "793aee62-3d08-481b-ac8c-54b187e83a9a",
   "prevId": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
   "version": "7",
   "dialect": "postgresql",
@@ -20949,6 +20949,13 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": false
+        },
+        "personal_reached": {
+          "name": "personal_reached",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "state": {
           "name": "state",

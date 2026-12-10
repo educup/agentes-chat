@@ -348,6 +348,7 @@ describe("withdraw_request", () => {
         hop: 1,
         status: "running",
         personalAudience: [f.owner.id],
+        personalReached: true,
       })
       .returning();
     const ctx: ToolContext = {
