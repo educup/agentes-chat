@@ -77,9 +77,23 @@ import {
   fileHeldFromPerson,
   fileHeldFromSql,
   fileReadersOfRun,
+  filesAdmissible,
+  reachedProducersOf,
 } from "./personal-agents/admit";
-import { fileDeliveryRefusal, heldFileWriteRefusal } from "./personal-agents/files";
-import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
+import {
+  carriedRefusal,
+  carryProducers,
+  fileAudienceError,
+  fileDeliveryRefusal,
+  heldFileWriteRefusal,
+} from "./personal-agents/files";
+import {
+  heldReached,
+  isPersonalAgentId,
+  lockAudience,
+  type PersonalScope,
+  personalScopeOf,
+} from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder, removeIndexedSources } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
@@ -1197,11 +1211,15 @@ async function personalReachesFile(
   a: Pick<ArtifactRow, "id" | "channelId" | "share" | "createdByType" | "createdById"> &
     Partial<Pick<ArtifactRow, "conversationChannelId">>,
 ) {
-  // Every version must fit who reads where this run answers, by the audience each producing run kept
-  // (`producerFits`, ADR 0283 §13), before anything else lets it through, its own authorship included: a file it made
-  // in its owner's DM is no file for #general.
-  if (!(await admitFile(db, orgId, actor.runId ?? null, a.id))) return false;
-  if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
+  // Every version must fit who reads where this run answers, by the audience each reached producing run kept
+  // (`fileHeldFromSql`, ADR 0283 §13), before anything else lets it through, its own authorship included: a file it
+  // made in its owner's DM is no file for #general. Checked without a side effect: `agentLevel` admits (absorbs and
+  // marks) only once the whole lookup allows it (fifteenth round, F11).
+  if (!(await filesAdmissible(db, orgId, actor.runId ?? null, [a.id])).has(a.id)) return false;
+  const own = a.createdByType === "agent" && a.createdById === actor.agentId;
+  // Its own file counts only where its reach holds it (fifteenth round): a file it made in its owner's DM, unreached
+  // or not, is no file for #general; the place keeps it as it keeps a workspace agent's (R4).
+  if (a.share === "everyone" || (own && !a.channelId)) return true;
   if (!a.channelId) {
     if (!scope.alone) return false;
     if (a.createdByType === "person" && a.createdById === scope.owner) return true;
@@ -1220,6 +1238,7 @@ async function personalReachesFile(
     return shared !== undefined;
   }
   if (!scope.channels.includes(a.channelId)) return false;
+  if (own) return true;
   const dm = await agentsDmReads(db, orgId, a.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
   return !dm || madeForSamePerson(db, dm, a.id);
 }
@@ -1270,15 +1289,25 @@ async function agentLevel(
     ? await personalReachesFile(db, actor, orgId, personal, a)
     : await agentReaches(db, actor, orgId, a);
   if (!reaches && (personal || !(await readsForItsPerson(db, actor, orgId, a)))) return "none";
-  // Held words (ADR 0283 §13): what held runs wrote into it (versions, live changes) only for a run they fit, which
-  // absorbs them; for every agent, personal or shared.
-  if (!(await admitFile(db, orgId, actor.runId ?? null, a.id))) return "none";
-  if (a.createdByType === "agent" && a.createdById === actor.agentId) return "edit";
-  if (a.agentEditIds.includes(actor.agentId)) return "edit";
-  if (a.agentViewIds.includes(actor.agentId)) return "view";
-  if (a.agentBase === "none") return "none";
-  if (a.agentBase === null) return reaches ? "edit" : "view";
-  return !a.channelId || reaches ? a.agentBase : "view";
+  const level: AccessLevel =
+    (a.createdByType === "agent" && a.createdById === actor.agentId) || a.agentEditIds.includes(actor.agentId)
+      ? "edit"
+      : a.agentViewIds.includes(actor.agentId)
+        ? "view"
+        : a.agentBase === "none"
+          ? "none"
+          : a.agentBase === null
+            ? reaches
+              ? "edit"
+              : "view"
+            : !a.channelId || reaches
+              ? a.agentBase
+              : "view";
+  if (level === "none") return "none";
+  // Held words (ADR 0283 §13): what reached runs wrote into it only for a run they fit, which absorbs them and is
+  // marked by the file, for every agent, personal or shared; only once everything above allowed it (F11), so a denied
+  // lookup marks nothing.
+  return (await admitFile(db, orgId, actor.runId ?? null, a.id)) ? level : "none";
 }
 
 /** Whether an agent reads a file for the person behind its run (their conversations, its sharing, the agents' DM). */
@@ -1446,8 +1475,36 @@ async function dropBlob(deps: ArtifactDeps, orgId: string, blob: { storageConfig
   await store.delete(blob.key);
 }
 
-async function writeBlob(deps: ArtifactDeps, orgId: string, artifactId: string, version: number, stored: Stored) {
+/**
+ * Where new bytes of `orgId` go (ADR 0283 §13, fifteenth round, F1): the workspace's storage, except what a reached
+ * personal run wrote or carried (`held`), which stays in the platform's storage, never in a bucket the workspace's
+ * administrators control, whoever is in its audience.
+ */
+export async function blobLocationFor(deps: Pick<ArtifactDeps, "blobs">, orgId: string, held: boolean) {
   const location = await deps.blobs.forOrg(orgId);
+  if (!held || location.storageConfigId === null) return location;
+  return { storageConfigId: null, store: await deps.blobs.forConfig(orgId, null), prefix: `orgs/${orgId}/` };
+}
+
+/**
+ * Whether bytes written now are held (F1): the writer is a reached personal run, or the file (`artifactId`) is one a
+ * reached run wrote into, so a version or picture of it carries their words.
+ */
+export async function writesHeld(db: Executor, orgId: string, actor: ArtifactActor, artifactId?: string | null) {
+  if (actor.type === "agent" && actor.runId && UUID.test(actor.runId) && (await heldReached(db, orgId, actor.runId)))
+    return true;
+  return artifactId ? fileHasHeldProducer(db, artifactId) : false;
+}
+
+async function writeBlob(
+  deps: ArtifactDeps,
+  orgId: string,
+  artifactId: string,
+  version: number,
+  stored: Stored,
+  held = false,
+) {
+  const location = await blobLocationFor(deps, orgId, held);
   const { body, contentType } = stored;
   // The workspace's own bucket counts against no limit of ours.
   if (location.storageConfigId === null) await assertStorageRoom(deps.db, orgId, body.byteLength);
@@ -1554,6 +1611,12 @@ async function insertArtifact(
      * workspace (amendment 2026-11-17). A copy of a Drive file takes the original's, so it reaches nobody more.
      */
     sharing?: FileSharing;
+    /**
+     * The files it is a copy or a derivative of (R2, ADR 0283 §13, fifteenth round): the reached runs that wrote into
+     * them are its producers too (a live file's `folded_run_ids`), and everyone who will read it must be in their
+     * audiences, checked before any byte is stored.
+     */
+    carryFrom?: readonly string[];
   },
 ) {
   const { db } = deps;
@@ -1570,13 +1633,30 @@ async function insertArtifact(
     const early = await fileDeliveryRefusal(db, actor, orgId, place);
     if (early) throw early;
   }
-  const blob = await writeBlob(deps, orgId, id, 1, input.stored);
+  const carried = await reachedProducersOf(db, input.carryFrom ?? []);
+  // Only a live file keeps producers beside its versions: anything else carrying them is refused (fail closed).
+  if (carried.length > 0 && !isLiveArtifactKind(input.kind)) throw fileAudienceError();
+  const carriedEarly = await carriedRefusal(db, orgId, carried, place);
+  if (carriedEarly) throw carriedEarly;
+  const blob = await writeBlob(
+    deps,
+    orgId,
+    id,
+    1,
+    input.stored,
+    carried.length > 0 || (await writesHeld(db, orgId, actor)),
+  );
   const author = input.author ?? authorOf(actor);
   const row = await db
     .transaction(async (tx) => {
       // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
       if (actor.type === "agent") {
         const refusal = await fileDeliveryRefusal(tx, actor, orgId, place);
+        if (refusal) throw refusal;
+      }
+      if (carried.length > 0) {
+        await lockAudience(tx, orgId);
+        const refusal = await carriedRefusal(tx, orgId, carried, place);
         if (refusal) throw refusal;
       }
       const [a] = await tx
@@ -1621,6 +1701,7 @@ async function insertArtifact(
         runId: actor.type === "agent" ? (actor.runId ?? null) : null,
       });
       await input.inTx?.(tx, a);
+      await carryProducers(tx, id, carried);
       if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
       await recordAudit(tx, {
         orgId,
@@ -1667,7 +1748,14 @@ export async function insertVersion(
     const early = await fileDeliveryRefusal(db, actor, orgId, { channelId: current.channelId, ...sharingOf(current) });
     if (early) throw early;
   }
-  const blob = await writeBlob(deps, orgId, artifactId, version, input.stored);
+  const blob = await writeBlob(
+    deps,
+    orgId,
+    artifactId,
+    version,
+    input.stored,
+    await writesHeld(db, orgId, actor, artifactId),
+  );
   const author = authorOf(actor);
   const title = input.title?.trim().slice(0, ARTIFACT_LIMITS.titleChars) || current.title;
   const note = input.note?.trim().slice(0, 500) || null;
@@ -3453,7 +3541,9 @@ export async function renameArtifact(
       actor: authorOf(actor),
       action: "artifact.renamed",
       target: { type: "artifact", id: a.id },
-      details: { from: a.title, title },
+      // A file a reached personal run wrote into (ADR 0283 §13, fifteenth round): the workspace's audit names neither
+      // title; who reads it sees them on the file.
+      details: (await fileHasHeldProducer(tx, a.id)) ? { held: true } : { from: a.title, title },
     });
     return saved;
   });
@@ -4105,8 +4195,10 @@ export async function writeLiveAssetBlob(
   assetId: string,
   body: Uint8Array,
   contentType: string,
+  /** Held bytes (F1, `writesHeld`, or carried from a held file): the platform's storage. */
+  held = false,
 ) {
-  const location = await deps.blobs.forOrg(orgId);
+  const location = await blobLocationFor(deps, orgId, held);
   if (location.storageConfigId === null) await assertStorageRoom(deps.db, orgId, body.byteLength);
   const key = `${location.prefix}artifacts/${fileId}/assets/${assetId}-${Bun.randomUUIDv7()}`;
   await location.store.put(key, body, { contentType });
@@ -4117,10 +4209,10 @@ export async function writeLiveAssetBlob(
  * Copies a live file's pictures to another, keeping their ids (the copied document points at them): blobs first,
  * rows for the caller's transaction. A picture missing from storage is left out (the copy draws its placeholder).
  */
-async function copyLiveAssets(deps: ArtifactDeps, orgId: string, fromId: string, toId: string) {
+async function copyLiveAssets(deps: ArtifactDeps, orgId: string, fromId: string, toId: string, held: boolean) {
   const rows = await deps.db.select().from(schema.liveAssets).where(eq(schema.liveAssets.artifactId, fromId));
   if (rows.length === 0) return [];
-  const location = await deps.blobs.forOrg(orgId);
+  const location = await blobLocationFor(deps, orgId, held);
   const total = rows.reduce((n, r) => n + r.size, 0);
   if (location.storageConfigId === null) await assertStorageRoom(deps.db, orgId, total);
   const copies: (typeof schema.liveAssets.$inferInsert)[] = [];
@@ -4167,8 +4259,9 @@ async function storeLivePictures(
   orgId: string,
   fileId: string,
   pictures: readonly LivePicture[],
+  held: boolean,
 ) {
-  const location = await deps.blobs.forOrg(orgId);
+  const location = await blobLocationFor(deps, orgId, held);
   const total = pictures.reduce((n, p) => n + p.bytes.byteLength, 0);
   if (location.storageConfigId === null) await assertStorageRoom(deps.db, orgId, total);
   const by = actor.type === "person" ? { type: "person", id: actor.userId } : { type: "agent", id: actor.agentId };
@@ -4220,16 +4313,22 @@ export async function insertLiveArtifact(
     pictures?: readonly LivePicture[];
     /** Who else sees it, when not the default of where it is placed (`insertArtifact`). */
     sharing?: FileSharing;
+    /** The files it is a copy or a derivative of (`insertArtifact`): their reached producers come along (R2). */
+    carryFrom?: readonly string[];
   },
 ): Promise<ArtifactView> {
   const place = await placeFile(deps.db, actor, orgId, input);
   const id = Bun.randomUUIDv7();
   const state = Y.encodeStateAsUpdate(input.doc);
   const content = liveContentOf(input.doc, input.kind);
+  // What it carries or its writer reached keeps its pictures in the platform's storage too (F1).
+  const held =
+    (await reachedProducersOf(deps.db, [...(input.carryFrom ?? []), ...(input.assetsFrom ? [input.assetsFrom] : [])]))
+      .length > 0 || (await writesHeld(deps.db, orgId, actor));
   const assets: (typeof schema.liveAssets.$inferInsert)[] = input.assetsFrom
-    ? await copyLiveAssets(deps, orgId, input.assetsFrom, id)
+    ? await copyLiveAssets(deps, orgId, input.assetsFrom, id, held)
     : [];
-  if (input.pictures?.length) assets.push(...(await storeLivePictures(deps, actor, orgId, id, input.pictures)));
+  if (input.pictures?.length) assets.push(...(await storeLivePictures(deps, actor, orgId, id, input.pictures, held)));
   const at = new Date();
   const { artifact } = await insertArtifact(deps, actor, orgId, {
     ...place,
@@ -4241,6 +4340,7 @@ export async function insertLiveArtifact(
     note: input.note,
     // Placed where it was asked (an agent's run lands in its own conversation): a sharing only for that place.
     sharing: (place.channelId ?? null) === (input.channelId ?? null) ? input.sharing : undefined,
+    carryFrom: [...(input.carryFrom ?? []), ...(input.assetsFrom ? [input.assetsFrom] : [])],
     inTx: async (tx) => {
       await tx.insert(schema.liveDocs).values({
         artifactId: id,
@@ -4286,6 +4386,7 @@ export async function copyLiveArtifact(
       note: input.note,
       assetsFrom: a.id,
       sharing: input.sharing,
+      carryFrom: [a.id],
     });
   } finally {
     doc.destroy();

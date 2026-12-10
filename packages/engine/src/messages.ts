@@ -72,12 +72,13 @@ import {
   sharedPersonalReply,
   visibleMessageSql,
 } from "./personal-agents/activity";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { gateMessage, inTransaction } from "./personal-agents/gate";
 import { heldWordsForPeople } from "./personal-agents/held-text";
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 import { absorbMessages } from "./personal-agents/provenance";
-import { ownerReadsSql, storedAudience } from "./personal-agents/reach";
+import { anchorReadersSql, ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import { routineInstructionSql } from "./routine-brief";
@@ -106,6 +107,7 @@ import { afterSteered } from "./steering";
 import type { Talker } from "./talker";
 import {
   admitTaskAgents,
+  artifactCol,
   conversationReaderSql,
   fileConversationReaderSql,
   taskAgentSql,
@@ -2343,6 +2345,10 @@ export async function attachmentRefsFor(db: Database, userId: string, orgId: str
         inArray(a.id, wanted),
         isNull(a.deletedAt),
         or(eq(a.channelId, channelId), and(eq(a.createdByType, "person"), eq(a.createdById, userId))),
+        // A file a reached personal run wrote into (ADR 0283 §13, fifteenth round, R2): its title and name go on a
+        // message only when the sender and everyone who reads where it is sent are in its audience.
+        sql`not ${fileHeldFromSql(artifactCol("id"), [userId])}`,
+        sql`not ${fileHeldFromSql(artifactCol("id"), { among: anchorReadersSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`) })}`,
       ),
     );
   if (rows.length !== wanted.length) {

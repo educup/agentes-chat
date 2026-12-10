@@ -282,7 +282,7 @@ DECLARE
   editing text := nullif(current_setting('agentes.editing_run', true), '');
   writer uuid;
   outsider text;
-  is_file boolean := TG_TABLE_NAME IN ('artifact_versions', 'live_doc_updates');
+  is_file boolean := TG_TABLE_NAME IN ('artifact_versions', 'live_doc_updates', 'live_assets');
   kept message_held_text;
   full_body text;
   full_meta jsonb;
@@ -372,6 +372,23 @@ CREATE TRIGGER artifact_versions_audience_gate BEFORE INSERT ON artifact_version
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
 CREATE TRIGGER live_doc_updates_audience_gate BEFORE INSERT ON live_doc_updates
   FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
+-- Fifteenth round: a held run's picture, font or screen stored for a file is checked as its versions are.
+CREATE TRIGGER live_assets_audience_gate BEFORE INSERT ON live_assets
+  FOR EACH ROW EXECUTE FUNCTION personal_audience_gate();--> statement-breakpoint
+-- Fifteenth round: a run that reaches something private holds every file it wrote into, which then has no search
+-- document nor embedding (`registerDocumentBuilder("file")` builds none): the ones already indexed go as it is marked.
+CREATE OR REPLACE FUNCTION personal_reached_unindex() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM search_documents d WHERE d.org_id = NEW.org_id AND d.kind = 'file' AND d.source_id IN (
+    SELECT v.artifact_id FROM artifact_versions v WHERE v.run_id = NEW.id
+    UNION SELECT u.artifact_id FROM live_doc_updates u WHERE u.run_id = NEW.id
+    UNION SELECT l.artifact_id FROM live_docs l WHERE NEW.id = ANY(l.folded_run_ids)
+    UNION SELECT a.artifact_id FROM live_assets a WHERE a.run_id = NEW.id);
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER agent_runs_reached_unindex AFTER UPDATE OF personal_reached ON agent_runs
+  FOR EACH ROW WHEN (NEW.personal_reached AND NOT OLD.personal_reached)
+  EXECUTE FUNCTION personal_reached_unindex();--> statement-breakpoint
 -- A message gone for good takes its held words with it.
 CREATE OR REPLACE FUNCTION personal_held_text_drop() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

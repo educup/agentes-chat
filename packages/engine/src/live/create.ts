@@ -41,6 +41,8 @@ export async function createLiveFile(
     pictures?: readonly LivePicture[];
     /** Who else sees it, when not where it is placed's default (a Drive file opened from a Drive upload, ADR 0157). */
     sharing?: FileSharing;
+    /** The files it is made from (an upload opened as live, ADR 0198): their reached producers come along (R2). */
+    carryFrom?: readonly string[];
   },
 ): Promise<ArtifactView> {
   if (!isLiveArtifactKind(input.kind))
@@ -63,6 +65,7 @@ export async function createLiveFile(
       note: input.note ?? null,
       pictures: input.pictures,
       sharing: input.sharing,
+      carryFrom: input.carryFrom,
     });
     if (actor.type === "agent" && input.shared_drive === true && made.channelId) {
       try {

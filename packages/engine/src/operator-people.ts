@@ -7,6 +7,7 @@ import { getOrMake } from "./format";
 import { jobOf, selectJobs } from "./operator-jobs";
 import { codeOf, ms, olderThan, orgExists, type PageQuery, pageOf, UuidCursor, wordOf } from "./operator-paging";
 import { can, getMembership, type Membership } from "./organizations";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalNotificationVisibleSql } from "./personal-agents/operator";
 import { MAX_PUSH_DEVICES } from "./push";
 import { readRefusal } from "./standing";
@@ -165,6 +166,7 @@ const REFUSES = [
   "not_task_reader",
   "not_file_reader",
   "not_shared",
+  "held_audience",
   "unknown",
 ] as const;
 /** Why a person reaches something, then why they don't. */
@@ -321,6 +323,8 @@ const fileAccess: Explain = async (db, orgId, userId, fileId, member) => {
       channelKind: sql<string | null>`(select fc.kind::text from ${channels} fc where fc.id = ${where})`,
       readsChannel: sql<boolean>`${channelReaderSql(where, user)}`,
       sees: sql<boolean>`${fileSeenSql(user)}`,
+      // A reached personal run wrote into it and its audience leaves them out (ADR 0283 §13, fifteenth round).
+      held: sql<boolean>`${fileHeldFromSql(artifactCol("id"), { user })}`,
     })
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, fileId)));
@@ -332,27 +336,29 @@ const fileAccess: Explain = async (db, orgId, userId, fileId, member) => {
   const maker = !f.channelId && f.createdByType === "person" && f.createdById === userId;
   const rule: Rule = f.deletedAt
     ? "gone"
-    : !f.channelId && f.share === "everyone"
-      ? "workspace"
-      : f.share === "everyone"
-        ? "shared_everyone"
-        : listed && f.shareUserIds.includes(userId)
-          ? "shared_person"
-          : maker
-            ? "owner"
-            : f.inChannel
-              ? "channel_member"
-              : f.publicChannel
-                ? "public_channel"
-                : f.channelKind === "task" && f.readsChannel
-                  ? "task_reader"
-                  : f.channelKind === "file" && f.readsChannel
-                    ? "file_reader"
-                    : admin
-                      ? "administrator"
-                      : listed && f.shareRoleIds.some((id) => member?.roleIds.includes(id))
-                        ? "shared_role"
-                        : "not_shared";
+    : f.held
+      ? "held_audience"
+      : !f.channelId && f.share === "everyone"
+        ? "workspace"
+        : f.share === "everyone"
+          ? "shared_everyone"
+          : listed && f.shareUserIds.includes(userId)
+            ? "shared_person"
+            : maker
+              ? "owner"
+              : f.inChannel
+                ? "channel_member"
+                : f.publicChannel
+                  ? "public_channel"
+                  : f.channelKind === "task" && f.readsChannel
+                    ? "task_reader"
+                    : f.channelKind === "file" && f.readsChannel
+                      ? "file_reader"
+                      : admin
+                        ? "administrator"
+                        : listed && f.shareRoleIds.some((id) => member?.roleIds.includes(id))
+                          ? "shared_role"
+                          : "not_shared";
   return answered(!f.deletedAt && f.sees, rule);
 };
 

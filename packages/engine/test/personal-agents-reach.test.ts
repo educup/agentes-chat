@@ -3772,6 +3772,59 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     expect(await reachedOf(reader.runId)).toBe(false);
   });
 
+  test("a run marked reached takes the files it wrote into out of the search index", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano segredo-203",
+      channelId: w.withDot.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    await f.db
+      .update(schema.artifactVersions)
+      .set({ runId: ctx.runId })
+      .where(eq(schema.artifactVersions.artifactId, file.id));
+    await indexSource(f.context, { orgId: f.org.id, kind: "file", sourceId: file.id });
+    const docs = () =>
+      f.db
+        .select()
+        .from(schema.searchDocuments)
+        .where(and(eq(schema.searchDocuments.kind, "file"), eq(schema.searchDocuments.sourceId, file.id)));
+    expect(await docs()).toHaveLength(1);
+    await markReached(f.db, f.org.id, ctx.runId, { unknown: true });
+    expect(await reachedOf(ctx.runId)).toBe(true);
+    expect(await docs()).toEqual([]);
+  });
+
+  test("a held run's picture stored for a file outside its audience is refused by the database", async () => {
+    f = await setup();
+    const w = await world();
+    const brunoP = { type: "person" as const, userId: w.bruno.id };
+    const file = await createArtifact(f.artifactDeps, brunoP, f.org.id, {
+      title: "Plano",
+      channelId: f.general.id,
+      content: { kind: "document", markdown: "# plano" },
+    });
+    const held = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "@dot desenhe");
+    await absorb(f.db, f.org.id, held.runId, { audience: [w.bruno.id], reached: true });
+    const stored = f.db.insert(schema.liveAssets).values({
+      orgId: f.org.id,
+      artifactId: file.id,
+      blobKey: `k/${crypto.randomUUID()}`,
+      contentType: "image/png",
+      size: 1,
+      sha256: "0".repeat(64),
+      source: "generated",
+      runId: held.runId,
+    });
+    expect(
+      await stored
+        .then(() => "none")
+        .catch((e: Error) => String(e.message ?? e) + String((e as { cause?: unknown }).cause ?? "")),
+    ).toContain("personal_agent.audience_changed");
+  });
+
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {
     f = await setup();
     const { w, ctx } = await started("dm");

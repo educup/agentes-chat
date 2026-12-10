@@ -593,7 +593,7 @@ event-publisher	packages/engine/src/live-steer.ts#next/publish(run.steer.reply):
 event-publisher	packages/engine/src/live-steer.ts#off/publishChannelEvent(agent.run.read):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/live-steer.ts#readAtToolBoundary/publish(dynamic):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/comment-tools.ts#execute/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
-event-publisher	packages/engine/src/live/docs.ts#applyStored/broadcastUpdate(dynamic):1	personal-safe	guard:broadcastUpdate	Uses the named recipient or typed state notification publisher.
+event-publisher	packages/engine/src/live/docs.ts#deliverUpdate/broadcastUpdate(dynamic):1	personal-safe	guard:broadcastUpdate	Uses the named recipient or typed state notification publisher; a reached run's change goes only to sockets of its audience (deliverUpdate), others are closed.
 event-publisher	packages/engine/src/live/docs.ts#load/publish(live.aw?):1	personal-safe	guard:broadcast	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#offResumed/publish(live.aw?):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#offResumed/publishAgent(dynamic):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
@@ -601,12 +601,10 @@ event-publisher	packages/engine/src/live/docs.ts#onTopic/publishAgent(dynamic):1
 event-publisher	packages/engine/src/live/docs.ts#publishAgent/publish(live.aw):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#relayNow/publish(live.aw):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#removeAgent/publishAgent(dynamic):1	personal-safe	guard:publishAgent	Uses the named recipient or typed state notification publisher.
-event-publisher	packages/engine/src/live/docs.ts#run/broadcastUpdate(dynamic):1	personal-safe	guard:broadcastUpdate	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#setAgent/publishAgent(dynamic):1	personal-safe	guard:publishAgent	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#setAgent/publishAgent(dynamic):2	personal-safe	guard:publishAgent	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#storeBatch/broadcastUpdate(dynamic):1	personal-safe	guard:broadcastUpdate	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#stored/publish(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-event-publisher	packages/engine/src/live/docs.ts#storeEdit/broadcastUpdate(dynamic):1	personal-safe	guard:broadcastUpdate	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/docs.ts#versionWritten/publish(live.versions):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/jobs.ts#announceVersion/publish(live.versions):1	personal-safe	guard:publish	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/live/presence.ts#at/publishChannelEvent(live.presence):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view

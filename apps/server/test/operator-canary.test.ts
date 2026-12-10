@@ -850,6 +850,16 @@ beforeAll(async () => {
     createdByType: "person",
     createdById: ownerId,
   });
+  // A change to it (ADR 0196 §4), read for who produced the file (ADR 0283 §13): its bytes never come back.
+  await db.insert(schema.liveDocUpdates).values({
+    orgId,
+    artifactId: file?.id ?? "",
+    seq: 1,
+    update: "canary-live-update",
+    bytes: 18,
+    actorType: "person",
+    actorId: ownerId,
+  });
   await db.insert(schema.skillFiles).values({
     orgId,
     skillId: skill?.id ?? "",
