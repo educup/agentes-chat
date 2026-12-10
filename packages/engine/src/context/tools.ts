@@ -110,12 +110,13 @@ import {
   supersede,
   TEAM_KINDS,
   teamMemorySql,
+  teamProvenanceOkSql,
   teamWideSql,
   wordList,
 } from "./items";
 import { kindFamily, overlap } from "./judgments";
 import { learnTrust } from "./learn";
-import { askedWords, CARD_MAX_AGENTS, NotEveryonesWords, proposeChange } from "./proposals";
+import { askedWords, CARD_MAX_AGENTS, NotEveryonesWords, proposeChange, requireRunWordsFor } from "./proposals";
 import { admitRunItems, decideRunItems } from "./run-items";
 import { type ContextDeps, ensureThreadSummary, judgeOf, memoryJudging } from "./summaries";
 
@@ -1782,6 +1783,35 @@ async function saveForTeam(
   const kind = (TEAM_KINDS as readonly string[]).includes(input.kind)
     ? (input.kind as (typeof TEAM_KINDS)[number])
     : "fact";
+  // A personal agent's run's words become the team's only from where the whole workspace reads (ADR 0283 §13,
+  // twenty-seventh round, R7): checked now, and again in the write's transaction, under the audience lock taken before
+  // the run's row (R6, R9).
+  const judging = memoryJudging(deps, ctx);
+  const guard = judging.beforeWrite;
+  const runId = ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId) ? ctx.runId : null;
+  const fromRun = async (tx: Parameters<NonNullable<typeof guard>>[0]) => {
+    if (runId) await requireRunWordsFor(tx, ctx.orgId, runId, "team");
+  };
+  try {
+    await fromRun(ctx.db);
+  } catch (error) {
+    if (error instanceof NotEveryonesWords) return { content: error.message, isError: true };
+    throw error;
+  }
+  const checked = {
+    ...judging,
+    beforeWrite: async (
+      tx: Parameters<NonNullable<typeof guard>>[0],
+      item: Parameters<NonNullable<typeof guard>>[1],
+    ) => {
+      if (runId) {
+        const { lockAudience } = await import("../personal-agents/reach");
+        await lockAudience(tx, ctx.orgId);
+        await fromRun(tx);
+      }
+      await guard?.(tx, item);
+    },
+  };
   const res = await consolidateItem(
     ctx.db,
     {
@@ -1809,9 +1839,13 @@ async function saveForTeam(
       createdById: input.person,
     },
     kind === "rule"
-      ? { ...memoryJudging(deps, ctx), personsRule: true, mayReplace: (old) => old.createdById === input.person }
-      : { ...memoryJudging(deps, ctx), writtenBy: { userId: input.person, words: input.words } },
-  );
+      ? { ...checked, personsRule: true, mayReplace: (old) => old.createdById === input.person }
+      : { ...checked, writtenBy: { userId: input.person, words: input.words } },
+  ).catch((error: unknown) => {
+    if (error instanceof NotEveryonesWords) return error;
+    throw error;
+  });
+  if (res instanceof NotEveryonesWords) return { content: res.message, isError: true };
   await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: res.item.id }).catch(() => {});
   await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, res.item).catch(() => {});
   await recordSave(ctx, res);
@@ -2217,7 +2251,21 @@ export async function retrieveForRun(
   // The fixed core first and never cut: what people said and pinned. Then what matched this request, before who
   // holds which access: the budget goes to what the run is about (ADR 0167).
   const core = new Set([...team, ...pinned, ...personal, ...said].map((i) => i.id));
-  const every = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
+  const found = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
+  // The team's items by where they came from (twenty-seventh round, R7): one a personal agent's run brought from where
+  // not everyone reads is nobody's team memory, whichever path found it.
+  const teamIds = [...new Set(found.filter((i) => !i.agentId).map((i) => i.id))];
+  const notTeams = teamIds.length
+    ? new Set(
+        (
+          await db
+            .select({ id: contextItems.id })
+            .from(contextItems)
+            .where(and(inArray(contextItems.id, teamIds), sql`not ${teamProvenanceOkSql()}`))
+        ).map((r) => r.id),
+      )
+    : new Set<string>();
+  const every = found.filter((i) => !notTeams.has(i.id));
   // A personal agent's prompt holds no memory made of confidential text, whatever path found it (ADR 0283 §5): the
   // search hits are reloaded by id, outside `base`.
   const sealed = personalRun
@@ -2308,6 +2356,8 @@ export async function teamMemoryForPrompt(
         options.personal ? sql`not ${sealedItemSql('"context_items"')}` : undefined,
         // Every run's prompt shares it: nothing made of held words (ADR 0283 §13).
         sql`not ${heldItemSql('"context_items"')}`,
+        // Nor what a personal agent's run brought from where not everyone reads (twenty-seventh round, R7).
+        teamProvenanceOkSql(),
       ),
     )
     .orderBy(asc(contextItems.createdAt))

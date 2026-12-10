@@ -1229,6 +1229,31 @@ export const teamMemorySql = () =>
 export const teamWideSql = () =>
   sql`(${teamMemorySql()} and ${contextItems.kind} in ('rule', 'preference') and ${contextItems.channelIds} = '{}')`;
 
+/**
+ * Whether a team item (no agent) may be read as the team's by where it came from (ADR 0283 §13, twenty-seventh round,
+ * R7): one a personal agent's run brought (it names that run, the message that started it, or a message it wrote)
+ * only when every conversation it names and every one its source messages were written in is structurally the whole
+ * workspace's (a public channel without audience roles), none of them confidential. Rows written before the rule too:
+ * applied as they are read. An agent's item: true (its own reads decide).
+ */
+export const teamProvenanceOkSql = (ci = '"context_items"') => {
+  const r = sql.raw(ci);
+  const everyones = (c: string) =>
+    sql.raw(`(${c}.kind = 'channel' and ${c}.visibility = 'public' and cardinality(${c}.audience_role_ids) = 0)`);
+  return sql`(${r}.agent_id is not null or not (exists (select 1 from agent_runs tp_r
+        join agents tp_a on tp_a.id = tp_r.agent_id and tp_a.scope = 'personal'
+        where tp_r.org_id = ${r}.org_id and (tp_r.id = any(${r}.source_ids) or tp_r.trigger_message_id = any(${r}.source_ids)))
+      or exists (select 1 from messages tp_m join agent_runs tp_mr on tp_mr.id = tp_m.agent_run_id
+        join agents tp_ma on tp_ma.id = tp_mr.agent_id and tp_ma.scope = 'personal'
+        where tp_m.org_id = ${r}.org_id and tp_m.id = any(${r}.source_ids)))
+    or (not exists (select 1 from channels tp_c where tp_c.id = any(${r}.channel_ids) and not ${everyones("tp_c")})
+      and not exists (select 1 from messages tp_s join channels tp_sc on tp_sc.id = tp_s.channel_id
+        where tp_s.org_id = ${r}.org_id and tp_s.id = any(${r}.source_ids) and not ${everyones("tp_sc")})
+      and not exists (select 1 from messages tp_k where tp_k.org_id = ${r}.org_id and tp_k.id = any(${r}.source_ids)
+        and exists (select 1 from confidential_threads tp_ct where tp_ct.org_id = tp_k.org_id
+          and tp_ct.root_message_id = coalesce(tp_k.thread_id, tp_k.id)))))`;
+};
+
 /** `teamWideSql` for an item in hand. */
 export const isTeamWide = (i: Pick<ContextItem, "agentId" | "createdByKind" | "kind" | "channelIds">) =>
   !i.agentId &&
