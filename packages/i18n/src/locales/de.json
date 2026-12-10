@@ -17491,7 +17491,8 @@
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",
       "fromNotMailbox": "„Senden als“ muss eine der Adressen dieses Postfachs sein. Wähl eine andere.",
       "ownerOnly": "Nur {{ownerName}} kann einem Agent Zugriff auf {{address}} geben: Diese Person hat es verbunden.",
-      "ownerOnlyUnknown": "Nur die Person, die {{address}} verbunden hat, kann einem Agent Zugriff darauf geben."
+      "ownerOnlyUnknown": "Nur die Person, die {{address}} verbunden hat, kann einem Agent Zugriff darauf geben.",
+      "folderNotAllowed": "Dieser Agent darf nur in einigen Ordnern dieses Postfachs Mails lesen: beobachte einen davon."
     },
     "join": {
       "linkClosed": "Dieser Link funktioniert nicht mehr. Bitte die Person, die ihn geschickt hat, um einen neuen.",

@@ -16833,7 +16833,8 @@
       "accountNotFound": "이 메일함은 더 이상 연결되어 있지 않아요. 커넥터에서 다시 연결하세요.",
       "fromNotMailbox": "“보내는 주소”는 이 메일함의 주소 중 하나여야 해요. 다른 주소를 고르세요.",
       "ownerOnly": "{{address}}을(를) 연결한 {{ownerName}}님만 에이전트에게 접근 권한을 줄 수 있어요.",
-      "ownerOnlyUnknown": "{{address}}을(를) 연결한 사람만 에이전트에게 접근 권한을 줄 수 있어요."
+      "ownerOnlyUnknown": "{{address}}을(를) 연결한 사람만 에이전트에게 접근 권한을 줄 수 있어요.",
+      "folderNotAllowed": "이 에이전트는 이 메일함의 일부 폴더에 있는 메일만 읽을 수 있습니다. 그중 하나를 지켜보세요."
     },
     "join": {
       "linkClosed": "이 링크는 더 이상 작동하지 않아요. 보낸 사람에게 새 링크를 요청하세요.",

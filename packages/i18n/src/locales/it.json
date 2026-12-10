@@ -18103,7 +18103,8 @@
       "accountNotFound": "Questa casella di posta non è più collegata. Ricollegala in Connettori.",
       "fromNotMailbox": "“Invia come” deve essere uno degli indirizzi di questa casella. Scegline un altro.",
       "ownerOnly": "Solo {{ownerName}} può dare a un agente l'accesso a {{address}}, perché l'ha collegato.",
-      "ownerOnlyUnknown": "Solo la persona che ha collegato {{address}} può darne l'accesso a un agente."
+      "ownerOnlyUnknown": "Solo la persona che ha collegato {{address}} può darne l'accesso a un agente.",
+      "folderNotAllowed": "Questo agente può leggere le email solo in alcune cartelle di questa casella: segui una di quelle."
     },
     "join": {
       "linkClosed": "Questo link non funziona più. Chiedine uno nuovo a chi te l'ha inviato.",

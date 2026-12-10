@@ -16908,7 +16908,8 @@
       "accountNotFound": "这个邮箱已不再连接，请在“连接器”中重新连接。",
       "fromNotMailbox": "“发件身份”必须是这个邮箱的地址之一，请换一个。",
       "ownerOnly": "只有 {{ownerName}} 可以授予智能体访问 {{address}} 的权限，因为是他们连接的。",
-      "ownerOnlyUnknown": "只有连接 {{address}} 的人可以授予智能体访问权限。"
+      "ownerOnlyUnknown": "只有连接 {{address}} 的人可以授予智能体访问权限。",
+      "folderNotAllowed": "此智能体只能读取此邮箱部分文件夹中的邮件：请关注其中一个。"
     },
     "join": {
       "linkClosed": "这个链接已失效，请向发送者索要新链接。",

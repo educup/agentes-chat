@@ -17556,7 +17556,8 @@
       "accountNotFound": "Deze mailbox is niet meer gekoppeld. Koppel hem opnieuw bij Connectors.",
       "fromNotMailbox": "“Versturen als” moet een van de adressen van deze mailbox zijn. Kies een ander.",
       "ownerOnly": "Alleen {{ownerName}} kan een agent toegang geven tot {{address}}: die heeft het gekoppeld.",
-      "ownerOnlyUnknown": "Alleen de persoon die {{address}} heeft gekoppeld, kan een agent er toegang toe geven."
+      "ownerOnlyUnknown": "Alleen de persoon die {{address}} heeft gekoppeld, kan een agent er toegang toe geven.",
+      "folderNotAllowed": "Deze agent mag alleen mail in sommige mappen van deze mailbox lezen: volg er een van."
     },
     "join": {
       "linkClosed": "Deze link werkt niet meer. Vraag wie hem stuurde om een nieuwe.",

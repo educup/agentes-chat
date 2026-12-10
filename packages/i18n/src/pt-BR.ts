@@ -18239,6 +18239,8 @@ export const ptBR = {
       fromNotMailbox: "“Enviar como” precisa ser um endereço desta caixa. Escolha outro.",
       ownerOnly: "Só {{ownerName}} pode dar a um agente acesso a {{address}}: foi quem conectou a caixa.",
       ownerOnlyUnknown: "Só quem conectou {{address}} pode dar a um agente acesso a ela.",
+      /** A routine watching a folder its agent's mail rules don't let it read (ADR 0283). */
+      folderNotAllowed: "Este agente só pode ler e-mails em algumas pastas desta caixa: acompanhe uma delas.",
     },
     join: {
       linkClosed: "Este link não funciona mais. Peça um novo a quem mandou.",
