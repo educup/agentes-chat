@@ -1459,17 +1459,21 @@ test("personal proposal and correction text uses local checks and only the owner
       return {};
     },
   };
-  await proposeChange(
-    { db: f.db, judge },
-    {
-      orgId: f.org.id,
-      agentId: dot.id,
-      requesterId: owner.id,
-      target: "agent_instructions",
-      change: "Prefer a short header",
-      rationale: "Owner requested a private formatting rule",
-    },
-  );
+  // Checked locally, never by the shared judge; with no run behind it, a personal agent's proposal is never public, so
+  // the standing gate refuses it (ADR 0283 §13, thirty-first round, R7 amended).
+  await expect(
+    proposeChange(
+      { db: f.db, judge },
+      {
+        orgId: f.org.id,
+        agentId: dot.id,
+        requesterId: owner.id,
+        target: "agent_instructions",
+        change: "Prefer a short header",
+        rationale: "Owner requested a private formatting rule",
+      },
+    ),
+  ).rejects.toThrow("whole workspace's");
   const message = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: ctx.channelId,
