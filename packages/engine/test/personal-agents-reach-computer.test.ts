@@ -97,6 +97,9 @@ async function runIn(channelId: string, body = "oi", agentId = fx().agent.id) {
 
 /** The run read its owner's private words: held to them alone. */
 const holdFor = (ctx: ToolContext) => absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id] });
+/** The run reached its owner's private words from elsewhere: held for the refusals (`heldReached`). */
+const reachFor = (ctx: ToolContext) =>
+  absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
 
 const invoke = async (ctx: ToolContext, name: string, input: Record<string, unknown>) => {
   const r = await fx().tools?.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
@@ -375,8 +378,14 @@ describe("a held run's canvas markup (finding: edit_canvas sends HTML to the com
       { model: "claude-sonnet-5-5" },
     );
     const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, dot.id);
+    // Fifteenth round, R4: a personal run that reached nothing from elsewhere lays out as a workspace agent's does.
+    const unreached = await runIn(dm.id, "uma tela", dot.id);
+    await holdFor(unreached);
+    await add(unreached);
+    expect(requests).toHaveLength(1);
+    requests.length = 0;
     const held = await runIn(dm.id, "o meu saldo", dot.id);
-    await holdFor(held);
+    await reachFor(held);
     const { file, out } = await add(held);
     expect(requests).toEqual([]);
     expect(out.content).toContain("laid out by the server");
@@ -397,7 +406,7 @@ describe("a held run's GIF search (finding: model-written queries to the GIF pro
     await fx().db.update(schema.agents).set({ mediaReplies: true }).where(eq(schema.agents.id, fx().agent.id));
     clearCaches();
     const held = await runIn(dm.id, "o meu segredo");
-    await holdFor(held);
+    await reachFor(held);
     const refused = await invoke(held, "send_gif", { search: "secret salary raise" });
     expect(refused).toMatchObject({ isError: true, content: HELD_GIF_SEARCH });
     // The GIF of a posting tool (`post_message`, `send_dm`, `hand_off`) is found by the same poster.
@@ -411,9 +420,12 @@ describe("a held run's GIF search (finding: model-written queries to the GIF pro
     const sent = await invoke(held, "send_gif", { search: "Good Morning" });
     expect(sent.isError).toBeFalsy();
     expect(gifs.calls.search.map((s) => s.query)).toEqual(["good morning"]);
-    // An unheld run keeps its own words.
+    // An unheld run keeps its own words; so does one that reached nothing from elsewhere (fifteenth round, R4).
     const free = await runIn(dm.id);
     await invoke(free, "send_gif", { search: "sunshine morning" });
-    expect(gifs.calls.search.map((s) => s.query)).toEqual(["good morning", "sunshine morning"]);
+    const unreached = await runIn(dm.id, "um gif");
+    await holdFor(unreached);
+    await invoke(unreached, "send_gif", { search: "rainy monday" });
+    expect(gifs.calls.search.map((s) => s.query)).toEqual(["good morning", "sunshine morning", "rainy monday"]);
   });
 });

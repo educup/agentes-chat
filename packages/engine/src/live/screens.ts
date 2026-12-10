@@ -8,7 +8,7 @@ import type { ArtifactActor, ArtifactDeps } from "../artifacts";
 import { ValidationError } from "../errors";
 import { catalogFilePath, catalogWebFaces } from "../fonts/library";
 import { sniffFont } from "../fonts/sfnt";
-import { storedAudience } from "../personal-agents/reach";
+import { heldReached } from "../personal-agents/reach";
 import type { ToolContext } from "../tools/types";
 import { type LiveAsset, putScreenSource } from "./assets";
 import type { FileFont } from "./file-fonts";
@@ -357,7 +357,8 @@ export async function planScreen(
   let why: string | undefined;
   // A held run's markup carries its words (ADR 0283 §13, fourteenth round): it never goes to a computer's browser,
   // where the computer's people and other runs read; the server lays it out instead.
-  const held = deps.screens && ctx.runId ? (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null : false;
+  // An unreached run lays out as a workspace agent does (fifteenth round, R4): the rule keys on `heldReached`.
+  const held = deps.screens && ctx.runId ? (await heldReached(ctx.db, ctx.orgId, ctx.runId)) !== null : false;
   if (held) why = "a run holding restricted content lays its screens out on the server";
   else if (deps.screens) {
     if (w < PAGE_LAYOUT_LIMITS.minWidth || w > PAGE_LAYOUT_LIMITS.maxWidth) {

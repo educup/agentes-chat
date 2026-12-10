@@ -59,16 +59,13 @@ const READ = [
   "read_document",
   "read_file",
   "read_presentation",
-  "read_skill_file",
   "read_spreadsheet",
   "read_webhook_call",
   "read_wiki_page",
-  "review_media",
   "search_context",
   "search_wiki",
   "task_status",
   "team_status",
-  "wait_for_code",
   "wait_for_device",
   "web_fetch",
   "web_search",
@@ -125,6 +122,11 @@ const AUDIENCE_AWARE = [
   "import_file",
   "upload_file",
   "export_file",
+  // Fifteenth round: reads that write to the computer too (a skill's file, a Drive file taken apart, a checkout update):
+  // their readers are the computer's (`heldReaders`).
+  "read_skill_file",
+  "review_media",
+  "wait_for_code",
 ] as const;
 
 const REFUSED = [
@@ -336,4 +338,15 @@ export async function heldReadersFit(
   if (!readers) return false;
   const allowed = new Set(bound);
   return readers.every((id) => allowed.has(id));
+}
+
+/**
+ * Whether a run became held for the refusals (`heldReached`) during a call it began unheld (ADR 0283 R3, fifteenth
+ * round): checked at the side-effect boundary, after any admission inside the same call (a file read for an upload),
+ * so a tool refused while held sends nothing out once what it read held the run.
+ */
+export async function reachedNow(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<boolean> {
+  if (!ctx.runId) return false;
+  const { heldReached } = await import("./reach");
+  return (await heldReached(ctx.db, ctx.orgId, ctx.runId).catch(() => [])) !== null;
 }

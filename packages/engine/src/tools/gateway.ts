@@ -55,8 +55,8 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { recordRead } from "../outbound";
-import { computerSourced, computerToolRefusal } from "../personal-agents/computer";
-import { heldReached, storedAudience } from "../personal-agents/reach";
+import { computerBound, computerSourced, computerToolRefusal } from "../personal-agents/computer";
+import { heldReached } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { relayedRefusal, routineCreatorOf } from "../requester";
@@ -1257,8 +1257,13 @@ export function createToolGateway(deps: {
     if (!ctx.runId) return false;
     const bounded = boundedPolicyOf(tool, input);
     if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
-    // Held for the refusals (fourteenth round): only once it reached something private from elsewhere.
-    const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
+    // Held for the refusals (fourteenth round): only once it reached something private from elsewhere. A computer's
+    // tool is judged for the audience its call establishes (fifteenth round, R3: `computerBound`), before it reads.
+    const [reached, computer] = await Promise.all([
+      heldReached(ctx.db, ctx.orgId, ctx.runId),
+      computerBound(ctx, tool),
+    ]);
+    const bound = computer ? (reached ? computer.filter((id) => reached.includes(id)) : computer) : reached;
     if (!bound) return false;
     return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
   }

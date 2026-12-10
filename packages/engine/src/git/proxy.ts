@@ -357,6 +357,14 @@ async function proxyGit(
   if (service === "git-receive-pack" && !canWrite) {
     return text(403, `agentes: ${agent.handle} can't push (scope ${scopes.write})`);
   }
+  // A personal agent's work is its owner's alone (ADR 0283, fifteenth round): the proxy's token names no run, so no push
+  // of one can be judged for the audience its run keeps; none goes to a host others read, and none is audited by ref.
+  if (service === "git-receive-pack" && agent.scope === "personal") {
+    return text(
+      403,
+      `agentes: ${agent.handle} is a personal agent: what it works on stays with its owner, so it pushes nothing`,
+    );
+  }
 
   // 3. The host's credential, added here only.
   const at: HostAt =

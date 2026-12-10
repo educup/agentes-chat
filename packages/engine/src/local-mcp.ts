@@ -75,6 +75,9 @@ export async function ownMcpFields(
   warm: boolean,
   signal?: AbortSignal,
 ): Promise<OwnMcpFields | null> {
+  // A personal agent's turn loads no server of the computer (ADR 0283, fifteenth round): what they read and send passes
+  // none of our doors, so it couldn't be held to the run's audience nor checked where it goes.
+  if (await personalAgent(deps.db, turn)) return {};
   const own = await agentOwnMcp(deps.db, turn);
   if (!own) return {};
   const withhold = async (withheld: OwnMcpWithheld[]) => {
@@ -288,6 +291,18 @@ async function hiddenTool(
 export const LOCAL_TOOL_CARDS = 10;
 
 const allow = () => JSON.stringify({ behavior: "allow" });
+const PERSONAL_NO_LOCAL =
+  "A personal agent's turn uses no server of the computer: go on with your other tools, or answer here.";
+
+/** Whether `ctx.agentId` is a personal agent (unreadable: yes, so nothing of the computer's servers loads). */
+async function personalAgent(db: Database, ctx: { orgId: string; agentId: string }) {
+  const [row] = await db
+    .select({ scope: schema.agents.scope })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, ctx.orgId), eq(schema.agents.id, ctx.agentId)))
+    .catch(() => [{ scope: "personal" as const }]);
+  return !row || row.scope === "personal";
+}
 const deny = (message: string, code: string) => JSON.stringify({ behavior: "deny", message, code });
 const pending = (id: string) => JSON.stringify({ status: "pending", request_id: id });
 
@@ -307,6 +322,11 @@ export async function localToolPrompt(
 ): Promise<string | null> {
   const { db } = deps;
   const requestId = typeof args.request_id === "string" ? args.request_id : "";
+  // None loads for a personal agent (`ownMcpFields`): a call or a waiting card's answer for one runs nothing, however
+  // it came (fifteenth round).
+  if (localMcpTool(typeof args.tool_name === "string" ? args.tool_name.slice(0, 64) : "") || requestId) {
+    if (await personalAgent(db, ctx)) return deny(PERSONAL_NO_LOCAL, "personal");
+  }
   if (requestId) return answerOf(db, ctx, requestId, now);
   const name = typeof args.tool_name === "string" ? args.tool_name.slice(0, 64) : "";
   const local = localMcpTool(name);

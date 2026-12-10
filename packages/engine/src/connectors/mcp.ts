@@ -18,6 +18,7 @@ import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
+import { BOUNDED_TOOL_REFUSAL, reachedNow } from "../personal-agents/tool-policy";
 import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
@@ -898,6 +899,8 @@ export async function uploadComposioFiles(
     } catch (error) {
       return `File ${id} can't be uploaded: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was uploaded.`;
     }
+    // The file just read may have held the run (ADR 0283 R3): checked again right before its bytes leave.
+    if (await reachedNow(ctx)) return `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
     out[name] = await deps.client.uploadFile({
       toolkit: way.toolkit,
       slug,

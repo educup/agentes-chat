@@ -192,6 +192,7 @@ export async function withSandbox<T>(
 ): Promise<T> {
   const [agent, mission] = await Promise.all([getAgentCached(deps.db, ctx.orgId, ctx.agentId), missionOfRun(ctx)]);
   const asked = options.computer?.trim();
+  // Which machine it acts on is `sandboxTargetMachine`'s answer, the one the held policy checked a write against.
   if (asked) {
     if (mission) {
       const own = mission.machineId ? await deps.machines?.hub.status(mission.machineId) : null;
@@ -217,13 +218,47 @@ export async function withSandbox<T>(
   // In a code session (ADR 0215) the work runs on the session's computer, where its worktree is; with no worktree
   // there for its own agent, nothing runs in the agent's own folder instead.
   if (ctx.codeSession?.unavailable) throw new SandboxUnavailableError(ctx.codeSession.unavailable);
-  const machineId = ctx.codeSession?.place?.machineId ?? (await toolMachineId(deps.db, agent, ctx));
+  const machineId = await ownTargetMachine(deps.db, agent, ctx);
   if (agent && machineId) {
     return withMachine(deps, ctx, { machineId, handle: agent.handle, name: agent.name }, fn, options);
   }
   if (isRightHand(agent)) throw new SandboxUnavailableError(NO_HOME_MESSAGE);
   const preparing = await computerPreparing(deps, ctx.orgId);
   throw new SandboxUnavailableError(preparing ? PREPARING_COMPUTER_MESSAGE : NO_COMPUTER_MESSAGE);
+}
+
+/** The agent's own machine for a call outside a mission: a code session's, else its home (the right hand's seat). */
+const ownTargetMachine = (
+  db: Database,
+  agent: Parameters<typeof toolMachineId>[1],
+  ctx: Pick<ToolContext, "orgId" | "channelId" | "runId" | "triggerMessageId" | "codeSession">,
+) =>
+  ctx.codeSession?.place?.machineId ? Promise.resolve(ctx.codeSession.place.machineId) : toolMachineId(db, agent, ctx);
+
+/**
+ * The machine a sandbox call of `ctx` acts on (`withSandbox` dispatches there): a mission's, a device named by id,
+ * name or prefix (`pickDevice`), a code session's, else the agent's own. Null: none, or one it can't use.
+ */
+export async function sandboxTargetMachine(
+  db: Database,
+  ctx: Pick<
+    ToolContext,
+    "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId" | "threadRootId" | "codeSession"
+  >,
+  computer?: string,
+): Promise<string | null> {
+  const [agent, mission] = await Promise.all([
+    getAgentCached(db, ctx.orgId, ctx.agentId),
+    missionOfRun({ ...ctx, db }),
+  ]);
+  if (mission) return mission.machineId ?? null;
+  const asked = computer?.trim();
+  if (asked) {
+    const picked = pickDevice((await workspaceDevices(db, ctx.orgId)).computers, asked, "computer");
+    return picked.ok ? picked.item.id : null;
+  }
+  if (ctx.codeSession?.unavailable) return null;
+  return ownTargetMachine(db, agent, ctx);
 }
 
 /**
