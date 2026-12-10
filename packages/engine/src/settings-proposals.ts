@@ -360,6 +360,16 @@ export const settingsGroup = (p: Pick<Proposal, "settings">) => SETTING_GROUP[p.
 /** The person whose own right-hand AI the row changes (`SettingLine.person`): they alone decide it. */
 export const settingsPerson = (p: Pick<Proposal, "settings">) => p.settings?.find((l) => l.person)?.person ?? null;
 
+/**
+ * A row's lines as `viewerId` may read them, in the history and the audit: a line on a person's own AI (`person`, ADR
+ * 0137 §11) keeps its values for that person alone; anyone else reads only that the setting changed (`withheld`).
+ */
+export function settingsSeenBy(lines: SettingLine[], viewerId: string): SettingLine[] {
+  return lines.map((l) =>
+    l.person && l.person !== viewerId ? { field: l.field, from: null, to: null, person: l.person, withheld: true } : l,
+  );
+}
+
 const accountOwner = async (db: Executor, orgId: string, lines: SettingLine[]) => {
   const id = (lines.find((l) => l.field === "ai_account")?.to as AccountValue | undefined)?.accountId;
   if (!id) return null;

@@ -3438,7 +3438,8 @@
       "withoutMention": "Atas inisiatif sendiri",
       "mentionOnly": "Hanya saat disebut",
       "skillOn": "Aktif",
-      "skillOff": "Nonaktif"
+      "skillOff": "Nonaktif",
+      "withheld": "Diubah (hanya orang itu yang melihatnya)"
     },
     "rules": {
       "spreadTitle": "Aturan untuk semua agen",

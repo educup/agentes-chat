@@ -8,6 +8,7 @@ import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
 import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
+import { type SettingLine, settingsSeenBy } from "./settings-proposals";
 import { channelReaderSql, taskSeenSql } from "./task-access";
 import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
@@ -329,7 +330,10 @@ const OTHERS_KEEP: readonly string[] = [
 const othersOwn = (details: Record<string, unknown>, actorId: string) =>
   typeof details.personalOf === "string" && details.personalOf !== actorId
     ? Object.fromEntries(Object.entries(details).filter(([k]) => OTHERS_KEEP.includes(k)))
-    : details;
+    : Array.isArray(details.settings)
+      ? // A settings card's line on a person's own AI keeps its values for that person alone.
+        { ...details, settings: settingsSeenBy(details.settings as SettingLine[], actorId) }
+      : details;
 
 /** Legacy bulk purges did not record which deleted pages had a restricted audience. */
 function wikiPurgeDetails(details: Record<string, unknown>) {

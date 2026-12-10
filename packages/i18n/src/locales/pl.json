@@ -3857,7 +3857,8 @@
       "withoutMention": "Samodzielnie",
       "mentionOnly": "Tylko po wzmiance",
       "skillOn": "Włączona",
-      "skillOff": "Wyłączona"
+      "skillOff": "Wyłączona",
+      "withheld": "Zmieniono (widzi to tylko ta osoba)"
     },
     "rules": {
       "spreadTitle": "Zasada dla wszystkich agentów",

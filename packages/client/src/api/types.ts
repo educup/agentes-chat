@@ -3151,6 +3151,8 @@ export interface ProposalSettingLine {
   label?: { from?: string; to?: string };
   /** `budget`: at or below the agent's spend this month, so applying it stops the agent at once. */
   pausesNow?: boolean;
+  /** A line on someone else's own AI: only that it changed, its values (`from`, `to`) left out. */
+  withheld?: boolean;
 }
 
 export interface Proposal {

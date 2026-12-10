@@ -3580,7 +3580,8 @@
       "withoutMention": "Uit zichzelf",
       "mentionOnly": "Alleen bij vermelding",
       "skillOn": "Aan",
-      "skillOff": "Uit"
+      "skillOff": "Uit",
+      "withheld": "Gewijzigd (alleen die persoon ziet het)"
     },
     "rules": {
       "spreadTitle": "Een regel voor alle agenten",

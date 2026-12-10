@@ -74,6 +74,7 @@ import {
   settingsGroup,
   settingsHold,
   settingsRows,
+  settingsSeenBy,
   type WantedLine,
 } from "../settings-proposals";
 import { editedByAgents, pinBlobs, runsCode, skillFolderFiles, writeSkillBody, writeSkillChange } from "../skills";
@@ -643,11 +644,14 @@ export async function listProposals(
       if (r.status === "accepted") undoable = may;
       else applicable = may;
     }
-    if (outdated.has(r.id)) out.push({ ...r, status: "stale", canDecide: false, undoable: false, applicable: false });
+    // A line on a person's own AI shows its values to them alone (`settingsSeenBy`).
+    const seen = r.settings ? { ...r, settings: settingsSeenBy(r.settings, actorId) } : r;
+    if (outdated.has(r.id))
+      out.push({ ...seen, status: "stale", canDecide: false, undoable: false, applicable: false });
     else {
       const canDecide = r.status === "pending" && (await mayDecide(db, actorId, r, membership));
       // No review decides these: a delete (nothing undoes it), and what was sent to someone who may make it.
-      out.push({ ...r, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
+      out.push({ ...seen, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
     }
   }
   return out;
