@@ -133,8 +133,10 @@ export function storageRoutes(deps: AppDeps) {
   // Cloud's disk is every workspace's at once, so no workspace is told its room.
   const filesDir =
     platform.kind === "disk" && deps.config.MACHINE_PROVISIONING !== "external" ? deps.config.FILES_DIR : undefined;
-  const usage = async (orgId: string) => {
-    const [bytes, disk] = await Promise.all([storedBytes(db, orgId), filesDir ? diskSpace(filesDir) : null]);
+  // Shown to the person asking: files a reached personal run wrote into that they may not see are left out of each
+  // total, in the same aggregate (ADR 0283 §13, seventeenth round).
+  const usage = async (orgId: string, viewer: string) => {
+    const [bytes, disk] = await Promise.all([storedBytes(db, orgId, viewer), filesDir ? diskSpace(filesDir) : null]);
     return { ...bytes, disk };
   };
 
@@ -151,7 +153,7 @@ export function storageRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const view = await getStorage(db, c.get("user").id, orgId);
-      return c.json({ ...view, platform, usage: await usage(orgId) }, 200);
+      return c.json({ ...view, platform, usage: await usage(orgId, c.get("user").id) }, 200);
     },
   );
 
@@ -192,7 +194,7 @@ export function storageRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const saved = await saveStorage(storage(), c.get("user").id, orgId, c.req.valid("json"));
-      return c.json({ ...saved, platform, usage: await usage(orgId) }, 200);
+      return c.json({ ...saved, platform, usage: await usage(orgId, c.get("user").id) }, 200);
     },
   );
 

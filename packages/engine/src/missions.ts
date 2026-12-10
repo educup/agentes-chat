@@ -75,6 +75,8 @@ import { recordTaskFinished } from "./operator-events";
 import { can, type Membership, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { maySql } from "./permissions";
+import { fileHeldFromSql } from "./personal-agents/admit";
+import { anchorReadersSql } from "./personal-agents/reach";
 import { runnerUpdateWay } from "./runner-update";
 import type { SearchDeps } from "./search";
 import { autoThreadTitle, createThreadFromRange } from "./threads";
@@ -544,13 +546,21 @@ export const DONE_CHECK_DELAY_MS = 30_000;
  * A mission message's files (`meta.artifacts`) with their titles, in the given order: the agent reads its own
  * message's files by name and id from the meta (context.ts `ownFilesNote`), with no query when it builds a run.
  */
-export async function missionFileRefs(db: Executor, orgId: string, ids: string[]) {
+export async function missionFileRefs(db: Executor, orgId: string, ids: string[], channelId: string) {
   if (ids.length === 0) return [];
   const a = schema.artifacts;
+  // A file a reached personal run wrote into is named on the card only when everyone who reads where it is posted is
+  // in its audience (ADR 0283 §13, seventeenth round, H6); else the card keeps its id alone.
   const rows = await db
     .select({ id: a.id, title: a.title })
     .from(a)
-    .where(and(eq(a.orgId, orgId), inArray(a.id, ids)));
+    .where(
+      and(
+        eq(a.orgId, orgId),
+        inArray(a.id, ids),
+        sql`not ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), { among: anchorReadersSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`) })}`,
+      ),
+    );
   const titles = new Map(rows.map((r) => [r.id, r.title]));
   return ids.map((id) => {
     const title = titles.get(id);
@@ -3017,7 +3027,9 @@ export async function requestReview(
       `Ready for you to see: ${title}`,
       {
         missionReview: { id: r.id, missionId: mission.id },
-        ...(r.artifactIds.length ? { artifacts: await missionFileRefs(tx, mission.orgId, r.artifactIds) } : {}),
+        ...(r.artifactIds.length
+          ? { artifacts: await missionFileRefs(tx, mission.orgId, r.artifactIds, mission.channelId) }
+          : {}),
         bodyCode: "mission_review",
         bodyParams: { title },
       },

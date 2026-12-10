@@ -1,7 +1,7 @@
 import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
 import { ForbiddenError } from "../errors";
 import { maySql } from "../permissions";
-import { fileHasHeldProducer } from "./admit";
+import { fileHasHeldProducer, fileProducersSql } from "./admit";
 import { deliveryHeld } from "./posting";
 import { anchorReadersSql, lockAudience, storedAudience } from "./reach";
 
@@ -188,4 +188,30 @@ export async function carryProducers(tx: Executor, artifactId: string, carried: 
   await tx.execute(sql`update live_docs set folded_run_ids = array(select distinct x from unnest(folded_run_ids
       || ${`{${carried.join(",")}}`}::uuid[]) x)
     where artifact_id = ${artifactId}::uuid`);
+}
+
+/**
+ * Whether run `runId` has reached something private, read under a share lock on its row (ADR 0283 §13, seventeenth
+ * round, R6): the change that marks it reached updates that row, so it waits for the transaction this is called in, and
+ * a write this guards can't interleave with it. False for no run or a workspace agent's (never reached).
+ */
+export async function runReachedLocked(tx: Executor, orgId: string, runId: string | null | undefined) {
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return false;
+  const [row] = rowsOf<{ reached: boolean | string }>(
+    await tx.execute(sql`select personal_reached as reached from agent_runs
+      where org_id = ${orgId}::uuid and id = ${runId}::uuid for share`),
+  );
+  return row?.reached === true || row?.reached === "t";
+}
+
+/**
+ * Whether file `artifactId` is held now (a reached run produced it), decided under locks that serialize it with what
+ * could make it held (R6): its row (a held run's version, live change or picture takes it first, `heldFileWriteRefusal`)
+ * and its producers' rows (the change that marks a run reached updates its row). Call it in the transaction that writes
+ * what the answer guards, right before the write.
+ */
+export async function fileHeldLocked(tx: Executor, artifactId: string) {
+  await tx.execute(sql`select 1 from artifacts where id = ${artifactId}::uuid for share`);
+  await tx.execute(sql`select 1 from agent_runs where id in ${fileProducersSql(sql`${artifactId}::uuid`)} for share`);
+  return fileHasHeldProducer(tx, artifactId);
 }

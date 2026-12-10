@@ -35,6 +35,7 @@ import {
   uuidOf,
   wordOf,
 } from "./operator-paging";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { systemStopReason } from "./runs";
 
@@ -330,6 +331,11 @@ export async function operatorAudit(db: Database, orgId: string, query: Operator
         query.targetId ? eq(auditLog.targetId, query.targetId) : undefined,
         query.runId ? eq(auditLog.runId, query.runId) : undefined,
         personalAuditVisibleSql(null),
+        // A row about a file a reached personal run wrote into: an operator is in no audience, so it is left out before
+        // the page is cut (ADR 0283 §13, seventeenth round).
+        sql`not (${auditLog.targetType} = 'artifact'
+          and ${auditLog.targetId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          and ${fileHeldFromSql(sql`(${auditLog.targetId})::uuid`, null)})`,
         olderThan(auditLog.createdAt, auditLog.id, after),
       ),
     )

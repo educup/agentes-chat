@@ -73,6 +73,7 @@ import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
 import {
   admitFile,
+  admitLiveHead,
   fileHasHeldProducer,
   fileHeldFromPerson,
   fileHeldFromSql,
@@ -1449,6 +1450,11 @@ const outOfReach = (a: Pick<ArtifactRow, "channelId">) =>
  * `readable` to change a file (ADR 0202): a person who edits it, an agent whose level is edit. An agent hears why and
  * what to do instead; a person a plain refusal (the apps show the file as read only).
  */
+/** `writable` for a tool that authorizes a change before it reads the file (seventeenth round, R5). */
+export const requireWritable = async (deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) => {
+  await writable(deps, actor, orgId, id);
+};
+
 async function writable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
   if (actor.type === "agent") {
     // The edit is authorized whole before the file marks the run (sixteenth round, R5): a refused one marks nothing.
@@ -2474,10 +2480,39 @@ export async function getArtifact(
   // A live file without a version asked: its head, newer than any version (ADR 0196 §7).
   if (version === undefined && isLiveArtifactKind(a.kind)) {
     const head = await liveHeadContent(deps, a, a.kind);
-    if (head) return detail(view(a, editableKind(a.kind)), a.currentVersion, head);
+    if (head) {
+      await admitReadAs(deps.db, actor, orgId, a.id, head.seq);
+      return detail(view(a, editableKind(a.kind)), a.currentVersion, head.content);
+    }
   }
   const v = await versionRow(deps.db, a, version);
-  return detail(view(a, editableKind(a.kind)), v.version, await contentOf(deps, a, v));
+  const content = await contentOf(deps, a, v);
+  // What was read, admitted after the read (seventeenth round, H3): a version written since the access check is
+  // decided too, before anything of it is returned.
+  await admitReadAs(deps.db, actor, orgId, a.id, Number.MAX_SAFE_INTEGER);
+  return detail(view(a, editableKind(a.kind)), v.version, content);
+}
+
+/**
+ * The content of file `fileId` as it was read (a live head up to change `seq`; all of it otherwise), admitted for the
+ * actor after the read (ADR 0283 §13, seventeenth round, H3, R1, R6): an agent's run by its producers up to there
+ * (`admitLiveHead`, which takes them in), a person by their audiences (`fileHeldFromPerson`). Refused as "not found",
+ * before anything read is serialized, exported or handed to an edit.
+ */
+export async function admitReadAs(
+  db: Executor,
+  actor: ArtifactActor | { type: "system" },
+  orgId: string,
+  fileId: string,
+  seq: number,
+) {
+  const ok =
+    actor.type === "agent"
+      ? await admitLiveHead(db, orgId, actor.runId ?? null, fileId, seq)
+      : actor.type === "person"
+        ? !(await fileHeldFromPerson(db, actor.userId, fileId))
+        : true;
+  if (!ok) throw new NotFoundError("Artifact not found", "artifact.not_found");
 }
 
 /** Longest sound a wave is kept for: past it, what an app sent is not a length. */
@@ -2521,22 +2556,24 @@ async function liveHeadContent(
   deps: ArtifactDeps,
   a: ArtifactRow,
   kind: LiveArtifactKind,
-): Promise<LiveContent | null> {
+): Promise<{ content: LiveContent; seq: number } | null> {
   const row = await liveDocMeta(deps.db, a.orgId, a.id);
   if (!row) return null;
   // A document's content also carries its whole Markdown (ADR 0200), so it is read from the head every time.
-  if (row.preview && kind !== "document") return { kind, preview: row.preview } as unknown as LiveContent;
+  if (row.preview && kind !== "document") {
+    return { content: { kind, preview: row.preview } as unknown as LiveContent, seq: row.headSeq };
+  }
   const stored = await loadStored(deps.db, a.orgId, a.id);
   if (!stored) return null;
   const doc = docOf(stored.state, stored.changes);
   try {
     const content = liveContentOf(doc, kind);
-    if (row.preview) return content;
+    if (row.preview) return { content, seq: stored.seq };
     await deps.db
       .update(schema.liveDocs)
       .set({ preview: content.preview as unknown as Record<string, unknown> })
       .where(eq(schema.liveDocs.artifactId, a.id));
-    return content;
+    return { content, seq: stored.seq };
   } finally {
     doc.destroy();
   }
@@ -3736,14 +3773,30 @@ export async function restoreArtifact(deps: ArtifactDeps, userId: string, orgId:
 
 /** Removes these versions' blobs and rows (the artifact row stays as a tombstone). */
 async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; orgId: string }[]) {
+  // A file a reached personal run wrote into keeps its versions' rows as stubs, its bytes gone (seventeenth round,
+  // H5): they name its producers, so its tombstone stays held to their audience (titles in messages, task activity and
+  // audit rows that name it keep being withheld).
+  const held = await heldFileIdsFor(
+    deps.db,
+    list.map((l) => l.version.artifactId),
+    null,
+  );
   for (const { version: v, orgId } of list) {
     const store = await deps.blobs.forConfig(orgId, v.storageConfigId).catch(() => null);
     await store?.delete(v.blobKey).catch(() => undefined);
     await store?.delete(transcriptKey(v.blobKey)).catch(() => undefined);
-    await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
+    if (held.has(v.artifactId)) {
+      await deps.db
+        .update(artifactVersions)
+        .set({ blobKey: TOMBSTONE_BLOB, size: 0, sha256: "", fileName: null, note: null, wave: null })
+        .where(eq(artifactVersions.id, v.id));
+    } else await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
   }
   return list.length;
 }
+
+/** A version stub's key: its bytes are gone, the row stays to name its producer (`dropVersions`). */
+const TOMBSTONE_BLOB = "";
 
 /**
  * Job: files deleted more than 30 days ago lose their contents (every
@@ -3772,7 +3825,7 @@ export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()
     .select({ version: artifactVersions, orgId: artifacts.orgId })
     .from(artifactVersions)
     .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
-    .where(gone)
+    .where(and(gone, sql`${artifactVersions.blobKey} <> ${TOMBSTONE_BLOB}`))
     .limit(500);
   const live = await deps.db
     .select({ id: artifacts.id, orgId: artifacts.orgId })
@@ -3782,7 +3835,8 @@ export async function purgeDeletedArtifacts(deps: ArtifactDeps, now = new Date()
         gone,
         inArray(artifacts.kind, [...LIVE_ARTIFACT_KINDS]),
         or(
-          sql`exists (select 1 from ${schema.liveDocs} where ${schema.liveDocs.artifactId} = ${artifacts.id})`,
+          sql`exists (select 1 from ${schema.liveDocs} where ${schema.liveDocs.artifactId} = ${artifacts.id}
+            and ${schema.liveDocs.state} <> '')`,
           sql`exists (select 1 from ${schema.liveAssets} where ${schema.liveAssets.artifactId} = ${artifacts.id})`,
         ),
       ),
@@ -3830,7 +3884,7 @@ export async function purgeArtifactNow(deps: ArtifactDeps, userId: string, orgId
     .select({ version: artifactVersions, orgId: artifacts.orgId })
     .from(artifactVersions)
     .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
-    .where(eq(artifactVersions.artifactId, a.id));
+    .where(and(eq(artifactVersions.artifactId, a.id), sql`${artifactVersions.blobKey} <> ${TOMBSTONE_BLOB}`));
   await dropVersions(deps, versions);
   if (isLiveArtifactKind(a.kind)) await dropLiveContent(deps, orgId, a.id);
   await publishListChanged(deps.pubsub, orgId, "artifacts");
@@ -4280,6 +4334,8 @@ async function copyLiveAssets(
   rows: readonly (typeof schema.liveAssets.$inferSelect)[],
   toId: string,
   held: boolean,
+  /** Each blob written, as it lands: what the caller deletes if anything after it fails (seventeenth round). */
+  written: { storageConfigId: string | null; key: string }[],
 ) {
   if (rows.length === 0) return [];
   const location = await blobLocationFor(deps, orgId, held);
@@ -4292,6 +4348,7 @@ async function copyLiveAssets(
     if (!object) continue;
     const key = `${location.prefix}artifacts/${toId}/assets/${r.id}-${Bun.randomUUIDv7()}`;
     await location.store.put(key, object.body, { contentType: r.contentType });
+    written.push({ storageConfigId: location.storageConfigId, key });
     copies.push({
       id: r.id,
       orgId,
@@ -4330,6 +4387,7 @@ async function storeLivePictures(
   fileId: string,
   pictures: readonly LivePicture[],
   held: boolean,
+  written: { storageConfigId: string | null; key: string }[],
 ) {
   const location = await blobLocationFor(deps, orgId, held);
   const total = pictures.reduce((n, p) => n + p.bytes.byteLength, 0);
@@ -4340,6 +4398,7 @@ async function storeLivePictures(
   for (const p of pictures) {
     const key = `${location.prefix}artifacts/${fileId}/assets/${p.id}-${Bun.randomUUIDv7()}`;
     await location.store.put(key, p.bytes, { contentType: p.contentType });
+    written.push({ storageConfigId: location.storageConfigId, key });
     rows.push({
       id: p.id,
       orgId,
@@ -4411,16 +4470,20 @@ export async function insertLiveArtifact(
   if (early) throw early;
   // What it carries or its writer reached keeps its pictures in the platform's storage too (F1).
   const held = carried.length > 0 || (await writesHeld(deps.db, orgId, actor));
-  const assets: (typeof schema.liveAssets.$inferInsert)[] = await copyLiveAssets(deps, orgId, sourceAssets, id, held);
-  if (input.pictures?.length) assets.push(...(await storeLivePictures(deps, actor, orgId, id, input.pictures, held)));
+  // Every picture's bytes as they land (seventeenth round): nothing saved, whatever failed, and they all go.
+  const written: { storageConfigId: string | null; key: string }[] = [];
+  const dropAssets = () => Promise.all(written.map((b) => dropBlob(deps, orgId, b).catch(() => {})));
+  const assets: (typeof schema.liveAssets.$inferInsert)[] = [];
+  try {
+    assets.push(...(await copyLiveAssets(deps, orgId, sourceAssets, id, held, written)));
+    if (input.pictures?.length) {
+      assets.push(...(await storeLivePictures(deps, actor, orgId, id, input.pictures, held, written)));
+    }
+  } catch (error) {
+    await dropAssets();
+    throw error;
+  }
   const at = new Date();
-  // Nothing saved: the pictures' bytes go too, wherever they were written.
-  const dropAssets = () =>
-    Promise.all(
-      assets.map((r) =>
-        dropBlob(deps, orgId, { storageConfigId: r.storageConfigId ?? null, key: r.blobKey }).catch(() => {}),
-      ),
-    );
   const { artifact } = await insertArtifact(deps, actor, orgId, {
     ...place,
     id,
@@ -4655,6 +4718,8 @@ async function liveKeptBytes(db: Database, fileId: string) {
 
 /** Removes a live file's document, its changes, its picture requests and its pictures (blobs first); the row stays. */
 async function dropLiveContent(deps: ArtifactDeps, orgId: string, fileId: string) {
+  // Its reached producers, read before their rows go: a held file's live row stays, empty, naming them (H5).
+  const keep = await reachedProducersOf(deps.db, [fileId]);
   const assets = await deps.db
     .select({ storageConfigId: schema.liveAssets.storageConfigId, blobKey: schema.liveAssets.blobKey })
     .from(schema.liveAssets)
@@ -4667,7 +4732,14 @@ async function dropLiveContent(deps: ArtifactDeps, orgId: string, fileId: string
     await tx.delete(schema.liveAssets).where(eq(schema.liveAssets.artifactId, fileId));
     await tx.delete(schema.liveImageRequests).where(eq(schema.liveImageRequests.artifactId, fileId));
     await tx.delete(schema.liveDocUpdates).where(eq(schema.liveDocUpdates.artifactId, fileId));
-    await tx.delete(schema.liveDocs).where(eq(schema.liveDocs.artifactId, fileId));
+    if (keep.length === 0) await tx.delete(schema.liveDocs).where(eq(schema.liveDocs.artifactId, fileId));
+    else {
+      await tx
+        .update(schema.liveDocs)
+        .set({ state: "", stateBytes: 0, preview: null })
+        .where(eq(schema.liveDocs.artifactId, fileId));
+      await carryProducers(tx, fileId, keep);
+    }
   });
 }
 
