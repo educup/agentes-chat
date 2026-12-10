@@ -2109,7 +2109,8 @@ export async function updateRoutine(
     actor: { type: "person", id: actorId },
     action: "routine.updated",
     target: { type: "routine", id: row.id },
-    details: { before, after },
+    // Both agents it belonged to (ADR 0283): a personal agent's routine's row stays its owner's, moved or not.
+    details: { before, after, agentIds: [...new Set([current.agentId, row.agentId])] },
   });
   await publishListChanged(deps.pubsub, orgId, "routines");
   const [view] = await views(db, [row], actorId, deps.hooks);

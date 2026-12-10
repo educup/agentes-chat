@@ -17,6 +17,7 @@ import {
   type ToolContext,
   type ToolDefinition,
   type ToolSource,
+  toolOriginOf,
 } from "@agenteschat/engine";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -50,18 +51,20 @@ const connectorTools = Array.from({ length: 45 }, (_, i) => ({
   inputSchema: { type: "object" },
 }));
 
-/** A source a test injects into the engine (`toolSources`): its tools are no built-in's. */
+/**
+ * A source a test injects into the engine (`toolSources`): its tools are no built-in's, even one named like a built-in
+ * read (`read_conversation`) or like a name several sources give (`request_approval`).
+ */
 const injected: ToolSource = {
-  name: "injected-probe",
-  tools: async () => [
-    {
-      name: "probe_write",
+  name: "context",
+  tools: async () =>
+    ["probe_write", "read_conversation", "request_approval"].map((name) => ({
+      name,
       description: "Writes somewhere.",
       inputSchema: { type: "object" },
       scope: "",
       execute: async () => ({ content: "ok" }),
-    },
-  ],
+    })),
 };
 
 async function serverWithEverything() {
@@ -151,7 +154,14 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
     for (const { source, tools } of await taskGateway.bySource(taskContext))
       for (const tool of tools) listed.push({ source, tool });
 
-    const builtIn = listed.filter(({ tool, source }) => !tool.connectionId && source !== injected.name);
+    // A test's injected source, however it names itself and its tools, is listed as untrusted.
+    const fromInjected = listed.filter(({ tool }) => toolOriginOf(tool)?.trusted === false).map(({ tool }) => tool);
+    expect([...new Set(fromInjected.map((tool) => tool.name))].sort()).toEqual([
+      "probe_write",
+      "read_conversation",
+      "request_approval",
+    ]);
+    const builtIn = listed.filter(({ tool }) => !tool.connectionId && toolOriginOf(tool)?.trusted === true);
     const connected = listed.filter(({ tool }) => tool.connectionId);
     // The sources this fixture reaches, each by one of its tools.
     const names = new Set(listed.map(({ tool }) => tool.name));
@@ -188,8 +198,9 @@ describe("a held run's tools, from the server's real sources (ADR 0283 §13)", (
     expect(ownersApproval && boundedPolicyOf(ownersApproval.tool, {})).toBe("audience-aware");
     expect(connected.length).toBeGreaterThanOrEqual(connectorTools.length);
     expect(connected.filter(({ tool }) => boundedPolicyOf(tool, {}) !== "refuse-when-bounded")).toEqual([]);
-    const probe = listed.find(({ source }) => source === injected.name);
-    expect(probe && boundedPolicyOf(probe.tool, {})).toBe("refuse-when-bounded");
+    // Named like a built-in, from a source the engine was given as a test's: refused.
+    for (const tool of fromInjected)
+      expect([tool.name, boundedPolicyOf(tool, {})]).toEqual([tool.name, "refuse-when-bounded"]);
 
     // The connected app goes as its directory, and the run's own tools on demand behind one too.
     const shown = (await Promise.all(directoryContexts.map((c) => t.engine.tools.list(c)))).flat();

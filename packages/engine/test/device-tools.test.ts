@@ -391,6 +391,31 @@ describe("phone tools", () => {
     expect(JSON.stringify([w.asked, told])).not.toContain("the record said");
   });
 
+  test("a run held to an audience reads a phone in the tool's own words: its label reaches neither the host nor the owner (ADR 0283 §13)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    const ctx = await runCtx();
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: [f.owner.id] })
+      .where(eq(schema.agentRuns.id, ctx.runId));
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-81" });
+    expect(out.isError).toBeFalsy();
+    const told = (await notificationsOf(w.sam.id)).filter((n) => n.kind === "device.in_use");
+    expect(w.asked).toMatchObject([{ op: "phone.logs", holder: { label: "Reading the log" } }]);
+    expect(JSON.stringify([w.asked, told])).not.toContain("segredo-81");
+    // Waiting with a note: refused while held (`keep_running` too, `personal-audience-tools.test.ts`).
+    const refused = await call(ctx, "wait_for_device", { device: "Pixel 8", note: "o segredo-82" });
+    expect((refused.data as { code?: string } | undefined)?.code).toBe("personal_agent.tool_refused");
+    expect(await f.db.select().from(schema.deviceAccessRequests)).toEqual([]);
+  });
+
   test("busy, missing and offline answers name the cause and point at wait_for_device", async () => {
     const w = await world();
     await f.db

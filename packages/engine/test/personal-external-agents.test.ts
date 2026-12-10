@@ -30,6 +30,7 @@ import {
   externalOrigins,
   getExternalAgent,
   grantAgent,
+  handOffsFrom,
   insertMessage,
   listExternalAgents,
   MCP_EVENT_DELIVERY_JOB,
@@ -343,7 +344,7 @@ describe("consultations of an external agent (ADR 0283 §13)", () => {
     });
     expect(wake?.consultation?.instructions).toContain("reply_to_message");
     // Waiting on its post (the "waiting_external" state): the conversation's list says so.
-    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(listed).toMatchObject({ status: "open", waiting: "external" });
     await postAsExternalAgent(traffic(), principal, { replyTo: row?.messageId, text: "Staging is up." });
     await drainOutbox(f.db, f.handlers);
@@ -389,7 +390,7 @@ describe("consultations of an external agent (ADR 0283 §13)", () => {
     expect(notices[1]?.text).toContain("A late answer");
     expect(notices[1]?.refs).toMatchObject({ status: "answered", late: "1" });
     // The list shows the late answer as the answer it is.
-    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(listed).toMatchObject({ closeReason: "answered_late", answer: "Sorry, staging is up." });
     // A second post is only a message there.
     await postAsExternalAgent(traffic(), principal, { replyTo: row?.messageId, text: "Also, prod is up." });
@@ -2509,6 +2510,66 @@ describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)"
     });
     const reader = await runIn(f.general.id, "@dev what did it say?");
     expect((await admitHeldMessages(f.db, f.org.id, reader.id, [notice.id])).has(notice.id)).toBe(true);
+    const after = await runRow(reader.id);
+    expect((after.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
+    expect((await externalOrigins(f.db, after, grok)).readable).toBe(false);
+  });
+
+  test("work handed off here hands the answering run's sources to the run that reads it (`handOffsFrom`)", async () => {
+    f = await setup();
+    const { grok, financeId } = await financeWorld();
+    const ivo = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ivo", handle: "ivo", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    // Dev's earlier run in #general asked Ivo; Ivo's run answered from #finance's words.
+    const asker = await runIn(f.general.id, "@dev ask ivo");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, asker.id));
+    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, ivo.id);
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: f.agent.id, runId: asker.id, hop: 1 },
+      body: "what does the sheet say?",
+      meta: { consultation: { id: Bun.randomUUIDv7(), origins: [{ channelId: f.general.id, messageId: null }] } },
+    });
+    const [answering] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: ivo.id,
+        channelId: dm.id,
+        threadRootId: asked.id,
+        triggerMessageId: asked.id,
+        trigger: "dm",
+        hop: 2,
+        status: "done",
+      })
+      .returning();
+    await absorb(f.db, f.org.id, answering?.id as string, { origins: [{ channelId: financeId, messageId: null }] });
+    await f.db.insert(schema.agentConsultations).values({
+      orgId: f.org.id,
+      askerRunId: asker.id,
+      askerAgentId: f.agent.id,
+      targetAgentId: ivo.id,
+      targetRunId: answering?.id as string,
+      channelId: dm.id,
+      messageId: asked.id,
+      waitId: `async:${Bun.randomUUIDv7()}`,
+      question: "what does the sheet say?",
+      status: "answered",
+      answer: "42",
+      answeredAt: new Date(),
+      chain: [f.agent.id],
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+    // Dev's next run there reads what it handed off, the answer included, and keeps where that answer came from.
+    const reader = await runIn(f.general.id, "@dev what came back?");
+    const listed = await handOffsFrom(f.db, reader);
+    expect(listed.map((h) => h.answer)).toContain("42");
     const after = await runRow(reader.id);
     expect((after.absorbedOrigins ?? []).map((o) => o.channelId)).toContain(financeId);
     expect((await externalOrigins(f.db, after, grok)).readable).toBe(false);

@@ -659,6 +659,11 @@ export const SLOW_TOOL_SOURCE_MS = 500;
 
 export function createToolGateway(deps: {
   sources: ToolSource[];
+  /**
+   * Sources listed after `sources` and judged as no built-in's (a test's injected tools, ADR 0283 §13): a held run
+   * may call none of their tools, whatever name they take.
+   */
+  untrustedSources?: ToolSource[];
   now?: () => Date;
   /** What this server can connect: `find_tools` names each connector a search asks for that the agent lacks. */
   catalog?: ServerCatalog;
@@ -671,6 +676,8 @@ export function createToolGateway(deps: {
   pubsub?: PubSub;
 }) {
   const now = deps.now ?? (() => new Date());
+  const untrusted = new Set(deps.untrustedSources ?? []);
+  const sources = [...deps.sources, ...untrusted];
 
   async function allTools(ctx: ToolContext) {
     const byName = new Map<string, ToolDefinition>();
@@ -680,7 +687,7 @@ export function createToolGateway(deps: {
       try {
         const listed = await source.tools(ctx);
         // Which source listed each definition: the held-run policy judges a definition, not a name (ADR 0283 §13).
-        for (const tool of listed) registerToolSource(tool, source.name);
+        for (const tool of listed) registerToolSource(tool, source.name, !untrusted.has(source));
         return listed;
       } finally {
         const ms = Date.now() - started;
@@ -689,7 +696,7 @@ export function createToolGateway(deps: {
     };
     const [agent, lists] = await Promise.all([
       getAgentCached(ctx.db, ctx.orgId, ctx.agentId),
-      Promise.all(deps.sources.map(timed)),
+      Promise.all(sources.map(timed)),
     ]);
     const rightHand = isRightHand(agent);
     for (const list of lists) {
@@ -1231,6 +1238,20 @@ export function createToolGateway(deps: {
    * Runs an approved action, exactly as hashed: the stored params, the same tool and scope, at most once. Scope and
    * the arguments' rules are re-checked (they may have changed while it waited). `toolUseId`: the call it answers.
    */
+  /**
+   * Whether a run held to an audience may not call `tool` with `input` (ADR 0283 §13): its policy refuses it while
+   * held, or a reader it names (`heldReaders`) is outside the run's audience. One read of the run's audience, only for
+   * a tool that isn't a plain read.
+   */
+  async function heldRefuses(ctx: ToolContext, tool: ToolDefinition, input: Record<string, unknown>) {
+    if (!ctx.runId) return false;
+    const bounded = boundedPolicyOf(tool, input);
+    if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
+    const bound = await storedAudience(ctx.db, ctx.orgId, ctx.runId);
+    if (!bound) return false;
+    return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
+  }
+
   async function runApproved(ctx: ToolContext, approval: Approval, toolUseId: string): Promise<ToolOutput> {
     if (approval.status !== "approved") return { content: "This action was not approved", isError: true };
     if (approval.executedAt || approval.result?.notRunReason === "chat_sources_unavailable") return ranBefore(approval);
@@ -1263,6 +1284,9 @@ export function createToolGateway(deps: {
         // Nothing is asked now: a person already answered.
         if (!lockAllows(tool, sealed.connectionIds, false)) return CONFIDENTIAL_REFUSAL;
       }
+      // A run held to an audience since it asked (ADR 0283 §13): the held policy decides now, as for a call made now,
+      // right before the action is claimed and run.
+      if (await heldRefuses(ctx, tool, approval.params)) return BOUNDED_TOOL_REFUSAL;
       // Rules about the arguments again: a repository or recipient may have been removed while waiting.
       const check = await checkToolCall(tool, approval.params, ctx);
       return check.ok ? null : check.message;
@@ -1376,9 +1400,9 @@ export function createToolGateway(deps: {
     /** Each source's tools for `ctx`, every definition as its source lists it (none merged by name). */
     bySource: (ctx: ToolContext) =>
       Promise.all(
-        deps.sources.map(async (source) => {
+        sources.map(async (source) => {
           const tools = await source.tools(ctx);
-          for (const tool of tools) registerToolSource(tool, source.name);
+          for (const tool of tools) registerToolSource(tool, source.name, !untrusted.has(source));
           return { source: source.name, tools };
         }),
       ),
@@ -1449,12 +1473,15 @@ export function createToolGateway(deps: {
       // What the live chip shows (the short label of a built-in tool, never a connector's input; the app and its
       // service): the chat's line of this call says the same after the run. A permission check also keeps its
       // command, masked, to open.
-      const detail = toolDetail(call.name, call.input);
-      const command = toolCommand(call.name, call.input);
+      // A run held to an audience (ADR 0283 §13): decided before anything of the call is written, so a call refused
+      // for it leaves its step its name alone (`heldRefuses`).
+      const heldRefused = tool ? await heldRefuses(ctx, listedDefinition ?? tool, call.input) : false;
+      const detail = heldRefused ? undefined : toolDetail(call.name, call.input);
+      const command = heldRefused ? undefined : toolCommand(call.name, call.input);
       await record(ctx.db, step, "tool_call", {
         toolUseId: call.toolUseId,
         name: call.name,
-        input: call.input,
+        input: heldRefused ? {} : call.input,
         ...(detail ? { detail } : {}),
         ...(command ? { command } : {}),
         // What the name was resolved to, kept with the call: the same name may be a connected server's another day.
@@ -1598,14 +1625,8 @@ export function createToolGateway(deps: {
         return finish(confidentialRefusal(), "refused");
       }
       // A run held to an audience (ADR 0283 §13): a tool that would write its words where that audience isn't kept is
-      // refused before anything runs or asks a person (`boundedPolicyOf`; unlisted and connected apps' tools too).
-      // An audience-aware tool that writes to people it names (`heldReaders`) runs only when each is in that audience.
-      const bounded = ctx.runId ? boundedPolicyOf(listedDefinition ?? tool, call.input) : "read";
-      const bound =
-        bounded === "refuse-when-bounded" || (bounded === "audience-aware" && tool.heldReaders)
-          ? await storedAudience(ctx.db, ctx.orgId, ctx.runId)
-          : null;
-      if (bound && (bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, call.input, ctx, bound)))) {
+      // refused before anything runs or asks a person (`heldRefuses`, decided before its step was written).
+      if (heldRefused) {
         return finish(
           { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
           "refused",

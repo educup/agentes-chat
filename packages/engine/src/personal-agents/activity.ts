@@ -151,8 +151,31 @@ export async function privateCardAudience(db: Database, orgId: string, agentId: 
   return message && personalInternalCard(message.meta) ? (owners.get(agentId) ?? null) : undefined;
 }
 
+/**
+ * What a live event of a run's work says in the run's own words (a tool's detail, a command, a code line, what it
+ * said on the way, a step's text): for a run held to an audience (ADR 0283 §13), only that audience's people get them.
+ */
+const RUN_WORDS = ["detail", "command", "code", "said", "text", "output", "progress", "intent", "summary", "input"];
+
 /** Prepare one channel event for all sockets on the replica. The actual recipient is checked at delivery. */
 export async function channelActivityForViewers(db: Database, orgId: string, event: ChannelEvent) {
+  const project = await projectActivity(db, orgId, event);
+  const runId = recordOf(event).runId;
+  if (event.type.startsWith("message.") || typeof runId !== "string" || !/^[0-9a-f-]{36}$/i.test(runId)) return project;
+  const [run] = await db
+    .select({ audience: agentRuns.personalAudience })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  if (!run?.audience) return project;
+  const audience = new Set(run.audience);
+  return (viewerId: string) => {
+    const shown = project(viewerId);
+    if (!shown || audience.has(viewerId)) return shown;
+    return Object.fromEntries(Object.entries(shown).filter(([key]) => !RUN_WORDS.includes(key))) as typeof shown;
+  };
+}
+
+async function projectActivity(db: Database, orgId: string, event: ChannelEvent) {
   const frame = recordOf(event);
   const nested = ["approval", "question", "secretRequest", "handoff", "task", "work"].map((k) => recordOf(frame[k]));
   const direct = idsOf(frame.agentId, frame.consultedAgentId, frame.stillOutAgentId, ...nested.map((v) => v.agentId));

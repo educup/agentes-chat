@@ -155,8 +155,17 @@ export async function recordReads(
   });
 }
 
-/** An item's newest uses, newest first. */
-export async function listUses(db: Executor, orgId: string, itemId: string, limit = 30): Promise<VaultUse[]> {
+/**
+ * An item's newest uses, newest first, as `viewerId` reads them: a personal agent's routine (ADR 0283) is named only to
+ * its owner.
+ */
+export async function listUses(
+  db: Executor,
+  orgId: string,
+  itemId: string,
+  viewerId: string,
+  limit = 30,
+): Promise<VaultUse[]> {
   const rows = await db
     .select({
       id: vaultUses.id,
@@ -164,7 +173,9 @@ export async function listUses(db: Executor, orgId: string, itemId: string, limi
       agentId: vaultUses.agentId,
       userId: vaultUses.userId,
       onBehalfOfUserId: vaultUses.onBehalfOfUserId,
-      routineName: routines.name,
+      routineName: sql<string | null>`case when exists (select 1 from agents pa where pa.org_id = ${routines.orgId}
+        and pa.id = ${routines.agentId} and pa.scope = 'personal' and pa.owner_user_id is distinct from ${viewerId})
+        then null else ${routines.name} end`,
       origin: vaultUses.origin,
       at: vaultUses.createdAt,
     })

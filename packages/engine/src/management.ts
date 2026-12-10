@@ -42,6 +42,7 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
+import { heldStepsFor } from "./personal-agents/held-steps";
 import { PLAN_WAIT_BODY, publicPercent } from "./personal-agents/plan-quotas";
 import { noPersonalMembership } from "./personal-agents/reach";
 import { isRightHand, rightHandPermanent } from "./right-hand";
@@ -977,7 +978,7 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
   const [summary] = await listRuns(db, actorId, orgId, { agentId: run.agentId, runId });
   if (!summary) throw new NotFoundError("Run not found");
   if (summary.private) return { run: summary, steps: [] };
-  const steps = await db
+  const stored = await db
     .select({
       seq: agentRunSteps.seq,
       kind: agentRunSteps.kind,
@@ -987,6 +988,8 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
     .from(agentRunSteps)
     .where(eq(agentRunSteps.runId, runId))
     .orderBy(asc(agentRunSteps.seq));
+  // A run held to an audience (ADR 0283 §13): its words only for that audience's people.
+  const steps = heldStepsFor(stored, run.personalAudience, actorId);
   const hidden = await othersPersonalTools(db, orgId, runId, actorId);
   // A call still running has no audit row yet: its step says whose connection it goes through.
   const running = new Set(

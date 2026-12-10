@@ -505,6 +505,21 @@ The fifth round enumerated readers and gated each. Some readers are hard to enum
 - **Browsing by operation.** `browser_open`, `browser_close` and `browser_check` are refused; `browser_tabs` reads only to list or switch; a screenshot reads only kept nowhere (no `path`, no `share`). `simulator_start` and `simulator_stop` are refused.
 - **The guard.** It lists every source's definitions one by one (none merged by name), with a phone on the roster, the mission task's own gateway and a source a test injects (refused): each shared name must be classified for each source that gives it.
 
+### Phase 2 review fixes, eleventh round
+
+Decided where words are kept or served, default deny, rather than at each caller; what would need new plumbing is refused to held runs.
+
+- **Consultations.** A question reaches a later run's prompt only as `admitHeld` admits it by the run that asked, an answer by the run that gave it (`handOffsFrom`); a reader with no run gets neither. The conversation's consultations API takes its viewer and withholds each held question or answer from anyone outside its audience.
+- **Run steps.** A held run's tool call is judged before its step is written: a refused one keeps its name alone. People read a held run's steps (`getRun`) and its live tool events (`channelActivityForViewers`) whole only inside its audience; anyone else, an admin included, gets each step's shape (`heldStepsFor`). An operator never reveals a held run's steps, a workspace agent's that read held words included.
+- **Background work.** A held run never goes to the background, by `work_in_background` or by the server's own move, and a hand-off whose asking or answering run is held makes no work and no card: both decided under the run's lock in the work writers.
+- **Devices.** A held run's phone read carries the tool's own label, never the run's; `wait_for_device` with a note and `keep_running` are refused.
+- **Approved actions.** The held policy is checked again right before a stored approval is claimed and run (`runApproved`), however it resumes.
+- **A personal agent's routines.** Their names reach their owner alone: in a vault item's uses and in the notice another agent's owners get. Their audit rows record the routine's personal owner as they are written (`routineOwner`, from the agents the routine belongs to then), so a routine moved later doesn't expose them.
+- **Audit.** Every row a held run writes keeps ids, codes and flags only (`recordAudit`), decided in the statement that writes it: a run whose state can't be read writes no row.
+- **Browsing.** Screenshots are refused (they save a file even without a path) and `browser_tabs` reads only to list.
+- **Trusted origin.** The gateway records whether it trusts the source of each definition: a test's injected sources (`untrustedSources`) are no built-ins, whatever names they take, and a definition no gateway listed is refused.
+- **CI.** The privacy proofs run in a step of their own on the first backend shard (`PRIVACY_PROOFS=separate` on the shards), as on phase 4.
+
 ## Phase 4 as built (2026-12-09)
 
 Where this ADR left room, the fourth pull request (`feat(engine): personal external agents`, on this fork's `next` through `merge/personal-agents-core`) chose:
@@ -595,3 +610,4 @@ Where this ADR left room, the fourth pull request (`feat(engine): personal exter
 - **Generic carrying.** Phase 2's `admitHeld` asks `runCarriesMoreSql` and `messageCarriesMoreSql` in the statements it already runs; a run carries more when it kept sources (`absorbed_origins is not null`), a message when it has `meta.consultation` or `meta.origins`. Phase 4's own patch to `admit.ts` is gone.
 - **Tools.** Phase 4 adds no tool of a run's: a question or note to an external agent is `ask_agent` or `tell_agent`, classified by phase 2 (`audience-aware`); a held run's copy reaches an external agent as a signal only.
 - **Ninth and tenth rounds.** Phase 2's allowlist in `0428` changes only its own paths (reminder keys added in the ninth round, gone in the tenth); 0429's wrapper asks phase 2's rule for every path but the sources', so it follows unchanged (no new snapshot). Phase 2's tool policy, now by source (`SOURCE_POLICY`, `tools/tool-origins.ts`), finds no tool of phase 4's to classify; `heldHere` and `offer_approvals` now admit through `admitHeld` with the producing run, which carries its sources too.
+- **Eleventh round.** A consultation's list now shows a held question or answer only to its audience (`consultationsIn` by viewer), an external agent's open question included; `handOffsFrom` admits through `admitHeld` with the asking and answering runs as producers, so the run that reads what it handed off keeps the answering run's sources too (a test).
