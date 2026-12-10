@@ -8,6 +8,7 @@ import {
   getAgent,
   getSkill,
   insertMessage,
+  openDm,
   saveSkill,
   type ToolContext,
 } from "../src";
@@ -49,10 +50,10 @@ async function opsSkill(opsId: string) {
 }
 
 /** @dev's run in #general, started by `userId`'s message. */
-async function runFor(userId: string) {
+async function runFor(userId: string, channelId = f.general.id) {
   const msg = await insertMessage(f.db, {
     orgId: f.org.id,
-    channelId: f.general.id,
+    channelId,
     author: { type: "person", userId },
     body: "@dev change @ops for me",
   });
@@ -61,7 +62,7 @@ async function runFor(userId: string) {
     .values({
       orgId: f.org.id,
       agentId: f.agent.id,
-      channelId: f.general.id,
+      channelId,
       threadRootId: msg.id,
       triggerMessageId: msg.id,
       trigger: "mention",
@@ -264,10 +265,18 @@ describe("an agent manages other agents for a person who may (instructions and s
       files: [],
       owner: member.id,
     });
-    const run = await runFor(member.id);
+    // Their own skill, read where only they read the answer (ADR 0283 §13, sixteenth round).
+    expect((await call(await runFor(member.id), "load_skill", { name: "notes" })).isError).toBe(true);
+    const run = await dmRunFor(member.id);
     expect((await call(run, "load_skill", { name: "notes" })).isError).toBeFalsy();
     const changed = await call(run, "update_skill", { name: "notes", body: "# notes\nShort, with owners." });
     expect(changed.content).toBe("Updated notes (v2).");
     expect((await getSkill(f.db, member.id, f.org.id, skill.id)).body).toBe("# notes\nShort, with owners.");
   });
 });
+
+/** `userId`'s DM with the agent: a run there answers them alone (a person's own skill only there, ADR 0283 §13). */
+async function dmRunFor(userId: string) {
+  const dm = await openDm(f.db, userId, f.org.id, { agentId: f.agent.id });
+  return runFor(userId, dm.id);
+}

@@ -10,6 +10,7 @@ import {
   insertMessage,
   listSkills,
   NotFoundError,
+  openDm,
   saveSkill,
   setAgentSkills,
   type ToolContext,
@@ -32,10 +33,10 @@ const skill = (name: string, body = "# Steps\n1. Write short.") => ({
 });
 
 /** A run of `@dev` answering `userId`'s message in general. */
-async function runFor(userId: string) {
+async function runFor(userId: string, channelId = f.general.id) {
   const msg = await insertMessage(f.db, {
     orgId: f.org.id,
-    channelId: f.general.id,
+    channelId,
     author: { type: "person", userId },
     body: "@dev help me",
   });
@@ -44,7 +45,7 @@ async function runFor(userId: string) {
     .values({
       orgId: f.org.id,
       agentId: f.agent.id,
-      channelId: f.general.id,
+      channelId,
       threadRootId: msg.id,
       triggerMessageId: msg.id,
       trigger: "mention",
@@ -112,9 +113,12 @@ describe("personal skills, split as the Vault splits (ADR 0144)", () => {
     const team = await saveSkill(deps(), f.owner.id, f.org.id, skill("email-tone", "# Team tone"));
     await setAgentSkills(f.db, f.owner.id, f.org.id, f.agent.id, [{ skillId: team.id, enabled: true }]);
 
-    const theirs = await runFor(member.id);
+    const theirs = await dmRunFor(member.id);
     const others = await runFor(f.owner.id);
     expect((await enabledSkills(f.db, f.org.id, f.agent.id, theirs.id)).map((s) => s.id)).toEqual([mine.id]);
+    // Where others read the answer, theirs stays out (ADR 0283 §13, sixteenth round): the team's stands.
+    const shared = await runFor(member.id);
+    expect((await enabledSkills(f.db, f.org.id, f.agent.id, shared.id)).map((s) => s.id)).toEqual([team.id]);
     expect((await enabledSkills(f.db, f.org.id, f.agent.id, others.id)).map((s) => s.id)).toEqual([team.id]);
     expect((await enabledSkills(f.db, f.org.id, f.agent.id)).map((s) => s.id)).toEqual([team.id]);
     expect((await agentSkillByName(f.db, f.org.id, f.agent.id, "email-tone", theirs.id))?.id).toBe(mine.id);
@@ -146,3 +150,9 @@ describe("personal skills, split as the Vault splits (ADR 0144)", () => {
     expect((await listSkills(f.db, f.owner.id, f.org.id)).map((s) => s.name)).not.toContain("email-tone");
   });
 });
+
+/** `userId`'s DM with the agent: a run there answers them alone (a person's own skill only there, ADR 0283 §13). */
+async function dmRunFor(userId: string) {
+  const dm = await openDm(f.db, userId, f.org.id, { agentId: f.agent.id });
+  return runFor(userId, dm.id);
+}

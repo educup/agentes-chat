@@ -588,6 +588,12 @@ const dotRun = async (w: Awaited<ReturnType<typeof world>>, channelId: string, b
   return ctx;
 };
 
+const dotAgent = async (w: Awaited<ReturnType<typeof world>>) => {
+  const agent = await getAgent(f.db, f.org.id, w.dot.id);
+  if (!agent) throw new Error("no agent");
+  return agent;
+};
+
 const runRow = async (runId: string) => {
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
   if (!run) throw new Error("no run");
@@ -736,7 +742,7 @@ describe("sixteenth round: what a message quotes is admitted and placed on its o
     await Bun.sleep(5);
     const ctx = await dotRun(w, w.finance.id);
     const built = JSON.stringify(
-      await buildRunContext(f.db, await runRow(ctx.runId), (await getAgent(f.db, f.org.id, w.dot.id))!, {
+      await buildRunContext(f.db, await runRow(ctx.runId), await dotAgent(w), {
         maxMessages: 30,
       }),
     );
@@ -777,9 +783,7 @@ describe("sixteenth round: what a message quotes is admitted and placed on its o
     if (!run) throw new Error("no run");
     await ensurePersonalAudience(f.db, run);
     expect(await reachedRow(run.id)).toBe(false);
-    const built = JSON.stringify(
-      await buildRunContext(f.db, run, (await getAgent(f.db, f.org.id, w.dot.id))!, { maxMessages: 30 }),
-    );
+    const built = JSON.stringify(await buildRunContext(f.db, run, await dotAgent(w), { maxMessages: 30 }));
     expect(built).toContain("plano-191");
     expect(await reachedRow(run.id)).toBe(true);
   });
@@ -884,7 +888,7 @@ describe("sixteenth round: only what reaches the model marks the run (R5)", () =
     const ctxOf = async () => {
       const ctx = await dotRun(w, w.finance.id, "@dot e aí?");
       const built = JSON.stringify(
-        await buildRunContext(f.db, await runRow(ctx.runId), (await getAgent(f.db, f.org.id, w.dot.id))!, {
+        await buildRunContext(f.db, await runRow(ctx.runId), await dotAgent(w), {
           maxMessages: 30,
         }),
       );
