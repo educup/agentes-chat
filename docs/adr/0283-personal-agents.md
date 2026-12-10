@@ -841,3 +841,11 @@ The core review found no leak again; these remove the last over-marking it found
 - **A wait for a device (R4, parity).** It reads nothing there at execution either: the gateway holds no run to its owner for it. Its note goes to the device's owner only if the run, read under a share lock on its row in the transaction that writes the access request, may tell them; a run reached since with the owner outside its audience asks in the tool's own words.
 - **Limits.** `review_media`'s speech passes the same door as `read_artifact`'s; its test is the shared helper's. A transaction stays open while a file's request is out, a connection held for an upload's length.
 
+### Phase 2 review fixes, twenty-first round: computers and tools
+
+- **An app's answer is taken in first (R3, H1).** A mailbox's attachment and a connected app's (Composio) file are saved, and an attachment's audio heard, only after the run took in the answer as the gateway would (`admitAppResult`): the mailbox's or connection's owner holds the run to them and reaches it, no owner reaches it with readers unknown. The file is then written by a run already holding that audience (a held file, kept apart), and its audio goes through the speech door as a reached run's. A run whose audience can't receive it (its owner not in it, or no owner known) keeps nothing (`APP_RESULT_WITHHELD`). An app's answer with no file to keep is taken in by the gateway as before.
+- **A speech server on this computer (M3).** It follows no redirect (`redirect: "error"`): a redirect would carry the audio off the computer.
+- **The fence registers a write under the lock (R6, M4).** `fencedHostWrite` holds the write as admitted inside the transaction that checks the computer under its lock, released on rollback, refusal or completion: a change that opens the computer right after the check commits waits for it.
+- **A media link answers with its decision (R6, M5).** `respondConnectorMedia` decides that the file isn't held, under the file's and its producers' share locks, in the transaction that opens the link's version and makes the vendor's response.
+- **A batch of uploads (Low).** Every file argument of a Composio call is checked and read before any is uploaded; the uploads go in one dispatch guard, and one that fails after others went up says which did, and the app's tool isn't called.
+
