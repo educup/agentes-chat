@@ -5523,3 +5523,31 @@ describe("round 29: the core (ADR 0283 §13)", () => {
     );
   });
 });
+
+describe("round 31: the core (ADR 0283 §13)", () => {
+  test("a: a reached run's say_now line is held to its audience: its words out of band, no live frame to who joins later", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, ctx.runId, { unknown: true });
+    const said = await use([createSayNowToolSource({})], ctx, "say_now", { text: "Vou somar o segredo-310 do email." });
+    expect(said.isError).toBeFalsy();
+    const [line] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, w.finance.id), eq(schema.messages.authorAgentId, w.dot.id)));
+    expect(line?.audience).not.toBeNull();
+    expect(line?.audience).not.toContain(w.dora.id);
+    expect(line?.body).not.toContain("segredo-310");
+    // Who joins later gets no live frame of it: it goes to who it was checked for.
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const live = await channelActivityForViewers(f.db, f.org.id, {
+      type: "message.created",
+      channelId: w.finance.id,
+      messageId: line?.id ?? "",
+      agentRunId: null,
+    });
+    expect(live(w.dora.id)).toBeNull();
+  });
+});

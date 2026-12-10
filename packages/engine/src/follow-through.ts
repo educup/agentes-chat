@@ -388,6 +388,9 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
         const at = new Date(due).toISOString();
         const personId = (await runAuthority(ctx.db, run)).personId;
         const line = await ctx.db.transaction(async (tx) => {
+          // The line is written for the run (`forRunId`), held to its audience by the gate: that lock first (R9).
+          const { audienceFirst } = await import("./personal-agents/gate");
+          await audienceFirst(tx, run.id);
           // Decided again in the transaction that writes the line (R6, eighteenth round): the line's author names no run,
           // so the gate can't judge it; the run's row read under a share lock, so it isn't reached before this commits.
           const { runReachedLocked } = await import("./personal-agents/files");

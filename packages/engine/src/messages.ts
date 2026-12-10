@@ -970,7 +970,10 @@ export async function insertMessageWithRuns(
 }> {
   // The chokepoint for words held to an audience (ADR 0283 §5): a run that kept one, or a relayed answer's. Checked
   // under the audience lock in this message's own transaction; the database refuses a held write that skipped it.
-  const authorRun = input.author.type === "agent" ? input.author.runId : null;
+  // The run it writes, or the run the server writes it for (`forRunId`: a line it said now, a notice it will read): held
+  // to that run's audience alike (ADR 0283 §5, thirty-first round), or what a reached run absorbed would reach whoever
+  // reads the conversation later.
+  const authorRun = input.author.type === "agent" ? (input.author.runId ?? input.author.forRunId ?? null) : null;
   if (input.unheld) {
     if (!inTransaction(tx)) throw new Error("An unheld consultation message is written in a transaction");
     await tx.execute(

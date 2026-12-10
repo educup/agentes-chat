@@ -230,6 +230,9 @@ export async function deliverNoticeToRun(
   /** `audience`: the words it carries are held to it (ADR 0283 §13); the run that reads them keeps it. */
   options: { wake?: boolean; joinRun?: boolean; audience?: readonly string[] | null } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
+  // Written for the run (`forRunId`), so held to its audience by the gate: the audience lock before its row (R9).
+  const { audienceFirst } = await import("./personal-agents/gate");
+  await audienceFirst(tx, run.id);
   const { active, report } = await noticeDestination(tx, run, options);
   const wake = options.wake !== false;
   const into = {
