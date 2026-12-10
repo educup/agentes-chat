@@ -192,6 +192,37 @@ export interface ReactionCount {
   agentIds: string[];
 }
 
+/**
+ * Reaction rows of `messageIds` (oldest first), each with the readers it was checked for (ADR 0283, twentieth round):
+ * a reaction by a personal agent's run that reached something private carries its run's stored audience, which only
+ * narrows after the reaction was checked against the message's readers (`addAgentReaction`); null: anyone who reads
+ * the message sees it.
+ */
+export async function reactionRowsOf(db: Executor, orgId: string, messageIds: readonly string[]) {
+  if (messageIds.length === 0) return [];
+  const r = schema.messageReactions;
+  const run = schema.agentRuns;
+  return db
+    .select({
+      messageId: r.messageId,
+      reaction: r.reaction,
+      userId: r.userId,
+      agentId: r.agentId,
+      // The readers checked as it was written (twentieth round); a row from before falls back on its run's audience.
+      audience: sql<
+        string[] | null
+      >`coalesce(${r.audience}, case when ${run.personalReached} then coalesce(${run.personalAudience}, '{}'::text[]) end)`,
+    })
+    .from(r)
+    .leftJoin(run, and(eq(run.orgId, r.orgId), eq(run.id, r.runId)))
+    .where(and(eq(r.orgId, orgId), inArray(r.messageId, [...messageIds])))
+    .orderBy(asc(r.createdAt));
+}
+
+/** The reaction rows `viewerId` may see (`reactionRowsOf`); no viewer: only the ones anyone who reads it sees. */
+export const reactionsSeenBy = <T extends { audience: string[] | null }>(rows: readonly T[], viewerId: string | null) =>
+  rows.filter((row) => !row.audience || (viewerId !== null && row.audience.includes(viewerId)));
+
 /** Rows (oldest first) → one entry per reaction, in the order each was first given. */
 export function groupReactions(rows: { reaction: string; userId: string | null; agentId: string | null }[]) {
   const out: ReactionCount[] = [];
@@ -2379,16 +2410,16 @@ export async function attachmentRefsFor(db: Database, userId: string, orgId: str
   });
 }
 
-/** Reactions on these messages, grouped like `listReactions`. */
-async function reactionsFor(db: Database, orgId: string, ids: string[]): Promise<Map<string, ReactionCount[]>> {
+/** Reactions on these messages as `viewerId` sees them (`reactionsSeenBy`), grouped like `listReactions`. */
+async function reactionsFor(
+  db: Database,
+  orgId: string,
+  ids: string[],
+  viewerId: string | null,
+): Promise<Map<string, ReactionCount[]>> {
   const out = new Map<string, ReactionCount[]>();
   if (ids.length === 0) return out;
-  const r = schema.messageReactions;
-  const rows = await db
-    .select({ messageId: r.messageId, reaction: r.reaction, userId: r.userId, agentId: r.agentId })
-    .from(r)
-    .where(and(eq(r.orgId, orgId), inArray(r.messageId, ids)))
-    .orderBy(asc(r.createdAt));
+  const rows = reactionsSeenBy(await reactionRowsOf(db, orgId, ids), viewerId);
   const byMessage = new Map<string, typeof rows>();
   for (const row of rows) byMessage.set(row.messageId, [...(byMessage.get(row.messageId) ?? []), row]);
   for (const [id, list] of byMessage) out.set(id, groupReactions(list));
@@ -2720,6 +2751,7 @@ async function withReceipts(
       db,
       orgId,
       list.map((m) => m.id),
+      viewerId,
     ),
     memoriesFor(db, orgId, list),
     pinnedOf(db, orgId, list),

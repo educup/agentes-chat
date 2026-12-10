@@ -3,6 +3,7 @@ import { getAgentCached } from "../agents";
 import { personalDmSql } from "../dms";
 import { NotFoundError } from "../errors";
 import type { ChannelEvent } from "../events";
+import type { ReactionCount } from "../messages";
 import { getMessage, type Message, type MessageView, messageView } from "../messages";
 import { heldFileAudiences } from "./admit";
 import { heldWordsForPeople } from "./held-text";
@@ -195,15 +196,30 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
     audiences.length === 0
       ? projected
       : (viewerId: string) => (audiences.every((a) => a.includes(viewerId)) ? projected(viewerId) : null);
-  // A reached run's reaction goes live only to the readers it was checked for (nineteenth round), never the list.
-  const checked = event.type === "message.reactions" && Array.isArray(frame.audience) ? frame.audience : null;
-  const project = checked
+  // A reached run's reactions are counted only for the readers each was checked for (twentieth round): every other
+  // viewer is told the list without them, and no viewer is told who they were checked for.
+  const withheld =
+    event.type === "message.reactions" && Array.isArray(frame.withheld)
+      ? (frame.withheld as { reaction: string; agentId: string | null; audience: string[] }[])
+      : null;
+  const project = withheld
     ? (viewerId: string) => {
-        if (!checked.includes(viewerId)) return null;
         const shown = fileProject(viewerId);
-        return shown
-          ? (Object.fromEntries(Object.entries(shown).filter(([k]) => k !== "audience")) as typeof shown)
-          : shown;
+        if (!shown) return shown;
+        const hidden = withheld.filter((w) => !w.audience.includes(viewerId));
+        const reactions = ((shown as { reactions?: ReactionCount[] }).reactions ?? []).flatMap((r) => {
+          const gone = hidden.filter((w) => w.reaction === r.reaction);
+          if (gone.length === 0) return [r];
+          const agentIds = [...r.agentIds];
+          for (const w of gone) {
+            const at = w.agentId ? agentIds.indexOf(w.agentId) : -1;
+            if (at >= 0) agentIds.splice(at, 1);
+          }
+          const count = r.count - gone.length;
+          return count > 0 ? [{ ...r, count, agentIds }] : [];
+        });
+        const { withheld: _, ...rest } = shown as Record<string, unknown>;
+        return { ...rest, reactions } as typeof shown;
       }
     : fileProject;
   const runId = frame.runId;

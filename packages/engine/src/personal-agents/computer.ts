@@ -229,12 +229,25 @@ export async function fencedHostWrite<T>(
   if (refused) return { refused };
   // From here to the write being held, nothing awaits: a change starting meanwhile either sees it or is seen.
   if (opening.get(machineId)) return { refused: COMPUTER_OPENING_REFUSAL };
-  const write = host();
-  admit(machineId, write);
-  const value = await write;
-  // Held on, from the answer with no wait between: the host's own work after it answered is admitted too.
+  // One admission for the whole write (twentieth round): the request and what the host goes on writing after it
+  // answered, so a change that opens the computer while the request is out waits for both.
+  let release: () => void = () => undefined;
+  admit(
+    machineId,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  let value: T;
+  try {
+    value = await host();
+  } catch (error) {
+    release();
+    throw error;
+  }
   const rest = options.goesOn?.(value) ?? null;
-  if (rest) admit(machineId, rest);
+  if (rest) rest.then(release, release);
+  else release();
   return { value };
 }
 
@@ -547,7 +560,9 @@ export async function computerToolRefusal(ctx: ToolContext, tool: ToolDefinition
     if (!row) return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");
     if (row.scope === "personal") {
       // It marks only what it reads, itself (`markComputerRead`, `selfMarkedDevice`).
-      if (SELF_MARKED.has(tool.name) || selfMarkedDevice(tool)) return null;
+      // Nor what reads nothing there before what it does (`NON_READING`, twentieth round): a wait for a device holds
+      // nothing to its owner, as `computerBound` sets no audience for it.
+      if (SELF_MARKED.has(tool.name) || selfMarkedDevice(tool) || NON_READING.has(tool.name)) return null;
       if (!row.owner || !ctx.runId) return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");
       if (!(await holdToOwner(ctx.db, ctx.orgId, ctx.runId, row.owner)))
         return refused(COMPUTER_HELD_REFUSAL, "personal_agent.computer_held");

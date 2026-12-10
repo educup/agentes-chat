@@ -382,6 +382,11 @@ export const messageReactions = pgTable(
     agentId: uuid().references(() => agents.id, { onDelete: "cascade" }),
     /** `+1`, `-1` or an emoji. */
     reaction: text().notNull(),
+    /**
+     * The readers checked as it was written by a run that had reached something private (ADR 0283 §13, twentieth
+     * round): only they see it. Null: everyone who reads the message.
+     */
+    audience: text().array(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

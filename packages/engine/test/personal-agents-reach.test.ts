@@ -879,7 +879,8 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
         sql`select count(*)::int as n from pg_trigger where tgname like '%_audience_lock' and not tgisinternal`,
       ),
     );
-    expect(triggers?.n).toBe(8);
+    // Nine since the twentieth round: sealing a thread takes it too.
+    expect(triggers?.n).toBe(9);
   });
 
   test("a consultation's saved answer is withheld where its audience grew, and its detail shows only to its readers", async () => {
@@ -4679,5 +4680,92 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     });
     await readAsRun(f.db, f.org.id, sealed.runId, [await say(w.bruno.id, w.withDot.id, "segredo-213")]);
     expect(await reachedOf(sealed.runId)).toBe(true);
+  });
+
+  test("L1 (twentieth round): an open question whose asker reached something after asking reaches no later reader", async () => {
+    f = await setup();
+    const w = await world();
+    const a = await dmRun(w, "@dot pergunte à eve");
+    await askEve(w, a);
+    await markReached(f.db, f.org.id, a.runId, { unknown: true });
+    const reader = await dmRun(w, "@dot o que está aberto?");
+    const { handOffsFrom } = await import("../src/consultations");
+    expect(await handOffsFrom(f.db, await runRow(reader.runId))).toHaveLength(1);
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
+
+  test("L2 (twentieth round): what handedFor decides is taken in only when the caller shows it", async () => {
+    f = await setup();
+    const w = await world();
+    const scout = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Scout", handle: "scout", credentialId: f.credential.id },
+      MODEL,
+    );
+    await addChannelMember(f.db, f.owner.id, f.org.id, w.finance.id, { agentId: scout.id });
+    const asking = await runOf(scout.id, w.bruno.id, w.finance.id, "pergunte ao dot");
+    await use([createAskAgentToolSource()], asking, "ask_agent", { agent: "dot", question: "o orçamento?" });
+    const reader = await dmRun(w, "@dot o que te pediram?");
+    const { handedForRead } = await import("../src/consultations");
+    const read = await handedForRead(f.db, f.org.id, w.dot.id, w.bruno.id, reader.runId);
+    expect(read.items[0]?.question).toBe("o orçamento?");
+    expect(await reachedOf(reader.runId)).toBe(false);
+    await read.takeIn();
+    expect(await reachedOf(reader.runId)).toBe(true);
+  });
+
+  test("H2 (twentieth round): words held to fewer people than the run keeps are withheld, someone who left since included", async () => {
+    f = await setup();
+    const w = await world();
+    const reader = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot o que chegou?");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: reader.runId, agentId: w.dot.id });
+    // Carla leaves #finance after the run took its audience: who reads it now is Bruno alone.
+    await f.db
+      .delete(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.channelId, w.finance.id), eq(schema.channelMembers.userId, w.carla.id)));
+    // A connector's call, a mail or a task held to who reads #finance now: Carla is no longer among them.
+    const now = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    expect(now).not.toContain(w.carla.id);
+    const got = await admitAndMark(f.db, f.org.id, reader.runId, [{ id: "mail", audience: now }], (r) => r);
+    expect(got).toEqual([]);
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
+    expect(row?.personalAudience).toContain(w.carla.id);
+    expect(row?.personalReached).toBe(false);
+  });
+
+  test("sealing a thread takes the audience lock, as every write that changes what a held run may publish (twentieth round)", async () => {
+    f = await setup();
+    const rows = rowsOf<{ name: string }>(
+      await f.db.execute(
+        sql`select tgname as name from pg_trigger where tgname = 'confidential_threads_audience_lock'`,
+      ),
+    );
+    expect(rows.map((r) => r.name)).toEqual(["confidential_threads_audience_lock"]);
+  });
+
+  test("a reached run's reaction keeps the readers it was checked for: they see it, though the run narrowed since", async () => {
+    f = await setup();
+    const w = await world();
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot reaja");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const said = await say(w.carla.id, w.finance.id, "fechou o orçamento");
+    const { addAgentReaction } = await import("../src/context/feedback");
+    await addAgentReaction(f.db, { orgId: f.org.id, messageId: said.id, agentId: w.dot.id, reaction: "👍" }, f.pubsub, {
+      runId: run.runId,
+    });
+    const readers = await audienceOfAnchors(f.db, f.org.id, [w.finance.id]);
+    const [row] = await f.db
+      .select()
+      .from(schema.messageReactions)
+      .where(eq(schema.messageReactions.messageId, said.id));
+    expect(sorted(row?.audience ?? [])).toEqual(sorted(readers));
+    // The run is held to Bruno alone afterwards: Carla, checked when it reacted, still sees it.
+    await absorb(f.db, f.org.id, run.runId, { audience: [w.bruno.id] });
+    const { reactionRowsOf, reactionsSeenBy } = await import("../src/messages");
+    const rows = await reactionRowsOf(f.db, f.org.id, [said.id]);
+    expect(reactionsSeenBy(rows, w.carla.id)).toHaveLength(1);
   });
 });

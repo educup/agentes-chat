@@ -48,7 +48,7 @@ import {
   HANDED_REMEMBERED_DAYS,
   type HandedFor,
   type HandOff,
-  handedFor,
+  handedForRead,
   handOffsFrom,
 } from "./consultations";
 import { teamMemoryForPrompt } from "./context/tools";
@@ -1170,9 +1170,9 @@ export async function buildRunContext(
   // What other agents handed it for the person of this DM happened elsewhere (the agents' DM, a task), never shown here.
   const handedHere =
     channel.kind === "dm" && !agentsDm && !background && !options.routine && trigger.authorUserId
-      ? handedFor(db, run.orgId, agent.id, trigger.authorUserId, run.id).catch(() => [])
-      : Promise.resolve([]);
-  const [names, members, zone, talks, personLines, origins, handedRows, people] = await Promise.all([
+      ? handedForRead(db, run.orgId, agent.id, trigger.authorUserId, run.id).catch(() => null)
+      : Promise.resolve(null);
+  const [names, members, zone, talks, personLines, origins, handedRead, people] = await Promise.all([
     authorNames(db, history),
     caches.channelMembers.getOrLoad(`${run.orgId}:${run.channelId}`, () =>
       db
@@ -1442,7 +1442,10 @@ export async function buildRunContext(
   );
   await markRead(db, run.orgId, run.id, shownActions);
   // Only where that person is the one reading: never into a DM with someone else in it.
-  const handed = members.every((m) => !m.userId || m.userId === requester) ? handedRows.map(handedLine) : [];
+  // Taken in (absorbed, marked) only when shown (twentieth round, R5): a DM someone else reads shows none of it.
+  const handedShown = handedRead !== null && members.every((m) => !m.userId || m.userId === requester);
+  if (handedShown) await handedRead.takeIn().catch(() => {});
+  const handed = handedShown ? handedRead.items.map(handedLine) : [];
   // What the other agents here can do, so this one never answers for them.
   const others = members.filter((m) => m.agentId && m.agentId !== agent.id);
   const here = new Set(others.map((m) => m.agentId as string));

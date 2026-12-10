@@ -1,8 +1,8 @@
 import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
 import { heldWordsForRun } from "./held-text";
-import { absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
-import { audienceOfAnchors, knownReader, markReached, ownPlace } from "./reach";
+import { absorb, absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
+import { audienceOfAnchors, knownReader, markReached, ownPlace, storedAudience } from "./reach";
 
 /*
  * The one place held words enter what an AI reads (ADR 0283 §5, §13), as `gateMessage` is for what it writes. Held
@@ -31,6 +31,11 @@ export interface HeldSource {
    * is absorbed even when it holds no words to an audience.
    */
   carriesOrigins?: boolean;
+  /**
+   * A consultation's question, by its asking run (twentieth round): taken in for its audience alone; what it carries of
+   * reach is the consultation's snapshot (`asker_reached`, marked through `questionOf`), never the asker's reach now.
+   */
+  question?: boolean;
 }
 
 const both = (a: readonly string[] | null, b: readonly string[] | null): string[] | null => {
@@ -106,7 +111,12 @@ export async function decideHeld(
   // Only a personal agent's run is held (ADR 0283 §13, twelfth round): a workspace agent's reads no held word.
   if (held.length > 0 && !(await holdsAudience(db, orgId, readerRunId))) return nothing;
   if (held.length > 0) {
-    const readers = await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
+    // Against the audience the run keeps (twentieth round): every word it writes goes only to people in it, so held
+    // words are read only when all of them may read them, someone who left a place since included. Before it took one,
+    // who reads where its answer goes.
+    const readers =
+      (await storedAudience(db, orgId, readerRunId)) ??
+      (await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId)));
     for (const h of held) {
       const allowed = new Set(h.audience);
       if (readers.every((id) => allowed.has(id))) admitted.add(h.id);
@@ -115,6 +125,7 @@ export async function decideHeld(
   // What it reads, it absorbs: every source it takes in that carries a provenance (held words, or other conversations'
   // sources: ADR 0283 §13), its message and its producing run, in the reader's transaction. Its own words are its own;
   // a source that carries nothing costs nothing.
+  const heldAudience = new Map(held.map((h) => [h.id, h.audience]));
   const carrying = new Set([
     ...held.map((h) => h.id),
     ...sources.flatMap((s) =>
@@ -145,8 +156,15 @@ export async function decideHeld(
         db,
         orgId,
         readerRunId,
-        read.flatMap((s) => (s.producerRunId && !s.messageId ? [s.producerRunId] : [])),
+        read.flatMap((s) => (s.producerRunId && !s.messageId && !s.question ? [s.producerRunId] : [])),
       );
+      // A question, and words held to an audience no message nor run carries (a connector's call, a mail, a task, a
+      // rule: twentieth round), hold the run to that audience as they are taken in.
+      for (const s of read) {
+        if (s.messageId || (s.producerRunId && !s.question)) continue;
+        const audience = heldAudience.get(s.id);
+        if (audience) await absorb(db, orgId, readerRunId, { audience });
+      }
     },
   };
 }

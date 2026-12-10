@@ -656,8 +656,11 @@ export type ChannelEvent =
       channelId: string;
       messageId: string;
       reactions: ReactionCount[];
-      /** A reached run's reaction (ADR 0283, nineteenth round): the readers it was checked for, the only ones told live. */
-      audience?: string[];
+      /**
+       * Reactions counted in `reactions` that a reached run gave (ADR 0283, twentieth round), with the readers each was
+       * checked for: a viewer outside them is told the list without them (`channelActivityForViewers`).
+       */
+      withheld?: { reaction: string; agentId: string | null; audience: string[] }[];
     }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: PollView }

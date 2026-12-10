@@ -204,27 +204,46 @@ export async function runReachedLocked(tx: Executor, orgId: string, runId: strin
   return row?.reached === true || row?.reached === "t";
 }
 
+/** What a run is told when a file changed between its read and its send (twentieth round, files L2). */
+export const FILE_CHANGED_REFUSAL =
+  "That file changed since you read it, so nothing was sent: read it again, then send it.";
+
 /**
- * Whether version `version` of file `artifactId`, read for run `runId`, may still go out of the server now (ADR 0283
- * R3/R6, nineteenth round): decided at the dispatch itself, under the file's and its producers' locks (`fileHeldLocked`)
- * and the run's (`runReachedLocked`): the file is still at that exact version and held by no reached run, and the run
- * that sends it reached nothing since its admitted read. No run: true.
+ * Sends files a run read out of the server (a vendor's upload, an upload address, a connected app's file) inside one
+ * dispatch guard (ADR 0283 R3/R6, twentieth round): under the files', their producers' and the run's share locks, held
+ * through `send` until its answer's headers, each file is still at the version read (else `changed`) and held by no
+ * reached run, and the run reached nothing since (else `held`). Nothing marks a run reached or holds a file while
+ * the request is out. No run: sent as is.
  */
-export async function fileStillSendable(
+export async function sendFilesGuarded<T>(
   db: import("@agenteschat/db").Database,
   at: { orgId: string; runId?: string | null },
-  artifactId: string,
-  version: number,
-): Promise<boolean> {
-  if (!at.runId) return true;
-  return db.transaction(async (tx) => {
-    if (await fileHeldLocked(tx, artifactId)) return false;
-    const [file] = rowsOf<{ version: number | string }>(
-      await tx.execute(sql`select current_version as version from artifacts where id = ${artifactId}::uuid`),
-    );
-    if (Number(file?.version) !== version) return false;
-    return !(await runReachedLocked(tx, at.orgId, at.runId));
-  });
+  files: ReadonlyMap<string, number>,
+  send: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; why: "held" | "changed" }> {
+  if (!at.runId || files.size === 0) return { ok: true, value: await send() };
+  class Refused extends Error {
+    constructor(readonly why: "held" | "changed") {
+      super(why);
+    }
+  }
+  try {
+    const value = await db.transaction(async (tx) => {
+      for (const [artifactId, version] of files) {
+        if (await fileHeldLocked(tx, artifactId)) throw new Refused("held");
+        const [file] = rowsOf<{ version: number | string }>(
+          await tx.execute(sql`select current_version as version from artifacts where id = ${artifactId}::uuid`),
+        );
+        if (Number(file?.version) !== version) throw new Refused("changed");
+      }
+      if (await runReachedLocked(tx, at.orgId, at.runId)) throw new Refused("held");
+      return send();
+    });
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, why: error.why };
+    throw error;
+  }
 }
 
 /**

@@ -96,6 +96,7 @@ import {
   type PersonalScope,
   personalScopeOf,
 } from "./personal-agents/reach";
+import { PRIVATE_AUDIO_NOTE, speechEnginesFor } from "./personal-agents/speech";
 import { routineCreatorOf } from "./requester";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder, removeIndexedSources } from "./search";
 import { accountInUse, closedRefusal, readRefusal } from "./standing";
@@ -2424,13 +2425,19 @@ export async function fileForModel(
   if (v.size > MODEL_FILE_READ_BYTES) return { note: tooBigToReadNote(name, v.contentType, v.size) };
   const { body } = await readVersion(deps, a, v);
   const read = await openForModel({ name, contentType: v.contentType, bytes: body });
-  return read.audio ? audioForModel(deps, a, v, body) : read;
+  return read.audio ? audioForModel(deps, a, v, body, "runId" in actor ? actor.runId : null) : read;
 }
 
 /** The most audio an agent hears at once: what a voice note may be. */
 const AUDIO_MAX_BYTES = 25 * 1024 * 1024;
 
-async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, audio: Uint8Array): Promise<ModelFile> {
+async function audioForModel(
+  deps: ArtifactDeps,
+  a: ArtifactRow,
+  v: VersionRow,
+  audio: Uint8Array,
+  runId: string | null | undefined,
+): Promise<ModelFile> {
   const store = await deps.blobs.forConfig(a.orgId, v.storageConfigId);
   const kept = await store.get(transcriptKey(v.blobKey)).catch(() => null);
   const heard = (text: string): ModelFile => ({
@@ -2438,7 +2445,14 @@ async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, 
     note: "It is an audio file: what is said in it, transcribed, follows.",
   });
   if (kept) return heard(new TextDecoder().decode(kept.body));
-  const engines = deps.speech?.() ?? [];
+  // Private audio (a reached personal run's, a held file) goes only to a speech engine on this server (ADR 0283,
+  // twentieth round), decided here, right before it is sent.
+  const { engines, withheld } = await speechEnginesFor(deps.db, deps.speech?.() ?? [], {
+    orgId: a.orgId,
+    runId,
+    fileId: a.id,
+  });
+  if (engines.length === 0 && withheld > 0) return { note: PRIVATE_AUDIO_NOTE };
   if (engines.length === 0) {
     return {
       note: "It is an audio file, and this server has no speech-to-text set up, so it can't be heard here. Tell the person exactly that: what it says written in a message would go through.",

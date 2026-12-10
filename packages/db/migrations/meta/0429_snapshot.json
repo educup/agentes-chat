@@ -1,5 +1,5 @@
 {
-  "id": "a7a33cb1-9730-48b0-a904-41d6089dc9d1",
+  "id": "79c3d62c-e747-4a2a-bd57-cd519f11433a",
   "prevId": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
   "version": "7",
   "dialect": "postgresql",
@@ -8576,6 +8576,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "audience": {
+          "name": "audience",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

@@ -1,12 +1,12 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent } from "../events";
 import type { Judge } from "../judge";
-import { getMessage, groupReactions } from "../messages";
+import { getMessage, groupReactions, reactionRowsOf, reactionsSeenBy } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
 import { requirePersonalCardRead } from "../personal-agents/activity";
@@ -157,8 +157,10 @@ export const isOneEmojiReaction = (reaction: string) => {
 };
 
 const PICTO = String.raw`(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:\uFE0F|\p{Emoji_Modifier})?`;
+/** The subdivision flags Unicode recommends (England, Scotland, Wales): the only tag sequences taken (twentieth round). */
+const SUBDIVISION_FLAG = String.raw`\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}`;
 const EMOJI_SEQUENCE = new RegExp(
-  String.raw`^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|${PICTO}(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D${PICTO})*)$`,
+  String.raw`^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|${SUBDIVISION_FLAG}|${PICTO}(?:\u200D${PICTO})*)$`,
   "u",
 );
 
@@ -197,8 +199,8 @@ export async function addReaction(
     }
     return inserted.length > 0;
   });
-  const reactions = await listReactions(db, orgId, messageId);
-  await publishChannelEvent(pubsub, { type: "message.reactions", channelId: message.channelId, messageId, reactions });
+  await publishReactions(db, pubsub, orgId, message.channelId, messageId);
+  const reactions = await listReactions(db, orgId, messageId, userId);
   // The author of a person's message hears it; never of their own reaction.
   if (added && message.authorType === "person" && message.authorUserId !== userId) {
     await notifyReaction({ db, pubsub }, { orgId, messageId, userId }).catch(() => {});
@@ -228,9 +230,8 @@ export async function removeReaction(
         eq(messageReactions.reaction, reaction),
       ),
     );
-  const reactions = await listReactions(db, orgId, messageId);
-  await publishChannelEvent(pubsub, { type: "message.reactions", channelId: message.channelId, messageId, reactions });
-  return reactions;
+  await publishReactions(db, pubsub, orgId, message.channelId, messageId);
+  return listReactions(db, orgId, messageId, userId);
 }
 
 /** Reactions visible to a person only while they can read the message's channel. */
@@ -239,17 +240,37 @@ export async function listMessageReactions(db: Database, userId: string, orgId: 
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
   await requirePersonalCardRead(db, orgId, message, userId);
-  return listReactions(db, orgId, messageId);
+  return listReactions(db, orgId, messageId, userId);
 }
 
 /** Reactions on a message, in the order they were first given, with who reacted (people and agents). */
-export async function listReactions(db: Database, orgId: string, messageId: string) {
-  const rows = await db
-    .select({ reaction: messageReactions.reaction, userId: messageReactions.userId, agentId: messageReactions.agentId })
-    .from(messageReactions)
-    .where(and(eq(messageReactions.orgId, orgId), eq(messageReactions.messageId, messageId)))
-    .orderBy(asc(messageReactions.createdAt));
-  return groupReactions(rows);
+export async function listReactions(db: Database, orgId: string, messageId: string, viewerId: string | null = null) {
+  return groupReactions(reactionsSeenBy(await reactionRowsOf(db, orgId, [messageId]), viewerId));
+}
+
+/**
+ * Tells a message's channel its reactions now (ADR 0283, twentieth round): every one, with the ones a reached run gave
+ * listed apart with the readers they were checked for (`withheld`), so each viewer's frame leaves out those it may not
+ * see (`channelActivityForViewers`).
+ */
+async function publishReactions(
+  db: Database,
+  pubsub: PubSub | undefined,
+  orgId: string,
+  channelId: string,
+  messageId: string,
+) {
+  const rows = await reactionRowsOf(db, orgId, [messageId]);
+  const withheld = rows.flatMap((r) =>
+    r.audience ? [{ reaction: r.reaction, agentId: r.agentId, audience: r.audience }] : [],
+  );
+  await publishChannelEvent(pubsub, {
+    type: "message.reactions",
+    channelId,
+    messageId,
+    reactions: groupReactions(rows),
+    ...(withheld.length > 0 ? { withheld } : {}),
+  });
 }
 
 /**
@@ -266,7 +287,6 @@ export async function addAgentReaction(
   const message = await getMessage(db, input.orgId, input.messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   if (!isOneEmojiReaction(input.reaction)) throw new ValidationError("reaction must be one emoji");
-  /** The readers a reached run's reaction was checked for: its live frame goes to them alone. */
   let checked: string[] | null = null;
   const added = await db.transaction(async (tx) => {
     // A run that reached something private reacts only where everyone who reads the message is in its audience
@@ -282,6 +302,7 @@ export async function addAgentReaction(
         const bound = run.audience ?? [];
         const readers = await audienceOfAnchors(tx, input.orgId, [message.channelId]);
         if (!readers.every((id) => bound.includes(id))) throw new ForbiddenError(BOUNDED_TOOL_REFUSAL);
+        // Twentieth round: who it was checked for, kept with it: only they see it, whoever reads the message later.
         checked = readers;
       }
     }
@@ -294,6 +315,7 @@ export async function addAgentReaction(
         reaction: input.reaction,
         runId: options.runId,
         viaRouter: !options.runId,
+        audience: checked,
       })
       .onConflictDoNothing()
       .returning({ id: messageReactions.id });
@@ -306,14 +328,13 @@ export async function addAgentReaction(
     });
     return true;
   });
-  const reactions = await listReactions(db, input.orgId, input.messageId);
-  await publishChannelEvent(pubsub, {
-    type: "message.reactions",
-    channelId: message.channelId,
-    messageId: input.messageId,
-    reactions,
-    ...(checked ? { audience: checked } : {}),
-  });
+  await publishReactions(db, pubsub, input.orgId, message.channelId, input.messageId);
+  // What the agent is answered with: the reactions anyone who reads the message sees, and its own.
+  const reactions = groupReactions(
+    (await reactionRowsOf(db, input.orgId, [input.messageId])).filter(
+      (r) => !r.audience || r.agentId === input.agentId,
+    ),
+  );
   // The person's own message from the outside chat: they see the reaction there, and hear of it nowhere else.
   // Cosmetic, so it never fails the reaction.
   const toSurface = added && (await queueSurfaceReaction(db, input.orgId, message).catch(() => false));

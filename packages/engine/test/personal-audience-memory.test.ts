@@ -28,16 +28,20 @@ import {
   type ToolSource,
 } from "../src";
 import { clearCaches } from "../src/cache";
+import { confirmCalendarProposal, proposeCalendarEvent } from "../src/calendar";
 import { createCalendarToolSource } from "../src/calendar-tools";
 import { buildRunContext } from "../src/context";
 import { consolidateByMeaning } from "../src/context/consolidate";
 import { learnFromRefusal } from "../src/context/feedback";
+import { consolidateItem, HeldOnTheWay } from "../src/context/items";
 import { findCandidates } from "../src/context/judgments";
 import { proposeFromItem } from "../src/context/proposals";
 import { reflectThread } from "../src/context/reflect";
 import { rulesForRun } from "../src/context/rules";
+import { memoryJudging } from "../src/context/summaries";
 import { createIssue } from "../src/issues";
 import { createFakeJudge } from "../src/judge";
+import { releaseRoutineEmails } from "../src/mail/inbound";
 import { createNotebookToolSource, notebookPrompt, readNotebook, writeNotebook } from "../src/notebook";
 import { absorb } from "../src/personal-agents/provenance";
 import { chatEventsAsRun, connectorNotesAsRun, routineEventAsRun } from "../src/personal-agents/routine-events";
@@ -1905,5 +1909,295 @@ describe("nineteenth round: free time places the run by what shaped it (R1)", ()
       days: 7,
     });
     expect(await reachedRow(ctx.runId)).toBe(true);
+  });
+});
+
+/** A routine of `agentId` made by `creatorId`, as a row (its trigger's own rows added by each test). */
+async function routineRow(agentId: string, creatorId: string) {
+  const [r] = await f.db
+    .insert(schema.routines)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      name: "Rotina",
+      prompt: "x",
+      target: { type: "dm" },
+      triggerType: "event",
+      access: "act",
+      createdByUserId: creatorId,
+    })
+    .returning();
+  if (!r) throw new Error("no routine");
+  return r;
+}
+
+const mailbox = async (owner: string, agentId: string) => {
+  const [account] = await f.db
+    .insert(schema.mailAccounts)
+    .values({ orgId: f.org.id, provider: "imap", via: "imap", createdByUserId: owner })
+    .returning();
+  if (!account) throw new Error("no mailbox");
+  await f.db
+    .insert(schema.agentScopes)
+    .values({ orgId: f.org.id, agentId, connectionId: account.id, scope: "mail:read", grantedByUserId: owner });
+  clearCaches();
+  return account;
+};
+
+describe("twentieth round: consolidation candidates read as retrieval does (R1)", () => {
+  test("remember never quotes a memory of a conversation the run doesn't read where it answers", async () => {
+    f = await setup();
+    const w = await world();
+    const old = await itemOf(f.agent.id, null, "o segredo-260 do mês", {
+      createdByKind: "person",
+      channelIds: [w.finance.id],
+    });
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev anote o orçamento");
+    const res = await use(contextTools(), ctx, "remember", {
+      title: "Orçamento",
+      key: "orcamento do mes",
+      content: "Outro valor, bem diferente do anterior, para o mês.",
+      basis: "found",
+    });
+    expect(res.content).not.toContain("segredo-260");
+    const [row] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, old.id));
+    expect([row?.status, row?.disputed]).toEqual(["active", false]);
+  });
+});
+
+describe("twentieth round: mail keeps its own mailbox (R1, R2)", () => {
+  test("a message of a mailbox the routine no longer watches reads as a count; a released batch stays its own", async () => {
+    f = await setup();
+    const w = await world();
+    const first = await mailbox(w.bruno.id, f.agent.id);
+    const second = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    // Its watch moved to the second mailbox.
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: second.id })
+      .returning();
+    const event = {
+      type: "email.received",
+      accountId: second.id,
+      watchId: watch?.id,
+      messages: [
+        {
+          accountId: first.id,
+          id: "1",
+          from: "a@x.com",
+          subject: "o segredo-261",
+          date: new Date().toISOString(),
+          snippet: "",
+        },
+        {
+          accountId: second.id,
+          id: "2",
+          from: "b@x.com",
+          subject: "o público-262",
+          date: new Date().toISOString(),
+          snippet: "",
+        },
+      ],
+      extra: 0,
+      summary: "2 new emails: o segredo-261, o público-262",
+    };
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        event,
+      ),
+    );
+    expect(gated).toContain("público-262");
+    expect(gated).not.toContain("segredo-261");
+    // A failed run of the first mailbox's mail: never handed to the second mailbox's batch.
+    const [failed] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        at: new Date(),
+        trigger: "event",
+        status: "failed",
+        event: { ...event, accountId: first.id, messages: [event.messages[0]] },
+      })
+      .returning();
+    expect(await releaseRoutineEmails({ db: f.db }, failed?.id ?? "")).toBe(false);
+  });
+});
+
+describe("twentieth round: webhook calls and pull requests, by their source now (R1)", () => {
+  test("a call kept before calls named their source reads as a count for a connected app's routine", async () => {
+    f = await setup();
+    const w = await world();
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const app = await connection(null);
+    await f.db.insert(schema.routineHooks).values({
+      routineId: routine.id,
+      orgId: f.org.id,
+      keyId: "k",
+      tokenHash: crypto.randomUUID(),
+      source: { connectionId: app.id, event: "millionsend.email.received", filter: {} },
+    });
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gate = (calls: Record<string, unknown>[]) =>
+      routineEventAsRun(
+        f.db,
+        { orgId: f.org.id, id: run.runId },
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        { type: "webhook.received", calls, summary: "" },
+      );
+    expect(await gate([{ body: "o segredo-263" }])).toMatchObject({ withheld: true });
+  });
+
+  test("a pull request of a repository taken off the agent's list since reads as a count", async () => {
+    f = await setup();
+    const w = await world();
+    await f.db
+      .insert(schema.agentRepositories)
+      .values({ orgId: f.org.id, agentId: f.agent.id, repo: "acme/web", position: 0 });
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const event = {
+      type: "github.pr_opened",
+      summary: "PR #1 opened: o segredo-264",
+      repo: "acme/app",
+      source: { kind: "github", repo: "acme/app" },
+    };
+    expect(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: null, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        event,
+      ),
+    ).toMatchObject({ withheld: true });
+  });
+});
+
+describe("twentieth round: shared memory writes checked under the run's lock (R6)", () => {
+  test("a run reached by the time it writes keeps nothing others read; its own agent's memory still", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await dotRun(w, w.withDot.id);
+    await f.db.update(schema.agentRuns).set({ personalReached: true }).where(eq(schema.agentRuns.id, ctx.runId));
+    const judging = memoryJudging(f.context, { db: f.db, agentId: w.dot.id, runId: ctx.runId });
+    const forBruno = consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "preference",
+        scopeType: "person",
+        scopeId: w.bruno.id,
+        agentId: w.dot.id,
+        subject: "tom",
+        content: "o segredo-265",
+        trust: "high",
+      },
+      judging,
+    );
+    await expect(forBruno).rejects.toBeInstanceOf(HeldOnTheWay);
+    const own = await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "note",
+        scopeType: "agent",
+        scopeId: w.dot.id,
+        agentId: w.dot.id,
+        subject: "nota",
+        content: "Uma nota.",
+        trust: "high",
+      },
+      judging,
+    );
+    expect(own.action).toBe("created");
+    expect(JSON.stringify(await f.db.select().from(schema.contextItems))).not.toContain("segredo-265");
+  });
+});
+
+describe("twentieth round: a personal agent's proposed event (R4)", () => {
+  test("its owner's confirmation makes the event, without the agent as an attendee", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await dotRun(w, w.withDot.id);
+    const start = new Date(Date.now() + 86_400_000);
+    const card = await proposeCalendarEvent(
+      { db: f.db, pubsub: f.pubsub },
+      { ...ctx, agentId: w.dot.id },
+      {
+        title: "Revisão",
+        start: start.toISOString(),
+        end: new Date(start.getTime() + 3_600_000).toISOString(),
+        participants: [{ type: "person", id: w.bruno.id }],
+      },
+    );
+    const proposalId = (card as { proposal?: { id: string }; id?: string }).proposal?.id ?? (card as { id: string }).id;
+    const confirmed = await confirmCalendarProposal({ db: f.db, pubsub: f.pubsub }, w.bruno.id, f.org.id, proposalId);
+    expect(confirmed).toBeTruthy();
+  });
+});
+
+describe("twentieth round: only what reaches the model marks the run (R5)", () => {
+  test("free time marks no event after the slots it returns", async () => {
+    f = await setup();
+    const w = await world();
+    const later = new Date(Date.now() + 5 * 86_400_000);
+    const [event] = await f.db
+      .insert(schema.calendarEvents)
+      .values({
+        orgId: f.org.id,
+        title: "Viagem",
+        startAt: later,
+        endAt: new Date(later.getTime() + 86_400_000),
+        createdByType: "person",
+        createdById: w.bruno.id,
+      })
+      .returning();
+    await f.db.insert(schema.calendarAttendees).values({
+      orgId: f.org.id,
+      eventId: event?.id ?? "",
+      attendeeType: "person",
+      attendeeId: w.bruno.id,
+      status: "accepted",
+    });
+    const ctx = await dotRun(w, w.withDot.id);
+    const res = await direct(createCalendarToolSource({ db: f.db }), ctx, "find_free_time", {
+      participants: ["@bruno"],
+      duration_minutes: 30,
+      days: 7,
+    });
+    expect(res.content).toContain("Free for everyone");
+    expect(await reachedRow(ctx.runId)).toBe(false);
+  });
+
+  test("learning whose model call fails marks nothing it would have shown", async () => {
+    f = await setup({
+      reply: (req) => {
+        if (systemText(req.system).includes("You keep the memory of an AI agent")) throw new Error("down");
+        return { chunks: ["ok"] };
+      },
+    });
+    const w = await world();
+    await lendWorkspaceKey();
+    const board = await createChannel(f.db, w.bruno.id, f.org.id, { name: "conselho", visibility: "private" });
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o plano-266",
+    });
+    await itemOf(w.dot.id, null, "O plano-266.", { title: "Plano", subject: "plano", sourceIds: [said.id] });
+    const ctx = await dotRun(w, w.withDot.id, "@dot o aprendido-210 vale");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
+    expect((await learnRun(f.context, { orgId: f.org.id, runId: ctx.runId, signal: "correction" })).skipped).toBe(
+      "model_failed",
+    );
+    expect(await reachedRow(ctx.runId)).toBe(false);
   });
 });

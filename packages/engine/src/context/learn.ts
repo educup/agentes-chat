@@ -596,7 +596,6 @@ export async function learnRun(
       .from(skills)
       .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt))),
   );
-  await markSkillsRead(db, run.orgId, run.id, ownSkills);
   // What it already knows, as the run itself would read it (ADR 0283 §13, sixteenth round, R1): only items of the
   // conversations it may read (`injectableChannels`), never someone's own, and of those made of held words only the ones
   // admitted to the run, which marks exactly the titles it names here.
@@ -635,7 +634,6 @@ export async function learnRun(
   const admitted = candidates.filter((k) => decision.admitted.has(k.id));
   const fromDm = dm ? await Promise.all(admitted.map((k) => dm.item(k))) : null;
   const known = admitted.filter((_, i) => fromDm?.[i] !== false);
-  await decision.takeIn(known.map((k) => k.id));
 
   const lines = conversation.messages.map(
     (m, i) =>
@@ -693,6 +691,10 @@ export async function learnRun(
     });
     return { ...out, skipped: "model_failed" };
   }
+  // What it was given, taken in and marked only now it was sent (twentieth round, R5): a call the reach check or a
+  // model failure cancelled marked nothing. What it then keeps is checked again under the run's lock (`unreachedNow`).
+  await markSkillsRead(db, run.orgId, run.id, ownSkills);
+  await decision.takeIn(known.map((k) => k.id));
   const parsed = parseLearnOutput(result.text);
   const now = new Date().toISOString();
   // Who holds what reaches every channel from a public one; from a DM, a private channel or a task it stays there.
@@ -714,10 +716,12 @@ export async function learnRun(
     if (row?.reached) throw new ReachedOnTheWay();
   };
   const judging = {
-    beforeWrite: unreachedNow,
     // As the run itself writes (`memoryJudging` with its source): a personal agent's memory is never judged by meaning,
     // and a candidate made of held words is one only where this run is admitted to it.
     ...memoryJudging(deps, { db, agentId: agent.id, runId: run.id }),
+    // Every write of learning, its own agent's included, after the shared writes' guard: learning keeps nothing once
+    // reached on the way.
+    beforeWrite: unreachedNow,
     mayReplace: (old: { createdByKind: string }) => old.createdByKind !== "person",
   };
 

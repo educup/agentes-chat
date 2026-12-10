@@ -2897,3 +2897,84 @@ describe("a personal external agent's late answer relays as an on-time one (ADR 
     expect(carriesReached).toBe(false);
   });
 });
+
+describe("a question to an external agent carries the asker's reach as it asked (ADR 0283 §13, phase 2's twentieth round)", () => {
+  /** Bruno's personal agent Pia asks his personal external agent Dot from their DM; `reached`: Pia's run had. */
+  async function piaAsksDot(reached: boolean) {
+    f = await setup();
+    const bruno = await member("bruno");
+    const dot = await personalExternal(bruno.id);
+    const pia = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Pia", handle: "pia", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await makePersonal(f.db, pia.id, bruno.id);
+    const dm = await openDm(f.db, bruno.id, f.org.id, { agentId: pia.id });
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: dm.id, agentId: dot.agentId });
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: bruno.id },
+      body: "@pia ask dot",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: pia.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "dm",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await absorb(f.db, f.org.id, run.id, { audience: [bruno.id], ...(reached ? { reached: true } : {}) });
+    const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: pia.id,
+        runId: run.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+      },
+      { toolUseId: `tu_${crypto.randomUUID()}`, name: "ask_agent", input: { agent: "dot", question: "the total?" } },
+    );
+    if (res.type !== "result" || (res.output as { isError?: boolean }).isError)
+      throw new Error(`not asked: ${JSON.stringify(res)}`);
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
+    if (!row) throw new Error("no question");
+    const [dotRun] = row.targetRunId
+      ? await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, row.targetRunId))
+      : [];
+    return { run, row, dotRun };
+  }
+
+  test("a reached asker: the consultation keeps it, and Dot's run here takes it in with the question", async () => {
+    const { row, dotRun } = await piaAsksDot(true);
+    // The insert trigger's snapshot (`asker_reached`), on the path every consultation of an external agent takes.
+    expect(row.askerReached).toBe(true);
+    expect(dotRun).toBeDefined();
+    expect(dotRun?.personalReached).toBe(true);
+  });
+
+  test("an unreached asker: neither, and reaching something later changes neither", async () => {
+    const { run, row, dotRun } = await piaAsksDot(false);
+    expect(row.askerReached).toBe(false);
+    expect(dotRun?.personalReached ?? false).toBe(false);
+    // The asker reaches something after it asked: the snapshot stays what it was when it asked.
+    await absorb(f.db, f.org.id, run.id, { reached: true });
+    const [again] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id));
+    expect(again?.askerReached).toBe(false);
+  });
+});

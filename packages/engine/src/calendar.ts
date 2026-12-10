@@ -1100,8 +1100,11 @@ export async function findFreeTime(
       t += duration;
     } else t += step;
   }
-  // Searched from `from` up to where it stopped: a block there could have changed what it found.
-  const searched = Math.min(t + duration, to.getTime());
+  // Searched from `from` up to its last slot's end when it found all it wanted, else to the window's end: a block
+  // there could have changed what it found (twentieth round: none beyond it).
+  const limit = options.limit ?? 3;
+  const last = slots.at(-1);
+  const searched = slots.length >= limit && last ? new Date(last.end).getTime() : to.getTime();
   const shaping = blocks.filter((b) => b.start.getTime() < searched && b.end.getTime() > options.from.getTime());
   options.shapedBy?.([
     ...new Map(shaping.map((b) => [b.row.id, { id: b.row.id, channelId: b.row.channelId }])).values(),
@@ -1235,7 +1238,9 @@ export async function confirmCalendarProposal(deps: CalendarDeps, userId: string
   const agent = await getAgent(deps.db, orgId, p.agentId);
   const participants = [
     ...(p.participants as CalendarActor[]),
-    ...(agent ? [{ type: "agent" as const, id: agent.id }] : []),
+    // A personal agent is no attendee (events invite the workspace's agents alone): its owner's confirmation makes the
+    // event without it (ADR 0283 §13, twentieth round, R4).
+    ...(agent && agent.scope !== "personal" ? [{ type: "agent" as const, id: agent.id }] : []),
   ];
   // Claimed before the event is made: two confirmations at once make one event, not two.
   await claimProposal(deps.db, p.id, "confirmed");

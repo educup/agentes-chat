@@ -36,6 +36,7 @@ import {
 } from "./machines";
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
+import { fencedSend, quietAgent } from "./personal-agents/computer";
 import { isRightHand } from "./right-hand";
 import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
 import { runnerUpdateWay } from "./runner-update";
@@ -372,7 +373,15 @@ export async function withConnectedMachine<T>(
   // In a code session the commands' commits are authored as the person who asked, by their own GitHub account
   // (ADR 0215 §13).
   const author = await codeCommitAuthor(ctx.db, ctx.orgId, ctx.runId).catch(() => null);
-  const provider = createMachineSandboxProvider(hub, author ? { ...scope, author } : scope, device);
+  // A personal agent's run: the paths it chooses go there only where its owner alone reads (`fencedSend`, ADR 0283
+  // twentieth round), checked at each send.
+  const personal = Boolean(ctx.runId) && (await quietAgent(ctx.db, ctx.orgId, ctx.agentId));
+  const provider = createMachineSandboxProvider(
+    hub,
+    author ? { ...scope, author } : scope,
+    device,
+    personal ? { words: (id, send) => fencedSend(ctx.db, ctx, id, send) } : {},
+  );
   return fn({ id: machineId, provider, ref: `machine:${machineId}`, machineId });
 }
 
