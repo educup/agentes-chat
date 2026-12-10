@@ -1984,6 +1984,7 @@ describe("twentieth round: mail keeps its own mailbox (R1, R2)", () => {
       messages: [
         {
           accountId: first.id,
+          folder: "INBOX",
           id: "1",
           from: "a@x.com",
           subject: "o segredo-261",
@@ -1992,6 +1993,7 @@ describe("twentieth round: mail keeps its own mailbox (R1, R2)", () => {
         },
         {
           accountId: second.id,
+          folder: "INBOX",
           id: "2",
           from: "b@x.com",
           subject: "o público-262",
@@ -2404,5 +2406,157 @@ describe("twenty-first round: free time is shaped only by slots it would offer (
       },
     });
     expect(shaped).toEqual([]);
+  });
+});
+
+describe("twenty-second round: the shared judge reads only what the writer reads (R1)", () => {
+  test("a workspace agent's run in a public channel never sends a private channel's note to the judge", async () => {
+    f = await setup();
+    const w = await world();
+    await itemOf(f.agent.id, null, "o segredo-280 do mês", { subject: "orcamento", channelIds: [w.finance.id] });
+    const judge = createFakeJudge((kind) => (kind === "memory_relation" ? "related" : undefined));
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    await consolidateItem(
+      f.db,
+      {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: f.agent.id,
+        agentId: f.agent.id,
+        subject: "orcamento",
+        content: "O orçamento do mês fechou.",
+        channelIds: [f.general.id],
+        trust: "high",
+      },
+      memoryJudging({ ...f.context, judge }, { db: f.db, agentId: f.agent.id, runId: ctx.runId }),
+    );
+    expect(JSON.stringify(judge.calls)).not.toContain("segredo-280");
+  });
+});
+
+describe("twenty-second round: mail by the folder it was read in (R1)", () => {
+  test("mail read in a folder the watch no longer reads stays out, in the prompt and when requeued", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    // The watch moved from Finance to INBOX, same mailbox.
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({ orgId: f.org.id, routineId: routine.id, accountId: box.id, folder: "INBOX" })
+      .returning();
+    const entry = (folder: string, subject: string) => ({
+      accountId: box.id,
+      folder,
+      id: subject,
+      from: "c@x.com",
+      subject,
+      date: new Date().toISOString(),
+      snippet: "",
+    });
+    const event = {
+      type: "email.received",
+      accountId: box.id,
+      watchId: watch?.id,
+      messages: [entry("Finance", "o segredo-281"), entry("INBOX", "o público-282")],
+      extra: 0,
+      summary: "",
+    };
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        event,
+      ),
+    );
+    expect(gated).toContain("público-282");
+    expect(gated).not.toContain("segredo-281");
+    const [failed] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        at: new Date(),
+        trigger: "event",
+        status: "failed",
+        event: { ...event, messages: [entry("Finance", "o segredo-281")] },
+      })
+      .returning();
+    expect(await releaseRoutineEmails({ db: f.db }, failed?.id ?? "")).toBe(false);
+  });
+});
+
+describe("twenty-second round: what a run learned counts as the same person's (R4)", () => {
+  test("an agents' DM memory naming the run that learned it reads for that run's person", async () => {
+    f = await setup();
+    const w = await world();
+    const ops = await createAgent(f.db, f.owner.id, f.org.id, { name: "Ops", handle: "ops" }, MODEL);
+    const { openAgentDm } = await import("../src/dms");
+    const { agentsDmReads } = await import("../src/agents-dm-reads");
+    const dm = await openAgentDm(f.db, f.org.id, ops.id, f.agent.id);
+    const forBruno = await runOf(ops.id, w.bruno.id, f.general.id, "@ops pergunte ao dev");
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: ops.id, runId: forBruno.runId, hop: 1 },
+      body: "Para o Bruno",
+    });
+    const learner = async () => {
+      // Each run answers its own message of the same chain (one run per message).
+      const trigger = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: dm.id,
+        author: { type: "agent", agentId: ops.id, runId: forBruno.runId, hop: 1 },
+        body: "E mais isto, para o Bruno",
+      });
+      const [run] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          channelId: dm.id,
+          threadRootId: trigger.id,
+          triggerMessageId: trigger.id,
+          trigger: "mention",
+          hop: 2,
+          status: "done",
+        })
+        .returning();
+      if (!run) throw new Error("no run");
+      return run;
+    };
+    const learned = await learner();
+    const later = await learner();
+    const reads = await agentsDmReads(f.db, f.org.id, dm.id, async () => w.bruno.id, later.id);
+    expect(await reads?.item({ kind: "lesson", channelIds: [dm.id], sourceIds: [asked.id, learned.id] })).toBe(true);
+    // A source that is neither a message nor a run keeps it out.
+    expect(await reads?.item({ kind: "lesson", channelIds: [dm.id], sourceIds: [asked.id, crypto.randomUUID()] })).toBe(
+      false,
+    );
+  });
+});
+
+describe("twenty-second round: free time within one workday (L4)", () => {
+  test("no slot starts late and ends after midnight", async () => {
+    f = await setup();
+    const w = await world();
+    const slots = await findFreeTime(f.db, f.org.id, [{ type: "person", id: w.bruno.id }], {
+      durationMinutes: 180,
+      from: new Date(Date.UTC(2030, 0, 7, 21, 0)),
+      days: 2,
+      timezone: "UTC",
+    });
+    expect(slots.length).toBeGreaterThan(0);
+    for (const slot of slots) {
+      const start = new Date(slot.start);
+      const end = new Date(slot.end);
+      expect(start.getUTCDate()).toBe(end.getUTCDate());
+      expect(start.getUTCHours()).toBeGreaterThanOrEqual(9);
+      expect(end.getUTCHours() * 60 + end.getUTCMinutes()).toBeLessThanOrEqual(18 * 60);
+    }
   });
 });
