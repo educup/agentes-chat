@@ -342,10 +342,18 @@ async function projectActivity(db: Database, orgId: string, event: ChannelEvent)
     // when it is one of the agent's own cards (twenty-fourth round), read from the meta held out of band: every message
     // of a personal agent's run carries an audience, and its reactions or pins go to everyone in it.
     if (message?.audience) {
-      cardAudience = message.audience;
-      const held =
-        message.authorAgentId && !personalInternalCard(message.meta) ? await heldMetaOf(db, orgId, message.id) : null;
+      const held = await heldMetaOf(db, orgId, message.id);
       if (message.authorAgentId && held && personalInternalCard(held)) direct.push(message.authorAgentId);
+      // A message an unreached run wrote (twenty-fifth round, R4): it goes to who reads the channel now, as a workspace
+      // agent's does, someone who joined since included. A reached run's, or one with no run, keeps the readers it was
+      // stored for.
+      const [run] = message.agentRunId
+        ? await db
+            .select({ reached: agentRuns.personalReached })
+            .from(agentRuns)
+            .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, message.agentRunId)))
+        : [];
+      if (!(run && run.reached === false)) cardAudience = message.audience;
     }
   }
   const owners = await personalAgentOwners(db, orgId, direct);
