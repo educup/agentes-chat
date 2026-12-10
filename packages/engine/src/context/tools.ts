@@ -168,6 +168,14 @@ const HELD_MEMORY_REFUSAL =
 const HELD_OWN_MEMORY =
   "This run read restricted content: it keeps memory only for itself (this agent's own), never for a person or the team.";
 
+/** What a held run is told when it would keep or change a rule (fourteenth round): every later run reads it. */
+const HELD_RULE_REFUSAL =
+  "Not saved: this run read restricted content, and a rule holds in all your conversations. Tell the person instead; nothing is kept.";
+
+/** What a held run is told when it would change instructions (fourteenth round): every later run reads them. */
+const HELD_INSTRUCTIONS_REFUSAL =
+  "Not proposed: this run read restricted content, and instructions are read in every conversation. Answer here instead.";
+
 /**
  * Whether this run is held to an audience (ADR 0283 §13): only a personal agent's ever is. It may then keep memory only
  * in its own agent's scope, each item naming the run among its sources, so every reader that shares prompts (the
@@ -177,6 +185,17 @@ async function heldOwnMemoryOnly(ctx: ToolContext) {
   if (!ctx.runId) return false;
   const { storedAudience } = await import("../personal-agents/reach");
   return (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null;
+}
+
+/**
+ * Who reads a personal agent's own memory besides its runs (ADR 0283 §13, fourteenth round): its owner, on its memory
+ * page and in its receipts (`personalActivityVisibleSql`). A held run keeps memory only when they are in its audience
+ * (the gateway's `heldReaders` check); its runs read it through `admitHeldItems`.
+ */
+async function ownMemoryReaders(_input: Record<string, unknown>, ctx: ToolContext) {
+  const { personalOwnerOf } = await import("../personal-agents/reach");
+  const owner = (await personalOwnerOf(ctx.db, ctx.orgId, ctx.agentId))?.owner;
+  return owner ? [owner] : null;
 }
 
 async function heldRunWrites(ctx: ToolContext) {
@@ -506,6 +525,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         additionalProperties: false,
       },
       describe: (input) => ({ title: `Save how to: ${str(input.title)}` }),
+      heldReaders: ownMemoryReaders,
       async execute(input, ctx) {
         try {
           const kept = await rightHandKeeps(ctx);
@@ -875,9 +895,17 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         required: ["content"],
         additionalProperties: false,
       },
+      heldReaders: ownMemoryReaders,
       async execute(input, ctx) {
         // A run held to an audience (ADR 0283 §5, §13) keeps nothing others read: memory reaches past that audience.
         if (await heldRunWrites(ctx)) return { content: HELD_MEMORY_REFUSAL, isError: true };
+        // A held run keeps memory for itself alone (thirteenth, fourteenth rounds): decided before any branch, so the
+        // team's (an organization item, or a proposal its reviewers read) is never one, whoever asks.
+        const held = await heldOwnMemoryOnly(ctx);
+        if (held && input.for === "team") return { content: HELD_OWN_MEMORY, isError: true };
+        // A rule holds in every run of the agent, whoever it answers (`rulesForRun`), like instructions: none from a
+        // held run (fourteenth round).
+        if (held && input.kind === "rule") return { content: HELD_RULE_REFUSAL, isError: true };
         try {
           // What is kept for the whole team holds nothing of one person's: the right hand saves it where it was said.
           if (input.for === "team" && (await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope === "personal")
@@ -937,7 +965,6 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             });
           }
           // A held run keeps memory for itself alone (thirteenth round): never one a person's other agents read.
-          const held = await heldOwnMemoryOnly(ctx);
           if (held && theirsAlone) return { content: HELD_OWN_MEMORY, isError: true };
           const res = await consolidateItem(
             ctx.db,
@@ -1021,6 +1048,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         required: ["item_id", "content"],
         additionalProperties: false,
       },
+      heldReaders: ownMemoryReaders,
       async execute(input, ctx) {
         // A run held to an audience (ADR 0283 §5, §13) keeps nothing others read: memory reaches past that audience.
         if (await heldRunWrites(ctx)) return { content: HELD_MEMORY_REFUSAL, isError: true };
@@ -1033,6 +1061,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         const held = await heldOwnMemoryOnly(ctx);
         if (held && !(item.scopeType === "agent" && item.scopeId === ctx.agentId))
           return { content: HELD_OWN_MEMORY, isError: true };
+        if (held && item.kind === "rule") return { content: HELD_RULE_REFUSAL, isError: true };
         try {
           const learned = await learnTrust(ctx);
           const asked = requester ? await triggerPerson(ctx) : null;
@@ -1207,8 +1236,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         additionalProperties: false,
       },
       async execute(input, ctx) {
-        // A run held to an audience (ADR 0283 §5, §13) keeps nothing others read: memory reaches past that audience.
-        if (await heldRunWrites(ctx)) return { content: HELD_MEMORY_REFUSAL, isError: true };
+        // A run held to an audience (ADR 0283 §5, §13) keeps nothing others read: instructions are read by every later
+        // run of their agents, whoever it answers, and the proposal by its reviewers; neither keeps an audience
+        // (fourteenth round). The gateway refuses it too (`tool-policy.ts`).
+        if (await heldOwnMemoryOnly(ctx)) return { content: HELD_INSTRUCTIONS_REFUSAL, isError: true };
         const requester = await personRequester(ctx);
         if (!requester) return notRequested;
         if (await relayedRequest(ctx)) return relayedRefusal();
@@ -2101,8 +2132,13 @@ export async function retrieveForRun(
       )
     : null;
   const unsealed = sealed ? every.filter((i) => !sealed.has(i.id)) : every;
-  // Held words (ADR 0283 §13): a memory made of them only where they fit this run, which keeps their audience.
-  const fit = await admitHeldItems(db, input.orgId, input.runId ?? null, unsealed);
+  // Held words (ADR 0283 §13): a memory made of them only where they fit this run, which keeps their audience. The
+  // "Also in your memory" titles too (fourteenth round): one batch, so a title is named only when its item is admitted.
+  const listed = new Set(unsealed.map((i) => i.id));
+  const fit = await admitHeldItems(db, input.orgId, input.runId ?? null, [
+    ...unsealed,
+    ...often.filter((i) => !listed.has(i.id)),
+  ]);
   const candidates = unsealed.filter((i) => fit.has(i.id));
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
   const picked = pickDistinct(
@@ -2127,7 +2163,7 @@ export async function retrieveForRun(
     used += line.length;
   }
   const rest = (dm ? await filterAsync(often, (i) => dm.item(i)) : often)
-    .filter((i) => !seen.has(i.id))
+    .filter((i) => !seen.has(i.id) && fit.has(i.id))
     .slice(0, ALSO_SHOWN);
   const also = rest.length
     ? `- Also in your memory, open with expand: ${rest.map((i) => `${cutText(nameOf(i), 50)} (id ${i.id})`).join("; ")}`

@@ -910,7 +910,9 @@ export async function buildRunContext(
     // What people asked every agent to keep (ADR 0167): with the org's context, in the cached prompt.
     teamMemoryForPrompt(db, run.orgId, { personal: agent.scope === "personal" }).catch(() => ""),
     // Its notebook (ADR 0167, addendum of 2026-12-02): the shared page, and in a person's own DM theirs.
-    notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId }).catch(() => null),
+    notebookPrompt(db, { orgId: run.orgId, agentId: agent.id, channelId: run.channelId, runId: run.id }).catch(
+      () => null,
+    ),
   ]);
   const personal = mode === "personal";
   // What a personal agent reads in this run (ADR 0283 §5), narrowed for where its answer is read; null otherwise.

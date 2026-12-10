@@ -113,7 +113,6 @@ const AUDIENCE_AWARE = [
   "update_memory",
   "forget",
   "save_how_to",
-  "propose_instruction_change",
   "notebook_write",
   // An emoji on a message of its own conversation, whose readers are its audience (a reader added ends the run).
   "react",
@@ -131,6 +130,9 @@ const REFUSED = [
   "update_wiki_page",
   "upload_file",
   "write_file",
+  // Fourteenth round: instructions are read by every later run of their agents, whoever it answers, and a proposal by
+  // its reviewers (an organization's context by everyone's runs); none keeps an audience.
+  "propose_instruction_change",
   // Not available after reading restricted content (ADR 0283 §13, ninth round's cut): a reminder's and a background
   // work's words reach routines, the calendar, the Tasks board and audits.
   "post_update",
