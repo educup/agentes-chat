@@ -38,12 +38,13 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { publicUsageBody } from "./personal-agents/plan-quotas";
 import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey, routineInstructionSql } from "./routine-brief";
 import { openOrg } from "./standing";
-import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
+import { adminChannelSql, artifactCol, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
 
 const { messages, channelMembers, channels, contextItems, organizationMembers, routines, teamActions } = schema;
@@ -772,7 +773,14 @@ export async function searchForUser(
     const shown = await deps.db
       .select({ id: schema.artifacts.id })
       .from(schema.artifacts)
-      .where(and(inArray(schema.artifacts.id, files), fileSeenSql(sql`${userId}::text`)));
+      .where(
+        and(
+          inArray(schema.artifacts.id, files),
+          fileSeenSql(sql`${userId}::text`),
+          // A file a held run wrote into (ADR 0283 §13): only inside its audience. Kept out of the index besides.
+          sql`not ${fileHeldFromSql(artifactCol("id"), [userId])}`,
+        ),
+      );
     const seen = new Set(shown.map((f) => f.id));
     hits = hits.filter((h) => h.kind !== "file" || seen.has(h.sourceId));
   }

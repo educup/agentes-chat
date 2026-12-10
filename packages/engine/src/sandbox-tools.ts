@@ -113,6 +113,7 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { machineScope, runSeatId, seatIdOf } from "./right-hand-seats";
@@ -1328,6 +1329,7 @@ export function createSandboxToolSource(
                 let label: string;
                 if (artifactId) {
                   const raw = await storedFileOfArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, artifactId);
+                  await refuseHeldFileOnComputer(ctx.db, artifactId);
                   file = `${dir}/${cleanFileName(raw.name)}`;
                   label = raw.name;
                   await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, file, raw);
@@ -1632,6 +1634,7 @@ export function createSandboxToolSource(
           const a = await getArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, str(input.artifact_id));
           const file = fileOfArtifact(a);
           const raw = file ? null : await storedFileOfArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, a.id);
+          await refuseHeldFileOnComputer(ctx.db, a.id);
           const name = raw ? cleanFileName(raw.name) : `${slug(a.title)}.${file?.ext}`;
           const copied = await run(
             ctx,

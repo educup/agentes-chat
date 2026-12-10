@@ -71,7 +71,13 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
-import { admitFile } from "./personal-agents/admit";
+import {
+  admitFile,
+  fileHasHeldProducer,
+  fileHeldFromPerson,
+  fileHeldFromSql,
+  fileReadersOfRun,
+} from "./personal-agents/admit";
 import { fileDeliveryRefusal, heldFileWriteRefusal } from "./personal-agents/files";
 import { isPersonalAgentId, type PersonalScope, personalScopeOf } from "./personal-agents/reach";
 import { routineCreatorOf } from "./requester";
@@ -956,9 +962,15 @@ export function accessOf(
 
 /**
  * Whether a person reads a file: where it lives (`readsWhereItLives`; a file of the Drive itself, its maker and
- * administrators), or through its sharing (ADR 0157). Mirrors `fileSeenSql`.
+ * administrators), or through its sharing (ADR 0157). Mirrors `fileSeenSql`. A file a held run wrote into (ADR 0283
+ * §13) only inside the audience every such run kept, whoever joined where it lives or was shared it since.
  */
-async function personCanRead(db: Database, userId: string, orgId: string, a: Readable) {
+async function personCanRead(db: Database, userId: string, orgId: string, a: Pick<ArtifactRow, "id"> & Readable) {
+  return (await personReadsPlace(db, userId, orgId, a)) && !(await fileHeldFromPerson(db, userId, a.id));
+}
+
+/** `personCanRead` by where the file lives and its sharing alone. */
+async function personReadsPlace(db: Database, userId: string, orgId: string, a: Readable) {
   if (a.share === "everyone" || (a.share === "people" && a.shareUserIds.includes(userId))) return true;
   if (a.channelId ? await readsWhereItLives(db, userId, orgId, a.channelId) : madeByPerson(a, userId)) return true;
   // A list's roles, and administrators, who always see a list and a file of the Drive itself.
@@ -2503,6 +2515,9 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
   // An agent: the files closed to agents but the ones that name it or that it made (ADR 0202, `agentLevel`). Naming an
   // agent never lists it a file it doesn't reach otherwise: agents never widen who sees a file (ADR 0157).
   let closedToAgent: SQL | undefined;
+  // A file a held run wrote into (ADR 0283 §13), before ranking and paging: for an agent's run, `admitFile`'s rule (its
+  // title and excerpt never displace a file it may read); for a person, its audience.
+  let heldOut: SQL;
   if (actor.type === "agent") {
     const named = sql`(${actor.agentId}::uuid = any(${artifacts.agentViewIds}) or ${actor.agentId}::uuid = any(${artifacts.agentEditIds}))`;
     closedToAgent = and(
@@ -2523,6 +2538,11 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
     dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId), actor.runId);
     visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { files: true, runId: actor.runId });
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
+    heldOut = fileHeldFromSql(
+      artifactCol("id"),
+      await fileReadersOfRun(db, orgId, actor.runId ?? null),
+      actor.runId ?? null,
+    );
     if (filters.requesterUserId && !personal) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
       // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
@@ -2535,6 +2555,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
     visible = await personReadableChannels(db, actor.userId, orgId);
     widened = fileSharedSql(sql`${actor.userId}::text`);
     drive = driveKeeperSql(sql`${actor.userId}::text`);
+    heldOut = fileHeldFromSql(artifactCol("id"), [actor.userId]);
   }
   const q = filters.q?.trim();
   const madeBy = (a: ArtifactAuthor) => and(eq(artifacts.createdByType, a.type), eq(artifacts.createdById, a.id));
@@ -2549,6 +2570,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       widened,
     ),
     closedToAgent ? not(closedToAgent) : undefined,
+    sql`not ${heldOut}`,
     filters.folderId === null
       ? isNull(artifacts.folderId)
       : filters.folderId
@@ -2742,6 +2764,9 @@ export async function shareArtifact(
   const { db } = deps;
   const a = await loadArtifact(db, orgId, artifactId);
   if (!a) throw await agentRefusal(db, actor, orgId, artifactId);
+  // A file a held run wrote into (ADR 0283 §13) comes in, its title or a copy of its bytes, only where it fits the run,
+  // which absorbs it: a copy is then the run's own, held to that audience (its versions name the run).
+  if (!(await admitFile(db, orgId, actor.runId ?? null, a.id))) throw await agentRefusal(db, actor, orgId, artifactId);
   const [origin] = a.channelId
     ? await db
         .select({ kind: channels.kind, visibility: channels.visibility })
@@ -3510,7 +3535,14 @@ export async function listDeletedArtifacts(
   const rows = await db
     .select()
     .from(artifacts)
-    .where(and(eq(artifacts.orgId, orgId), sql`${artifacts.deletedAt} > ${since.toISOString()}::timestamptz`))
+    .where(
+      and(
+        eq(artifacts.orgId, orgId),
+        sql`${artifacts.deletedAt} > ${since.toISOString()}::timestamptz`,
+        // A file a held run wrote into, only inside its audience (ADR 0283 §13): its title included.
+        sql`not ${fileHeldFromSql(artifactCol("id"), [userId])}`,
+      ),
+    )
     .orderBy(desc(artifacts.deletedAt))
     .limit(500);
   // Deleting a file never widens who may read it: the trash shows only files this person could still open.
@@ -4459,6 +4491,9 @@ registerDocumentBuilder("file", async (db, orgId, id) => {
   if (!a || a.deletedAt) return null;
   // A block or a poll a run showed in a confidential thread (ADR 0190): what its agent typed stays in that thread.
   if (a.threadId && (await threadIsConfidential(db, orgId, a.threadId))) return null;
+  // A file a held run wrote into (ADR 0283 §13): its title and excerpt go into no shared index nor embedding. Found only
+  // by opening it where its audience reads it.
+  if (await fileHasHeldProducer(db, a.id)) return null;
   return {
     orgId,
     kind: "file",

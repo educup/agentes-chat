@@ -38,6 +38,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
+import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { storedAudience } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
 import type { ArtifactCapture } from "./run-tools";
@@ -379,6 +380,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           if (artifact.kind !== "file")
             return refusal(`Artifact ${file} is a ${artifact.kind}, not an app file.`, "device.bad_file");
           const raw = await storedFileOfArtifact(deps.artifacts, actor, ctx.orgId, file);
+          await refuseHeldFileOnComputer(ctx.db, file);
           path = `.agentes/phone/${Date.now()}-${cleanFileName(raw.name)}`;
           const hub = hubOf() as MachineCaller;
           await withConnectedMachine(hub, ctx, { machineId: r.host.id, ...r.scope }, (c) =>
