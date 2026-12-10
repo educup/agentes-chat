@@ -342,7 +342,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
-import { readAsRun, runMessage } from "./personal-agents/admit";
+import { admitHeldItems, readAsRun, runMessage } from "./personal-agents/admit";
 import { PLAN_WAIT_BODY, publicPercent, publicReset, type UsageReset } from "./personal-agents/plan-quotas";
 import {
   deliveryHeld,
@@ -3221,13 +3221,19 @@ async function executeRunInner(
       const dm = found
         ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id)
         : null;
-      const summary = found && (!dm || (await dm.item(found))) ? found : null;
+      // A summary of held words (ADR 0283 §13, fourteenth round): only where they fit this run, which keeps their
+      // audience, as `get_summary` reads it. Withheld, the run reads none (nor is told one is coming).
+      const readable = found && (!dm || (await dm.item(found))) ? found : null;
+      const withheld =
+        readable !== null &&
+        !(await admitHeldItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
+      const summary = withheld ? null : readable;
       if (summary)
         system.push({
           conversation: true,
           text: `# Earlier in this thread (summary)\n${itemLabel(summary)} ${summary.content}`,
         });
-      else if (asks) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
+      else if (asks && !withheld) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
       prof.part("summary");
     }
     // Per turn like memory: who the run acts for picks the rules, so they never move the cached prompt.
