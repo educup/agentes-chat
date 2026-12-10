@@ -1,6 +1,7 @@
 import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
 import { ForbiddenError } from "../errors";
 import { maySql } from "../permissions";
+import { fileHasHeldProducer } from "./admit";
 import { deliveryHeld } from "./posting";
 import { anchorReadersSql, lockAudience, storedAudience } from "./reach";
 
@@ -117,4 +118,14 @@ export async function heldFileWriteRefusal(
     userIds: people ? now.share_user_ids : [],
     roleIds: people ? now.share_role_ids : [],
   });
+}
+
+/**
+ * Before a Drive file's bytes or text go to a computer or a phone (`review_media`, `import_file`, `phone_install`): a
+ * file a held run wrote into (ADR 0283 §13) is refused, whoever reads it, since a computer's workspace keeps no audience
+ * and what is extracted there (frames, sound, copies) is read by whoever uses that computer. After the reader's own
+ * access check, so it tells nothing about a file the reader can't open.
+ */
+export async function refuseHeldFileOnComputer(db: Executor, artifactId: string) {
+  if (await fileHasHeldProducer(db, artifactId)) throw fileAudienceError();
 }

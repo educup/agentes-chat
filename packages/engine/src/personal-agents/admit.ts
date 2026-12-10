@@ -359,6 +359,53 @@ export async function admitFile(db: Executor, orgId: string, readerRunId: string
   return others.every((id) => admitted.has(id));
 }
 
+/** The runs that produced file `artifactId` (its id as SQL): versions, live document changes and compacted ones. */
+const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id from artifact_versions fp_v
+    where fp_v.artifact_id = ${artifactId} and fp_v.run_id is not null
+  union select fp_u.run_id from live_doc_updates fp_u where fp_u.artifact_id = ${artifactId} and fp_u.run_id is not null
+  union select unnest(fp_d.folded_run_ids) from live_docs fp_d where fp_d.artifact_id = ${artifactId})`;
+
+/**
+ * `admitFile`'s rule in SQL, so a listing or a search filters before it ranks and pages (ADR 0283 §13): true when a run
+ * that produced file `artifactId` (other than `selfRunId`, whose words are its own) kept an audience that doesn't hold
+ * every one of `readers`. `readers` null: a reader that keeps no audience (no run, a workspace agent's), kept out of
+ * every file a held run wrote. For a person, `readers` is them alone.
+ */
+export const fileHeldFromSql = (artifactId: SQL, readers: readonly string[] | null, selfRunId: string | null = null) =>
+  sql`exists (select 1 from agent_runs fh_r where fh_r.personal_audience is not null
+    and fh_r.id in ${fileProducersSql(artifactId)}
+    ${selfRunId ? sql`and fh_r.id <> ${selfRunId}::uuid` : sql``}
+    ${readers === null ? sql`` : sql`and not (${`{${readers.join(",")}}`}::text[] <@ fh_r.personal_audience)`})`;
+
+/**
+ * Whom a held file must hold for run `readerRunId` to read it (`admitHeld`'s rule, for `fileHeldFromSql`): who reads
+ * where its answer goes; null for a reader that keeps no audience (no run, a workspace agent's run).
+ */
+export async function fileReadersOfRun(
+  db: Executor,
+  orgId: string,
+  readerRunId: string | null,
+): Promise<string[] | null> {
+  if (!readerRunId || !(await holdsAudience(db, orgId, readerRunId))) return null;
+  return audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, readerRunId));
+}
+
+/** Whether person `userId` is outside the audience of a run that produced file `artifactId` (`fileHeldFromSql`). */
+export async function fileHeldFromPerson(db: Executor, userId: string, artifactId: string) {
+  const [row] = rowsOf<{ held: boolean | string }>(
+    await db.execute(sql`select ${fileHeldFromSql(sql`${artifactId}::uuid`, [userId])} as held`),
+  );
+  return row?.held === true || row?.held === "t";
+}
+
+/** Whether any run that produced file `artifactId` kept an audience: its bytes go nowhere that keeps none. */
+export async function fileHasHeldProducer(db: Executor, artifactId: string) {
+  const [row] = rowsOf<{ held: boolean | string }>(
+    await db.execute(sql`select ${fileHeldFromSql(sql`${artifactId}::uuid`, null)} as held`),
+  );
+  return row?.held === true || row?.held === "t";
+}
+
 /**
  * `admitFile` for many files at once (a listing): the ids of `artifactIds` run `readerRunId` may see, title and excerpt
  * included. One read for every file's producing runs; a file no held run wrote passes untouched.
