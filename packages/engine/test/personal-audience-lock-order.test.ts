@@ -84,7 +84,36 @@ async function offenders() {
   return out;
 }
 
+/**
+ * A held message's update takes the audience lock shared (its gate trigger); a delivery to a run takes it exclusively
+ * (`audienceFirst`). Shared first, then exclusive, in one transaction, is an upgrade two of them deadlock on
+ * (thirty-third round): the exclusive one comes first.
+ */
+const HELD_UPDATE = /\.update\((schema\.)?messages\)|\bpatchPending\(|\bsettle\(tx/g;
+const EXCLUSIVE = /audienceFirst\(|audienceIfPersonal\(|lockAudience\(|relayLock\(|deliverNotice(ToRun|IfHeard)?\(/g;
+
+async function upgrades() {
+  const out: string[] = [];
+  for await (const file of new Glob("src/**/*.ts").scan({ cwd: `${import.meta.dir}/..` })) {
+    const text = await Bun.file(`${import.meta.dir}/../${file}`).text();
+    for (const m of text.matchAll(/\.transaction\(/g)) {
+      const start = m.index ?? 0;
+      const body = text.slice(start, transactionEnd(text, start));
+      const update = body.search(HELD_UPDATE);
+      if (update < 0) continue;
+      const exclusive = [...body.matchAll(EXCLUSIVE)].map((x) => x.index ?? 0);
+      if (exclusive.length > 0 && Math.min(...exclusive) > update)
+        out.push(`${file}:${text.slice(0, start).split("\n").length}`);
+    }
+  }
+  return out;
+}
+
 describe("the audience lock before a run's row (R9)", () => {
+  test("a transaction that updates a message and then delivers to a run takes the exclusive lock first", async () => {
+    expect(await upgrades()).toEqual([]);
+  });
+
   test("every transaction that locks a run's row and then takes the audience lock takes it first", async () => {
     expect(await offenders()).toEqual([]);
   });

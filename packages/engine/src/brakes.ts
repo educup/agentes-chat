@@ -334,6 +334,9 @@ export async function decideCostlyProposal(
     throw new ForbiddenError("Only the agent's owner or an admin can decide this for every time");
   const cost = signal.signature as CostKind;
   const out = await db.transaction(async (tx) => {
+    // It updates the card's message and then tells the run: the exclusive audience lock first (thirty-third round).
+    const { audienceIfPersonal } = await import("./personal-agents/gate");
+    await audienceIfPersonal(tx, orgId);
     const [decided] = await tx
       .update(autonomySignals)
       .set({ state: decision, decidedByUserId: actorId, doneAt: new Date() })

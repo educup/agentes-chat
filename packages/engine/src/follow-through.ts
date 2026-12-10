@@ -490,6 +490,9 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
  */
 export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgId: string, messageId: string) {
   const woke = await deps.db.transaction(async (tx) => {
+    // It settles the held line and then tells the run: the exclusive audience lock first (thirty-third round).
+    const { audienceIfPersonal } = await import("./personal-agents/gate");
+    await audienceIfPersonal(tx, orgId);
     const [line] = await tx
       .select()
       .from(messages)

@@ -70,6 +70,20 @@ export async function audienceFirst(tx: Executor, runId: string) {
 }
 
 /**
+ * The workspace's audience lock, exclusive, in a workspace with personal agents (thirty-third round): the first statement
+ * of a transaction that updates a message (whose gate takes the lock shared when it is held) and then delivers to a run
+ * (which takes it exclusively when that run is held), so the lock is never upgraded halfway.
+ */
+export async function audienceIfPersonal(tx: Executor, orgId: string) {
+  const [row] = rowsOf<{ yes: boolean | string }>(
+    await tx.execute(
+      sql`select exists (select 1 from agents where org_id = ${orgId}::uuid and scope = 'personal') as yes`,
+    ),
+  );
+  if (row?.yes === true || row?.yes === "t") await lockAudience(tx, orgId);
+}
+
+/**
  * The workspace's audience lock, shared, as the triggers on widening writes take it (`personal_audience_lock`): the first
  * statement of a transaction that locks a run's row and then writes a row whose trigger takes it (a consultation's
  * `target_run_id`), so the shared lock never comes after a row lock (R9, twenty-ninth round).

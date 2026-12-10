@@ -711,6 +711,9 @@ export async function answerGitHubNotice(
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
   const answered = JSON.stringify({ answeredBy: userId });
   const done = await db.transaction(async (tx) => {
+    // It marks the card's message and then tells the run: the exclusive audience lock first (thirty-third round).
+    const { audienceIfPersonal } = await import("../personal-agents/gate");
+    await audienceIfPersonal(tx, orgId);
     const [marked] = await tx
       .update(messages)
       .set({
