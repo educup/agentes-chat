@@ -1630,9 +1630,9 @@ test("a file a computer brain's own tool made goes to the Drive and is a card on
     shareFile: async (ctx, machine, path) => {
       shared.push({ machineId: machine, path, channelId: ctx.channelId });
       // The second one isn't shown (the agent may not make Drive files): no card, and the run says why.
-      return path.endsWith("image-1.png")
-        ? { content: "Shown.", data: { artifact: { id: artifactId, version: 1, title: "image-1.png" } } }
-        : { content: "It isn't shown in this conversation." };
+      if (!path.endsWith("image-1.png")) return { content: "It isn't shown in this conversation." };
+      await savedFile(f, artifactId, "image-1.png");
+      return { content: "Shown.", data: { artifact: { id: artifactId, version: 1, title: "image-1.png" } } };
     },
   });
   await post(f, "@dev faz uma imagem de um farol");
@@ -3573,6 +3573,21 @@ async function runningRun(fx: Fixture, trigger: { id: string }, threadRootId = t
   return run;
 }
 
+/** The file a tool saves, as the real tool writes it: a message carries only files that exist (ADR 0292). */
+async function savedFile(fx: Fixture, id: string, title: string) {
+  await fx.db.insert(schema.artifacts).values({
+    id,
+    orgId: fx.org.id,
+    kind: "file",
+    title,
+    channelId: fx.general.id,
+    createdByType: "agent",
+    createdById: fx.agent.id,
+    updatedByType: "agent",
+    updatedById: fx.agent.id,
+  });
+}
+
 /** Tools whose results carry side effects for the reply (`data`), like `react`, artifacts and memory tools. */
 function effectTools(fx: () => Fixture) {
   const artifactId = crypto.randomUUID();
@@ -3591,18 +3606,21 @@ function effectTools(fx: () => Fixture) {
         description: "Save a note as a file and remember it",
         scope: "",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
-        execute: async () => ({
-          content: "Saved.",
-          data: {
-            artifact: { id: artifactId, version: 1, title: "deploy.md" },
-            memoryUpdate: {
-              action: "remembered",
-              itemId: "item-1",
-              text: "Deploys happen on Fridays",
-              requestedByUserId: fx().owner.id,
+        execute: async () => {
+          await savedFile(fx(), artifactId, "deploy.md");
+          return {
+            content: "Saved.",
+            data: {
+              artifact: { id: artifactId, version: 1, title: "deploy.md" },
+              memoryUpdate: {
+                action: "remembered",
+                itemId: "item-1",
+                text: "Deploys happen on Fridays",
+                requestedByUserId: fx().owner.id,
+              },
             },
-          },
-        }),
+          };
+        },
       },
       {
         name: "check_env",
