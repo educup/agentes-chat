@@ -29,7 +29,7 @@ import { caches } from "./cache";
 import { summarizeGrants } from "./capabilities";
 import { isConfidential } from "./confidential";
 import { quotedLine, quotesLine } from "./context";
-import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { addAgentReaction, isOneEmojiReaction, normalizeReaction } from "./context/feedback";
 import { createAgentRuns, requesterOf } from "./dispatch";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
 import { cutText, hasQuestionMark, wordCount } from "./format";
@@ -1406,7 +1406,7 @@ export async function routeMessage(
   ): Promise<RouteResult["reacted"]> => {
     if (byAgent || toPerson || peopleTalking) return undefined;
     const reaction = socialOf(decided);
-    if (!isValidReaction(reaction)) return undefined;
+    if (!isOneEmojiReaction(reaction)) return undefined;
     const named = address.filter((n) => n.agent && candidateIds.has(n.id));
     const toRoom = !FOR_SOMEONE.has(reaction) && !GREETINGS.has(bareEmoji(reaction));
     const forOne =

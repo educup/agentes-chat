@@ -108,6 +108,10 @@ function progressPublisher(pubsub: PubSub | undefined, c: ToolContext) {
 }
 
 /** What `wait_for_code` tells the agent: where each checkout is now, and whether the update ended. */
+/** Whether `checkoutsWaitedText` shows any of the computer's checkouts (eighteenth round): a `missing` one it leaves out. */
+export const checkoutsShown = (waited: Pick<CheckoutsWaited, "checkouts">) =>
+  waited.checkouts.some((r) => r.status !== "missing");
+
 export function checkoutsWaitedText(waited: CheckoutsWaited, now: Date): string {
   const lines = waited.checkouts.flatMap((r) => {
     const where = r.path ?? r.dir;
@@ -273,8 +277,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             };
           }
           // What it tells comes from the computer (its checkouts' branches, heads, errors): a personal agent's run is held to
-          // its owner before it reads them (ADR 0283 R1, seventeenth round); none told, nothing marked (R5).
-          if (waited.checkouts.length > 0 && !(await markComputerRead(c)))
+          // its owner before it reads them (ADR 0283 R1, seventeenth round); none told, nothing marked (R5): only the
+          // rows the answer shows (eighteenth round), never a `missing` one, which it leaves out.
+          if (checkoutsShown(waited) && !(await markComputerRead(c)))
             return { content: COMPUTER_HELD_REFUSAL, isError: true };
           return { content: checkoutsWaitedText(waited, deps.sandbox.now?.() ?? new Date()) };
         } catch (error) {

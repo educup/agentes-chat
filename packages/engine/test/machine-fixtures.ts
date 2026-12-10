@@ -116,6 +116,9 @@ export interface FakeRunnerOptions {
   execAllowed?: boolean;
   /** A socket whose close never reaches the hub (a runner killed behind a proxy: half-open). */
   dead?: boolean;
+  /** Awaited before a `read` (a `write`) is answered, for races with what happens meanwhile. */
+  onRead?: (path: string) => Promise<void>;
+  onWrite?: (path: string) => Promise<void>;
   /** Answers each `ping` with a `pong` (on a later tick). */
   pong?: boolean;
   /** Pause a staged secret before answering, for delivery/decline races. */
@@ -238,9 +241,11 @@ export function fakeRunner(hub: MachineHub, options: FakeRunnerOptions = {}) {
         return ok({ timedOut: false, ...r });
       }
       case "write":
+        await options.onWrite?.(req.path);
         files.set(req.path, new Uint8Array(Buffer.from(req.base64, "base64")));
         return ok({ size: files.get(req.path)?.byteLength });
       case "read": {
+        await options.onRead?.(req.path);
         const data = files.get(req.path);
         return ok({ base64: data ? Buffer.from(data).toString("base64") : null, size: data?.byteLength ?? 0 });
       }

@@ -82,32 +82,8 @@ export interface GitHost {
   /** Whether `tip` descends from `base` (a fast-forward), for commits the push didn't carry. */
   descends?(at: HostAt, token: string, path: string, base: string, tip: string): Promise<boolean>;
   openPullRequest?(at: HostAt, token: string, path: string, input: PullRequestInput): Promise<PullRequestResult>;
-  /**
-   * Who reads a repository, as the host says (ADR 0283, fifteenth round): whether it is private, and every account with
-   * access to it. Null when a question went unanswered or the list is longer than asked for (whoever asks refuses).
-   */
-  readers?(at: HostAt, token: string, path: string): Promise<HostReaders | null>;
-  /**
-   * The apps a person installed that reach repository `path`, by app id, asked with that person's own token (ADR 0283,
-   * seventeenth round). Null when a question went unanswered or the list is longer than asked for.
-   */
-  installations?(at: HostAt, ownerToken: string, path: string): Promise<string[] | null>;
   /** Deletes one branch. The host's status (2xx: gone), or null when it didn't answer. */
   deleteBranch?(at: HostAt, token: string, path: string, branch: string): Promise<number | null>;
-}
-
-/** A repository's readers on its host (`readers`). */
-export interface HostReaders {
-  private: boolean;
-  /** It is a fork, and how many forks it has: a fork network keeps readers of its own. */
-  fork: boolean;
-  forks: number;
-  /** Who owns it, by the host's immutable id: a person (`User`) or an organization. */
-  ownerKind: "User" | "Organization";
-  ownerId: string;
-  /** Its deploy keys, each a reader nobody names; null when the host wouldn't say. */
-  deployKeys: number | null;
-  accounts: HostAccount[];
 }
 
 /** A path in a REST address, each part escaped and the slashes kept. */

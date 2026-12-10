@@ -1,5 +1,14 @@
 import type { ConnectionSecret } from "../connections";
-import { json, type NativeCall, NativeError, type NativeService, type NativeTool, pageSize, str } from "./types";
+import {
+  json,
+  localNative,
+  type NativeCall,
+  NativeError,
+  type NativeService,
+  type NativeTool,
+  pageSize,
+  str,
+} from "./types";
 
 /**
  * TikTok (ADR 0170): the creator who signed in through this server's TikTok app (Login Kit for Web, `client_key`, no
@@ -19,7 +28,7 @@ interface TikTokAnswer<T> {
 
 const tokenOf = (secret: ConnectionSecret) => {
   if (!secret.accessToken)
-    throw new NativeError("connector.needs_reconnect", "The TikTok sign-in is missing: reconnect it.");
+    throw localNative(new NativeError("connector.needs_reconnect", "The TikTok sign-in is missing: reconnect it."));
   return secret.accessToken;
 };
 
@@ -147,10 +156,10 @@ const tools: Record<string, NativeTool> = {
     async run(input, call) {
       const file = await call.file(str(input.file));
       if (!file.contentType.startsWith("video/")) {
-        return { content: `${file.name} isn't a video: TikTok drafts take videos.`, isError: true };
+        return { content: `${file.name} isn't a video: TikTok drafts take videos.`, isError: true, local: true };
       }
       const size = file.bytes.byteLength;
-      if (size > VIDEO_MAX) return { content: `${file.name} is over TikTok's 4 GB.`, isError: true };
+      if (size > VIDEO_MAX) return { content: `${file.name} is over TikTok's 4 GB.`, isError: true, local: true };
       const whole = size <= 64 * 1024 * 1024;
       const chunkSize = whole ? size : CHUNK;
       const count = whole ? 1 : Math.floor(size / CHUNK);
