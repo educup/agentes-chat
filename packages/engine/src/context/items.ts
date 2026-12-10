@@ -1009,6 +1009,8 @@ async function loadItem(db: Database, orgId: string, itemId: string, actorId: st
         eq(contextItems.id, itemId),
         eq(contextItems.orgId, orgId),
         personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
+        // A shared item by the standing-context read predicate before any edit, undo or pin (thirty-third round, M3).
+        standingReadableSql(),
       ),
     );
   if (!row) throw new NotFoundError("Item not found");

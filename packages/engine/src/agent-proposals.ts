@@ -36,7 +36,7 @@ import { publishAgentsChanged, publishChannelEvent } from "./events";
 import { setAgentComputerTarget } from "./machines";
 import { DEFAULT_MAIL_POLICY, setAgentMail } from "./mail/policies";
 import { setAgentChannels } from "./management";
-import { getMessage, type Message } from "./messages";
+import { getMessage, getMessageFor, type Message, setActionCardIf } from "./messages";
 import type { Notice } from "./notices";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
@@ -673,7 +673,8 @@ export async function deciderCanOpen(
 
 /** The proposal behind a card message the viewer can read, or 404. */
 async function proposalMessage(db: Database, userId: string, orgId: string, messageId: string) {
-  const message = await getMessage(db, orgId, messageId);
+  // Its card as this viewer reads it (thirty-third round, M5): an unreached personal run's card is held out of band.
+  const message = await getMessageFor(db, orgId, messageId, userId);
   const card = message && !message.deletedAt && message.authorType === "agent" ? agentProposalOf(message.meta) : null;
   if (!message || !card || !message.authorAgentId) {
     throw new NotFoundError("Proposal not found", "agent_proposal.not_found");
@@ -723,18 +724,8 @@ export async function getAgentProposal(
 
 /** Writes the card if it is still in state `from`: two people deciding at once, only one gets it. */
 async function setCard(db: Database, message: Message, card: AgentProposalCard, from: AgentProposalState) {
-  const [row] = await db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
-    .where(
-      and(
-        eq(messages.id, message.id),
-        eq(messages.orgId, message.orgId),
-        sql`${messages.meta}->'actionCard'->>'state' = ${from}`,
-      ),
-    )
-    .returning({ id: messages.id });
-  return row !== undefined;
+  // A held card's state is read out of band (thirty-third round, M5).
+  return setActionCardIf(db, message, card as unknown as Record<string, unknown>, from);
 }
 
 /** Only who may create agents decides (the create-agent rule), only while it is open. */
@@ -876,22 +867,29 @@ export async function createProposedAgent(
   const { delegated } = options;
   let agent: Agent;
   try {
-    agent = await createAgent(
-      deps.db,
-      userId,
-      orgId,
-      {
-        name: draft.name,
-        handle: draft.handle,
-        role: draft.role,
-        instructions: draft.instructions,
-        ...(delegated ? { monthlyBudgetNanoUsd: delegated.budgetNanoUsd } : {}),
-        // Its chat says back how it introduced itself and asks to connect the apps it still needs (ADR 0164).
-        setup: { role: null, hello: draft.hello ?? null, apps: laterApps(draft) },
-      },
-      NEW_AGENT_DEFAULTS,
-      { via: found.proposedBy, pubsub: deps.pubsub },
-    );
+    // Made under the audience lock, its card's words checked again there (thirty-third round, M5, R6).
+    agent = await deps.db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      const { lockAudience } = await import("./personal-agents/reach");
+      await lockAudience(tx, orgId);
+      await requireCardWords(tx, orgId, found.message);
+      return createAgent(
+        tx,
+        userId,
+        orgId,
+        {
+          name: draft.name,
+          handle: draft.handle,
+          role: draft.role,
+          instructions: draft.instructions,
+          ...(delegated ? { monthlyBudgetNanoUsd: delegated.budgetNanoUsd } : {}),
+          // Its chat says back how it introduced itself and asks to connect the apps it still needs (ADR 0164).
+          setup: { role: null, hello: draft.hello ?? null, apps: laterApps(draft) },
+        },
+        NEW_AGENT_DEFAULTS,
+        { via: found.proposedBy, pubsub: deps.pubsub },
+      );
+    });
     if (draft.appearance) agent = await setAgentAppearance(deps.db, userId, orgId, agent.id, draft.appearance, deps);
   } catch (error) {
     await setCard(deps.db, found.message, found.before, "creating");

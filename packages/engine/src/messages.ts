@@ -74,7 +74,7 @@ import {
 } from "./personal-agents/activity";
 import { fileHeldFromSql } from "./personal-agents/admit";
 import { gateMessage, inTransaction } from "./personal-agents/gate";
-import { heldWordsForPeople } from "./personal-agents/held-text";
+import { heldWordsForPeople, ownCardMeta } from "./personal-agents/held-text";
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
 import { absorbMessages } from "./personal-agents/provenance";
@@ -2441,6 +2441,53 @@ export async function getMessage(db: Executor, orgId: string, messageId: string)
     .from(messages)
     .where(and(eq(messages.id, messageId), eq(messages.orgId, orgId)));
   return row ?? null;
+}
+
+/**
+ * Sets a card message's `actionCard` to `card` while it is in state `from`, its row locked (ADR 0283 §13, thirty-third
+ * round, M5): a held card's state is read out of band (`ownCardMeta`, as a device wait's), since its row keeps none of
+ * the card; the write goes through the row, which the gate keeps out of band again. False when it moved on.
+ */
+export async function setActionCardIf(
+  db: Database,
+  message: { id: string; orgId: string },
+  card: Record<string, unknown>,
+  from: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ meta: messages.meta, audience: messages.audience })
+      .from(messages)
+      .where(and(eq(messages.id, message.id), eq(messages.orgId, message.orgId)))
+      .for("update");
+    if (!row) return false;
+    const current = (
+      row.audience ? await ownCardMeta(tx, message.orgId, message.id, "actionCard") : row.meta?.actionCard
+    ) as { state?: unknown } | undefined;
+    if (current?.state !== from) return false;
+    await tx
+      .update(messages)
+      .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
+      .where(and(eq(messages.id, message.id), eq(messages.orgId, message.orgId)));
+    return true;
+  });
+}
+
+/**
+ * A message as `viewerId` reads it in its conversation (the caller checks they may): its held words put back only
+ * when it was checked for them, or an unreached run wrote it (`heldWordsForPeople`); null when it is held from them.
+ * For a server handler that acts on a card's meta for its viewer (ADR 0283 §13, thirty-third round, M5).
+ */
+export async function getMessageFor(
+  db: Executor,
+  orgId: string,
+  messageId: string,
+  viewerId: string,
+): Promise<Message | null> {
+  const row = await getMessage(db, orgId, messageId);
+  if (!row) return null;
+  const [shown] = await heldWordsForPeople(db, orgId, [row], viewerId);
+  return shown ?? null;
 }
 
 /**

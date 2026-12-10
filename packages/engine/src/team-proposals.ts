@@ -46,7 +46,7 @@ import { queuePlanWaiting } from "./email";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent, publishMessageCreated } from "./events";
 import { setAgentComputerTarget } from "./machines";
-import { getMessage, insertMessage, type Message, messageView } from "./messages";
+import { getMessageFor, insertMessage, type Message, messageView, setActionCardIf } from "./messages";
 import type { Notice } from "./notices";
 import { can, getMembership, requirePermission } from "./organizations";
 import { firstIn, productEvent } from "./product-events";
@@ -424,17 +424,13 @@ async function writeCard(
   card: TeamProposalCard,
   from: TeamProposalState,
 ) {
-  const [row] = await deps.db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
-    .where(
-      and(
-        eq(messages.id, message.id),
-        eq(messages.orgId, message.orgId),
-        sql`${messages.meta}->'actionCard'->>'state' = ${from}`,
-      ),
-    )
-    .returning({ id: messages.id });
+  // A held card's state is read out of band (thirty-third round, M5).
+  const row = await setActionCardIf(
+    deps.db,
+    { id: message.id, orgId: message.orgId },
+    card as unknown as Record<string, unknown>,
+    from,
+  );
   if (row) {
     await publishChannelEvent(deps.pubsub, {
       type: "team.proposal.updated",
@@ -449,7 +445,8 @@ async function writeCard(
 
 /** The card behind a message the viewer can read, or 404. */
 async function teamMessage(db: Database, userId: string, orgId: string, messageId: string) {
-  const message = await getMessage(db, orgId, messageId);
+  // Its card as this viewer reads it (thirty-third round, M5): an unreached personal run's card is held out of band.
+  const message = await getMessageFor(db, orgId, messageId, userId);
   const card = message && !message.deletedAt && message.authorType === "agent" ? teamProposalOf(message.meta) : null;
   if (!message || !card || !message.authorAgentId) throw new NotFoundError("Team not found", "team_proposal.not_found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
@@ -552,6 +549,10 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   try {
     made = await deps.db.transaction(async (raw) => {
       const tx = raw as unknown as Database;
+      // Under the audience lock, its card's words checked again before anything is made (thirty-third round, M5, R6).
+      const { lockAudience } = await import("./personal-agents/reach");
+      await lockAudience(tx, orgId);
+      await requireCardWords(tx, orgId, message);
       const out = {
         agentIds: [] as string[],
         channelIds: [] as string[],

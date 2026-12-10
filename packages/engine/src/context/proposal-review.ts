@@ -475,8 +475,11 @@ export async function settleProposals(
           and pa.scope = 'personal' and pa.id in (${contextProposals.agentId}, ${contextProposals.proposedByAgentId}))`,
       ),
     );
-  // Nothing undoes a delete: it waits for a person's click, never a review.
-  const rows = open.filter((p) => !deletes(p));
+  // Nothing undoes a delete: it waits for a person's click, never a review. Nor does the shared model read one whose
+  // provenance no longer stands (thirty-third round, H2): checked before any of it is assembled.
+  const { proposalStands } = await import("./proposals");
+  const rows: Proposal[] = [];
+  for (const p of open) if (!deletes(p) && (await proposalStands(db, p))) rows.push(p);
   if (rows.length === 0) return out;
   const agentIds = [
     ...new Set(rows.flatMap((r) => [r.agentId, r.proposedByAgentId].filter((id): id is string => !!id))),

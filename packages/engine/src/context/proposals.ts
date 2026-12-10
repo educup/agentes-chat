@@ -550,7 +550,7 @@ async function mayReadProposal(db: Database, userId: string, p: Proposal, known?
  * the memory items it names. One that carries no words (access, a setting that isn't a name, a group or a look) needs
  * none; one with neither run nor items (made before runs were kept) is withheld.
  */
-async function proposalStands(db: Database, p: Proposal) {
+export async function proposalStands(db: Database, p: Proposal) {
   const words =
     p.target !== "agent_access" &&
     (p.target !== "agent_settings" || (p.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
@@ -739,7 +739,10 @@ const proposalReachableSql = (orgId: string, actorId: string) =>
 
 /** Rows as `actorId` reads them: a personal agent that proposed one is its owner's to know of. */
 async function withoutPersonalProposer<T extends Proposal>(db: Database, actorId: string, rows: T[]): Promise<T[]> {
-  const ids = [...new Set(rows.flatMap((r) => (r.proposedByAgentId ? [r.proposedByAgentId] : [])))];
+  // The agent that decided it too (thirty-third round, M6): another person's personal agent is theirs to know of.
+  const ids = [
+    ...new Set(rows.flatMap((r) => [r.proposedByAgentId, r.decidedByAgentId].filter((id): id is string => !!id))),
+  ];
   if (ids.length === 0) return rows;
   const hidden = new Set(
     (
@@ -751,8 +754,13 @@ async function withoutPersonalProposer<T extends Proposal>(db: Database, actorId
       .filter((a) => a.ownerUserId !== actorId)
       .map((a) => a.id),
   );
+  const shown = (id: string | null) => (id && hidden.has(id) ? null : id);
   return rows.map((r) =>
-    r.proposedByAgentId && hidden.has(r.proposedByAgentId) ? { ...r, proposedByAgentId: null } : r,
+    r.proposedByAgentId && hidden.has(r.proposedByAgentId)
+      ? { ...r, proposedByAgentId: null, decidedByAgentId: shown(r.decidedByAgentId) }
+      : r.decidedByAgentId && hidden.has(r.decidedByAgentId)
+        ? { ...r, decidedByAgentId: null }
+        : r,
   );
 }
 
@@ -814,11 +822,15 @@ export async function listProposals(
       if (r.status === "accepted") undoable = may;
       else applicable = may;
     }
-    if (outdated.has(r.id)) out.push({ ...r, status: "stale", canDecide: false, undoable: false, applicable: false });
+    // A decided one whose provenance no longer stands shows its outcome, never its lesson, evidence or reason
+    // (thirty-third round, H2): what was refused or left out never became what everyone reads.
+    const shown = r.status === "pending" || (await proposalStands(db, r)) ? r : historyOnly(r);
+    if (outdated.has(r.id))
+      out.push({ ...shown, status: "stale", canDecide: false, undoable: false, applicable: false });
     else {
       const canDecide = r.status === "pending" && (await mayDecide(db, actorId, r, membership));
       // No review decides these: a delete (nothing undoes it), and what was sent to someone who may make it.
-      out.push({ ...r, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
+      out.push({ ...shown, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
     }
   }
   return withoutPersonalProposer(
@@ -826,6 +838,23 @@ export async function listProposals(
     actorId,
     can(membership, "configure") ? out : out.map((r) => (r.target === "org_context" ? requesterView(r) : r)),
   );
+}
+
+/**
+ * A decided proposal whose provenance no longer stands (thirty-third round, H2): its outcome and target alone. Its
+ * lesson items, reason and the review's line are left out; its text too, unless it was applied (then it is what the
+ * target reads).
+ */
+function historyOnly<T extends Proposal>(r: T): T {
+  const applied = r.status === "accepted" || r.status === "undone";
+  return {
+    ...r,
+    itemIds: [],
+    rationale: "",
+    review: null,
+    proposedText: applied ? r.proposedText : "",
+    diff: applied ? r.diff : "",
+  };
 }
 
 /**
@@ -1953,6 +1982,8 @@ export async function proposeSettings(
     // A name, a group or a look others read is standing context (ADR 0283 §13, twenty-ninth round, R10 a): the gate,
     // its own personal agent's also from what only its owner reads.
     const own = rows.every((r) => r.agentId === input.agentId);
+    const { lockAudience } = await import("../personal-agents/reach");
+    await lockAudience(tx, input.orgId);
     if (texts)
       await standingWriteGate(
         tx,
@@ -1960,10 +1991,14 @@ export async function proposeSettings(
         { runId, agentId: input.agentId },
         own ? { own: input.agentId } : { shared: true },
       );
+    // Its reason is the asker's words too (thirty-third round, H1), stored on every row and sent to who decides: gated
+    // on its own, kept only where the run's words may become standing context, else the server's neutral reason.
+    const free = rows.some((r) => !SERVER_REASONS[r.rationale ?? ""]);
+    const said = !free || (await standingAllowed(tx, input.orgId, { runId, agentId: input.agentId }, { shared: true }));
     // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
     return tx
       .insert(contextProposals)
-      .values(rows.map((r) => ({ ...r, sourceRunId: runId })))
+      .values(rows.map((r) => ({ ...r, sourceRunId: runId, rationale: said ? r.rationale : ASKED_IN_CONVERSATION })))
       .returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];

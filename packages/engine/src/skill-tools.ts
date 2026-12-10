@@ -609,6 +609,8 @@ export function createSkillToolSource(
                 targets: [{ agentId: ctx.agentId, lines: [{ field: "skill", skillId: skill.id, to: true }] }],
                 rationale: str(input.description),
                 requesterId: person,
+                // The run proposing it (thirty-third round, H1): its reason is gated by where it was said.
+                runId: ctx.runId,
               },
             );
             const words = await askedWords(ctx.db, ctx, person);
