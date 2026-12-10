@@ -2738,8 +2738,9 @@ async function withReceipts(
   const owners = await personalAgentOwners(db, orgId);
   const maySee = (id: string) => !privateAgentFor(owners, id, viewerId);
   const ownDetails = (m: Message) => !m.authorAgentId || maySee(m.authorAgentId);
-  // A person who reads the conversation reads its held words too: a delivered message is its history (ADR 0283 §5).
-  if (viewerId) list = await heldWordsForPeople(db, orgId, list);
+  // A person reads a held message only if it was checked for them, or an unreached run wrote it (thirty-first round):
+  // one a reached run wrote for fewer people is left out of a later joiner's history.
+  if (viewerId) list = await heldWordsForPeople(db, orgId, list, viewerId);
   list = list.filter((m) => ownDetails(m) || !personalInternalCard(m.meta));
   const detailed = list.filter(ownDetails);
   const agentMessageIds = detailed.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));

@@ -16,6 +16,7 @@ interface Fillable {
   body: string;
   meta: Record<string, unknown> | null;
   audience?: readonly string[] | null;
+  agentRunId?: string | null;
 }
 
 async function load(db: Executor, orgId: string, ids: readonly string[]) {
@@ -42,15 +43,44 @@ async function fill<T extends Fillable>(db: Executor, orgId: string, rows: T[], 
 
 /**
  * For people who read these messages' conversation (the caller checked): their held words, as the conversation shows
- * them.
+ * them. With `viewerId`, only to someone the message was checked for (its stored audience), or for an unreached run's
+ * message, as a workspace agent's (R4); every other held message is left out of what they get (thirty-first round: a
+ * later joiner reads nothing a reached run absorbed). Without one, the caller filters by the audience itself (a live
+ * frame).
  */
-export const heldWordsForPeople = <T extends Fillable>(db: Executor, orgId: string, rows: T[]) =>
-  fill(
+export async function heldWordsForPeople<T extends Fillable>(
+  db: Executor,
+  orgId: string,
+  rows: T[],
+  viewerId: string | null = null,
+): Promise<T[]> {
+  const held = rows.filter((m) => m.audience);
+  if (viewerId === null)
+    return fill(
+      db,
+      orgId,
+      rows,
+      held.map((m) => m.id),
+    );
+  const runs = [...new Set(held.flatMap((m) => (m.agentRunId ? [m.agentRunId] : [])))];
+  const unreached = new Set(
+    runs.length
+      ? rowsOf<{ id: string }>(
+          await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid
+            and r.id = any(${`{${runs.join(",")}}`}::uuid[]) and not r.personal_reached`),
+        ).map((r) => r.id)
+      : [],
+  );
+  const theirs = (m: T) =>
+    !m.audience || m.audience.includes(viewerId) || (m.agentRunId ? unreached.has(m.agentRunId) : false);
+  const shown = rows.filter(theirs);
+  return fill(
     db,
     orgId,
-    rows,
-    rows.filter((m) => m.audience).map((m) => m.id),
+    shown,
+    shown.filter((m) => m.audience).map((m) => m.id),
   );
+}
 
 /** For a run, only through `admit.ts`: the held words of `ids`, which the caller decided it may read. */
 export const heldWordsForRun = <T extends Fillable>(db: Executor, orgId: string, rows: T[], ids: readonly string[]) =>

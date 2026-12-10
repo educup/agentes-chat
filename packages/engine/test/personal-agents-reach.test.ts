@@ -5549,5 +5549,31 @@ describe("round 31: the core (ADR 0283 §13)", () => {
       agentRunId: null,
     });
     expect(live(w.dora.id)).toBeNull();
+    // Nor does her history hold it; Bruno, who it was checked for, reads it.
+    expect(JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id))).not.toContain("segredo-310");
+    expect(JSON.stringify(await listMessages(f.db, w.bruno.id, f.org.id, w.finance.id))).toContain("segredo-310");
+  });
+
+  test("a: a reached run's reply is left out of a later joiner's history; an unreached run's is theirs too (R4)", async () => {
+    f = await setup();
+    const w = await world();
+    const reply = async (reached: boolean, body: string) => {
+      const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot resuma");
+      await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+      if (reached) await markReached(f.db, f.org.id, run.runId, { unknown: true });
+      await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: w.finance.id,
+        author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+        body,
+      });
+    };
+    await reply(true, "o segredo-311 do email");
+    await reply(false, "o resumo-312 do canal");
+    await addChannelMember(f.db, w.bruno.id, f.org.id, w.finance.id, { userId: w.dora.id });
+    const dora = JSON.stringify(await listMessages(f.db, w.dora.id, f.org.id, w.finance.id));
+    expect(dora).not.toContain("segredo-311");
+    expect(dora).toContain("resumo-312");
+    expect(JSON.stringify(await listMessages(f.db, w.carla.id, f.org.id, w.finance.id))).toContain("segredo-311");
   });
 });
