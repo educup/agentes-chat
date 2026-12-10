@@ -103,6 +103,28 @@ async function dropTrigger(deps: SyncDeps, watch: MailWatchRow) {
 }
 
 /**
+ * Refuses a watch on a folder the agent's mailbox policy leaves out (thirty-fifth round H1, thirty-seventh round M7):
+ * checked before a routine is created or changed, so no routine is left without its watch, and again as the watch is
+ * written.
+ */
+export async function checkWatchFolder(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  accountId: string,
+  folder: string,
+) {
+  const { agentMailPolicy } = await import("./policies");
+  const policy = await agentMailPolicy(db, orgId, agentId, accountId);
+  const watched = folder.trim() || "INBOX";
+  if (policy.folders.length > 0 && !policy.folders.includes(watched))
+    throw new ValidationError(
+      `This agent may only read mail in the folders ${policy.folders.join(", ")}: watch one of them.`,
+      "mail.folder_not_allowed",
+    );
+}
+
+/**
  * Keeps a routine's watch in step with the routine: one row per email
  * routine; for Composio mailboxes a trigger exists only while the routine is
  * active (paused routines cost nothing), recreated when the mailbox or the
@@ -129,15 +151,7 @@ export async function syncMailWatch(
     .select({ agentId: schema.routines.agentId })
     .from(schema.routines)
     .where(eq(schema.routines.id, routine.id));
-  if (owner) {
-    const { agentMailPolicy } = await import("./policies");
-    const policy = await agentMailPolicy(deps.db, routine.orgId, owner.agentId, watch.accountId);
-    if (policy.folders.length > 0 && !policy.folders.includes(folder))
-      throw new ValidationError(
-        `This agent may only read mail in the folders ${policy.folders.join(", ")}: watch one of them.`,
-        "mail.folder_not_allowed",
-      );
-  }
+  if (owner) await checkWatchFolder(deps.db, routine.orgId, owner.agentId, watch.accountId, folder);
   const same =
     current &&
     current.accountId === watch.accountId &&

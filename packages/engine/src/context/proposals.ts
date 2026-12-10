@@ -552,7 +552,11 @@ async function mayReadProposal(db: Database, userId: string, p: Proposal, known?
  * none; one with neither run nor items (made before runs were kept) is withheld.
  */
 export async function proposalStands(db: Database, p: Proposal) {
-  const words = p.target !== "agent_access" && (p.target !== "agent_settings" || (p.settings ?? []).some(textBearing));
+  // Its words: its text or a setting's, and a reason the server didn't write (thirty-seventh round, M8: a budget or any
+  // other ordinary setting's free-text reason is rechecked too).
+  const words =
+    !SERVER_REASONS[p.rationale] ||
+    (p.target !== "agent_access" && (p.target !== "agent_settings" || (p.settings ?? []).some(textBearing)));
   if (!words) return true;
   const { isPersonalAgentId } = await import("../personal-agents/reach");
   const personal = p.proposedByAgentId ? await isPersonalAgentId(db, p.orgId, p.proposedByAgentId) : false;

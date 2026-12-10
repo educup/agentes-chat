@@ -471,7 +471,9 @@ export const isKnownModelName = (v: unknown) =>
   typeof v === "string" &&
   (v.toLowerCase() === AUTO_MODEL ||
     CLAUDE_CODE_MODELS.some((o) => o.value === v || o.modelId === v) ||
-    !!catalogModelOf(v));
+    // Only the exact catalog id (thirty-seventh round, H4): a dated build (`gpt-6-sol-20261210`) or a bracketed
+    // variant the catalog maps to it carries words of its own, so it is text.
+    catalogModelOf(v) === v);
 
 /**
  * A model for a brain, as stored: null = the brain's default. Claude Code

@@ -14,7 +14,7 @@ import {
 import { runAuthorityById, UUID } from "./authority";
 import { type BlockStateView, getBlockState } from "./block-state";
 import { requireChannelAccess } from "./channels";
-import { publishDelivery } from "./delivery";
+import { deliverNotice, publishDelivery } from "./delivery";
 import { inAgentOnlyDm, isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -24,7 +24,8 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeIfHeard } from "./run-resume";
+import { audienceChanged, heldAnswerPlace } from "./personal-agents/held-reply";
+import { deliverNoticeIfHeard, forPeople } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -232,8 +233,9 @@ async function resultText(
  * result. Returns null when it had already closed or is gone.
  */
 export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: string): Promise<PollView | null> {
-  // Closed, read and delivered as one (thirty-fifth round): a close whose result can't reach its agent now rolls back,
-  // so the job tries again, instead of a poll closed whose result is never heard.
+  // Closed, read and delivered as one (thirty-fifth and thirty-seventh rounds): a close whose result can't be read now,
+  // or delivered anywhere its readers alone read, rolls back, so the job tries again, instead of a poll closed whose
+  // result is never heard.
   const out = await deps.db.transaction(async (tx) => {
     const [closed] = await tx
       .update(polls)
@@ -246,24 +248,48 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
       .from(artifacts)
       .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
     if (!row?.channelId) return null;
-    // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
-    // run keeps, so it reads its own poll; an agent with no run reads nothing held.
-    const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
-    const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
-    if (a.content.kind !== "poll" || !a.channelId) return null;
-    const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
     const [run] = await tx
       .select()
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, closed.runId)));
-    if (!run) return { poll, channelId: a.channelId, delivered: null };
+    // No run to hear it (its row is gone): it closes, read by nobody (thirty-seventh round), instead of failing to read
+    // and closing again every time.
+    if (!run) {
+      const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, row.channelId);
+      return { poll, channelId: row.channelId, delivered: null };
+    }
+    // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
+    // run keeps, so it reads its own poll.
+    const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
+    const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
+    if (a.content.kind !== "poll" || !a.channelId) return null;
+    const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
     const notice: Notice = {
       kind: "poll_result",
       from: "Your poll",
       text: await resultText(tx as unknown as Database, a.content, poll),
       refs: { artifactId, runId: run.id },
     };
-    const delivered = await deliverNoticeIfHeard(tx, run, notice);
+    let delivered = await deliverNoticeIfHeard(tx, run, notice);
+    if (!delivered) {
+      // Its conversation grew past the run's readers since (thirty-seventh round): the result goes to the personal
+      // agent's owner's DM with it, held to the run's audience; with no such place, the close rolls back and its job
+      // tries again later, never a poll closed whose result nobody heard.
+      const place = await heldAnswerPlace(tx, orgId, run.agentId, null);
+      if (!place) throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
+      delivered = await deliverNotice(tx, {
+        orgId,
+        agentId: run.agentId,
+        channelId: place.channelId,
+        threadId: null,
+        hop: run.hop,
+        stretchId: null,
+        notice,
+        body: forPeople(notice),
+        trigger: "dm",
+        forRunId: run.id,
+      });
+    }
     return { poll, channelId: a.channelId, delivered };
   });
   if (!out) return null;
@@ -320,13 +346,25 @@ async function replyAsPerson(
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
   // A held card's answer (thirty-fifth round): to the agent that asked alone, read by no shared judge (its words are
   // the card's), before anything routes it.
-  return postPersonMessage(audience ? { db: deps.db, pubsub: deps.pubsub } : deps, userId, orgId, a.channelId, {
-    body,
-    threadId: a.threadId,
-    clientId,
-    meta,
-    ...(audience ? { audience, ...(where?.handle ? { onlyAgent: where.handle } : {}) } : {}),
-  });
+  const postDeps = audience ? { db: deps.db, pubsub: deps.pubsub } : deps;
+  const heldTo = audience ? { audience, ...(where?.handle ? { onlyAgent: where.handle } : {}) } : {};
+  try {
+    return await postPersonMessage(postDeps, userId, orgId, a.channelId, {
+      body,
+      threadId: a.threadId,
+      clientId,
+      meta,
+      ...heldTo,
+    });
+  } catch (error) {
+    // Someone joined the card's conversation since (thirty-seventh round): its answer can't be posted where they read.
+    // From the personal agent's owner, it goes to their DM with it, which they alone read, held to the card's readers;
+    // a reader who isn't the owner has no such place, and is told so.
+    if (!audience || !audienceChanged(error)) throw error;
+    const place = await heldAnswerPlace(deps.db, orgId, a.createdBy.id, audience);
+    if (!place || place.owner !== userId) throw error;
+    return postPersonMessage(postDeps, userId, orgId, place.channelId, { body: text, clientId, meta, ...heldTo });
+  }
 }
 
 /**
