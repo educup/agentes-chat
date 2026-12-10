@@ -2838,10 +2838,11 @@ export interface ApprovalEmail {
   body: string;
   /** The message it answers or forwards (its sender may be unknown). */
   original: { subject: string; from: string | null } | null;
-  /** A forward's attachments as they will be sent: name, size in bytes and SHA-256 (ADR 0283 R8). */
-  attachments?: { filename: string; size: number; sha256: string }[];
-  /** A reply's threading header, as it will be sent. */
+  /** A forward's attachments as they will be sent: name, type, size in bytes and SHA-256 (ADR 0283 R8). */
+  attachments?: { filename: string; contentType?: string; size: number; sha256: string }[];
+  /** A reply's threading headers, as they will be sent. */
   inReplyTo?: string;
+  references?: string[];
 }
 
 /** Who asked when nobody was watching (`approvals.origin`). */

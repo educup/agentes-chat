@@ -18661,7 +18661,8 @@
       "outsideOwner": "Współpracownik zewnętrzny nie może być właścicielem."
     },
     "teamProposal": {
-      "undoExpired": "Od utworzenia tego zespołu minął ponad dzień, więc nie da się go tu cofnąć. Zarchiwizuj agentów na ich stronach."
+      "undoExpired": "Od utworzenia tego zespołu minął ponad dzień, więc nie da się go tu cofnąć. Zarchiwizuj agentów na ich stronach.",
+      "noReader": "Nikt, kto może zdecydować o tej propozycji, nie może przeczytać, skąd pochodzi, więc zostaje u ciebie."
     },
     "firstAgents": {
       "needsAdmin": "Tworzenie agentów w tej przestrzeni roboczej wymaga administratora. Poproś administratora, żeby go utworzył.",

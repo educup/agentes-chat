@@ -3,6 +3,7 @@ import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
 import { heldItemSql } from "../personal-agents/admit";
 import { type ContextItem, type ContextKind, evidenceWeight, type NewContextItem, normalizeSubject } from "./items";
+import { standingReadableSql } from "./standing";
 
 const { contextItems } = schema;
 
@@ -118,6 +119,8 @@ export async function findCandidates(
           input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
           // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
           sql`not ${heldItemSql('"context_items"')}`,
+          // Nor a shared item the standing-context read predicate keeps out (R10 b, twenty-ninth round).
+          standingReadableSql(),
           allowedChannels ? arrayContained(contextItems.channelIds, [...allowedChannels]) : undefined,
         ),
       )

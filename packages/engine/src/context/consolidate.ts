@@ -18,6 +18,7 @@ import { learnConfig } from "./learn";
 import { decayAgentSkills, promoteHowTos, shareAcrossAgents } from "./learned-skills";
 import { proposeFromItem } from "./proposals";
 import { REFLECT_DEFAULTS } from "./reflect";
+import { standingReadableSql } from "./standing";
 import { type ContextDeps, ensurePeriodSummary, judgeOf, summaryModelReady } from "./summaries";
 
 const { contextItems, messages, threadReflections, channels } = schema;
@@ -338,6 +339,8 @@ export async function consolidateByMeaning(deps: ContextDeps, orgId: string, now
         // personal agent's (as `consolidateItem` never judges one by meaning).
         sql`not ${heldItemSql('"context_items"')}`,
         sql`not exists (select 1 from agents ja where ja.id = ${contextItems.agentId} and ja.scope = 'personal')`,
+        // Nor a shared item the standing-context read predicate keeps out (R10 b, twenty-ninth round).
+        standingReadableSql(),
       ),
     )
     .orderBy(asc(contextItems.updatedAt))

@@ -48,7 +48,6 @@ import {
 } from "../audience";
 import { recordAudit } from "../audit";
 import { caches, invalidateOrg } from "../cache";
-import { confidentialThreadSql } from "../confidential";
 import { sha256 } from "../crypto";
 import { publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -60,7 +59,6 @@ import { notify, resolveNotifications } from "../notifications";
 import { can, getMembership, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
-import { heldItemSql } from "../personal-agents/admit";
 import { sealedItemSql } from "../personal-agents/reach";
 import { isRightHand } from "../right-hand";
 import { deliverNoticeToRun } from "../run-resume";
@@ -91,8 +89,8 @@ import {
   itemVisibleIn,
   itemWords,
   REFUSED_CHANGE,
-  stillUnreached,
 } from "./items";
+import { NotEveryonesWords, standingAllowed, standingWriteGate } from "./standing";
 
 const {
   agentRuns,
@@ -274,38 +272,24 @@ export function withLearnedBullet(text: string, bullet: string, heading = true) 
   return base.includes(LEARNED) ? `${base}\n${line}` : `${base}${base ? "\n\n" : ""}${LEARNED}\n${line}`;
 }
 
-/** A channel every member reads: a public one without audience roles (`run_reach`'s rule). */
-const everyonesChannelSql = (c: string) =>
-  sql.raw(`(${c}.kind = 'channel' and ${c}.visibility = 'public' and cardinality(${c}.audience_role_ids) = 0)`);
-
 /**
- * Whether every source of `item` is the whole workspace's (ADR 0283 §13, sixteenth round): not made of held words, and
- * every channel it names or its source messages were written in is one every member reads. One statement.
+ * Whether every source of `item` is the whole workspace's, for a promotion (ADR 0283 §13, sixteenth round; twenty-ninth
+ * round, R10): not made of a sealed message (a confidential thread's), and where it came from resolved centrally
+ * (`provenanceOf`: its messages, runs, outcomes and the places they answer in) structurally public, none held nor of a
+ * reached run. A run among its sources is resolved, not refused: what an unreached run learned in #general promotes.
  */
 export async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
-  const [row] = rowsOf<{ ok: boolean | string }>(
-    // Nor made of a sealed message (a confidential thread's), whatever its other sources (nineteenth round).
-    await db.execute(sql`select not ${heldItemSql("ci")} and not ${sealedItemSql("ci")}
-        and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
-        -- Every source resolves to a message or an outcome placed where every member reads (seventeenth round, R2):
-        -- one that resolves to neither (a run, an unplaced outcome, something gone) keeps the item from promotion.
-        and not exists (select 1 from unnest(ci.source_ids) s(id)
-          where not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
-              where m.org_id = ci.org_id and m.id = s.id and ${everyonesChannelSql("mc")})
-            and not exists (select 1 from outcomes o left join agent_runs orr on orr.id = o.run_id
-              left join agents oa on oa.id = orr.agent_id
-              left join messages om on om.org_id = o.org_id and om.id = o.thread_root_id
-              join channels oc on oc.id = coalesce(o.channel_id, orr.channel_id, om.channel_id)
-              where o.org_id = ci.org_id and o.id = s.id and ${everyonesChannelSql("oc")}
-                -- Its thread and producer resolved and visible (eighteenth round): no dangling run or thread, no
-                -- confidential thread, no personal agent's or held run.
-                and (o.run_id is null or (orr.id is not null and orr.personal_audience is null
-                  and oa.scope is distinct from 'personal'))
-                and (o.thread_root_id is null or om.id is not null)
-                and not ${confidentialThreadSql(sql`o.org_id`, sql`coalesce(o.thread_root_id, orr.thread_root_id)`)})) as ok
-      from context_items ci where ci.id = ${item.id}::uuid and ci.org_id = ${item.orgId}::uuid`),
-  );
-  return row?.ok === true || row?.ok === "t";
+  const [row] = await db
+    .select({
+      sourceIds: contextItems.sourceIds,
+      channelIds: contextItems.channelIds,
+      sealed: sql<boolean | string>`${sealedItemSql('"context_items"')}`,
+    })
+    .from(contextItems)
+    .where(and(eq(contextItems.id, item.id), eq(contextItems.orgId, item.orgId)));
+  if (!row || row.sealed === true || row.sealed === "t") return false;
+  const { provenanceOf } = await import("./standing");
+  return (await provenanceOf(db, item.orgId, { sourceIds: row.sourceIds, channelIds: row.channelIds })).public;
 }
 
 /**
@@ -354,8 +338,20 @@ export async function proposeFromItem(
   const [proposal] = await db.transaction(async (tx) => {
     // Serialized with every write that widens who reads a conversation (visibility, members, roles: the audience lock
     // their triggers take, twentieth round, R6), so its sources' check holds until the proposal is in.
-    const { lockAudience } = await import("../personal-agents/reach");
-    await lockAudience(tx, item.orgId);
+    // The standing-context gate first (R10 a, twenty-ninth round), which takes that lock.
+    const allowed = await standingWriteGate(
+      tx,
+      item.orgId,
+      { sourceIds: item.sourceIds, channelIds: item.channelIds, agentId: item.agentId },
+      { shared: true },
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof NotEveryonesWords) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return [];
     // The item as it stands now, locked with its claim (ADR 0283 §13, eighteenth round, R6): its sources checked
     // again and its words taken from this row, not from the one read before.
     const [locked] = await tx
@@ -420,15 +416,38 @@ export async function offerTextChange(
   };
   const same = await sameChange(db, row, ["pending", "rejected"]);
   if (same) return same.status === "pending" ? same : null;
-  const [p] = await db
-    .insert(contextProposals)
-    .values({
-      ...row,
-      proposedByAgentId: input.proposedByAgentId,
-      rationale: input.rationale,
-      itemIds: input.itemIds ?? [],
-    })
-    .returning();
+  const [p] = await db.transaction(async (tx) => {
+    // Its text comes from the items it names: the standing-context gate on what they were made of (R10 a).
+    const items = input.itemIds?.length
+      ? await getContextItems(tx as unknown as Database, input.orgId, input.itemIds)
+      : [];
+    const allowed = await standingWriteGate(
+      tx,
+      input.orgId,
+      {
+        sourceIds: items.flatMap((i) => i.sourceIds),
+        channelIds: items.flatMap((i) => i.channelIds),
+        agentId: input.proposedByAgentId,
+      },
+      { shared: true },
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof NotEveryonesWords) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return [];
+    return tx
+      .insert(contextProposals)
+      .values({
+        ...row,
+        proposedByAgentId: input.proposedByAgentId,
+        rationale: input.rationale,
+        itemIds: input.itemIds ?? [],
+      })
+      .returning();
+  });
   return p ?? null;
 }
 
@@ -516,12 +535,45 @@ async function deciders(db: Database, p: Proposal) {
 async function mayReadProposal(db: Database, userId: string, p: Proposal, known?: Membership) {
   const membership = known ?? (await getMembership(db, userId, p.orgId));
   if (!membership) return false;
+  if (p.status === "pending" && !(await proposalStands(db, p))) return false;
   const [reachable] = await db
     .select({ id: contextProposals.id })
     .from(contextProposals)
     .where(and(eq(contextProposals.id, p.id), proposalReachableSql(p.orgId, userId)));
   if (!reachable || (await proposalsShown(db, userId, membership, [p])).length === 0) return false;
   return can(membership, "review_memory") || (await proposalsVisible(db, userId, p.orgId, [p])).length > 0;
+}
+
+/**
+ * Whether a pending proposal a personal agent made still passes the standing-context gate (ADR 0283 §13, twenty-ninth
+ * round, M3): checked again where it is listed, heard of or decided, from the run it came from (`source_run_id`) or
+ * the memory items it names. One that carries no words (access, a setting that isn't a name, a group or a look) needs
+ * none; one with neither run nor items (made before runs were kept) is withheld.
+ */
+async function proposalStands(db: Database, p: Proposal) {
+  if (!p.proposedByAgentId) return true;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  if (!(await isPersonalAgentId(db, p.orgId, p.proposedByAgentId))) return true;
+  const words =
+    p.target !== "agent_access" &&
+    (p.target !== "agent_settings" || (p.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
+  if (!words) return true;
+  const own = p.target !== "org_context" && p.agentId === p.proposedByAgentId;
+  const sink = own ? { own: p.proposedByAgentId } : { shared: true as const };
+  if (p.sourceRunId) return standingAllowed(db, p.orgId, { runId: p.sourceRunId, agentId: p.proposedByAgentId }, sink);
+  if (p.itemIds.length === 0) return false;
+  const items = await getContextItems(db, p.orgId, p.itemIds);
+  if (items.length === 0) return false;
+  return standingAllowed(
+    db,
+    p.orgId,
+    {
+      sourceIds: items.flatMap((i) => i.sourceIds),
+      channelIds: items.flatMap((i) => i.channelIds),
+      agentId: p.proposedByAgentId,
+    },
+    sink,
+  );
 }
 
 async function decidersOf(db: Database, p: Proposal) {
@@ -667,6 +719,14 @@ const proposalReachableSql = (orgId: string, actorId: string) =>
     personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
     or(
       and(eq(contextProposals.target, "org_context"), isNull(contextProposals.agentId)),
+      // Another agent's instructions or role a personal agent proposed (twenty-ninth round, R4): written only from what
+      // is structurally the whole workspace's (the standing-context gate), so who edits that agent opens and decides
+      // it, the proposing agent left unnamed (`withoutPersonalProposer`). Its target is never a personal agent here.
+      and(
+        inArray(contextProposals.target, ["agent_instructions", "agent_role"]),
+        sql`${contextProposals.agentId} is distinct from ${contextProposals.proposedByAgentId}`,
+        sql`${contextProposals.agentId} is not null`,
+      ),
       personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
     ),
   );
@@ -731,6 +791,8 @@ export async function listProposals(
         ].join("|");
   for (const r of rows) {
     if (r.status === "pending" && (await unsentHidden(db, actorId, r))) continue;
+    // A personal agent's pending proposal that no longer passes the standing gate is withheld (twenty-ninth round, M3).
+    if (r.status === "pending" && !(await proposalStands(db, r))) continue;
     // What was applied may be put back by whoever may make it (ADR 0219); a deleted agent can't come back.
     // Also what the review left out: whoever may make it applies it themselves.
     let undoable = false;
@@ -753,7 +815,23 @@ export async function listProposals(
       out.push({ ...r, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
     }
   }
-  return withoutPersonalProposer(db, actorId, out);
+  return withoutPersonalProposer(
+    db,
+    actorId,
+    can(membership, "configure") ? out : out.map((r) => (r.target === "org_context" ? requesterView(r) : r)),
+  );
+}
+
+/**
+ * The team's context as who asked for a change of it reads it without configuring the workspace (ADR 0283 §13,
+ * twenty-ninth round): their change (the lines it adds) and its status, never the rest of the context before or after.
+ */
+function requesterView<T extends Proposal>(r: T): T {
+  const added = r.diff
+    .split("\n")
+    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
+    .map((l) => l.slice(1));
+  return { ...r, proposedText: added.join("\n"), diff: added.map((l) => `+${l}`).join("\n"), baseHash: "" };
 }
 
 /**
@@ -1157,6 +1235,8 @@ export async function proposeSkillChange(
     origin?: SettleOrigin;
     /** What the person who asked wrote (`askedWords`). */
     words?: string | null;
+    /** The run proposing it: a skill's text others read is standing context (R10 a). */
+    runId?: string;
   },
 ): Promise<Proposal | null> {
   checkContent(input.body);
@@ -1180,17 +1260,23 @@ export async function proposeSkillChange(
   };
   const waiting = await sameChange(deps.db, row, ["pending"]);
   if (waiting) return waiting;
-  const [proposal] = await deps.db
-    .insert(contextProposals)
-    .values({
-      ...row,
-      proposedByAgentId: input.agentId,
-      requestedByUserId: input.requesterId ?? null,
-      rationale: input.file
-        ? `A change to ${input.file.path} of the skill ${input.skill.name} from using it.`
-        : `A fix to the skill ${input.skill.name} from using it.`,
-    })
-    .returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const [proposal] = await deps.db.transaction(async (tx) => {
+    // The standing-context gate (R10 a, twenty-ninth round): the text the team's skill would carry, from this run.
+    if (runId) await standingWriteGate(tx, input.orgId, { runId, agentId: input.agentId }, { shared: true });
+    return tx
+      .insert(contextProposals)
+      .values({
+        ...row,
+        proposedByAgentId: input.agentId,
+        sourceRunId: runId,
+        requestedByUserId: input.requesterId ?? null,
+        rationale: input.file
+          ? `A change to ${input.file.path} of the skill ${input.skill.name} from using it.`
+          : `A fix to the skill ${input.skill.name} from using it.`,
+      })
+      .returning();
+  });
   if (!proposal) return null;
   await queueSettle(deps.db, input.orgId, [proposal.id], input.origin ?? "agent", input.words);
   return proposal;
@@ -1710,95 +1796,24 @@ export async function proposeChange(
   );
   const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
   const proposals = await db.transaction(async (tx) => {
-    // Serialized with every write that widens or narrows who reads a conversation: the audience lock first, then the
-    // run's row (R6, R9).
+    // The standing-context gate (R10 a): the audience lock, then the run's row (R6, R9), then where the words came from
+    // (R7). Its own agent's instructions or role also from what only its owner reads.
     if (runId) {
-      const { lockAudience } = await import("../personal-agents/reach");
-      await lockAudience(tx, orgId);
-      await stillUnreached(tx, orgId, runId);
-      // Where its words came from (twenty-seventh round, R7): the team's context, or another agent's instructions or
-      // role, only from what is structurally the whole workspace's; its own agent's also from what only its owner reads.
       const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
-      const sourced = fresh.some(
-        (r) => r.target === "org_context" || r.target === "agent_instructions" || r.target === "agent_role",
-      );
-      if (sourced) await requireRunWordsFor(tx, orgId, runId, own ? "own" : "team");
+      await standingWriteGate(tx, orgId, { runId }, own ? { own: input.agentId } : { shared: true });
     }
-    return tx.insert(contextProposals).values(fresh).returning();
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(fresh.map((r) => ({ ...r, sourceRunId: runId })))
+      .returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
 }
 
-/** A personal agent's run's words for the team's context, from a conversation not every member reads. */
-export class NotEveryonesWords extends Error {
-  constructor() {
-    super(
-      "Not proposed: where this was said isn't the whole workspace's (a public channel), so it can't become what every member or another agent reads. Offer to keep it in this conversation instead.",
-    );
-  }
-}
-
-/** Where a run's words came from, for R7: its agent's scope and owner, and whether they are structurally public. */
-export interface RunWords {
-  personal: boolean;
-  agentId: string;
-  ownerUserId: string | null;
-  /** Every conversation it answers in (`anchorsOfRun`) is the whole workspace's, and its thread isn't confidential. */
-  public: boolean;
-}
-
-/**
- * Where run `runId`'s words came from (ADR 0283 §13, twenty-seventh round, R7): a personal agent's run's words become
- * what every member reads (team memory, the team's context, another agent's instructions) only when every conversation
- * it answers in is structurally the whole workspace's (a public channel without audience roles, `everyonesChannelSql`,
- * as `everyoneReadsItem` reads an item's sources) and its thread isn't confidential: never "everyone reads it now", which
- * a later invitee breaks. Null when the run can't be found. Call it under `lockAudience`, in the write's transaction.
- */
-export async function runWords(db: Executor, orgId: string, runId: string): Promise<RunWords | null> {
-  const [run] = rowsOf<{ scope: string; agent_id: string; owner: string | null; confidential: boolean | string }>(
-    await db.execute(sql`select a.scope, a.id as agent_id, a.owner_user_id as owner,
-        ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential
-      from ${schema.agentRuns} r join ${agents} a on a.id = r.agent_id
-      where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
-  );
-  if (!run) return null;
-  const { anchorsOfRun } = await import("../personal-agents/consultation-audience");
-  const anchors = await anchorsOfRun(db, orgId, runId);
-  const everyones = anchors.length
-    ? rowsOf<{ n: number | string }>(
-        await db.execute(sql`select count(*) as n from channels c
-          where c.org_id = ${orgId}::uuid and c.id = any(${`{${anchors.join(",")}}`}::uuid[]) and ${everyonesChannelSql("c")}`),
-      )[0]
-    : undefined;
-  const confidential = run.confidential === true || run.confidential === "t";
-  return {
-    personal: run.scope === "personal",
-    agentId: run.agent_id,
-    ownerUserId: run.owner,
-    public: anchors.length > 0 && Number(everyones?.n ?? 0) === anchors.length && !confidential,
-  };
-}
-
-/**
- * R7 for what run `runId` writes where others read it: refuses (`NotEveryonesWords`) a personal agent's run's words
- * for the team (`team`: team memory, the team's context, another agent's instructions or role) unless they are
- * structurally public (`runWords`); its own agent's instructions or role (`own`) also when only its owner reads where
- * it answers, since the owner then decides them reading the whole text. A workspace agent's run: as before (who
- * reviews memory, or decides the proposal, reads it first).
- */
-export async function requireRunWordsFor(db: Executor, orgId: string, runId: string, sink: "team" | "own") {
-  const words = await runWords(db, orgId, runId);
-  if (!words) throw new NotEveryonesWords();
-  if (!words.personal || words.public) return;
-  if (sink === "own" && words.ownerUserId) {
-    const { readersOfRun } = await import("../personal-agents/consultation-audience");
-    const readers = await readersOfRun(db, orgId, runId);
-    if (readers.length === 1 && readers[0] === words.ownerUserId) return;
-  }
-  throw new NotEveryonesWords();
-}
+export { NotEveryonesWords };
 
 /** `meta.actionCard` of the right hand's settings card (ADR 0137): its rows, read live (`GET …/proposals?ids=`). */
 export interface SettingsProposalCard {
@@ -1827,6 +1842,8 @@ export async function proposeSettings(
     targets: { agentId: string; lines: WantedLine[] }[];
     rationale: string;
     requesterId: string;
+    /** The run asking: text-bearing fields (a name, a group, a look) are standing context (R10 a). */
+    runId?: string;
   },
 ): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; skipped: string[] }> {
   const { db } = deps;
@@ -1859,11 +1876,28 @@ export async function proposeSettings(
       });
   }
   if (rows.length === 0) return { proposals: [], skipped };
-  const proposals = await db.insert(contextProposals).values(rows).returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const texts = rows.some((r) => (r.settings ?? []).some((l) => TEXT_SETTINGS.has(l.field)));
+  const proposals = await db.transaction(async (tx) => {
+    // A name, a group or a look others read is standing context (ADR 0283 §13, twenty-ninth round, R10 a): the gate,
+    // its own personal agent's also from what only its owner reads.
+    if (runId && texts) {
+      const own = rows.every((r) => r.agentId === input.agentId);
+      await standingWriteGate(tx, input.orgId, { runId }, own ? { own: input.agentId } : { shared: true });
+    }
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(rows.map((r) => ({ ...r, sourceRunId: runId })))
+      .returning();
+  });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
 }
+
+/** Settings whose value is words someone may have said (R10 a): what others read as the agent's name, group, look. */
+const TEXT_SETTINGS = new Set<string>(["name", "group", "look"]);
 
 // ── Applied by the agents (ADR 0219) ─────────────────────────────────────────
 

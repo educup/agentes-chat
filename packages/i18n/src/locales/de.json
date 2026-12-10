@@ -17460,7 +17460,8 @@
       "outsideOwner": "Eine externe Person kann nicht Inhaber sein."
     },
     "teamProposal": {
-      "undoExpired": "Seit der Erstellung dieses Teams ist mehr als ein Tag vergangen, daher lässt es sich hier nicht rückgängig machen. Archiviere die Agenten auf ihren Seiten."
+      "undoExpired": "Seit der Erstellung dieses Teams ist mehr als ein Tag vergangen, daher lässt es sich hier nicht rückgängig machen. Archiviere die Agenten auf ihren Seiten.",
+      "noReader": "Niemand, der über diesen Vorschlag entscheiden kann, darf lesen, woraus er stammt, deshalb bleibt er bei dir."
     },
     "firstAgents": {
       "needsAdmin": "Agenten in diesem Workspace zu erstellen, braucht einen Admin. Bitte einen, ihn für dich zu erstellen.",

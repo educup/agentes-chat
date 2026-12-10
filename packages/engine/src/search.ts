@@ -28,6 +28,7 @@ import { agentIdsSeen, isPlaybook, personalActivityVisibleSql } from "./audience
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential, threadIsConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
+import { standingReadableSql } from "./context/standing";
 import { personAgentDmKey, personalDmSql } from "./dms";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
@@ -104,6 +105,8 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
         // An item made of held words (ADR 0283 §13, fifteenth round): no title, body or key in the shared index nor an
         // embedding. Its agent's runs read it through `admitHeldItems`, its owner on its memory page.
         sql`not ${heldItemSql('"context_items"')}`,
+        // Nor a shared item the standing-context read predicate keeps out (R10 b, twenty-ninth round).
+        standingReadableSql(),
       ),
     );
   // Archived and superseded items leave the index; `expand` still reaches them by id.

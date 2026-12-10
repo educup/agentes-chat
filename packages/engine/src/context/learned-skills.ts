@@ -44,6 +44,7 @@ import {
 } from "./items";
 import { overlap } from "./judgments";
 import { askedWords, proposeSkillChange } from "./proposals";
+import { NotEveryonesWords, standingWriteGate } from "./standing";
 import { type ContextDeps, judgeOf, resolveSummaryModel } from "./summaries";
 
 const { skills, agentSkills, contextItems, contextUsage, outcomes, agentRuns, agentActions, routines, channels } =
@@ -262,6 +263,7 @@ export async function changeSkillAsAgent(
         requesterId: asked?.person,
         origin: why === "outside" ? "outside" : decides ? "asked" : asked?.person ? "asked_other" : "agent",
         words: await askedWords(ctx.db, ctx, asked?.person),
+        runId: ctx.runId,
       },
     );
     if (p) proposalIds.push(p.id);
@@ -747,7 +749,22 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
   for (const group of groups.values()) {
     if (new Set(group.map((g) => g.agentId)).size < 2) continue;
     const newest = [...group].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0] as ContextItem;
-    await db.transaction(async (tx) => {
+    const joined = await db.transaction(async (tx) => {
+      // What the whole team then reads is standing context: the gate (R10 a, twenty-ninth round) on what they were made
+      // of; refused, each agent keeps its own.
+      const allowed = await standingWriteGate(
+        tx,
+        orgId,
+        { sourceIds: [...new Set(group.flatMap((g) => g.sourceIds))], channelIds: newest.channelIds },
+        { shared: true },
+      ).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof NotEveryonesWords) return false;
+          throw error;
+        },
+      );
+      if (!allowed) return false;
       const item = await insertContextItem(tx, {
         orgId,
         kind: newest.kind,
@@ -775,8 +792,9 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         );
       for (const g of group)
         await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: g.id } });
+      return true;
     });
-    shared++;
+    if (joined) shared++;
   }
   return shared;
 }

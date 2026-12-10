@@ -507,11 +507,31 @@ async function leave(deps: AskedDeps, p: Proposal, line: "waits" | "notApplied",
   await declineByAgent(deps, p, p.proposedByAgentId, reviewLine(locale, line), locale, cause, true);
 }
 
+/** Whether a row is a personal agent's own instructions or role, proposed by itself. */
+async function ownTextOfPersonal(db: Ctx["db"], orgId: string, rows: Proposal[]) {
+  const own = rows.filter(
+    (p) =>
+      (p.target === "agent_instructions" || p.target === "agent_role") &&
+      !!p.agentId &&
+      p.proposedByAgentId === p.agentId,
+  );
+  if (own.length === 0) return false;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  for (const p of own) if (await isPersonalAgentId(db, orgId, p.agentId as string)) return true;
+  return false;
+}
+
 /**
  * What became of changes a person asked for. `done`: made, with a receipt. `soon`: checked when the turn ends, on the
  * plan it holds. `asks`: one tap of theirs.
  */
 async function settleAsked(deps: AskedDeps, ctx: Ctx, person: string, rows: Proposal[]) {
+  // A personal agent's change to its own instructions or role (ADR 0283 §13, R7, twenty-ninth round): its owner accepts
+  // it on its card, reading the whole text, never by the conversation's words nor an approval that didn't show it.
+  if (await ownTextOfPersonal(ctx.db, ctx.orgId, rows)) {
+    for (const p of rows) await leave(deps, p, "waits");
+    return { state: "asks" as const, failed: [] };
+  }
   // "Always ask" asks, whoever wrote what (ADR 0173): these tools' own question stands in for the approval card.
   if (!ctx.approved && (await approvalsLevelOf(ctx.db, ctx.orgId, ctx.agentId)) === "always") {
     for (const p of rows) await leave(deps, p, "waits");

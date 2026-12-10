@@ -263,6 +263,11 @@ export const contextProposals = pgTable(
     agentId: uuid(),
     /** The agent that proposed it; null for memory promotions with no agent and older rows (their target agent). */
     proposedByAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    /**
+     * The personal agent's run it was proposed from (ADR 0283 §13, twenty-ninth round): where it is listed or decided,
+     * the standing gate is checked again for it; a personal agent's proposal without one is withheld (fail closed).
+     */
+    sourceRunId: uuid(),
     /** SHA-256 of the text the diff applies to (`agent_access`: of the agent's grants). */
     baseHash: text().notNull(),
     proposedText: text().notNull(),
@@ -303,6 +308,7 @@ export const contextProposals = pgTable(
   (t) => [
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.orgId, t.status),
+    index().on(t.sourceRunId),
   ],
 );
 

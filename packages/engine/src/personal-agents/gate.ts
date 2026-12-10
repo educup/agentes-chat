@@ -70,6 +70,15 @@ export async function audienceFirst(tx: Executor, runId: string) {
 }
 
 /**
+ * The workspace's audience lock, shared, as the triggers on widening writes take it (`personal_audience_lock`): the first
+ * statement of a transaction that locks a run's row and then writes a row whose trigger takes it (a consultation's
+ * `target_run_id`), so the shared lock never comes after a row lock (R9, twenty-ninth round).
+ */
+export async function audienceShared(tx: Executor, orgId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${`audience:${orgId}`}, 0))`);
+}
+
+/**
  * Runs `write` with `runId` named as the run whose words it writes (`agentes.editing_run`), for a row that doesn't name
  * that run itself (a routine's report rewritten in place): the gate trigger then holds the row to that run's audience
  * too. The audience lock first (`audienceFirst`). Call it inside the transaction that writes.

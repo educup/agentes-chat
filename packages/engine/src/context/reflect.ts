@@ -19,6 +19,7 @@ import {
 import { overlap } from "./judgments";
 import { type Outcome, outcomesForThread } from "./outcomes";
 import { proposeFromItem } from "./proposals";
+import { standingWriteGate } from "./standing";
 import {
   authorOf,
   type ContextDeps,
@@ -395,7 +396,19 @@ export async function reflectThread(
           confidence: item.confidence,
           createdByKind: "job",
         },
-        memoryJudging(deps),
+        {
+          ...memoryJudging(deps),
+          // A shared item (no agent) is standing context: the gate (R10 a, twenty-ninth round) on what it was made of.
+          beforeWrite: async (tx, written) => {
+            if (!written.agentId)
+              await standingWriteGate(
+                tx,
+                input.orgId,
+                { sourceIds: written.sourceIds ?? [], channelIds: written.channelIds ?? [] },
+                { shared: true },
+              );
+          },
+        },
       );
       out.results.push(res);
       await announceMessageMemories(deps, input.orgId, res.item).catch(() => {});

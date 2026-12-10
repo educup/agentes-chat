@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { type Database, eq, schema } from "@agenteschat/db";
-import { createBrowserLive, createChannel, insertMessage, type ToolContext } from "../src";
+import { createBrowserLive, createChannel, insertMessage, openPersonAgentDm, type ToolContext } from "../src";
 import { clearCaches } from "../src/cache";
 import { heldReached } from "../src/personal-agents/reach";
 import { TOO_LONG_FOR_A_CARD } from "../src/tools/types";
@@ -163,20 +163,22 @@ describe("twenty-seventh round: one payload for a forward and a reply (finding 1
     expect(mail.box.state.sent[0]?.resolved?.inReplyTo).toBe("<orig-4210@acme.com>");
   });
 
-  test("an approved forward on a provider that builds its own sends nothing", async () => {
+  test("a forward on a provider that builds its own sends nothing where the owner's card is the gate", async () => {
+    // Twenty-ninth round (R11): only there; a workspace agent's goes natively, as before (r29 test).
     const { mail } = await mailbox();
     withAttachment(mail);
     mail.box.state.exactSend = false;
-    const ctx = await runIn(fx().general.id);
-    const asked = await invoke(ctx, "mail_support_forward", {
+    await makePersonal(fx().db, fx().agent.id, fx().owner.id);
+    clearCaches();
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const ctx = await runIn(dm.id);
+    const r = await invoke(ctx, "mail_support_forward", {
       message_id: "f1",
       to: ["boss@acme.com"],
       body: "Segue.",
       why: WHY,
     });
-    if (asked.type !== "approval") throw new Error(`expected an approval, got ${asked.type}`);
-    const out = await mail.tools.executeApproved(ctx, { ...asked.approval, status: "approved" });
-    expect(out.isError).toBe(true);
+    expect(r.type === "result" && r.output.isError).toBe(true);
     expect(mail.box.state.sent).toEqual([]);
   });
 });
@@ -208,8 +210,9 @@ describe("twenty-seventh round: a card too long to show whole (finding 2, R8)", 
 });
 
 describe("twenty-seventh round: the audience lock before a run's row (finding 3, R9)", () => {
-  test("a send takes the workspace's audience lock before its run's row", async () => {
+  test("a personal agent's send takes the workspace's audience lock before its run's row", async () => {
     await mailbox({}, true);
+    await makePersonal(fx().db, fx().agent.id, fx().owner.id);
     const ctx = await runIn(fx().general.id);
     const { db, seen } = recorded(fx().db);
     const send = (await (m as MailFixture).tools.list(ctx)).find((t) => t.name === "mail_support_send");
@@ -219,6 +222,16 @@ describe("twenty-seventh round: the audience lock before a run's row (finding 3,
     const row = seen.findIndex((q) => q.includes("for share"));
     expect(audience).toBeGreaterThanOrEqual(0);
     expect(row).toBeGreaterThan(audience);
+  });
+
+  test("a workspace agent's send takes no audience lock across the provider's call (twenty-ninth round, L3)", async () => {
+    await mailbox({}, true);
+    const ctx = await runIn(fx().general.id);
+    const { db, seen } = recorded(fx().db);
+    const send = (await (m as MailFixture).tools.list(ctx)).find((t) => t.name === "mail_support_send");
+    if (!send) throw new Error("no send tool");
+    await send.execute({ to: ["boss@acme.com"], subject: "Oi", body: "oi" }, { ...ctx, db });
+    expect(seen.some((q) => q.includes(`audience:${fx().org.id}`))).toBe(false);
   });
 });
 
@@ -280,6 +293,7 @@ describe("twenty-seventh round: an attachment's save (files L2)", () => {
     const r = await invoke(ctx, "mail_support_attachment", { message_id: "f1", attachment_id: "att1" });
     expect(r.type === "result" && r.output.isError).toBe(true);
     expect(await fx().db.select().from(schema.artifacts).where(eq(schema.artifacts.title, "contrato.pdf"))).toEqual([]);
-    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).not.toBeNull();
+    // Refused before it read the message (twenty-ninth round, R5): nothing reached it.
+    expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
   });
 });

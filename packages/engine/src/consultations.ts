@@ -56,7 +56,7 @@ import { BusyJobError } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { admitHeld, decideHeld, heldMessageSql, markRead, runMessage, WITHHELD_TEXT } from "./personal-agents/admit";
 import { ownersAgentByHandle } from "./personal-agents/consult";
-import { audienceFirst } from "./personal-agents/gate";
+import { audienceFirst, audienceShared } from "./personal-agents/gate";
 import { heldFailure } from "./personal-agents/held-steps";
 import { absorb } from "./personal-agents/provenance";
 import { heldReached, isPersonalAgentId, storedAudience } from "./personal-agents/reach";
@@ -448,6 +448,8 @@ export function createAskAgentToolSource(
         .transaction(async (tx) => {
           // A held run's question carries its words (ADR 0283 §13): the audience lock first, as every held write.
           await audienceFirst(tx, ctx.runId);
+          // The consultation's row takes the audience lock (shared) as it is written: before the asking run's row (R9).
+          await audienceShared(tx, ctx.orgId);
           const unheld = await unheldToWorkspace(tx, ctx.orgId, ctx.runId, target.scope === "personal");
           const channel = await openAgentDm(tx, ctx.orgId, ctx.agentId, target.id);
           const message = await insertMessage(tx, {
@@ -809,6 +811,8 @@ export async function sendNote(
   }
   return db.transaction(async (tx) => {
     await audienceFirst(tx, input.runId);
+    // The consultation's row takes the audience lock (shared) as it is written: before the asking run's row (R9).
+    await audienceShared(tx, input.orgId);
     const unheld = await unheldToWorkspace(
       tx,
       input.orgId,

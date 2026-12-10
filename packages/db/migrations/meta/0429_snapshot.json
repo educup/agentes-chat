@@ -1,5 +1,5 @@
 {
-  "id": "79c3d62c-e747-4a2a-bd57-cd519f11433a",
+  "id": "0e1649f1-3cb1-451a-9718-d9f0e91b0ab0",
   "prevId": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
   "version": "7",
   "dialect": "postgresql",
@@ -8218,6 +8218,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_run_id": {
+          "name": "source_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "base_hash": {
           "name": "base_hash",
           "type": "text",
@@ -8349,6 +8355,21 @@
             },
             {
               "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "context_proposals_source_run_id_index": {
+          "name": "context_proposals_source_run_id_index",
+          "columns": [
+            {
+              "expression": "source_run_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

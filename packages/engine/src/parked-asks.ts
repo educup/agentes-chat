@@ -35,6 +35,7 @@ import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { notifyCatchUpClosed, notifyCatchUpClosedAsker } from "./notification-producers";
 import { openRequestsOf } from "./open-requests";
+import { audienceFirst } from "./personal-agents/gate";
 import { publicReset } from "./personal-agents/plan-quotas";
 import { heldReached } from "./personal-agents/reach";
 import { withdrawQuestion } from "./questions";
@@ -377,6 +378,8 @@ async function closeAside(deps: ParkedDeps, run: AgentRun, r: Release): Promise<
   const id = Bun.randomUUIDv7();
   const made = await db
     .transaction(async (tx) => {
+      // What it posts is the run's words, gated as they are written: the audience lock before the run's row (R9).
+      await audienceFirst(tx, run.id);
       const [held] = await tx
         .select({ status: agentRuns.status, pending: agentRuns.pendingMessageIds })
         .from(agentRuns)
