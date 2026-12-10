@@ -798,6 +798,7 @@ async function verifyBehaviors(required: Behavior[]) {
         `--reporter-outfile=${report}`,
         "--timeout",
         "20000",
+        "--parallel=4",
       ],
       {
         cwd: repo,
