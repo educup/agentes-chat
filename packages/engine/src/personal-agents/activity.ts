@@ -23,6 +23,8 @@ export const PERSONAL_INTERNAL_CARDS = [
   "calendarProposal",
   "feedbackOffer",
   "codeSuggestion",
+  // A deleted private card stays the owner's: its placeholder keeps this marker instead of the card.
+  "personalCardDeleted",
 ] as const;
 
 export const personalInternalCard = (meta: Record<string, unknown>) =>
@@ -172,6 +174,15 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
       if (personalInternalCard(view.meta)) return null;
       return event.message ? { ...event, message: sharedPersonalReply(view) } : { ...event, agentRunId: null };
     };
+  }
+
+  if (event.type === "message.deleted") {
+    // The placeholder names no author: the stored row says whose private card it was.
+    const stored = await getMessage(db, orgId, event.message.id);
+    const authorId = stored?.authorAgentId;
+    if (!authorId || !personalInternalCard(stored.meta)) return () => event;
+    const owners = await personalAgentOwners(db, orgId, [authorId]);
+    return (viewerId: string) => (privateAgentFor(owners, authorId, viewerId) ? null : event);
   }
 
   if (event.type === "message.routed") {

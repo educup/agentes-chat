@@ -14,6 +14,7 @@ import { fileIdsOf, getMessage, type Message, messageView, type QuoteRef } from 
 import { notificationSnippet, notificationView } from "./notifications";
 import { can } from "./organizations";
 import { enqueue, enqueueBatch } from "./outbox";
+import { personalAgentOwners, personalInternalCard, requirePersonalCardRead } from "./personal-agents/activity";
 import { redactEndedMessageRuns } from "./run-message-sources";
 import { autoThreadTitle } from "./threads";
 import { dropMessageVoice } from "./voice";
@@ -75,6 +76,12 @@ export async function deleteMessage(deps: { db: Database; pubsub: PubSub }, user
   const found = await getMessage(db, orgId, id);
   if (!found) throw new NotFoundError("Message not found");
   const { channel, membership } = await requireChannelAccess(db, userId, orgId, found.channelId);
+  // A personal agent's private card exists only for its owner (ADR 0283): others can neither find nor delete it.
+  await requirePersonalCardRead(db, orgId, found, userId);
+  const privateCard =
+    !!found.authorAgentId &&
+    personalInternalCard(found.meta) &&
+    (await personalAgentOwners(db, orgId, [found.authorAgentId])).has(found.authorAgentId);
   if (
     found.authorUserId !== userId &&
     !can(membership, "administrator") &&
@@ -108,7 +115,13 @@ export async function deleteMessage(deps: { db: Database; pubsub: PubSub }, user
     }
     const [deleted] = await tx
       .update(messages)
-      .set({ deletedAt: now, body: "", meta: { messageDeleted: true }, mentionedUserIds: [], mentionedAgentIds: [] })
+      .set({
+        deletedAt: now,
+        body: "",
+        meta: { messageDeleted: true, ...(privateCard ? { personalCardDeleted: true } : {}) },
+        mentionedUserIds: [],
+        mentionedAgentIds: [],
+      })
       .where(and(eq(messages.orgId, orgId), eq(messages.id, id), isNull(messages.deletedAt)))
       .returning();
     if (!deleted) {
@@ -353,6 +366,8 @@ export async function deleteMessage(deps: { db: Database; pubsub: PubSub }, user
       action: "message.deleted",
       target: { type: "message", id },
       channelId: found.channelId,
+      // A private card's run keeps its deletion in the owner's audit only (`personalAuditVisibleSql`).
+      ...(privateCard && found.agentRunId ? { runId: found.agentRunId } : {}),
       details: { files: files.length },
     });
     return { message: messageView(deleted), files, users, rangeRoots, notifications };
@@ -373,6 +388,9 @@ export async function deleteMessage(deps: { db: Database; pubsub: PubSub }, user
       type: "channel.message_deleted",
       channelId: found.channelId,
       threadId: found.threadId,
+      // The socket layer sends a private card's placeholder to its owner alone (`privateCardAudience`).
+      authorAgentId: found.authorAgentId,
+      messageId: id,
       deletedMessage: result.message,
     })
     .catch(() => undefined);
