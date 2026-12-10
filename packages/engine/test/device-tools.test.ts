@@ -32,6 +32,7 @@ import {
   stopPhone,
   type ToolContext,
 } from "../src";
+import { recordPersonalWorkspace } from "../src/personal-agents/computer";
 import { currentWaits, onMessageWhileWaiting } from "../src/waits";
 import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer, type FakeRunnerOptions, fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
@@ -540,6 +541,31 @@ describe("phone tools", () => {
     const launch = await call(ctx, "phone_launch", { phone: "Pixel 8", app: "com.acme.app" });
     expect(launch).toMatchObject({ isError: true, data: { code: "device.app_missing" } });
     expect(launch.content).toStartWith("That app isn't installed on Pixel 8: install it first with phone_install.");
+  });
+
+  test("a computer holding someone's personal workspace keeps others' device tools out before any access request (ADR 0283)", async () => {
+    const w = await world();
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, w.mac.machineId));
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await recordPersonalWorkspace(f.db, { orgId: f.org.id, machineId: w.mac.machineId, owner: w.sam.id, agentId: "" });
+    const sent: string[] = [];
+    w.answer((req) => {
+      sent.push(req.op);
+      return {} as never;
+    });
+    const ctx = await runCtx();
+    for (const [tool, input] of [
+      ["phone_repair", { phone: w.phone.name }],
+      ["simulator_start", { phone: w.phone.name }],
+    ] as const) {
+      const out = await call(ctx, tool, input);
+      expect(out).toMatchObject({ isError: true, data: { code: "device.not_allowed" } });
+    }
+    expect(sent.filter((op) => op.startsWith("phone."))).toEqual([]);
+    expect(await f.db.select().from(schema.machineAccessRequests)).toEqual([]);
   });
 
   test("an iPhone refusing UI actions says so plainly; phone_repair repairs its helper, logged, an iPhone only", async () => {

@@ -20,6 +20,7 @@ import { ago } from "../context";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";
+import { computerWriteRefusal } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { runnerUpdateWay } from "../runner-update";
@@ -131,6 +132,9 @@ export async function machineGitSetup(
   // The right hand's checkout is a seat's, on any computer one of its seats sits on (ADR 0175).
   const placed = scope && isRightHand(agent) ? await rightHandPlaceOn(deps.db, orgId, machineId) : false;
   if (!agent || (!placed && agent.machineId !== machineId)) return null;
+  // A sync writes the repositories and the credential there (ADR 0283, seventeenth round): checked on that computer,
+  // whoever starts it (a turn's early sync, a tool, a clone).
+  if (await computerWriteRefusal(deps.db, { orgId, agentId }, machineId)) return null;
   const [machine] = await deps.db
     .select({ tokenHash: schema.machines.tokenHash })
     .from(schema.machines)

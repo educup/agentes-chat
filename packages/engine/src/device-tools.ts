@@ -26,6 +26,7 @@ import {
   pickDevice,
   rosterFacts,
   seenAgo,
+  targetMachineId,
   waitHint,
   workspaceDevices,
 } from "./device-resolve";
@@ -38,7 +39,7 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
-import { computerUseRefusal, hostLog } from "./personal-agents/computer";
+import { computerUseRefusal, hostLog, workspaceRefusal } from "./personal-agents/computer";
 import { refuseHeldFileOnComputer } from "./personal-agents/files";
 import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
@@ -175,6 +176,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     const phone = picked.item;
     const host = devices.computers.find((c) => c.id === phone.machineId) ?? null;
     const target: DeviceTarget = { kind: "phone", phone, host };
+    // Whose workspace its host holds, first (seventeenth round): before any access request goes to its owner.
+    const kept = host ? await workspaceRefusal(ctx.db, ctx, host.id) : null;
+    if (kept) return refusal(kept, "device.not_allowed");
     const check = await checkDeviceUse(deps, ctx, target, label);
     if (!check.ok)
       return refusal(check.message, "device.not_allowed", check.requestId ? { requestId: check.requestId } : {});
@@ -567,6 +571,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
             "device.rate_limited",
           );
         const hub = hubOf() as MachineCaller;
+        // The resolved host checked again right before it is asked (seventeenth round).
+        const kept = await computerUseRefusal(ctx.db, ctx, r.host.id, false);
+        if (kept) return refusal(kept, "device.not_allowed");
         const status = await hub.status(r.host.id);
         let view: Awaited<ReturnType<typeof sendIphoneRepair>>;
         try {
@@ -617,6 +624,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
               "device.rate_limited",
             );
           const hub = hubOf() as MachineCaller;
+          // The resolved host checked again right before it is asked (seventeenth round).
+          const kept = await computerUseRefusal(ctx.db, ctx, r.host.id, false);
+          if (kept) return refusal(kept, "device.not_allowed");
           const status = await hub.status(r.host.id);
           try {
             await sendPhonePower(
@@ -795,6 +805,10 @@ async function waitForDevice(deps: DeviceToolDeps, ctx: ToolContext, asked: stri
     : { kind: "computer", computer: computer as DeviceComputer };
   const name = phone ? phone.name : (computer?.name ?? asked);
   const hub = deps.machines?.hub;
+  // Whose workspace the device's computer holds, first (seventeenth round): before any access request to its owner.
+  const hostId = targetMachineId(target);
+  const kept = hostId ? await workspaceRefusal(ctx.db, ctx, hostId) : null;
+  if (kept) return refusal(kept, "device.not_allowed");
   const check = await checkDeviceUse(deps, ctx, target, note);
   let reason: DeviceWaitReason;
   let detail: string | null = null;

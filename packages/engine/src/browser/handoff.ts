@@ -54,6 +54,9 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { computerUseRefusal, ownerPrivateComputer } from "../personal-agents/computer";
+import { heldReached } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { isRightHand, isRightHandId } from "../right-hand";
 import {
   machineScope,
@@ -846,12 +849,28 @@ export function openHandoffsOfMachine(db: Executor, machineId: string) {
 /** The agent's page with its computer open (`?computer=1`; older links' `?browser=1` and `?desktop=1` open it too). */
 export const agentBrowserLink = (orgId: string, agentId: string) => `/org/${orgId}/agents/${agentId}?computer=1`;
 
+/** Whether `row`'s instructions may be shown on its computer: any agent's but a personal one's not on its owner's own. */
+async function instructionsShown(db: Executor, row: BrowserHandoffRow) {
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(eq(agents.id, row.agentId));
+  if (!agent) return false;
+  if (agent.scope !== "personal") return true;
+  return Boolean(
+    agent.owner && (await ownerPrivateComputer(db, row.orgId, agent.owner, row.machineId).catch(() => false)),
+  );
+}
+
 /**
  * An open handoff as the computer's desktop app shows it (`browser.handoff`):
  * waiting or in control, who is in control, what was asked, where its card is.
  */
 export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise<BrowserHandoffInfo | null> {
   if (!OPEN.includes(row.status)) return null;
+  // What was asked goes to the computer's desktop app only where its readers are proven (seventeenth round): a personal
+  // agent's on its owner's own computer alone, checked each time it is sent (a reconnect's resync included).
+  const told = await instructionsShown(db, row);
   const [person] = row.controllerUserId
     ? await db.select({ name: users.name }).from(users).where(eq(users.id, row.controllerUserId))
     : [];
@@ -874,7 +893,7 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
   return {
     status: row.status === "active" && row.controllerUserId ? "active" : "pending",
     ...(person?.name ? { controller: person.name } : {}),
-    ...(row.instructions ? { request: row.instructions.slice(0, 300) } : {}),
+    ...(row.instructions && told ? { request: row.instructions.slice(0, 300) } : {}),
     link,
   };
 }
@@ -1026,6 +1045,10 @@ export function createBrowserHandoffToolSource(
         if (error instanceof SandboxUnavailableError) return { content: error.message, isError: true };
         throw error;
       }
+    } else {
+      // The computer's door before anything goes to it, the page's address probed below included (seventeenth round).
+      const kept = await computerUseRefusal(ctx.db, ctx, place.machineId, false);
+      if (kept) return { content: kept, isError: true };
     }
     if (screen === "browser" && hub) {
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
@@ -1098,6 +1121,11 @@ export function createBrowserHandoffToolSource(
           : await browserHandoffRecipient({ db: ctx.db }, ctx.orgId, ctx.runId, ctx.agentId);
       asked = member?.userId ?? (requester && drivers.includes(requester) ? requester : null);
     }
+    // Everyone it would go to, desktop drivers included, inside a held run's audience (seventeenth round): one check of
+    // the recipients the code computes, not of the tool's declared ones.
+    const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
+    if (bound && [asked, ...(drivers ?? [])].some((id) => id && !bound.includes(id)))
+      return { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } };
     const where =
       asked && !(await isChannelMember(ctx.db, run.orgId, runAt.channelId, asked))
         ? { channelId: (await openPersonAgentDm(ctx.db, run.orgId, asked, run.agentId)).id, threadId: null }

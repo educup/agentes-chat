@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { MachineRequest } from "@agenteschat/adapters";
+import { describeJob } from "../../runner/daemon";
 import { describeRequest, failureLine } from "../../runner/handlers";
 
 // ADR 0283, fifteenth round: a personal agent's request (`agent.quiet`) leaves the computer's own log its op alone.
@@ -30,4 +31,14 @@ test("a quiet request's failure logs its op and code, never the error's words (A
   expect(failureLine({ ...req, agent: { id: "a", handle: "dot" } } as MachineRequest, error, false)).toContain(
     "saldo-4210",
   );
+});
+
+test("a quiet request leaves no activity row on the computer's app (ADR 0283, seventeenth round)", () => {
+  const read = {
+    op: "read",
+    path: "notes/saldo-4210.md",
+    agent: { id: "a", handle: "dot" },
+  } as unknown as MachineRequest;
+  expect(describeJob(read)).not.toBeNull();
+  expect(describeJob({ ...read, agent: { id: "a", handle: "dot", quiet: true } } as MachineRequest)).toBeNull();
 });

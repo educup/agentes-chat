@@ -51,25 +51,28 @@ export async function personalPushRun(
   return { ok: true, runId, bound };
 }
 
+/** What the push needs to ask the repository owner's own account (seventeenth round): its token, by their connection. */
+export type OwnerToken = (connectionId: string) => Promise<string | null>;
+
 /**
- * Whether everyone who reads repository `path` on `host` is in `bound`: the host says it is private and names every
- * account with access, and each account is a member's own connection to that host (`connector_connections`) whose
- * member is in `bound`. Anything unknown: no.
+ * Everyone of the workspace who reads repository `path` on `host`, as the host proves it (ADR 0283, sixteenth and
+ * seventeenth rounds), or null when it can't be proven: private; no fork network either way (a fork keeps its own
+ * readers); owned by a person; no deploy key, or the host wouldn't say; a list that names somebody; every account, the
+ * owner's included, a member's own connection matched by the host's immutable id alone; and, asked with the owner's own
+ * connected account, no app the owner installed other than ours reaches the repository (an app with its contents reads
+ * every commit pushed there). The owner's account not connected here, or a question unanswered: null.
  */
-export async function repoReadersFit(
+export async function repoReaders(
   db: Executor,
   orgId: string,
-  host: Pick<GitHost, "id" | "readers">,
+  host: Pick<GitHost, "id" | "readers" | "installations">,
   at: HostAt,
   token: string,
   path: string,
-  bound: readonly string[],
-): Promise<boolean> {
-  if (!host.readers || bound.length === 0) return false;
+  options: { ownerToken: OwnerToken; ownApp: string | null },
+): Promise<string[] | null> {
+  if (!host.readers || !host.installations) return null;
   const readers = await host.readers(at, token, path).catch(() => null);
-  // Only what the host proves (sixteenth round): private; no fork network either way (a fork keeps its own readers);
-  // owned by a person, whose installed apps act for them (an organization's apps, teams and policies can't be
-  // listed); no deploy key, or the host wouldn't say. And a list that names somebody.
   if (
     !readers?.private ||
     readers.fork ||
@@ -78,17 +81,19 @@ export async function repoReadersFit(
     readers.deployKeys !== 0 ||
     readers.accounts.length === 0
   )
-    return false;
-  // Matched by the host's immutable account id alone: a login can be renamed and taken by someone else.
+    return null;
   const ids = [...new Set([readers.ownerId, ...readers.accounts.map((a) => a.id)])];
-  const rows = rowsOf<{ person: string; account_id: string }>(
-    await db.execute(sql`select owner_user_id as person, account_id from connector_connections
+  const rows = rowsOf<{ person: string; account_id: string; connection: string }>(
+    await db.execute(sql`select owner_user_id as person, account_id, id as connection from connector_connections
       where org_id = ${orgId}::uuid and connector = ${host.id} and owner_user_id is not null and revoked_at is null
         and account_id = any(${`{${ids.join(",")}}`}::text[])`),
   );
-  const allowed = new Set(bound);
-  return ids.every((id) => {
-    const people = rows.filter((r) => r.account_id === id);
-    return people.length > 0 && people.every((r) => allowed.has(r.person));
-  });
+  if (!ids.every((id) => rows.some((r) => r.account_id === id))) return null;
+  // The owner's own account says which apps they installed reach the repository: any but ours, no.
+  const owner = rows.find((r) => r.account_id === readers.ownerId);
+  const ownerToken = owner ? await options.ownerToken(owner.connection).catch(() => null) : null;
+  if (!ownerToken) return null;
+  const apps = await host.installations(at, ownerToken, path).catch(() => null);
+  if (!apps || apps.some((app) => app !== options.ownApp)) return null;
+  return [...new Set(rows.map((r) => r.person))];
 }
