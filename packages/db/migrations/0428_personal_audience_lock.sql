@@ -433,6 +433,15 @@ CREATE TRIGGER live_assets_reached_unindex AFTER INSERT ON live_assets
   FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
 CREATE TRIGGER live_docs_reached_unindex AFTER UPDATE OF folded_run_ids ON live_docs
   FOR EACH ROW EXECUTE FUNCTION personal_file_unindex();--> statement-breakpoint
+-- Nineteenth round: what the asking run had reached when it asked, kept with the consultation as it is written (the
+-- asker's row read in the inserting transaction, after the audience lock its writers take first).
+CREATE OR REPLACE FUNCTION personal_consultation_asker_reached() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.asker_reached := coalesce((SELECT r.personal_reached FROM agent_runs r WHERE r.id = NEW.asker_run_id), false);
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER agent_consultations_asker_reached BEFORE INSERT ON agent_consultations
+  FOR EACH ROW EXECUTE FUNCTION personal_consultation_asker_reached();--> statement-breakpoint
 -- A message gone for good takes its held words with it.
 CREATE OR REPLACE FUNCTION personal_held_text_drop() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -476,11 +485,15 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
     || (case when exists (select 1 from agent_runs pr where pr.id = m.agent_run_id and pr.personal_reached)
       -- Sixteenth round: a relayed answer or a notice about a consultation (an answer, a hand-back, a late answer, a
       -- withheld outcome, a hand-off's trace) carries what the runs of that consultation reached, whoever wrote it.
-      -- Eighteenth round: an answer carries its answering run's reach; a hand-off's trace, the question, its asker's.
-      or exists (select 1 from agent_consultations q join agent_runs pr
-          on pr.id = case when m.meta->'notice'->>'kind' = 'hand_off' then q.asker_run_id else q.target_run_id end
-        where q.org_id = m.org_id and pr.personal_reached
-          and q.id::text in (m.meta->'consultation'->>'id', m.meta->'notice'->'refs'->>'consultationId'))
+      -- Eighteenth and nineteenth rounds: an answer (a relay, a notice other than a hand-off's trace) carries its
+      -- answering run's reach; every notice quotes the question, so it carries what the asker had reached when it asked
+      -- (`asker_reached`); the question itself is its asker's words (`agent_run_id` above).
+      or exists (select 1 from agent_consultations q left join agent_runs pr on pr.id = q.target_run_id
+        where q.org_id = m.org_id
+          and ((m.meta->'consultation'->>'id' = q.id::text and m.agent_run_id is distinct from q.asker_run_id
+              and pr.personal_reached)
+            or (m.meta->'notice'->'refs'->>'consultationId' = q.id::text and (q.asker_reached
+              or (coalesce(m.meta->'notice'->>'kind', '') <> 'hand_off' and pr.personal_reached)))))
       then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it (its transcript carried over).
@@ -518,9 +531,14 @@ BEGIN
   SELECT * INTO p FROM agent_runs WHERE id = p_run;
   IF p.id IS NULL THEN RETURN; END IF;
   SELECT * INTO c FROM channels WHERE id = p.channel_id;
-  IF c.dm_key LIKE 'routine|%' THEN
+  -- Nineteenth round: as `noticeDestination` reads it: a whole brief (`routineBriefOf`), and never for a confidential
+  -- thread, whose words stay in it.
+  IF c.dm_key LIKE 'routine|%' AND NOT EXISTS (SELECT 1 FROM confidential_threads ct
+      WHERE ct.org_id = p.org_id AND ct.root_message_id = p.thread_root_id) THEN
     SELECT bm.meta->'routineBrief'->'deliverTo' INTO dest FROM messages bm
-      WHERE bm.org_id = p.org_id AND bm.id = p.trigger_message_id;
+      WHERE bm.org_id = p.org_id AND bm.id = p.trigger_message_id
+        AND jsonb_typeof(bm.meta->'routineBrief'->'routineId') = 'string'
+        AND jsonb_typeof(bm.meta->'routineBrief'->'routineRunId') = 'string';
     IF coalesce(dest->>'channelId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
       channel_id := (dest->>'channelId')::uuid;
       thread_id := CASE WHEN coalesce(dest->>'threadId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -602,7 +620,13 @@ BEGIN
     -- Each place read: (channel, thread root or null, whether it is a message at a top level of its own).
     places AS (
       SELECT (p->>'c')::uuid AS channel_id, nullif(p->>'t', '')::uuid AS thread_id, NULL::uuid AS id
+        FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p WHERE p ? 'c'
+      -- A consultation's question read alone (`{"q": consultation}`, nineteenth round): where it was asked from.
+      UNION ALL SELECT rc.channel_id, rc.thread_id, q.asker_run_id
         FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
+          JOIN agent_consultations q ON q.org_id = r.org_id AND q.id::text = p->>'q'
+          CROSS JOIN LATERAL run_conversation(q.asker_run_id) rc
+        WHERE p ? 'q' AND q.asker_run_id <> p_run
       UNION ALL SELECT msg.channel_id, coalesce(msg.thread_id, CASE WHEN agents_dm AND msg.channel_id = own_channel THEN msg.id END), msg.id FROM msg
       -- A message it quotes (a reply to one, or a quoted passage's source): placed by its own row.
       UNION ALL SELECT qm.channel_id, coalesce(qm.thread_id, CASE WHEN agents_dm AND qm.channel_id = own_channel THEN qm.id END), qm.id
@@ -655,11 +679,20 @@ BEGIN
       -- Eighteenth round: an answer carries what its answering run reached (an unreached one's words are its own
       -- conversation's and the workspace's, as a workspace agent's, R4); a hand-off's trace carries the question, so
       -- what its asking run reached. What the asker reached after asking reaches no one through the answer.
+      -- Nineteenth round: an answer shown (the row itself, a relay, a notice other than a hand-off's trace) carries its
+      -- answering run's reach; every notice quotes the question, so the asker's reach when it asked (`asker_reached`);
+      -- a question read alone (`{"q"}` places), the same snapshot; the question message is its asker's own words.
       OR EXISTS (SELECT 1 FROM consult q JOIN agent_runs cr ON cr.id = q.target_run_id
-        WHERE cr.id <> p_run AND cr.personal_reached)
-      OR EXISTS (SELECT 1 FROM msg JOIN consult q ON q.id::text = msg.meta->'notice'->'refs'->>'consultationId'
-          JOIN agent_runs ar ON ar.id = q.asker_run_id
-        WHERE msg.meta->'notice'->>'kind' = 'hand_off' AND ar.id <> p_run AND ar.personal_reached)
+        WHERE cr.id <> p_run AND cr.personal_reached AND (q.id = ANY(refs)
+          OR EXISTS (SELECT 1 FROM msg WHERE (msg.meta->'consultation'->>'id' = q.id::text
+              AND msg.agent_run_id IS DISTINCT FROM q.asker_run_id)
+            OR (msg.meta->'notice'->'refs'->>'consultationId' = q.id::text
+              AND coalesce(msg.meta->'notice'->>'kind', '') <> 'hand_off'))))
+      OR EXISTS (SELECT 1 FROM consult q WHERE q.asker_reached AND q.asker_run_id IS DISTINCT FROM p_run
+        AND EXISTS (SELECT 1 FROM msg WHERE msg.meta->'notice'->'refs'->>'consultationId' = q.id::text))
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(p_places, '[]'::jsonb)) p
+          JOIN agent_consultations q ON q.org_id = r.org_id AND q.id::text = p->>'q'
+        WHERE p ? 'q' AND q.asker_reached AND q.asker_run_id <> p_run)
       -- A wiki page limited to people, roles, some agents or a folder's audience: not everyone's.
       OR EXISTS (SELECT 1 FROM wiki_pages wp WHERE wp.org_id = r.org_id AND wp.id = ANY(refs)
         AND (wp.restricted OR wp.audience_folder IS NOT NULL OR cardinality(wp.audience_agent_ids) > 0))

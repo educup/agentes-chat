@@ -6,6 +6,8 @@ import { publishChannelEvent } from "../events";
 import { inMillisecondOf } from "../message-place";
 import { getMessage } from "../messages";
 import { can } from "../organizations";
+import { audienceOfAnchors, heldReached, lockAudience } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { fileOfConversation, isPinned, liveRefOf } from "./conversation";
 
 const { messages, channelMembers } = schema;
@@ -30,7 +32,10 @@ export function resolvedOf(meta: Record<string, unknown> | null | undefined): Re
   return { by: { type: by.type, id: by.id }, at: r.at };
 }
 
-export type ResolveActor = { type: "person"; userId: string } | { type: "agent"; agentId: string };
+export type ResolveActor =
+  | { type: "person"; userId: string }
+  /** `runId`: the run acting, whose reached audience bounds where it marks (ADR 0283, nineteenth round). */
+  | { type: "agent"; agentId: string; runId?: string | null };
 
 /**
  * Resolves a comment, or opens it again (`resolved` false). Refused for a message that is no comment with a pin in a
@@ -75,14 +80,24 @@ export async function resolveComment(
     eq(messages.id, messageId),
     inMillisecondOf(messages.createdAt, message.createdAt),
   );
-  await db
-    .update(messages)
-    .set({
-      meta: mark
-        ? sql`jsonb_set(${messages.meta}, '{resolved}', ${JSON.stringify(mark)}::jsonb)`
-        : sql`${messages.meta} - 'resolved'`,
-    })
-    .where(where);
+  await db.transaction(async (tx) => {
+    // A run that reached something private marks a comment only where everyone who reads it is in its audience
+    // (ADR 0283, nineteenth round), as a reaction: checked under the audience lock, in the transaction that writes it.
+    const bound = actor.type === "agent" && actor.runId ? await heldReached(tx, orgId, actor.runId) : null;
+    if (bound) {
+      await lockAudience(tx, orgId);
+      const readers = await audienceOfAnchors(tx, orgId, [message.channelId]);
+      if (!readers.every((id) => bound.includes(id))) throw new ForbiddenError(BOUNDED_TOOL_REFUSAL);
+    }
+    await tx
+      .update(messages)
+      .set({
+        meta: mark
+          ? sql`jsonb_set(${messages.meta}, '{resolved}', ${JSON.stringify(mark)}::jsonb)`
+          : sql`${messages.meta} - 'resolved'`,
+      })
+      .where(where);
+  });
   await publishChannelEvent(deps.pubsub, {
     type: "message.resolved",
     channelId: message.channelId,

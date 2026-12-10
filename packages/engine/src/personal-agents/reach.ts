@@ -358,6 +358,11 @@ export interface ReadSources {
   artifacts?: Ids;
   /** A source that can't be placed: fail closed. */
   unknown?: boolean;
+  /**
+   * Consultations whose question alone was read (nineteenth round): placed where it was asked from, reaching when its
+   * asker had reached something as it asked (`agent_consultations.asker_reached`).
+   */
+  questions?: Ids;
 }
 
 /** Whether `place` is plainly run `facts`'s own conversation, by what the doors know without a statement. */
@@ -402,16 +407,18 @@ export async function markReached(db: Executor, orgId: string, runId: string | n
     if (!UUID.test(p.channelId) || (p.threadRootId && !UUID.test(p.threadRootId))) malformed = true;
     else places.push({ c: p.channelId, t: p.threadRootId ?? null });
   }
+  const questions = ids(read.questions);
   const unknown = read.unknown === true || malformed;
   // Its own conversation's reads cost nothing: it is known from the run's start (`rememberReader`).
   const known = readers.get(runId);
   const own = (p: { c: string; t: string | null }) => ownPlace(known, { channelId: p.c, threadRootId: p.t });
-  if (!unknown && refs.length === 0 && places.every(own)) return;
+  if (!unknown && refs.length === 0 && questions.length === 0 && places.every(own)) return;
   const reader = await readerFacts(db, orgId, runId);
   if (!reader?.personal) return;
   const elsewhere = places.filter((p) => !ownPlace(reader, { channelId: p.c, threadRootId: p.t }));
-  if (!unknown && refs.length === 0 && elsewhere.length === 0) return;
-  await db.execute(sql`select run_reach(${runId}::uuid, ${JSON.stringify(elsewhere)}::jsonb,
+  if (!unknown && refs.length === 0 && questions.length === 0 && elsewhere.length === 0) return;
+  const readPlaces = [...elsewhere, ...questions.map((q) => ({ q }))];
+  await db.execute(sql`select run_reach(${runId}::uuid, ${JSON.stringify(readPlaces)}::jsonb,
     ${`{${refs.join(",")}}`}::uuid[], ${unknown})`);
 }
 

@@ -707,6 +707,8 @@ export interface ReadRecord {
   unknown?: boolean;
   /** Every member of the workspace reads it (a task or a page for everyone): it reaches nothing. */
   everyone?: boolean;
+  /** A consultation whose question it is (nineteenth round): placed where asked, by its asker's reach then. */
+  questionOf?: string | null;
 }
 
 /**
@@ -727,10 +729,16 @@ export async function markRead(db: Executor, orgId: string, readerRunId: string 
       ...(r.refs ?? []),
     ]),
     artifacts: records.flatMap((r) => r.artifactIds ?? []),
+    questions: records.flatMap((r) => (r.questionOf ? [r.questionOf] : [])),
     unknown: records.some(
       (r) =>
         r.unknown === true ||
-        (!r.channelId && !r.messageId && !r.producerRunId && !r.refs?.length && !r.artifactIds?.length),
+        (!r.channelId &&
+          !r.messageId &&
+          !r.producerRunId &&
+          !r.refs?.length &&
+          !r.artifactIds?.length &&
+          !r.questionOf),
     ),
   });
 }

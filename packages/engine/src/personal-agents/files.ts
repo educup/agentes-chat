@@ -205,6 +205,29 @@ export async function runReachedLocked(tx: Executor, orgId: string, runId: strin
 }
 
 /**
+ * Whether version `version` of file `artifactId`, read for run `runId`, may still go out of the server now (ADR 0283
+ * R3/R6, nineteenth round): decided at the dispatch itself, under the file's and its producers' locks (`fileHeldLocked`)
+ * and the run's (`runReachedLocked`): the file is still at that exact version and held by no reached run, and the run
+ * that sends it reached nothing since its admitted read. No run: true.
+ */
+export async function fileStillSendable(
+  db: import("@agenteschat/db").Database,
+  at: { orgId: string; runId?: string | null },
+  artifactId: string,
+  version: number,
+): Promise<boolean> {
+  if (!at.runId) return true;
+  return db.transaction(async (tx) => {
+    if (await fileHeldLocked(tx, artifactId)) return false;
+    const [file] = rowsOf<{ version: number | string }>(
+      await tx.execute(sql`select current_version as version from artifacts where id = ${artifactId}::uuid`),
+    );
+    if (Number(file?.version) !== version) return false;
+    return !(await runReachedLocked(tx, at.orgId, at.runId));
+  });
+}
+
+/**
  * Whether file `artifactId` is held now (a reached run produced it), decided under locks that serialize it with what
  * could make it held (R6): its row (a held run's version, live change or picture takes it first, `heldFileWriteRefusal`)
  * and its producers' rows (the change that marks a run reached updates its row). Call it in the transaction that writes

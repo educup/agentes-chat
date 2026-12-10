@@ -1452,6 +1452,7 @@ model	packages/engine/src/skill-library.ts#answer/answerOnPlan:1	personal-safe	g
 model	packages/engine/src/skill-library.ts#result/complete:1	personal-safe	test:summary-input	Executed owner and other-recipient outputs are checked at this boundary.
 model	packages/engine/src/skill-library.ts#result/complete:2	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 model	packages/engine/src/standing.ts#ask/ask:1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
+model	packages/engine/src/standing.ts#ask/ask:2	personal-safe	guard:standingRefusal	A reached personal run's own judge on its owner's own account (ADR 0283, nineteenth round); standingRefusal is called on this path and the shared judge is never asked.
 model	packages/engine/src/steering.ts#judged/steerJudgment:1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 model	packages/engine/src/stuck.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks the run before the shared stuck-run classification
 model	packages/engine/src/talker.ts#answer/ask:1	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.

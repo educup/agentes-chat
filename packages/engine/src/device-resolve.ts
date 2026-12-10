@@ -17,7 +17,7 @@ import {
   phoneRule,
   sessionAllows,
 } from "./devices";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
 import { maintenancePhrase } from "./machines";
@@ -513,13 +513,32 @@ export async function decideDeviceAccess(
         .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
         .returning({ id: deviceAccessRequests.id });
       if (!decided) throw new ValidationError("This request was already answered");
-      if (widens) {
-        const users = [...new Set([...rule.audience.userIds, row.requesterUserId])];
-        await tx
-          .update(table)
-          .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: rule.audience.roleIds })
-          .where(eq(table.id, id));
-      }
+      if (!widens) return;
+      // The device read again under the lock, its rows locked (ADR 0283 R6, nineteenth round): the requester joins the
+      // rule as it is now, its owner still the one answering, on the target the fence was taken for.
+      const [nowPhone] = row.phoneId
+        ? await tx.select().from(machinePhones).where(eq(machinePhones.id, row.phoneId)).for("update")
+        : [];
+      const [nowHost] = row.machineId
+        ? await tx.select(deviceComputerColumns).from(machines).where(eq(machines.id, row.machineId)).for("update")
+        : [];
+      const now = nowPhone
+        ? phoneRule(nowPhone, nowHost ? machineRule(nowHost) : null)
+        : nowHost
+          ? machineRule(nowHost)
+          : null;
+      if (!now) throw new NotFoundError("That device is gone");
+      if (now.ownerUserId !== actorId) throw new ForbiddenError("Only the device's owner can answer this");
+      const nowTable = nowPhone && !nowPhone.followsHost ? machinePhones : machines;
+      const nowId = nowPhone && !nowPhone.followsHost ? nowPhone.id : (nowHost?.id ?? "");
+      if (nowTable !== table || nowId !== id)
+        throw new ConflictError("This device changed while you answered. Answer again.", "device.changed");
+      if (now.audience.mode === "everyone") return;
+      const users = [...new Set([...now.audience.userIds, row.requesterUserId])];
+      await tx
+        .update(table)
+        .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: now.audience.roleIds })
+        .where(eq(table.id, id));
     });
   // The writes admitted there before go first (`openingComputer`).
   await (opens ? openingComputer(id, answer) : answer());

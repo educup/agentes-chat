@@ -1129,6 +1129,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               ? `${item.content}\n${said}`
               : said
             : str(input.content);
+          // Read before the write's transaction opens: inside it, a read on the outer connection would wait for it.
+          const ruleByRun = item.kind === "rule" && (await keptAudience(ctx));
           const next = await ctx.db.transaction(async (tx) => {
             const row = await supersede(tx, item, {
               orgId: ctx.orgId,
@@ -1140,11 +1142,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A title describing the old text would be shown above the new one: none rather than a stale one.
               title: quote ? str(input.title).trim() || cutText(str(input.content), 200) : str(input.title).trim(),
               content: text,
-              sourceIds: [
-                ...item.sourceIds,
-                ctx.triggerMessageId,
-                ...(held || (item.kind === "rule" && (await keptAudience(ctx))) ? [ctx.runId] : []),
-              ],
+              sourceIds: [...item.sourceIds, ctx.triggerMessageId, ...(held || ruleByRun ? [ctx.runId] : [])],
               channelIds: item.kind === "rule" ? [] : [...new Set([...item.channelIds, ctx.channelId])],
               trust,
               evidence: requester

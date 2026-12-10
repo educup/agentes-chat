@@ -898,7 +898,6 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       .where(assetsNotAt(m.orgId, m.toStorageConfigId))
       .limit(options.batch ?? 50);
     if (batch.length === 0) break;
-    let kept = 0;
     for (const asset of batch) {
       try {
         const source = await resolver.forConfig(m.orgId, asset.storageConfigId);
@@ -919,7 +918,6 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
           if (asset.storageConfigId !== target.storageConfigId || key !== asset.blobKey) {
             await target.store.delete(key).catch(() => undefined);
           }
-          kept++;
           continue;
         }
         if (asset.storageConfigId === null && asset.blobKey !== key) {
@@ -935,11 +933,11 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
       copied++;
       await db.update(storageMigrations).set({ copied, updatedAt: new Date() }).where(eq(storageMigrations.id, m.id));
     }
-    // A batch of nothing but held pictures (they keep matching): nothing more to move.
-    if (kept === batch.length) break;
   }
+  // Done with what could go (ADR 0283 §13, nineteenth round): a file that became held during the copy stays on this
+  // server, and the count says nothing of it, so the total is what was copied.
   await db
     .update(storageMigrations)
-    .set({ status: "done", copied, total: Math.max(m.total, copied), updatedAt: new Date(), finishedAt: new Date() })
+    .set({ status: "done", copied, total: copied, updatedAt: new Date(), finishedAt: new Date() })
     .where(eq(storageMigrations.id, m.id));
 }

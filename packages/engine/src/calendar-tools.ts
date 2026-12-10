@@ -99,7 +99,11 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           const timezone = await orgTimezone(deps, ctx.orgId);
           // A personal agent knows only the time its reach shows (ADR 0283 §5).
           const personal = await personalScopeOf(ctx.db, ctx);
+          let shaping: { id: string; channelId: string | null }[] = [];
           const slots = await findFreeTime(ctx.db, ctx.orgId, who, {
+            shapedBy: (events) => {
+              shaping = events;
+            },
             durationMinutes: Number(input.duration_minutes),
             from: new Date(),
             days: typeof input.days === "number" ? input.days : 7,
@@ -110,6 +114,17 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
               ? { reach: { owner: personal.alone ? personal.owner : null, channels: personal.channels } }
               : {}),
           });
+          // What shaped the answer places the run (ADR 0283 §13, nineteenth round, R1): an event of a conversation by
+          // it, someone's own (no conversation) as from outside.
+          if (personal && shaping.length > 0) {
+            const { markRead } = await import("./personal-agents/admit");
+            await markRead(
+              ctx.db,
+              ctx.orgId,
+              ctx.runId || null,
+              shaping.map((e) => (e.channelId ? { id: e.id, channelId: e.channelId } : { id: e.id, unknown: true })),
+            );
+          }
           if (slots.length === 0) return { content: "No common free slot in that period." };
           return {
             content: `Free for everyone (${timezone}):\n${slots.map((s) => `${s.start} → ${s.end}`).join("\n")}`,

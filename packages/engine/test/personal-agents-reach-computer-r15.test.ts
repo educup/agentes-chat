@@ -169,8 +169,11 @@ describe("fifteenth round: the audience a computer's call establishes (C2, R3)",
     expect(refused).toMatchObject({ isError: true, data: { code: "personal_agent.tool_refused" } });
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
     expect((await storedAudience(fx().db, fx().org.id, ctx.runId))?.sort()).toEqual([fx().owner.id, carla.id].sort());
-    // Waiting for a device with a note (a card others read): refused before it waits; without one, it waits.
+    // Waiting for a device with a note (a card others read): its note goes out before anything is read there, so an
+    // unreached run waits as a workspace agent would (nineteenth round); a reached one is refused before it waits.
     const devices = computerSource("devices", ["wait_for_device"]);
+    expect((await call(devices, ctx, "wait_for_device", { device: "pixel", note: "o saldo" })).isError).toBeFalsy();
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
     expect(await call(devices, ctx, "wait_for_device", { device: "pixel", note: "o saldo" })).toMatchObject({
       data: { code: "personal_agent.tool_refused" },
     });

@@ -451,6 +451,40 @@ describe("phone tools", () => {
     expect(await heldReached(f.db, f.org.id, ctx.runId)).toBeNull();
   });
 
+  test("a personal agent's own label is its words too: to another's host it goes nowhere (ADR 0283, nineteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-90" });
+    expect((out.data as { code?: string } | undefined)?.code).toBe("device.not_allowed");
+    expect(w.asked).toEqual([]);
+  });
+
+  test("on the owner's own computer, the label is chosen after the read holds the run: the tool's own words (ADR 0283, nineteenth round)", async () => {
+    const w = await world();
+    const [own] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    if (!own?.machineId) throw new Error("no computer");
+    await f.db
+      .update(schema.machinePhones)
+      .set({ machineId: own.machineId, ownerUserId: f.owner.id })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-91" });
+    expect(w.asked).toMatchObject([{ op: "phone.logs", holder: { label: "Reading the log" } }]);
+    expect(JSON.stringify(w.asked)).not.toContain("segredo-91");
+  });
+
   test("busy, missing and offline answers name the cause and point at wait_for_device", async () => {
     const w = await world();
     await f.db

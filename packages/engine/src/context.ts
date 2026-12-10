@@ -111,7 +111,7 @@ import { autoPostNote } from "./right-hand-proactive";
 import { rightHandPrompt } from "./right-hand-prompt";
 import { seatPlace } from "./right-hand-seats";
 import { isRoutineRoomKey, type RoutineBrief, routineAccessOf, routineBriefOf, routineReportOf } from "./routine-brief";
-import { chatRoutineEventText, isChatEvent, readChatRoutineEvent } from "./routine-chat";
+import { isChatEvent, readChatRoutineEvent, renderChatRoutineEvent } from "./routine-chat";
 import { WEBHOOK_EVENT, webhookEventText } from "./routine-hooks";
 import { heldHere } from "./run-inbox";
 import { inChannelRun } from "./run-scope";
@@ -2104,8 +2104,9 @@ export async function chatSourceBlock(
     events: fits.events,
     omitted: data.omitted + data.events.length - fits.events.length,
   };
-  const text = chatRoutineEventText(shownData);
-  await fits.takeIn(fits.events.filter((e) => text.includes(e.messageId)));
+  const rendered = renderChatRoutineEvent(shownData);
+  const text = rendered.text;
+  await fits.takeIn(fits.events.filter((e) => rendered.renderedIds.has(e.messageId)));
   return {
     conversation: true,
     refresh: true,
@@ -2178,14 +2179,14 @@ async function routineContext(
     }
   }
   const dueAt = new Date(brief.dueAt);
-  const [creator, destination, prepared] = await Promise.all([
+  const [creator, destination, preparedRows] = await Promise.all([
     brief.creatorUserId ? userNameOf(db, brief.creatorUserId) : Promise.resolve(null),
     given ? reportDestination(db, run, given, trigger.id, now) : null,
     // What `schedule_action` prepared for this run's slot, still to do.
     Number.isNaN(dueAt.getTime()) || !UUID.test(routineId)
       ? Promise.resolve([])
       : db
-          .select({ id: approvals.id, title: approvals.title, status: approvals.status })
+          .select({ id: approvals.id, title: approvals.title, status: approvals.status, runId: approvals.runId })
           .from(approvals)
           .where(
             and(
@@ -2200,8 +2201,15 @@ async function routineContext(
           .orderBy(approvals.createdAt),
   ]);
   const { place, said } = destination ?? { place: "the routine's configured destination", said: [] };
+  // What earlier runs prepared, by the run that prepared it (nineteenth round, R1): a title held to fewer people stays
+  // out, and the ones shown mark this run where they were prepared.
+  const shownPrepared = await admitAndMark(db, run.orgId, run.id, preparedRows, (p) => ({
+    id: p.id,
+    producerRunId: p.runId,
+    refs: [p.id],
+  }));
   const listed = (status: "approved" | "other") =>
-    prepared
+    shownPrepared
       .filter((p) => (p.status === "approved") === (status === "approved"))
       .map((p) => `- ${p.id}: ${p.title}`)
       .join("\n");
@@ -2216,7 +2224,7 @@ async function routineContext(
     db,
     run,
     agent,
-    brief.creatorUserId ?? null,
+    { id: routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
     current?.event && Object.keys(current.event).length > 0 ? current.event : null,
   );
   const name = brief.name || row?.name || "routine";
@@ -2346,7 +2354,20 @@ async function placeOf(db: Database, orgId: string, to: RoutineBrief["deliverTo"
 }
 
 /** The saved firing and live routine must still name the same authorized report destination. */
-function routineReportAccess(run: AgentRun, brief: RoutineBrief) {
+/**
+ * Whether a personal agent's routine reports to `channelId` by its owner's reach (ADR 0283 §5, nineteenth round): a
+ * personal agent is in no channel, so membership never says where it may report (`checkTarget`'s rule).
+ */
+async function personalReportReach(db: Database, run: AgentRun, channelId: string) {
+  if (!UUID.test(channelId)) return false;
+  const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+  return (
+    (await isPersonalAgentId(db, run.orgId, run.agentId)) &&
+    (await personalReach(db, { id: run.agentId, orgId: run.orgId }, [channelId])).includes(channelId)
+  );
+}
+
+function routineReportAccess(run: AgentRun, brief: RoutineBrief, reaches = false) {
   const creator = brief.creatorUserId;
   const { channelId, threadId } = brief.deliverTo;
   if (!creator || brief.widget || !UUID.test(brief.routineId) || !UUID.test(channelId)) return sql`false`;
@@ -2361,7 +2382,8 @@ function routineReportAccess(run: AgentRun, brief: RoutineBrief) {
       and r.deleted_at is null and r.created_by_user_id = ${user} and a.id = ${run.agentId}::uuid
       and ${accountInUse} and ${audienceSql("a", user, { channelId: sql`c.id` })}
       and ${channelReaderSql(sql`c.id`, user)}
-      and exists (select 1 from ${channelMembers} ac where ac.org_id = r.org_id and ac.channel_id = c.id and ac.agent_id = a.id)
+      and (${reaches}::boolean
+        or exists (select 1 from ${channelMembers} ac where ac.org_id = r.org_id and ac.channel_id = c.id and ac.agent_id = a.id))
       and (
         (r.target->>'type' = ${brief.toDrive ? "artifact" : "dm"} and ${threadId === null}::boolean
           and c.kind = 'dm' and c.dm_key = ${personAgentDmKey(creator, run.agentId)})
@@ -2375,7 +2397,7 @@ function routineReportAccess(run: AgentRun, brief: RoutineBrief) {
 
 async function reportDestination(db: Database, run: AgentRun, brief: RoutineBrief, triggerId: string, now: Date) {
   if (!UUID.test(brief.deliverTo.channelId)) return null;
-  const access = routineReportAccess(run, brief);
+  const access = routineReportAccess(run, brief, await personalReportReach(db, run, brief.deliverTo.channelId));
   const [channel] = await db
     .select({ id: channels.id })
     .from(channels)
@@ -2412,7 +2434,7 @@ export async function previousRoutineReport(db: Database, run: AgentRun, brief: 
         isNull(messages.deletedAt),
         sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
         sql`${messages.meta}->'routine'->>'id' = ${brief.routineId}`,
-        routineReportAccess(run, brief),
+        routineReportAccess(run, brief, await personalReportReach(db, run, channelId)),
         // Read by a shared judge and the next run alike: never held words (ADR 0283 §13).
         sql`not ${heldMessageSql(sql`${messages}`)}`,
       ),

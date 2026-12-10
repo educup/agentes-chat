@@ -2748,10 +2748,18 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       .from(agents)
       .where(eq(agents.id, agent.id));
     if (!talks?.ok) return paused("audience");
-    const [member] = await db
-      .select({ id: channelMembers.id })
-      .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
+    // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it, the rule its target
+    // was checked by (`checkTarget`, nineteenth round).
+    const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+    const reaches =
+      (await isPersonalAgentId(db, routine.orgId, agent.id)) &&
+      (await personalReach(db, { id: agent.id, orgId: routine.orgId }, [target.channelId])).includes(target.channelId);
+    const [member] = reaches
+      ? [{ id: target.channelId }]
+      : await db
+          .select({ id: channelMembers.id })
+          .from(channelMembers)
+          .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
     if (!member) return paused("agent_not_in_channel");
     deliverTo = { channelId: target.channelId, threadId: target.type === "conversation" ? target.threadId : null };
   } else {

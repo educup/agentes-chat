@@ -21,7 +21,11 @@ export type BrowserReply = { ok: true; data: unknown } | { ok: false; text: stri
 
 /** How one tool call reaches the agent's browser (its machine, agent and sites already bound). */
 export interface BrowserLink {
-  act(command: BrowserBatchCommand): Promise<BrowserReply>;
+  /**
+   * `words`: its arguments are the run's own words (a wait's text, a selector), sent only where its readers allow, checked
+   * at the send itself (`fencedSend`, ADR 0283 nineteenth round).
+   */
+  act(command: BrowserBatchCommand, options?: { words?: boolean }): Promise<BrowserReply>;
   /** In order, stopping at the first failure that isn't tolerated (fewer replies than commands then). */
   batch(commands: BrowserBatchCommand[]): Promise<BrowserReply[]>;
   /** The page as an annotated JPEG, or null (an older runner, or an image a judge can't take). */

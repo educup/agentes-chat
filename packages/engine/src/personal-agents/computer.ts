@@ -48,8 +48,17 @@ export const selfMarkedDevice = (tool: Pick<ToolDefinition, "name">) => {
   return origin?.trusted === true && origin.source === "devices" && /^(phone|simulator)_/.test(tool.name);
 };
 
-/** Device ops that read nothing there (eighteenth round): a repair, a simulator started or stopped (`reads` false). */
-const NON_READING: ReadonlySet<string> = new Set(["phone_repair", "simulator_start", "simulator_stop"]);
+/**
+ * Device ops that read nothing there before what they do (eighteenth and nineteenth rounds): a repair, a simulator
+ * started or stopped (`reads` false), a wait for a device, whose note goes out before anything is read there. A run
+ * reached already is still judged for its audience (`heldReached`).
+ */
+const NON_READING: ReadonlySet<string> = new Set([
+  "phone_repair",
+  "simulator_start",
+  "simulator_stop",
+  "wait_for_device",
+]);
 
 /** Whether `tool` is a definition a trusted computer source listed. */
 export const computerSourced = (tool: Pick<ToolDefinition, "name">) => {
@@ -203,23 +212,41 @@ export async function fencedHostWrite<T>(
   ctx: { orgId: string; agentId: string; runId?: string },
   machineId: string,
   host: () => Promise<T>,
+  options: {
+    /**
+     * What the host goes on writing after it answered (nineteenth round): a clone answered `cloning` keeps writing
+     * there. The write stays admitted until this settles; null: nothing goes on.
+     */
+    goesOn?: (value: T) => Promise<unknown> | null;
+    /** What is checked under the lock (default: the write's own check, `computerWriteRefusal`). */
+    check?: (tx: Executor) => Promise<string | null>;
+  } = {},
 ): Promise<{ refused: string } | { value: T }> {
   const refused = await db.transaction(async (tx) => {
     await lockComputer(tx, machineId);
-    return computerWriteRefusal(tx, ctx, machineId);
+    return options.check ? options.check(tx) : computerWriteRefusal(tx, ctx, machineId);
   });
   if (refused) return { refused };
   // From here to the write being held, nothing awaits: a change starting meanwhile either sees it or is seen.
   if (opening.get(machineId)) return { refused: COMPUTER_OPENING_REFUSAL };
   const write = host();
+  admit(machineId, write);
+  const value = await write;
+  // Held on, from the answer with no wait between: the host's own work after it answered is admitted too.
+  const rest = options.goesOn?.(value) ?? null;
+  if (rest) admit(machineId, rest);
+  return { value };
+}
+
+/** Holds `work` as admitted on `machineId` until it settles (`openingComputer` waits for it). */
+function admit(machineId: string, work: Promise<unknown>) {
   const held = admitted.get(machineId) ?? new Set<Promise<unknown>>();
-  admitted.set(machineId, held.add(write));
-  try {
-    return { value: await write };
-  } finally {
-    held.delete(write);
+  admitted.set(machineId, held.add(work));
+  const release = () => {
+    held.delete(work);
     if (held.size === 0 && admitted.get(machineId) === held) admitted.delete(machineId);
-  }
+  };
+  work.then(release, release);
 }
 
 /**
@@ -605,4 +632,31 @@ export async function personalArgsRefusal(db: Executor, ctx: { orgId: string; ag
   return (await ownerPrivateComputer(db, ctx.orgId, row.owner, machineId).catch(() => false))
     ? null
     : PERSONAL_ARGS_REFUSAL;
+}
+
+/** A request refused at the computer's door as it was about to be sent (`fencedSend`): nothing was sent. */
+export class HostRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HostRefusal";
+  }
+}
+
+/**
+ * Sends `send`, a request carrying the run's own words as a program's arguments (an app's name, a wait's text, a phone
+ * op's filter), inside the widening fence (ADR 0283 R3/R6, nineteenth round): checked under the computer's lock right
+ * before this very send (`personalArgsRefusal`), every attempt included (`callWhenBack` sends again once the computer is
+ * back), and admitted until it answers. Refused: throws `HostRefusal`, nothing sent.
+ */
+export async function fencedSend<T>(
+  db: import("@agenteschat/db").Database,
+  ctx: { orgId: string; agentId: string; runId?: string },
+  machineId: string,
+  send: () => Promise<T>,
+): Promise<T> {
+  const done = await fencedHostWrite(db, ctx, machineId, send, {
+    check: (tx) => personalArgsRefusal(tx, ctx, machineId),
+  });
+  if ("refused" in done) throw new HostRefusal(done.refused);
+  return done.value;
 }

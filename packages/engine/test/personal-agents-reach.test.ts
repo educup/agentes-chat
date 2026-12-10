@@ -4427,7 +4427,13 @@ describe("round 18: the core (ADR 0283 §13)", () => {
       channelId: room.id,
       author: { type: "person", userId: w.bruno.id },
       body: "Vigie o plano.",
-      meta: { routineBrief: { deliverTo: { channelId: deliverTo } } },
+      meta: {
+        routineBrief: {
+          routineId: crypto.randomUUID(),
+          routineRunId: crypto.randomUUID(),
+          deliverTo: { channelId: deliverTo },
+        },
+      },
     });
     const [run] = await f.db
       .insert(schema.agentRuns)
@@ -4610,5 +4616,68 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     const built = JSON.stringify(await buildRunContext(f.db, await runRow(reader.runId), dot, { maxMessages: 30 }));
     expect(built).not.toContain("segredo-211");
     expect(await reachedOf(reader.runId)).toBe(false);
+  });
+
+  test("H1 (nineteenth round): a reached asker's question, its consultation expired with no answering run, reaches a later reader", async () => {
+    f = await setup();
+    const w = await world();
+    const a = await dmRun(w, "@dot pergunte à eve");
+    await markReached(f.db, f.org.id, a.runId, { unknown: true });
+    const { row } = await askEve(w, a);
+    expect(
+      (await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id)))[0]
+        ?.askerReached,
+    ).toBe(true);
+    // Its wake never started: no answering run; it expired, and the notice quoting the question came back here.
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ targetRunId: null, status: "expired" })
+      .where(eq(schema.agentConsultations.id, row.id));
+    const notice = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 1, stretchId: null },
+      body: "A Eve não respondeu.",
+      meta: {
+        notice: {
+          kind: "consult_reply",
+          text: "x",
+          from: "@eve",
+          refs: { consultationId: row.id, question: "e o plano?" },
+        },
+      },
+    });
+    const b = await dmRun(w, "@dot e a eve?");
+    await readAsRun(f.db, f.org.id, b.runId, [notice]);
+    expect(await reachedOf(b.runId)).toBe(true);
+    // handOffsFrom shows the open question by the same snapshot (reopened to be shown).
+    await f.db
+      .update(schema.agentConsultations)
+      .set({ status: "open" })
+      .where(eq(schema.agentConsultations.id, row.id));
+    const c = await dmRun(w, "@dot o que está aberto?");
+    const { handOffsFrom } = await import("../src/consultations");
+    expect(await handOffsFrom(f.db, await runRow(c.runId))).toHaveLength(1);
+    expect(await reachedOf(c.runId)).toBe(true);
+  });
+
+  test("L2 (nineteenth round): a routine works where it reports only as notices go there: a whole brief, no confidential thread", async () => {
+    f = await setup();
+    const w = await world();
+    // A brief that names no routine: its notices stay in its room, and so does its conversation.
+    const partial = await routineRun(w, w.withDot.id);
+    await f.db.execute(sql`update messages set meta = jsonb_set(meta, '{routineBrief}', (meta->'routineBrief') - 'routineId')
+      where id = ${partial.triggerMessageId}::uuid`);
+    await readAsRun(f.db, f.org.id, partial.runId, [await say(w.bruno.id, w.withDot.id, "segredo-212")]);
+    expect(await reachedOf(partial.runId)).toBe(true);
+    // A confidential thread: the same.
+    const sealed = await routineRun(w, w.withDot.id);
+    await f.db.insert(schema.confidentialThreads).values({
+      orgId: f.org.id,
+      rootMessageId: sealed.threadRootId,
+      channelId: sealed.channelId,
+    });
+    await readAsRun(f.db, f.org.id, sealed.runId, [await say(w.bruno.id, w.withDot.id, "segredo-213")]);
+    expect(await reachedOf(sealed.runId)).toBe(true);
   });
 });

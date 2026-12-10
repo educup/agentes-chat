@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, eq, inArray, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
@@ -10,7 +10,7 @@ import { getMessage, groupReactions } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
 import { requirePersonalCardRead } from "../personal-agents/activity";
-import { audienceOfAnchors, heldReached, lockAudience } from "../personal-agents/reach";
+import { audienceOfAnchors, lockAudience } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { queueChatReaction } from "../routine-chat";
 import { queueSurfaceReaction } from "../surfaces/reactions";
@@ -40,17 +40,24 @@ export async function learnFromRefusal(
   if (approval.status !== "refused") return null;
   // Nothing of a confidential thread becomes memory (ADR 0190): the card's title and the reason given quote it.
   if (await threadIsConfidential(deps.db, approval.orgId, approval.threadRootId)) return null;
+  // A personal agent's card is its owner's alone (ADR 0283 §13, nineteenth round): its title and the reason given are
+  // kept nowhere else. The refusal is still an outcome, by its tool alone; it teaches no memory.
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  const ownerOnly = await isPersonalAgentId(deps.db, approval.orgId, approval.agentId);
   const outcome = await recordOutcome(deps.db, {
     orgId: approval.orgId,
     kind: "approval_refused",
     agentId: approval.agentId,
     runId: approval.runId,
     subject: `${approval.tool}`,
-    summary: `${approval.title}${approval.reason ? ` — ${approval.reason}` : ""}`,
+    summary: ownerOnly
+      ? `${approval.tool} refused`
+      : `${approval.title}${approval.reason ? ` — ${approval.reason}` : ""}`,
     source: "approval",
     channelId: approval.channelId,
     threadRootId: approval.threadRootId,
   });
+  if (ownerOnly) return null;
   const reason = approval.reason?.trim();
   const source = { db: deps.db, agentId: approval.agentId, runId: approval.runId ?? undefined };
   if (reason && (looksLikeSecret(reason) || (await changesPermissions(deps.judge, approval.orgId, reason, source))))
@@ -144,9 +151,16 @@ export const isOneEmojiReaction = (reaction: string) => {
   if (reaction === "+1" || reaction === "-1") return true;
   const parts = [...graphemes.segment(reaction)];
   if (parts.length !== 1) return false;
-  const [only] = parts;
-  return Boolean(only && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u.test(only.segment));
+  // The whole grapheme is one emoji sequence (nineteenth round): a pictograph with its presentation selector, skin tone
+  // or tag sequence, pictographs joined by ZWJ, a keycap, a flag. Nothing else rides along (no combining marks).
+  return EMOJI_SEQUENCE.test(reaction);
 };
+
+const PICTO = String.raw`(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:\uFE0F|\p{Emoji_Modifier})?`;
+const EMOJI_SEQUENCE = new RegExp(
+  String.raw`^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|${PICTO}(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D${PICTO})*)$`,
+  "u",
+);
 
 /** How an agent's emoji is stored: 👍/👎 as `+1`/`-1`, like the app does for people. */
 export const normalizeReaction = (emoji: string) => {
@@ -252,14 +266,24 @@ export async function addAgentReaction(
   const message = await getMessage(db, input.orgId, input.messageId);
   if (!message || message.deletedAt) throw new NotFoundError("Message not found");
   if (!isOneEmojiReaction(input.reaction)) throw new ValidationError("reaction must be one emoji");
+  /** The readers a reached run's reaction was checked for: its live frame goes to them alone. */
+  let checked: string[] | null = null;
   const added = await db.transaction(async (tx) => {
     // A run that reached something private reacts only where everyone who reads the message is in its audience
-    // (ADR 0283, eighteenth round): checked under the audience lock, in the transaction that writes it.
-    const bound = options.runId ? await heldReached(tx, input.orgId, options.runId) : null;
-    if (bound) {
+    // (ADR 0283, eighteenth and nineteenth rounds): the audience lock first, then the run's row under a share lock (the
+    // change that marks it reached or narrows it updates that row), both read in the transaction that writes it.
+    if (options.runId && /^[0-9a-f-]{36}$/i.test(options.runId)) {
       await lockAudience(tx, input.orgId);
-      const readers = await audienceOfAnchors(tx, input.orgId, [message.channelId]);
-      if (!readers.every((id) => bound.includes(id))) throw new ForbiddenError(BOUNDED_TOOL_REFUSAL);
+      const [run] = rowsOf<{ reached: boolean | string; audience: string[] | null }>(
+        await tx.execute(sql`select personal_reached as reached, personal_audience as audience from agent_runs
+          where org_id = ${input.orgId}::uuid and id = ${options.runId}::uuid for share`),
+      );
+      if (run?.reached === true || run?.reached === "t") {
+        const bound = run.audience ?? [];
+        const readers = await audienceOfAnchors(tx, input.orgId, [message.channelId]);
+        if (!readers.every((id) => bound.includes(id))) throw new ForbiddenError(BOUNDED_TOOL_REFUSAL);
+        checked = readers;
+      }
     }
     const [inserted] = await tx
       .insert(messageReactions)
@@ -288,6 +312,7 @@ export async function addAgentReaction(
     channelId: message.channelId,
     messageId: input.messageId,
     reactions,
+    ...(checked ? { audience: checked } : {}),
   });
   // The person's own message from the outside chat: they see the reaction there, and hear of it nowhere else.
   // Cosmetic, so it never fails the reaction.

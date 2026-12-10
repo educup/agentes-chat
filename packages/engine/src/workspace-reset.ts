@@ -219,6 +219,10 @@ export const RESET_ERASES = [
   "machine_file_pulls",
   "machine_holds",
   "machine_mcp_calls",
+  // The computers a personal agent wrote its owner's content on (ADR 0283, fifteenth round): privacy state of this
+  // workspace about the agents a reset erases, not about the computer, so it starts over with them; a personal agent
+  // made after the reset that writes there records it again.
+  "machine_personal_workspaces",
   "machine_tasks",
   "mail_agent_policies",
   "mail_seen",

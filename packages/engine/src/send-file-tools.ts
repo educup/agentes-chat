@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, fileBytesOf, storedFileOfArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
+import { fileStillSendable } from "./personal-agents/files";
 import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "./personal-agents/tool-policy";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -166,6 +167,10 @@ export function createSendFileToolSource(deps: ArtifactDeps & { fetch: typeof fe
             body: file.bytes,
           };
         }
+        // Decided again at the send itself (ADR 0283 R3/R6, nineteenth round): the file still at the version read and
+        // held by no reached run, the run reached nothing since, under their locks.
+        if (!(await fileStillSendable(ctx.db, ctx, str(input.file_id), file.version)))
+          return refused(`${BOUNDED_TOOL_REFUSAL} Nothing was sent.`);
         const res = await deps.fetch(url, { ...init, redirect: "manual", signal: ctx.signal });
         await res.body?.cancel().catch(() => undefined);
         if (res.status < 200 || res.status >= 300) {
