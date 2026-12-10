@@ -1092,3 +1092,11 @@ The core review found no leak again; these remove the last over-marking it found
 - **A held choice's written answer.** A reply's "Other" text is read from its held words, for a viewer it was checked for.
 - **Decided before reading (R15).** A personal agent's reply or forward asks the mailbox whether it sends exactly before reading the original, and the day's send limit is checked before any read, so neither refusal marks the run.
 - **IMAP parts.** Base64 is decoded into one bounded output, refused as soon as it passes the limit. Identity encodings get the limit itself as their budget. An answer that ends before what was asked is the whole part, whatever size BODYSTRUCTURE gives (some servers give it only roughly); the partial-origin check stays. Expiry reports a hand-over it couldn't end, and the server logs it.
+
+### Phase 2 review fixes, thirty-seventh round: computers and mail
+
+- **A choice's written answer, live (M1).** A choice card's update is projected by its card file and by its answer message (`CARD_EVENTS`): its "Other" text reaches only who reads both.
+- **An answer after someone joined (M2).** A held card's answer (a choice, a block's reply) can't be posted in its conversation once someone outside the card's readers reads there. From the personal agent's owner it goes to their DM with the agent (`heldAnswerPlace`), held to the card's readers, so the claim stays and the card is answered. A reader who isn't the owner has no such place and is told so, the card staying open.
+- **A held poll's result (M3).** A result its conversation can no longer hear goes to the owner's DM with the agent, held to the run's audience. With no such place the close rolls back and its job tries again; a poll whose run is gone closes, heard by nobody.
+- **Named recipients first (M5, R15).** A send's, reply's or forward's named recipients are checked before the original is opened, so a forward to someone the agent may not email reads nothing. A reply's derived recipients are checked as soon as it is read.
+- **IMAP.** An answer named partial (`2<…>`) whose origin wasn't recorded isn't the part.

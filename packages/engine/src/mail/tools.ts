@@ -841,11 +841,29 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     };
 
     /** Recipients, From and the daily cap: every send verb, before asking anyone and again before sending. */
+    /** Addresses this agent may not email (not an address, or outside its allowed recipients); null: all may go. */
+    const recipientRefusal = (recipients: readonly string[]): CallCheck | null => {
+      const invalid = recipients.find((a) => !isEmailAddress(a));
+      if (invalid) return { ok: false, message: `"${invalid}" is not an email address.` };
+      if (policy.allowedRecipients.length === 0) return null;
+      const outside = recipients.filter((a) => !matchesAddressRules(policy.allowedRecipients, a));
+      if (outside.length === 0) return null;
+      return {
+        ok: false,
+        message: `Not allowed: ${outside.join(", ")} ${outside.length > 1 ? "are not allowed recipients" : "is not an allowed recipient"}. This agent may only email ${shown(policy.allowedRecipients)}.`,
+        data: { deniedRecipients: outside },
+      };
+    };
+
     const checkSend =
       (verb: "send" | "reply" | "forward") =>
       async (input: Record<string, unknown>, ctx: ToolContext): Promise<CallCheck> => {
         const refused = fromRefusal(input);
         if (refused) return refused;
+        // The recipients it names, decided before anything is read (R15, thirty-seventh round): a forward to someone the
+        // agent may not email never opens the original. A reply's derived ones are checked once it is read.
+        const named = recipientRefusal([...addresses(input.to), ...addresses(input.cc), ...addresses(input.bcc)]);
+        if (named) return named;
         // Decided before anything is read (R15, thirty-fifth round): the day's limit needs no message.
         const [sentToday] = await ctx.db
           .select({ n: sql<number>`count(*)::int` })
@@ -910,18 +928,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         if (!mailDetailFits(card.detail ?? "")) return { ok: false, message: TOO_LONG_FOR_A_CARD };
         const recipients = [...p.to, ...p.cc, ...p.bcc];
         if (p.to.length === 0) return { ok: false, message: "Give at least one recipient in to." };
-        const invalid = recipients.find((a) => !isEmailAddress(a));
-        if (invalid) return { ok: false, message: `"${invalid}" is not an email address.` };
-        if (policy.allowedRecipients.length > 0) {
-          const outside = recipients.filter((a) => !matchesAddressRules(policy.allowedRecipients, a));
-          if (outside.length > 0) {
-            return {
-              ok: false,
-              message: `Not allowed: ${outside.join(", ")} ${outside.length > 1 ? "are not allowed recipients" : "is not an allowed recipient"}. This agent may only email ${shown(policy.allowedRecipients)}.`,
-              data: { deniedRecipients: outside },
-            };
-          }
-        }
+        const derived = recipientRefusal(recipients);
+        if (derived) return derived;
         return { ok: true, data: { mailAccountId: account.id, recipients } };
       };
 

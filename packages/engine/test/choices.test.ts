@@ -243,7 +243,7 @@ test("the prompt says when to use a card only where the tool is", async () => {
   expect(ASK_CHOICES_LINE).toContain("Never for an open question");
 });
 
-test("a card a reached personal run made: its answer carries the card's audience and is refused where others read", async () => {
+test("a card a reached personal run made: after someone joined, its owner's answer goes to their DM with the agent, held", async () => {
   f = await setup({ blockTools: true, reply: agent });
   const row = await asked();
   const { addMember, makePersonal } = await import("./fixtures");
@@ -251,11 +251,14 @@ test("a card a reached personal run made: its answer carries the card's audience
   const { absorb } = await import("../src/personal-agents/provenance");
   const [run] = await f.db.select().from(schema.agentRuns);
   await absorb(f.db, f.org.id, run?.id ?? "", { audience: [f.owner.id], reached: true });
-  // Someone outside the card's audience reads #general.
+  // Someone outside the card's audience reads #general (thirty-seventh round): the answer can't be posted there.
   await addMember(f.db, f.org.id, "member", "bob-r33");
-  await expect(answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] })).rejects.toThrow();
-  const posted = (await f.db.select().from(schema.messages)).filter((m) => m.meta.choiceReply);
-  expect(posted).toEqual([]);
+  const { message } = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] });
+  const posted = (await f.db.select().from(schema.messages)).filter((m) => m.id === message.id);
+  expect(posted[0]?.channelId).not.toBe(f.general.id);
+  expect(posted[0]?.audience).toEqual([f.owner.id]);
+  const [answer] = await f.db.select().from(schema.choiceAnswers).where(eq(schema.choiceAnswers.artifactId, row.id));
+  expect(answer?.messageId).toBe(message.id);
 });
 
 test("a held card's answer goes to the agent that asked alone, read by no shared judge, whatever agent it names", async () => {

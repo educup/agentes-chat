@@ -1338,3 +1338,21 @@ describe("an attachment's download (thirty-fifth round)", () => {
     }
   });
 });
+
+describe("an attachment's download (thirty-seventh round)", () => {
+  test("an answer marked partial whose origin wasn't recorded is not the part", async () => {
+    const client = {
+      fetchOne: async (_range: string, query: { bodyStructure?: boolean }) =>
+        query.bodyStructure
+          ? {
+              uid: 1,
+              bodyStructure: {
+                type: "multipart/mixed",
+                childNodes: [{ part: "2", type: "application/pdf", encoding: "7bit", size: 4 }],
+              },
+            }
+          : { uid: 1, bodyParts: new Map([["2<2>", Buffer.from("cd")]]) },
+    };
+    await expect(downloadCapped(client as never, 1, "2", 100)).rejects.toThrow("could not be read whole");
+  });
+});
