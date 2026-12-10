@@ -391,11 +391,12 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  -- A message already held, updated where it is (thirty-fifth round, R16): whatever it now says stays held to the
-  -- readers it was checked for, or fewer (`bound`), so someone who joined since reads none of it and doesn't stop it (a
-  -- card decided, a question answered, a line settled). Only a new message, or one moved, is checked against who reads
-  -- where it goes.
-  IF NOT (TG_OP = 'UPDATE' AND OLD.audience IS NOT NULL AND NEW.channel_id = OLD.channel_id)
+  -- A message already held, its meta updated where it is (thirty-fifth round, R16): what it now carries stays held to
+  -- the readers it was checked for, or fewer (`bound`), so someone who joined since reads none of it and doesn't stop it
+  -- (a card decided, a question answered, a line settled). A new message, one moved, or one whose words (its body) are
+  -- rewritten is checked against who reads where it goes (round 4).
+  IF NOT (TG_OP = 'UPDATE' AND OLD.audience IS NOT NULL AND NEW.channel_id = OLD.channel_id
+      AND NEW.body IS NOT DISTINCT FROM OLD.body)
     AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.id = NEW.channel_id AND c.kind = 'dm' AND c.dm_key IS NOT NULL
       AND position('u:' IN c.dm_key) = 0) THEN
     SELECT r INTO outsider FROM personal_channel_readers(NEW.org_id, NEW.channel_id) r WHERE NOT (r = ANY(bound)) LIMIT 1;
