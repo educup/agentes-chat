@@ -45,6 +45,8 @@ export const SHOW_BLOCK_TOOL = "show_block";
 export const START_POLL_TOOL = "start_poll";
 export const ASK_CHOICES_TOOL = "ask_choices";
 export const POLL_CLOSE_JOB = "poll.close";
+/** How long past its time a poll's result waits for somewhere to go before it closes, heard by nobody. */
+export const POLL_RESULT_PATIENCE_MS = 2 * 3600_000;
 
 const DEFAULT_POLL_HOURS = 24;
 const MAX_POLL_HOURS = 7 * 24;
@@ -276,7 +278,13 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
       // agent's owner's DM with it, held to the run's audience; with no such place, the close rolls back and its job
       // tries again later, never a poll closed whose result nobody heard.
       const place = await heldAnswerPlace(tx, orgId, run.agentId, null);
-      if (!place) throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
+      if (!place) {
+        // Nowhere to go, long past its time (the agent no longer personal, its owner gone): it closes, heard by nobody,
+        // as with no run, instead of taking votes forever (thirty-ninth round).
+        if (Date.now() - closed.closesAt.getTime() > POLL_RESULT_PATIENCE_MS)
+          return { poll, channelId: a.channelId, delivered: null };
+        throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
+      }
       delivered = await deliverNotice(tx, {
         orgId,
         agentId: run.agentId,
@@ -284,7 +292,8 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
         threadId: null,
         hop: run.hop,
         stretchId: null,
-        notice,
+        // Held from the run that asked (thirty-ninth round): who reads it carries what that run reached.
+        notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
         body: forPeople(notice),
         trigger: "dm",
         forRunId: run.id,

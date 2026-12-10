@@ -73,6 +73,7 @@ import {
   normalizeMailFilter,
   resetMailWatchState,
   syncMailWatch,
+  syncMailWatchKept,
   watchesOf,
 } from "./mail/watches";
 import { getOrgSettings } from "./management";
@@ -1997,11 +1998,12 @@ export async function updateRoutine(
       : patch.trigger === undefined && watched.get(current.id)
         ? (({ accountId, folder, filter }) => ({ accountId, folder, filter }))(watched.get(current.id) as MailWatchRow)
         : null;
-  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId)) {
+  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId))
     await checkWatchable(db, orgId, agentId, mailTrigger.accountId, current.createdByUserId);
-    // Its folder too, before the change is written (thirty-seventh round, M7).
+  // Its folder too, before the change is written (thirty-seventh round, M7), and before it is turned on again
+  // (thirty-ninth round): a watch that only stays is kept as its error instead (`syncMailWatchKept`).
+  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId || (patch.active === true && !current.active)))
     await checkWatchFolder(db, orgId, agentId, mailTrigger.accountId, mailTrigger.folder);
-  }
   // A connector routine's agent must be able to read the connection it waits on (ADR 0130).
   const hadConnector = await connectorOf(db, current.id);
   const connectorTrigger =
@@ -2093,7 +2095,8 @@ export async function updateRoutine(
   }
   if (mailTrigger || watched.has(current.id)) {
     if (mailTrigger && patch.active === true && !current.active) await resetMailWatchState(db, row.id);
-    await syncMailWatch(deps, row, mailTrigger);
+    if (mailTrigger) await syncMailWatchKept(deps, row, mailTrigger);
+    else await syncMailWatch(deps, row, null);
   }
   if (hooks)
     await ensureRoutineHook(
@@ -2212,6 +2215,10 @@ export async function duplicateRoutine(
   // An in-chat trigger's copy hears only what its new creator reads, and takes places of its own (ADR 0284).
   const chat = chatTriggerOf(current);
   if (chat) rejectAppOnlyChatFilter(chat.filter);
+  // A mail routine's copy watches the same mailbox: a folder its agent may no longer read is refused before the copy is
+  // written (thirty-ninth round).
+  const watch = (await watchesOf(db, [current.id])).get(current.id);
+  if (watch) await checkWatchFolder(db, orgId, agent.id, watch.accountId, watch.folder);
   const { id: _id, createdAt: _c, updatedAt: _u, lastRunAt: _l, deletedAt: _d, ...copy } = current;
   const row = await db.transaction(async (tx) => {
     if (chat) {
@@ -2235,10 +2242,8 @@ export async function duplicateRoutine(
   });
   if (!row) throw new Error("routine insert returned nothing");
   // A mail routine's copy watches the same mailbox (paused: no Composio trigger until it's turned on).
-  const watch = (await watchesOf(db, [current.id])).get(current.id);
-  if (watch) {
-    await syncMailWatch(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
-  }
+  if (watch)
+    await syncMailWatchKept(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
   // A webhook routine's copy gets an address of its own, without a signing secret: never the original's.
   if (row.event === WEBHOOK_EVENT && deps.hooks) await ensureRoutineHook(db, deps.hooks, row);
   // A connector routine's copy waits on the same event (paused: no webhook at the provider until it's turned on).
@@ -2273,6 +2278,9 @@ export async function setRoutineActive(
   const waitsOn = active ? await connectorOf(deps.db, current.id) : null;
   const refusal = waitsOn ? await connectorRefusal(deps.db, current, waitsOn.connectionId) : null;
   if (refusal) throw refusal;
+  // Turned on again, its mail watch's folder is checked before it is written (thirty-ninth round).
+  const watching = active && !current.active ? (await watchesOf(deps.db, [current.id])).get(current.id) : undefined;
+  if (watching) await checkWatchFolder(deps.db, orgId, current.agentId, watching.accountId, watching.folder);
   const nextRunAt = active && current.triggerType === "schedule" ? nextRoutineTime(current, new Date()) : null;
   const [row] = await deps.db
     .update(routines)
@@ -2289,7 +2297,7 @@ export async function setRoutineActive(
   const watch = row ? (await watchesOf(deps.db, [row.id])).get(row.id) : undefined;
   if (row && watch) {
     if (active && !current.active) await resetMailWatchState(deps.db, row.id);
-    await syncMailWatch(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
+    await syncMailWatchKept(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
   }
   const connector = row ? await connectorOf(deps.db, row.id) : null;
   if (row && connector) await syncConnector(deps, row, connector);

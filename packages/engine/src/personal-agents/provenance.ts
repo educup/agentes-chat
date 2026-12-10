@@ -53,7 +53,9 @@ export const runCarriesMoreSql = (r: SQL): SQL => sql`(${r}.absorbed_origins is 
  * reading it absorbs it even when it holds no words to anyone (`admitHeldMessages`, in the statement that reads it).
  */
 export const messageCarriesMoreSql = (m: SQL): SQL =>
-  sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins' or ${m}.meta ? 'noticeOrigins' or (${m}.meta->'notice'->'refs') ? 'consultationId')`;
+  sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins' or ${m}.meta ? 'noticeOrigins'
+    or (${m}.meta->'notice'->'refs') ? 'consultationId' or (${m}.meta->'notice'->'refs') ? 'heldFrom'
+    or ${m}.meta ? 'choiceReply' or ${m}.meta ? 'blockReply')`;
 
 /** Whether `p` changes nothing. */
 export const emptyProvenance = (p: Provenance) => !p.audience && !p.reached && !p.origins?.length;

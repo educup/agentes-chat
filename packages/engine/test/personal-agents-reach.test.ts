@@ -5855,3 +5855,64 @@ describe("round 37: the core (ADR 0283 §13)", () => {
     }
   });
 });
+
+describe("round 39: the core (ADR 0283 §13)", () => {
+  /** A reached run of Dot's in #finance and its held usage note. */
+  async function heldNote(w: Awaited<ReturnType<typeof world>>, usageWait: Record<string, unknown> = {}) {
+    const run = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot analise");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: run.runId, agentId: w.dot.id });
+    await markReached(f.db, f.org.id, run.runId, { unknown: true });
+    const note = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: run.runId, hop: 1 },
+      body: "Respondo quando o plano voltar.",
+      meta: { usageWait: { code: "plan_limit", runId: run.runId, why: "segredo-390", ...usageWait } },
+    });
+    const row = (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId)))[0];
+    if (!row) throw new Error("no run");
+    return { run: row, note };
+  }
+  async function heldWait(id: string) {
+    const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, id));
+    const { heldWordsForRun } = await import("../src/personal-agents/held-text");
+    const [full] = await heldWordsForRun(f.db, f.org.id, [row as NonNullable<typeof row>], [id]);
+    return ((full?.meta ?? {}) as Record<string, Record<string, unknown>>).usageWait ?? {};
+  }
+
+  test("B: a key the writer removes from a held note goes from what is held too; its words stay", async () => {
+    f = await setup();
+    const w = await world();
+    const { run, note } = await heldNote(w);
+    const { usageWaitNoteEnded } = await import("../src/usage-pause");
+    await usageWaitNoteEnded({ db: f.db }, run, true);
+    expect(await heldWait(note.id)).toMatchObject({ ended: true });
+    await usageWaitNoteEnded({ db: f.db }, run, false);
+    const after = await heldWait(note.id);
+    expect(after).not.toHaveProperty("ended");
+    expect(after).toMatchObject({ why: "segredo-390", runId: run.id });
+  });
+
+  test("B: a held note handed on to the run waiting next is no longer ended", async () => {
+    f = await setup();
+    const w = await world();
+    const next = await runOf(w.dot.id, w.bruno.id, w.finance.id, "@dot e agora?");
+    await f.db.update(schema.agentRuns).set({ status: "waiting_input" }).where(eq(schema.agentRuns.id, next.runId));
+    const { run, note } = await heldNote(w, { ended: true, runIds: [next.runId] });
+    const { usageNoteHandOn } = await import("../src/usage-pause");
+    await usageNoteHandOn({ db: f.db }, run);
+    const after = await heldWait(note.id);
+    expect(after).not.toHaveProperty("ended");
+    expect(after).toMatchObject({ runId: next.runId, why: "segredo-390" });
+  });
+
+  test("C1: a held work end keeps its dotted error code", async () => {
+    f = await setup();
+    const [row] = rowsOf<{ kept: unknown }>(
+      await f.db.execute(
+        sql`select held_meta_redacted('{"workEnd":{"status":"failed","errorCode":"run.too_many_tool_calls"}}'::jsonb) as kept`,
+      ),
+    );
+    expect(row?.kept).toEqual({ workEnd: { status: "failed", errorCode: "run.too_many_tool_calls" } });
+  });
+});

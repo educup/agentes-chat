@@ -248,7 +248,47 @@ export async function restartMailWatches(deps: SyncDeps, accountId: string) {
       .update(mailWatches)
       .set({ externalTriggerId: null, status: "active", lastError: null, updatedAt: new Date() })
       .where(eq(mailWatches.id, watch.id));
-    await syncMailWatch(deps, routine, { accountId, folder: watch.folder, filter: watch.filter });
+    await syncMailWatchKept(deps, routine, { accountId, folder: watch.folder, filter: watch.filter });
+  }
+}
+
+/**
+ * `syncMailWatch` for a watch that stays as it is (a reconnect, an edit that leaves its trigger, a pause, a copy): a
+ * folder its agent's mailbox policy left out since (`mail.folder_not_allowed`) is that watch's error, kept on its row
+ * with no trigger, never a refusal thrown after the routine was written nor the end of the others' restart
+ * (thirty-ninth round). A watch started or changed is refused before anything is written (`checkWatchFolder`).
+ */
+export async function syncMailWatchKept(
+  deps: SyncDeps,
+  routine: { id: string; orgId: string; active: boolean; deletedAt?: Date | null },
+  watch: { accountId: string; folder: string; filter: MailFilter },
+) {
+  try {
+    return await syncMailWatch(deps, routine, watch);
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== "mail.folder_not_allowed") throw error;
+    const [current] = await deps.db.select().from(mailWatches).where(eq(mailWatches.routineId, routine.id));
+    const failed = {
+      status: "error",
+      lastError: "mail.folder_not_allowed",
+      externalTriggerId: null,
+      updatedAt: new Date(),
+    };
+    if (current) await dropTrigger(deps, current);
+    const [row] = current
+      ? await deps.db.update(mailWatches).set(failed).where(eq(mailWatches.id, current.id)).returning()
+      : await deps.db
+          .insert(mailWatches)
+          .values({
+            orgId: routine.orgId,
+            routineId: routine.id,
+            accountId: watch.accountId,
+            folder: watch.folder.trim() || "INBOX",
+            filter: normalizeMailFilter(watch.filter),
+            ...failed,
+          })
+          .returning();
+    return row ?? null;
   }
 }
 
