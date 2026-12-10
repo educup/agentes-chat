@@ -140,3 +140,109 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
   await markRead(db, run.orgId, run.id, [{ id: "event", unknown: true }]);
   return event;
 }
+
+/**
+ * Of `tools`, those whose connected app's notes (its MCP server's instructions) run `run` may read (ADR 0283 §13,
+ * eighteenth round, R1): a person's own connection is theirs alone, so a personal agent's run gets its notes only where
+ * everyone it answers is that person (admitted with that audience, taken in, marked); a workspace connection's notes
+ * pass as before. Any other agent's run: all of them.
+ */
+export async function connectorNotesAsRun<T extends { connectionId?: string | null; serverInstructions?: string }>(
+  db: Executor,
+  run: { orgId: string; id: string },
+  agent: { scope: string },
+  tools: readonly T[],
+): Promise<T[]> {
+  const ids = [
+    ...new Set(tools.flatMap((t) => (t.connectionId && t.serverInstructions ? [t.connectionId] : []))),
+  ].filter((id) => UUID.test(id));
+  if (agent.scope !== "personal" || ids.length === 0) return [...tools];
+  const { inArray } = await import("@agenteschat/db");
+  const owners = await db
+    .select({ id: schema.connectorConnections.id, owner: schema.connectorConnections.ownerUserId })
+    .from(schema.connectorConnections)
+    .where(and(eq(schema.connectorConnections.orgId, run.orgId), inArray(schema.connectorConnections.id, ids)));
+  const ownerOf = new Map(owners.map((c) => [c.id, c.owner]));
+  const owned = ids.filter((id) => ownerOf.get(id));
+  const decision = await decideHeld(
+    db,
+    run.orgId,
+    run.id,
+    owned.map((id) => ({ id, audience: [ownerOf.get(id) as string] })),
+  );
+  // A connection that isn't found here can't be placed: its notes stay out.
+  const shown = new Set(ids.filter((id) => ownerOf.has(id) && (!ownerOf.get(id) || decision.admitted.has(id))));
+  const taken = owned.filter((id) => shown.has(id));
+  await decision.takeIn(taken, { mark: false });
+  await markRead(
+    db,
+    run.orgId,
+    run.id,
+    taken.map((id) => ({ id, unknown: true })),
+  );
+  return tools.filter((t) => !t.connectionId || !t.serverInstructions || shown.has(t.connectionId));
+}
+
+/**
+ * Of a chat routine's events (a message or a reaction in a channel it hears), those a personal agent's run may read
+ * where it reports (ADR 0283 §13, eighteenth round, R1): every reader there reads the channel it came from, and a
+ * message held to an audience fits them. Decided with no side effect; `chatEventsShown` takes in and marks those the
+ * prompt renders. Any other agent's run: all of them.
+ */
+export async function chatEventsAsRun<T extends { messageId: string; channel: { id: string } }>(
+  db: Executor,
+  run: { orgId: string; id: string },
+  personal: boolean,
+  events: readonly T[],
+): Promise<{ events: T[]; takeIn: (shown: readonly T[]) => Promise<void> }> {
+  if (!personal || events.length === 0) return { events: [...events], takeIn: async () => {} };
+  const { inArray } = await import("@agenteschat/db");
+  const { anchorsOfRun } = await import("./consultation-audience");
+  const { audienceOfAnchors } = await import("./reach");
+  const ids = [...new Set(events.map((e) => e.messageId))];
+  const rows = await db
+    .select({
+      id: schema.messages.id,
+      channelId: schema.messages.channelId,
+      threadId: schema.messages.threadId,
+      audience: schema.messages.audience,
+      runId: schema.messages.agentRunId,
+    })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.orgId, run.orgId), inArray(schema.messages.id, ids)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const readers = await audienceOfAnchors(db, run.orgId, await anchorsOfRun(db, run.orgId, run.id));
+  const readersOf = new Map<string, Set<string>>();
+  for (const place of new Set(events.map((e) => e.channel.id)))
+    readersOf.set(place, new Set(await audienceOfAnchors(db, run.orgId, [place])));
+  const decision = await decideHeld(
+    db,
+    run.orgId,
+    run.id,
+    rows.map((r) => ({ id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.runId })),
+  );
+  const fit = events.filter(
+    (e) =>
+      byId.has(e.messageId) &&
+      decision.admitted.has(e.messageId) &&
+      readers.length > 0 &&
+      readers.every((id) => readersOf.get(e.channel.id)?.has(id)),
+  );
+  return {
+    events: fit,
+    async takeIn(shown) {
+      const got = shown.map((e) => e.messageId).filter((id) => byId.has(id));
+      if (got.length === 0) return;
+      await decision.takeIn(got, { mark: false });
+      await markRead(
+        db,
+        run.orgId,
+        run.id,
+        got.map((id) => {
+          const r = byId.get(id);
+          return { id, messageId: id, channelId: r?.channelId, threadRootId: r?.threadId ?? null };
+        }),
+      );
+    },
+  };
+}

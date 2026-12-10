@@ -280,7 +280,7 @@ const everyonesChannelSql = (c: string) =>
  * Whether every source of `item` is the whole workspace's (ADR 0283 §13, sixteenth round): not made of held words, and
  * every channel it names or its source messages were written in is one every member reads. One statement.
  */
-async function everyoneReadsItem(db: Database, item: ContextItem) {
+async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
   const [row] = rowsOf<{ ok: boolean | string }>(
     await db.execute(sql`select not ${heldItemSql("ci")}
         and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
@@ -348,26 +348,31 @@ export async function proposeFromItem(
     await db.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, item.id));
     return null;
   }
-  const evidence = item.evidence.map((e) => e.type).join(", ");
   const [proposal] = await db.transaction(async (tx) => {
-    const claimed = await tx
-      .update(contextItems)
-      .set({ proposedAt: new Date() })
+    // The item as it stands now, locked with its claim (ADR 0283 §13, eighteenth round, R6): its sources checked
+    // again and its words taken from this row, not from the one read before.
+    const [locked] = await tx
+      .select()
+      .from(contextItems)
       .where(and(eq(contextItems.id, item.id), eq(contextItems.status, "active")))
-      .returning({ id: contextItems.id });
-    if (claimed.length === 0) return [];
+      .for("update");
+    if (!locked || !isPromotable(locked) || !(await everyoneReadsItem(tx, locked))) return [];
+    const text = withLearnedBullet(current, itemWords(locked).text, target === "org_context");
+    if (text === current) return [];
+    await tx.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, locked.id));
+    const evidence = locked.evidence.map((e) => e.type).join(", ");
     return tx
       .insert(contextProposals)
       .values({
-        orgId: item.orgId,
+        orgId: locked.orgId,
         target,
         agentId,
         proposedByAgentId: agentId,
         baseHash,
-        proposedText,
-        diff,
-        rationale: `Seen ${item.recurrence}× (confidence ${item.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
-        itemIds: [item.id],
+        proposedText: text,
+        diff: lineDiff(current, text),
+        rationale: `Seen ${locked.recurrence}× (confidence ${locked.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
+        itemIds: [locked.id],
       })
       .returning();
   });

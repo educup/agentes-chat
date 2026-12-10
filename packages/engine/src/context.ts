@@ -2089,7 +2089,19 @@ export async function chatSourceBlock(
     agentId: run.agentId,
   });
   if (!data) throw new ChatSourcesUnavailable("The chat sources are no longer available");
-  const text = chatRoutineEventText(data);
+  // A personal agent's run reads only the events that fit where it reports (ADR 0283 §13, eighteenth round, R1), and is
+  // marked for those the text renders.
+  const { chatEventsAsRun } = await import("./personal-agents/routine-events");
+  const { readerFacts } = await import("./personal-agents/reach");
+  const personalRun = (await readerFacts(db, run.orgId, run.id))?.personal === true;
+  const fits = await chatEventsAsRun(db, run, personalRun, data.events);
+  const shownData = {
+    ...data,
+    events: fits.events,
+    omitted: data.omitted + data.events.length - fits.events.length,
+  };
+  const text = chatRoutineEventText(shownData);
+  await fits.takeIn(fits.events.filter((e) => text.includes(e.messageId)));
   return {
     conversation: true,
     refresh: true,

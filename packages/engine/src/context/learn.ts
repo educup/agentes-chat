@@ -626,9 +626,16 @@ export async function learnRun(
     )
     .orderBy(desc(contextItems.updatedAt))
     .limit(10);
-  const { admitHeldItems } = await import("../personal-agents/admit");
-  const fit = await admitHeldItems(db, run.orgId, run.id, candidates);
-  const known = candidates.filter((k) => fit.has(k.id));
+  // In an agents' DM, only what was kept for the same person, as retrieval reads it (`agentsDmReads`, eighteenth round);
+  // decided first, taken in for the titles named (R5).
+  const { decideHeldItems } = await import("../personal-agents/admit");
+  const { agentsDmReads, readerOfRun } = await import("../agents-dm-reads");
+  const dm = await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id);
+  const decision = await decideHeldItems(db, run.orgId, run.id, candidates);
+  const admitted = candidates.filter((k) => decision.admitted.has(k.id));
+  const fromDm = dm ? await Promise.all(admitted.map((k) => dm.item(k))) : null;
+  const known = admitted.filter((_, i) => fromDm?.[i] !== false);
+  await decision.takeIn(known.map((k) => k.id));
 
   const lines = conversation.messages.map(
     (m, i) =>
@@ -692,7 +699,18 @@ export async function learnRun(
         .where(and(eq(channels.orgId, run.orgId), eq(channels.id, run.channelId)))
     : [];
   const everywhere = where?.kind === "channel" && where.visibility === "public";
+  // Reached on the way (reading a candidate can reach it): nothing is kept, checked under the run's row lock in each
+  // write's transaction (ADR 0283 §13, eighteenth round, R6).
+  const unreachedNow = async (tx: Executor) => {
+    const [row] = await tx
+      .select({ reached: agentRuns.personalReached })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id)))
+      .for("update");
+    if (row?.reached) throw new ReachedOnTheWay();
+  };
   const judging = {
+    beforeWrite: unreachedNow,
     // As the run itself writes (`memoryJudging` with its source): a personal agent's memory is never judged by meaning,
     // and a candidate made of held words is one only where this run is admitted to it.
     ...memoryJudging(deps, { db, agentId: agent.id, runId: run.id }),
@@ -842,7 +860,8 @@ export async function learnRun(
             after: { itemId: res.item.id },
           },
         ]);
-    } catch {
+    } catch (error) {
+      if (error instanceof ReachedOnTheWay) return { ...out, skipped: "learning_off" };
       out.rejected.push({ content: item.content, reason: "refused" });
     }
   }
@@ -852,20 +871,28 @@ export async function learnRun(
     const slug = fix.slug.trim().toLowerCase();
     if (!loaded.includes(slug)) continue;
     try {
-      const change = await changeSkillAsAgent(
-        { db, pubsub: deps.pubsub, judge: judgeOf(deps) },
-        ctx,
-        slug,
-        fix.body,
-        runTrust.trust,
-      );
+      // The skill's change in one transaction with the check (R6): a run reached by now changes nothing.
+      const change = await db.transaction(async (tx) => {
+        await unreachedNow(tx);
+        return changeSkillAsAgent(
+          { db: tx as unknown as Database, pubsub: deps.pubsub, judge: judgeOf(deps) },
+          { ...ctx, db: tx as unknown as Database },
+          slug,
+          fix.body,
+          runTrust.trust,
+        );
+      });
       out.skills.push({ slug, action: change.action });
-    } catch {
+    } catch (error) {
+      if (error instanceof ReachedOnTheWay) return { ...out, skipped: "learning_off" };
       out.skills.push({ slug, action: "refused" });
     }
   }
   return out;
 }
+
+/** Learning's run reached something private while it learned: nothing more is kept (`learnRun`). */
+class ReachedOnTheWay extends Error {}
 
 /** The right hand learns on its own from this person: the workspace and the person both leave it on. */
 export async function rightHandLearnsFrom(db: Database, orgId: string, userId: string) {

@@ -472,6 +472,11 @@ export interface MemoryJudging {
   personsRule?: boolean;
   /** The person whose own message the item comes from, and its words (`checkPermissionText`'s `writer`). */
   writtenBy?: { userId: string; words: string };
+  /**
+   * Checked in the write's own transaction, after any candidate was admitted and right before anything is written
+   * (ADR 0283 §13, eighteenth round, R6): it throws to write nothing (a learning run reached on the way).
+   */
+  beforeWrite?: (tx: Executor) => Promise<void>;
 }
 
 /** Whether the writer behind `judging` (its run, else none: a job) may read `old`, held words included. */
@@ -520,7 +525,10 @@ export async function consolidateItem(
   ) {
     const plan = await planConsolidation(db, judge, input);
     if (plan) {
-      const done = await db.transaction((tx) => applyPlan(tx, input, plan, judging.mayReplace));
+      const done = await db.transaction(async (tx) => {
+        await judging.beforeWrite?.(tx);
+        return applyPlan(tx, input, plan, judging.mayReplace);
+      });
       if (done) return done;
     }
   }
@@ -551,6 +559,7 @@ export async function consolidateItem(
     // An item made of held words (ADR 0283 §13, fifteenth round) is a candidate only for a writer it is admitted to
     // (`admitHeldItems`, which marks what it read): any other writer takes none of its text and changes nothing of it.
     const old = match && (await admitsCandidate(tx, input.orgId, judging, match)) ? match : undefined;
+    await judging.beforeWrite?.(tx);
     if (!old) return { action: "created", item: await insertContextItem(tx, input) };
 
     if (similarity(old.content, input.content) >= SAME_ITEM_SIMILARITY) {

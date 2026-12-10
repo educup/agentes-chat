@@ -3112,7 +3112,13 @@ async function executeRunInner(
         deps.voiceStatus ? deps.voiceStatus(run.orgId).catch(() => null) : null,
       ]);
     // What its servers connected by address say on using their tools: granted, like the repositories above.
-    const serverNotes = serverInstructionsPrompt(granted);
+    // A person's own app's notes only where the run may read them (ADR 0283 §13, eighteenth round, R1).
+    const { connectorNotesAsRun } = await import("./personal-agents/routine-events");
+    const serverNotes = serverInstructionsPrompt(
+      await connectorNotesAsRun(db, { orgId: run.orgId, id: run.id }, agent, granted).catch(() =>
+        granted.filter((t) => !t.serverInstructions),
+      ),
+    );
     const [context, memory, wikiPages, rules] = await Promise.all([
       buildRunContext(db, run, agent, {
         maxMessages: deps.contextMessages,

@@ -109,7 +109,7 @@ async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelI
     run.id,
     rules.map((r) => ({ id: r.id, kind: "rule", sourceIds: r.sourceIds, channelIds: r.channelIds })),
   );
-  const sources = [...new Set(rules.flatMap((r) => r.sourceIds))].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  const sources = [...new Set(rules.flatMap((r) => r.sourceIds))];
   const placed = sources.length
     ? await db
         .select({ id: schema.messages.id, channelId: schema.messages.channelId })
@@ -117,6 +117,26 @@ async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelI
         .where(and(eq(schema.messages.orgId, run.orgId), inArray(schema.messages.id, sources)))
     : [];
   const placeOf = new Map(placed.map((m) => [m.id, m.channelId]));
+  // Every source resolves to a record (eighteenth round): a message, or a run (the one that saved it). One that
+  // resolves to neither can't be admitted, nor can a rule made of confidential text (`sealedItemSql`).
+  const runs = sources.filter((id) => !placeOf.has(id));
+  const known = new Set([
+    ...placeOf.keys(),
+    ...(runs.length
+      ? (
+          await db
+            .select({ id: schema.agentRuns.id })
+            .from(schema.agentRuns)
+            .where(and(eq(schema.agentRuns.orgId, run.orgId), inArray(schema.agentRuns.id, runs)))
+        ).map((r) => r.id)
+      : []),
+  ]);
+  const { sealedItemIds } = await import("../personal-agents/reach");
+  const sealed = await sealedItemIds(
+    db,
+    run.orgId,
+    rules.map((r) => r.id),
+  );
   const placesOf = (r: T) => [
     ...new Set([...r.channelIds, ...r.sourceIds.flatMap((id) => (placeOf.get(id) ? [placeOf.get(id) as string] : []))]),
   ];
@@ -127,6 +147,8 @@ async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelI
   const kept = rules.filter(
     (r) =>
       decision.admitted.has(r.id) &&
+      !sealed.has(r.id) &&
+      r.sourceIds.every((id) => known.has(id)) &&
       readers.length > 0 &&
       placesOf(r).every((place) => readers.every((id) => readersOf.get(place)?.has(id))),
   );

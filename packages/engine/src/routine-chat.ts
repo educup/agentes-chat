@@ -325,7 +325,12 @@ async function hears(db: Executor, orgId: string, agentId: string, creatorId: st
         sql`(${channelMembers.agentId} = ${agentId}::uuid or ${channelMembers.userId} = ${creatorId})`,
       ),
     );
-  if (!members.some((m) => m.agentId === agentId)) return false;
+  // A personal agent is in no channel (ADR 0283 §5): it hears where its owner's reach takes it (eighteenth round, R4).
+  const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+  const reaches =
+    (await isPersonalAgentId(db, orgId, agentId)) &&
+    (await personalReach(db, { id: agentId, orgId }, [channel.id])).includes(channel.id);
+  if (!reaches && !members.some((m) => m.agentId === agentId)) return false;
   if (channel.visibility === "private" && !members.some((m) => m.userId === creatorId)) return false;
   try {
     await requireChannelAccess(db, creatorId, orgId, channel.id);
