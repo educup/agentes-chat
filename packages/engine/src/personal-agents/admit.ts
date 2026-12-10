@@ -378,7 +378,15 @@ export async function readAsRun<T extends RunReadable>(
    * `unseen`: rows the caller renders without their words (another agent's notice, a neutral line or none): read for
    * the run but never marking it (eighteenth round, R5).
    */
-  options: { withheld?: (m: T) => T; unseen?: (m: T) => boolean } = {},
+  options: {
+    withheld?: (m: T) => T;
+    unseen?: (m: T) => boolean;
+    /**
+     * The caller admits and marks what its messages quote on its own (`quotedSourcesAsRun`), stripping an excerpt it
+     * may not show: a message is placed here by where it was written, never by what it quotes (eighteenth round).
+     */
+    quotesApart?: boolean;
+  } = {},
 ): Promise<T[]> {
   // What it reads from another conversation that not everyone reads (fourteenth and fifteenth rounds): every refusal
   // applies after. A message plainly of its own conversation costs nothing; any other is placed by its own row (its
@@ -386,19 +394,24 @@ export async function readAsRun<T extends RunReadable>(
   // Marked only for what it gets with its words (seventeenth round, R5): a held message withheld from it (an empty
   // stand-in, its author and time alone) marks nothing.
   const facts = knownReader(runId);
-  const mark = (shown: readonly T[]) =>
-    markReached(db, orgId, runId, {
-      refs: shown
-        .filter((m) => !options.unseen?.(m))
-        .filter(
-          (m) =>
-            m.id !== facts?.triggerMessageId &&
-            (m.threadId === undefined ||
-              carriesElsewhere(m) ||
-              !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
-        )
-        .map((m) => m.id),
+  const mark = (shown: readonly T[]) => {
+    const read = shown
+      .filter((m) => !options.unseen?.(m))
+      .filter(
+        (m) =>
+          m.id !== facts?.triggerMessageId &&
+          (m.threadId === undefined ||
+            carriesElsewhere(m) ||
+            !ownPlace(facts, { channelId: m.channelId, threadRootId: m.threadId })),
+      );
+    // With its quotes admitted apart, a message that names nothing else elsewhere is placed by where it was written.
+    const byPlace = (m: T) =>
+      options.quotesApart === true && m.threadId !== undefined && !carriesElsewhere(m, { quotes: false });
+    return markReached(db, orgId, runId, {
+      refs: read.filter((m) => !byPlace(m)).map((m) => m.id),
+      places: read.filter(byPlace).map((m) => ({ channelId: m.channelId, threadRootId: m.threadId ?? null })),
     });
+  };
   const held = rows.filter((m) => m.audience);
   if (held.length === 0) {
     await mark(rows);
@@ -442,15 +455,17 @@ export async function readAsRun<T extends RunReadable>(
  * Whether a message's meta names another conversation or the outside (a consultation it relays, origins, a forward, a
  * quote): placed by its own row (`run_reach`).
  */
-const carriesElsewhere = (m: { meta: Record<string, unknown> | null | undefined; origin?: string | null }) => {
+const carriesElsewhere = (
+  m: { meta: Record<string, unknown> | null | undefined; origin?: string | null },
+  options: { quotes?: boolean } = {},
+) => {
   const meta = m.meta;
   if (!meta) return false;
   const refs = (meta.notice as { refs?: Record<string, unknown> } | undefined)?.refs;
   return (
     "consultation" in meta ||
     "origins" in meta ||
-    "replyTo" in meta ||
-    "quotes" in meta ||
+    (options.quotes !== false && ("replyTo" in meta || "quotes" in meta)) ||
     Boolean(refs && "consultationId" in refs) ||
     // A forward from a chat outside our apps; a reply the web informed is placed like any other (sixteenth round).
     (meta.readOutside === true && (m.origin === undefined || m.origin === "surface"))

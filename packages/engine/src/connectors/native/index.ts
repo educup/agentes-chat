@@ -191,6 +191,8 @@ async function fireTelegramRoutines(
         from: m.sender,
         text: m.text,
         message_id: m.messageId,
+        // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round).
+        source: { kind: "connection", id: connection.id },
       },
       { dedupeKey: `telegram:${connection.id}:${m.updateId}` },
     );

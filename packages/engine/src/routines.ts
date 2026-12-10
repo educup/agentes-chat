@@ -1446,11 +1446,18 @@ async function checkTarget(
   creatorId: string | null,
 ) {
   if (target.type !== "channel" && target.type !== "conversation") return;
-  const [row] = await db
-    .select({ id: channelMembers.id })
-    .from(channelMembers)
-    .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-    .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
+  // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it (eighteenth round, R4).
+  const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+  const reaches =
+    (await isPersonalAgentId(db, orgId, agentId)) &&
+    (await personalReach(db, { id: agentId, orgId }, [target.channelId])).includes(target.channelId);
+  const [row] = reaches
+    ? [{ id: target.channelId }]
+    : await db
+        .select({ id: channelMembers.id })
+        .from(channelMembers)
+        .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+        .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
   if (!row)
     throw new ValidationError(
       "Add the agent to the channel before creating the routine",

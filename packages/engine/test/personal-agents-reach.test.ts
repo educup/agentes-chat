@@ -4585,4 +4585,30 @@ describe("round 18: the core (ADR 0283 §13)", () => {
     expect(await handOffsFrom(f.db, await runRow(reader.runId))).toHaveLength(1);
     expect(await reachedOf(reader.runId)).toBe(false);
   });
+
+  test("a quote whose source the run may not read, its excerpt stripped, marks nothing in its history", async () => {
+    f = await setup();
+    const w = await world();
+    // Held to the owner alone, in #board (only they read it).
+    const source = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.board.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "a diretoria decide segredo-211",
+      audience: [f.owner.id],
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.withDot.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "e isto?",
+      meta: { replyTo: { messageId: source.id, excerpt: "a diretoria decide segredo-211" } },
+    });
+    const reader = await dmRun(w, "@dot o que acha?");
+    const dot = (await f.db.select().from(schema.agents).where(eq(schema.agents.id, w.dot.id)))[0];
+    if (!dot) throw new Error("no agent");
+    const built = JSON.stringify(await buildRunContext(f.db, await runRow(reader.runId), dot, { maxMessages: 30 }));
+    expect(built).not.toContain("segredo-211");
+    expect(await reachedOf(reader.runId)).toBe(false);
+  });
 });

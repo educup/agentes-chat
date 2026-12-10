@@ -244,6 +244,8 @@ describe("rules added to instructions", () => {
         confidence: 0.9,
       })
     ).item;
+    // Seen again: a proposal reads the item as it stands when claimed (ADR 0283 §13, eighteenth round).
+    await f.db.update(schema.contextItems).set({ recurrence: 2 }).where(eq(schema.contextItems.id, lesson.id));
     const promoted = await proposeFromItem(f, { ...lesson, recurrence: 2 });
     await decideProposal(f.db, f.owner.id, f.org.id, promoted?.id ?? "", "accept");
     const [agent] = await f.db.select().from(agents).where(eq(agents.id, f.agent.id));

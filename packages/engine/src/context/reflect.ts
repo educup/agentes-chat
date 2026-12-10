@@ -1,5 +1,6 @@
-import { and, type Database, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { currentHandles } from "../agents";
+import { confidentialThreadSql } from "../confidential";
 import { cutText, cutTextEnd } from "../format";
 import { announceMessageMemories } from "../message-memories";
 import { isRightHand } from "../right-hand";
@@ -147,41 +148,63 @@ export interface ReflectResult {
  * agent is an outcome. Bounded per thread; it reads messages and outcomes
  * only (never its own outputs) and posts nothing, so it can't start chains.
  */
-/** Where outcomes happened: their channel, else their run's, else their thread's; by outcome id (none: nowhere). */
-async function placesOfOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
-  const runIds = [...new Set(rows.flatMap((o) => (!o.channelId && o.runId ? [o.runId] : [])))];
-  const rootIds = [...new Set(rows.flatMap((o) => (!o.channelId && o.threadRootId ? [o.threadRootId] : [])))];
-  const [runs, roots] = await Promise.all([
-    runIds.length
-      ? db
-          .select({ id: schema.agentRuns.id, channelId: schema.agentRuns.channelId })
-          .from(schema.agentRuns)
-          .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, runIds)))
-      : [],
-    rootIds.length
-      ? db
-          .select({ id: schema.messages.id, channelId: schema.messages.channelId })
-          .from(schema.messages)
-          .where(and(eq(schema.messages.orgId, orgId), inArray(schema.messages.id, rootIds)))
-      : [],
-  ]);
-  const runPlace = new Map(runs.map((r) => [r.id, r.channelId]));
-  const rootPlace = new Map(roots.map((r) => [r.id, r.channelId]));
+/**
+ * Where each outcome happened, resolved (ADR 0283 §13, eighteenth round, R2): its place (its channel, else its run's,
+ * else its thread's), whether every reference it carries resolves (its run, its thread), whether its effective thread
+ * (its own, else its run's) is confidential, and whether its producer is a personal agent's run or one held to an
+ * audience. One statement.
+ */
+async function resolveOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
+  const ids = rows.map((o) => o.id);
+  const resolved = ids.length
+    ? rowsOf<{
+        id: string;
+        place: string | null;
+        dangling: boolean | string;
+        confidential: boolean | string;
+        private_producer: boolean | string;
+      }>(
+        await db.execute(sql`select o.id, coalesce(o.channel_id, r.channel_id, m.channel_id) as place,
+            ((o.run_id is not null and r.id is null) or (o.thread_root_id is not null and m.id is null)) as dangling,
+            coalesce(${confidentialThreadSql(sql`o.org_id`, sql`coalesce(o.thread_root_id, r.thread_root_id)`)}, false)
+              as confidential,
+            coalesce(r.personal_audience is not null or a.scope = 'personal', false) as private_producer
+          from outcomes o
+          left join agent_runs r on r.org_id = o.org_id and r.id = o.run_id
+          left join agents a on a.id = r.agent_id
+          left join messages m on m.org_id = o.org_id and m.id = o.thread_root_id
+          where o.org_id = ${orgId}::uuid and o.id = any(${`{${ids.join(",")}}`}::uuid[])`),
+      )
+    : [];
+  const yes = (v: boolean | string) => v === true || v === "t";
   return new Map(
-    rows.map((o) => {
-      const place =
-        o.channelId ??
-        (o.runId ? runPlace.get(o.runId) : undefined) ??
-        (o.threadRootId ? rootPlace.get(o.threadRootId) : undefined);
-      return [o.id, place ? [place] : []];
-    }),
+    resolved.map((r) => [
+      r.id,
+      {
+        place: r.place,
+        dangling: yes(r.dangling),
+        confidential: yes(r.confidential),
+        private: yes(r.private_producer),
+      },
+    ]),
   );
 }
 
-/** Of `rows`, the outcomes reflection in `channelId` may read: of it, of a channel every member reads, or unplaced. */
+/** Where outcomes happened (their place), by outcome id: none for one placed nowhere. */
+async function placesOfOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
+  const resolved = await resolveOutcomes(db, orgId, rows);
+  return new Map(rows.map((o) => [o.id, resolved.get(o.id)?.place ? [resolved.get(o.id)?.place as string] : []]));
+}
+
+/**
+ * Of `rows`, the outcomes reflection in `channelId` may read: every reference resolved, no confidential thread, no
+ * personal or held producer, and placed here, in a channel every member reads, or genuinely nowhere (a webhook's).
+ */
 async function outcomesReadHere(db: Database, orgId: string, channelId: string, rows: Outcome[]) {
-  const places = await placesOfOutcomes(db, orgId, rows);
-  const named = [...new Set([...places.values()].flat())].filter((c) => c !== channelId);
+  const resolved = await resolveOutcomes(db, orgId, rows);
+  const named = [...new Set([...resolved.values()].flatMap((r) => (r.place ? [r.place] : [])))].filter(
+    (c) => c !== channelId,
+  );
   const everyones = named.length
     ? new Set(
         (
@@ -200,7 +223,11 @@ async function outcomesReadHere(db: Database, orgId: string, channelId: string, 
         ).map((c) => c.id),
       )
     : new Set<string>();
-  return rows.filter((o) => (places.get(o.id) ?? []).every((c) => c === channelId || everyones.has(c)));
+  return rows.filter((o) => {
+    const r = resolved.get(o.id);
+    if (!r || r.dangling || r.confidential || r.private) return false;
+    return !r.place || r.place === channelId || everyones.has(r.place);
+  });
 }
 
 export async function reflectThread(
@@ -387,7 +414,8 @@ export async function reflectThread(
       name: entity.name,
       type: entity.type,
       note: entity.note,
-      channelIds,
+      // Made of what the thread and its outcomes said: it holds where they happened too (R2).
+      channelIds: [...new Set([...channelIds, ...[...outcomePlaces.values()].flat()])],
       trusted: thread.messages.every(isTrustedMessage),
     });
   }

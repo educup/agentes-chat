@@ -48,6 +48,7 @@ import {
 } from "../audience";
 import { recordAudit } from "../audit";
 import { caches, invalidateOrg } from "../cache";
+import { confidentialThreadSql } from "../confidential";
 import { sha256 } from "../crypto";
 import { publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -279,7 +280,7 @@ const everyonesChannelSql = (c: string) =>
  * Whether every source of `item` is the whole workspace's (ADR 0283 §13, sixteenth round): not made of held words, and
  * every channel it names or its source messages were written in is one every member reads. One statement.
  */
-async function everyoneReadsItem(db: Database, item: ContextItem) {
+async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
   const [row] = rowsOf<{ ok: boolean | string }>(
     await db.execute(sql`select not ${heldItemSql("ci")}
         and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
@@ -289,9 +290,16 @@ async function everyoneReadsItem(db: Database, item: ContextItem) {
           where not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
               where m.org_id = ci.org_id and m.id = s.id and ${everyonesChannelSql("mc")})
             and not exists (select 1 from outcomes o left join agent_runs orr on orr.id = o.run_id
+              left join agents oa on oa.id = orr.agent_id
               left join messages om on om.org_id = o.org_id and om.id = o.thread_root_id
               join channels oc on oc.id = coalesce(o.channel_id, orr.channel_id, om.channel_id)
-              where o.org_id = ci.org_id and o.id = s.id and ${everyonesChannelSql("oc")})) as ok
+              where o.org_id = ci.org_id and o.id = s.id and ${everyonesChannelSql("oc")}
+                -- Its thread and producer resolved and visible (eighteenth round): no dangling run or thread, no
+                -- confidential thread, no personal agent's or held run.
+                and (o.run_id is null or (orr.id is not null and orr.personal_audience is null
+                  and oa.scope is distinct from 'personal'))
+                and (o.thread_root_id is null or om.id is not null)
+                and not ${confidentialThreadSql(sql`o.org_id`, sql`coalesce(o.thread_root_id, orr.thread_root_id)`)})) as ok
       from context_items ci where ci.id = ${item.id}::uuid and ci.org_id = ${item.orgId}::uuid`),
   );
   return row?.ok === true || row?.ok === "t";
@@ -340,26 +348,31 @@ export async function proposeFromItem(
     await db.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, item.id));
     return null;
   }
-  const evidence = item.evidence.map((e) => e.type).join(", ");
   const [proposal] = await db.transaction(async (tx) => {
-    const claimed = await tx
-      .update(contextItems)
-      .set({ proposedAt: new Date() })
+    // The item as it stands now, locked with its claim (ADR 0283 §13, eighteenth round, R6): its sources checked
+    // again and its words taken from this row, not from the one read before.
+    const [locked] = await tx
+      .select()
+      .from(contextItems)
       .where(and(eq(contextItems.id, item.id), eq(contextItems.status, "active")))
-      .returning({ id: contextItems.id });
-    if (claimed.length === 0) return [];
+      .for("update");
+    if (!locked || !isPromotable(locked) || !(await everyoneReadsItem(tx, locked))) return [];
+    const text = withLearnedBullet(current, itemWords(locked).text, target === "org_context");
+    if (text === current) return [];
+    await tx.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, locked.id));
+    const evidence = locked.evidence.map((e) => e.type).join(", ");
     return tx
       .insert(contextProposals)
       .values({
-        orgId: item.orgId,
+        orgId: locked.orgId,
         target,
         agentId,
         proposedByAgentId: agentId,
         baseHash,
-        proposedText,
-        diff,
-        rationale: `Seen ${item.recurrence}× (confidence ${item.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
-        itemIds: [item.id],
+        proposedText: text,
+        diff: lineDiff(current, text),
+        rationale: `Seen ${locked.recurrence}× (confidence ${locked.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
+        itemIds: [locked.id],
       })
       .returning();
   });
