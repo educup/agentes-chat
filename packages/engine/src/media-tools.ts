@@ -5,8 +5,10 @@ import { getAgentCached } from "./agents";
 import { getChannelCached } from "./context";
 import { publishMessageCreated } from "./events";
 import {
+  fixedGifQuery,
   type GifMedia,
   type GifRating,
+  HELD_GIF_SEARCH,
   isStickerMood,
   MEDIA_IN_RUN_KEY,
   type MessageMedia,
@@ -18,6 +20,7 @@ import {
   type StickerMood,
 } from "./media";
 import { insertMessage, messageView } from "./messages";
+import { storedAudience } from "./personal-agents/reach";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -86,6 +89,15 @@ export function gifSearchOf(v: unknown): string {
   return words.join(" ").slice(0, SEARCH_CHARS_MAX).trim();
 }
 
+/**
+ * What goes to the GIF provider for `query`: the query itself, or for a held run (`agent_runs.personal_audience`) only
+ * the fixed query it names; null: a held run's own words, which never leave.
+ */
+export async function sendableGifQuery(ctx: Pick<ToolContext, "db" | "orgId" | "runId">, query: string) {
+  if (!ctx.runId || !(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return query;
+  return fixedGifQuery(query);
+}
+
 export interface MediaToolDeps {
   pubsub?: PubSub;
   /** The server's GIF search (`Adapters.gifs`); null: no `send_gif`, the agents' stickers only. */
@@ -110,7 +122,10 @@ export async function agentGifSearch(
 }
 
 /** What `AgentGifPoster.find` found: the GIF, or why none goes (`query`: the search as the provider got it). */
-export type GifToPost = { gif: GifMedia } | { none: "off" } | { none: "empty" | "down" | "not_found"; query: string };
+export type GifToPost =
+  | { gif: GifMedia }
+  | { none: "off" }
+  | { none: "empty" | "down" | "not_found" | "held"; query: string };
 
 /** A conversation a GIF is posted in: a channel's main timeline (`threadId` null) or one thread of it. */
 export type GifConversation = { channelId: string; threadId: string | null };
@@ -137,8 +152,10 @@ export function createAgentGifPoster(gifs: GifProvider | null | undefined): Agen
     async find(ctx, search, seed, where) {
       const provider = await agentGifSearch(gifs, ctx);
       if (!provider) return { none: "off" };
-      const query = gifSearchOf(search);
-      if (!query) return { none: "empty", query };
+      const asked = gifSearchOf(search);
+      if (!asked) return { none: "empty", query: asked };
+      const query = await sendableGifQuery(ctx, asked);
+      if (!query) return { none: "held", query: asked };
       const [{ gifRating }, recent] = await Promise.all([
         mediaSettings(ctx.db, ctx.orgId),
         recentGifIds(ctx.db, ctx.orgId, where),
@@ -274,13 +291,15 @@ function gifTool(deps: MediaToolDeps, gifs: GifProvider, options: { sticker: boo
     describe: (input) => ({ title: "Send a GIF", detail: gifSearchOf(input.search) || undefined }),
     async execute(input, ctx) {
       try {
-        const query = gifSearchOf(input.search);
-        if (!query) return { content: NO_SEARCH, isError: true };
+        const asked = gifSearchOf(input.search);
+        if (!asked) return { content: NO_SEARCH, isError: true };
         const run = await runOf(ctx);
         if (!run) return { content: NO_RUN, isError: true };
         // Before the search: past the cap, nothing is asked of the provider.
         const sent = await runMediaCount(ctx.db, sentBy(ctx, run));
         if (sent >= MEDIA_PER_RUN_MAX) return { content: TOO_MANY, isError: true };
+        const query = await sendableGifQuery(ctx, asked);
+        if (!query) return { content: HELD_GIF_SEARCH, isError: true };
         const [{ gifRating }, recent] = await Promise.all([
           mediaSettings(ctx.db, ctx.orgId),
           recentGifIds(ctx.db, ctx.orgId, { channelId: ctx.channelId, threadId: replyThreadOf(ctx) }),

@@ -26,6 +26,7 @@ import { ForbiddenError } from "./errors";
 import type { ModelGateway } from "./gateway";
 import type { MachineStatus } from "./machine-hub";
 import type { NoAiCardReason } from "./no-ai";
+import { storedAudience } from "./personal-agents/reach";
 import { personBehindCall } from "./requester";
 import type { RoutineBrief } from "./routine-brief";
 import { runnerUpdateWay } from "./runner-update";
@@ -394,14 +395,27 @@ export type TurnLock = "chat" | "files" | null;
  * can be held to them (the caller's to downgrade to `chat` where it can't). Grants are read fresh, never cached.
  * `turn.computer` marks a turn known to think on a computer: a model agent's mission turn runs Claude Code there, so the
  * Commands switch applies to it too, while Run code stays a computer-brain agent's (the agents migration 0378 covers).
+ * A held run's turn (ADR 0283 §13, fourteenth round: `agent_runs.personal_audience`) is `chat` too, read fresh before
+ * each turn starts or resumes: the CLI's own files and shell write where the computer's other runs and people read,
+ * and that folder keeps no audience. Only a personal agent's run is ever held, so a workspace agent's turn reads nothing.
  */
 export async function turnLock(
   db: Executor,
-  agent: { id: string; builtin?: string | null; brain?: string | null; machineId?: string | null } | null | undefined,
+  agent:
+    | {
+        id: string;
+        builtin?: string | null;
+        brain?: string | null;
+        machineId?: string | null;
+        scope?: "workspace" | "personal";
+      }
+    | null
+    | undefined,
   turn: { orgId: string; runId: string; machineId?: string | null; computer?: boolean },
 ): Promise<TurnLock> {
   if (isRightHand(agent) || fromApp(await runAuthorityById(db, turn.orgId, turn.runId))) return "chat";
   if (!agent || !(turn.computer ?? isComputerBrain(agent.brain))) return null;
+  if (agent.scope !== "workspace" && (await storedAudience(db, turn.orgId, turn.runId))) return "chat";
   const machineId = turn.machineId ?? agent.machineId;
   const [grants, [machine]] = await Promise.all([
     db
