@@ -46,6 +46,7 @@ import {
   savedReceiptLine,
 } from "./items";
 import { changeSkillAsAgent } from "./learned-skills";
+import { standingAllowed, standingReadableSql, standingWriteGate } from "./standing";
 import { type ContextDeps, isTrustedMessage, judgeOf, memoryJudging, resolveSummaryModel } from "./summaries";
 
 const {
@@ -617,6 +618,8 @@ export async function learnRun(
         eq(contextItems.status, "active"),
         isNull(contextItems.supersededBy),
         or(eq(contextItems.agentId, agent.id), isNull(contextItems.agentId)),
+        // A shared one by the standing-context read predicate (R10 b, twenty-ninth round).
+        standingReadableSql(),
         ne(contextItems.scopeType, "person"),
         arrayContained(contextItems.channelIds, allowed),
         // A personal agent's memory never holds what was made of confidential text (ADR 0283 §5), as retrieval reads it.
@@ -726,8 +729,18 @@ export async function learnRun(
     // and a candidate made of held words is one only where this run is admitted to it.
     ...memoryJudging(deps, { db, agentId: agent.id, runId: run.id }),
     // Every write of learning, its own agent's included, after the shared writes' guard: learning keeps nothing once
-    // reached on the way.
-    beforeWrite: unreachedNow,
+    // reached on the way. A shared one (no agent) is standing context: the gate first (R10 a, twenty-ninth round), which
+    // takes the audience lock before the run's row (R9).
+    beforeWrite: async (tx: Executor, input: NewContextItem) => {
+      if (!input.agentId)
+        await standingWriteGate(
+          tx,
+          run.orgId,
+          { runId: run.id, sourceIds: input.sourceIds ?? [], channelIds: input.channelIds ?? [] },
+          { shared: true },
+        );
+      await unreachedNow(tx);
+    },
     mayReplace: (old: { createdByKind: string }) => old.createdByKind !== "person",
   };
 
@@ -854,8 +867,21 @@ export async function learnRun(
       createdByKind: "agent",
       createdById: agent.id,
     };
+    // What only some read stays its own (R7, twenty-ninth round): a shared destination its sources don't allow is kept
+    // as the agent's.
+    const shared = !base.agentId;
+    const kept: NewContextItem =
+      shared &&
+      !(await standingAllowed(
+        db,
+        run.orgId,
+        { runId: run.id, sourceIds: base.sourceIds ?? [], channelIds: base.channelIds ?? [] },
+        { shared: true },
+      ))
+        ? { ...base, scopeType: "agent", scopeId: agent.id, agentId: agent.id }
+        : base;
     try {
-      const res = await consolidateItem(db, base, judging);
+      const res = await consolidateItem(db, kept, judging);
       out.saved.push({ id: res.item.id, action: res.action, trust: res.item.trust, scopeType: res.item.scopeType });
       // Only what a person told it, or what changes a person's memory, gets one plain line in the chat.
       const line = savedReceiptLine(res);

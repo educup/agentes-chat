@@ -219,6 +219,7 @@ async function callAudience(
   routine: GatedRoutine,
   personal: boolean,
   call: Record<string, unknown>,
+  runId: string,
 ): Promise<string[] | "workspace" | null> {
   const connectionId = str(call.connectionId);
   // A call sent to the routine's own address says so (`origin: "raw"`, twentieth round). One that names neither can't
@@ -234,7 +235,22 @@ async function callAudience(
   const source = sourceOf(hook?.source);
   if (!source || source.connectionId !== connectionId) return null;
   if (!(await connectorTriggerAllowed(db as never, orgId, routine.id, source))) return null;
-  return sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
+  const live = await sourceAudience(db, orgId, routine, personal, { kind: "connection", id: connectionId });
+  if (!live) return null;
+  // Who it was for when it came (twenty-ninth round): the audience stored with the call, intersected with who may
+  // read the connection now; a connected app's call kept without one can't be placed. A connection moved to the
+  // workspace since doesn't widen what was one person's.
+  const stored = call.audience;
+  if (stored !== "workspace" && !Array.isArray(stored)) return null;
+  if (stored === "workspace") return live;
+  const was = (stored as unknown[]).filter((id): id is string => typeof id === "string");
+  const both = live === "workspace" ? was : was.filter((id) => live.includes(id));
+  if (both.length === 0) return null;
+  // A personal run is held to it (`decideHeld`); any other run's readers are all among them, or it isn't shown.
+  if (personal) return both;
+  const { readersOfRun } = await import("./consultation-audience");
+  const readers = await readersOfRun(db, orgId, runId);
+  return readers.length > 0 && readers.every((id) => both.includes(id)) ? "workspace" : null;
 }
 
 /**
@@ -273,7 +289,7 @@ export async function routineEventAsRun<T extends Record<string, unknown> | null
         : [event as Record<string, unknown>];
   const audiences = await Promise.all(
     entries.map(async (e) => {
-      if (calls) return callAudience(db, run.orgId, routine, personal, e);
+      if (calls) return callAudience(db, run.orgId, routine, personal, e, run.id);
       const source = sourceOfEvent(e);
       const audience = source ? await sourceAudience(db, run.orgId, routine, personal, source) : null;
       if (
