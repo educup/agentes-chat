@@ -180,8 +180,58 @@ const RUN_WORDS = [
 ];
 
 /** Prepare one channel event for all sockets on the replica. The actual recipient is checked at delivery. */
+/**
+ * ADR 0283 §13, thirty-fifth round (R16): the ONE live projection of interactive cards' state. Each card event is the
+ * state of something: a card message (a device wait's, a hand-over asked in a conversation), a file (a block, a poll, a
+ * choice card) or a run (a take-over shown on its run). A held one's state goes only to the readers it was checked for:
+ * the message's stored audience (or the conversation's when its words are an unreached personal run's own,
+ * `openToChannel`, R17), the file's held audiences, the run's audience once it reached something. The state writer of a
+ * message card is `setCardState` (card-state.ts). `personal-audience-cards.test.ts` keeps every publisher here.
+ */
+export const CARD_EVENTS: Record<string, (frame: Record<string, unknown>) => CardScope> = {
+  "device_wait.updated": (f) => ({ messageId: f.messageId }),
+  "browser.handoff.updated": (f) => {
+    const h = recordOf(f.handoff);
+    return h.kind === "ask" ? { messageId: h.id } : { runId: h.runId };
+  },
+  "block.state": (f) => ({ fileId: recordOf(f.block).id }),
+  "poll.updated": (f) => ({ fileId: recordOf(f.poll).id }),
+  "choices.updated": (f) => ({ fileId: recordOf(f.choices).id }),
+};
+interface CardScope {
+  messageId?: unknown;
+  fileId?: unknown;
+  runId?: unknown;
+}
+
+/** Who a card's live state goes to (`CARD_EVENTS`): a set of people, or null for whoever reads where it is. */
+async function cardReaders(db: Database, orgId: string, scope: CardScope): Promise<Set<string> | null> {
+  if (typeof scope.messageId === "string") {
+    const audience = await deliveredAudience(db, orgId, scope.messageId);
+    if (!audience) return null;
+    const [m] = await db
+      .select({ id: schema.messages.id, agentRunId: schema.messages.agentRunId, meta: schema.messages.meta })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.orgId, orgId), eq(schema.messages.id, scope.messageId)));
+    // Held words heldMetaOf keeps hold the run that wrote them (`runOfHeld` reads `sayNow`, a follow-up's line).
+    const meta = m ? ((await heldMetaOf(db, orgId, m.id)) ?? m.meta) : null;
+    if (m && (await openToChannel(db, orgId, [{ ...m, meta }])).has(m.id)) return null;
+    return audience;
+  }
+  if (typeof scope.runId === "string" && /^[0-9a-f-]{36}$/i.test(scope.runId)) {
+    const [run] = await db
+      .select({ audience: schema.agentRuns.personalAudience, reached: schema.agentRuns.personalReached })
+      .from(schema.agentRuns)
+      .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, scope.runId)));
+    return run?.audience && run.reached ? new Set(run.audience) : null;
+  }
+  return null;
+}
+
 export async function channelActivityForViewers(db: Database, orgId: string, event: ChannelEvent) {
   const frame = recordOf(event);
+  const cardScope = CARD_EVENTS[event.type]?.(frame) ?? {};
+  const cardOnly = await cardReaders(db, orgId, cardScope);
   const projected = await projectActivity(db, orgId, event);
   // A file's card (`artifact.created`, `artifact.updated`) a reached personal run wrote into (ADR 0283 §13, fifteenth
   // round): its title and facts go live only to who is in every such run's audience, whoever subscribes to where it is.
@@ -190,12 +240,10 @@ export async function channelActivityForViewers(db: Database, orgId: string, eve
     ? (recordOf(frame.artifact).id ?? frame.artifactId)
     : event.type === "live.presence"
       ? frame.artifactId
-      : undefined;
+      : cardScope.fileId;
   const audiences = typeof fileId === "string" ? await heldFileAudiences(db, fileId) : [];
-  const fileProject =
-    audiences.length === 0
-      ? projected
-      : (viewerId: string) => (audiences.every((a) => a.includes(viewerId)) ? projected(viewerId) : null);
+  const fileProject = (viewerId: string) =>
+    (cardOnly && !cardOnly.has(viewerId)) || !audiences.every((a) => a.includes(viewerId)) ? null : projected(viewerId);
   // A reached run's reactions are counted only for the readers each was checked for (twentieth round): every other
   // viewer is told the list without them, and no viewer is told who they were checked for.
   const withheld =

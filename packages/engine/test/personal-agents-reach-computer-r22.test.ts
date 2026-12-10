@@ -276,7 +276,8 @@ describe("twenty-second round: a device wait's card (M4)", () => {
     );
     if (!card) throw new Error("no card");
     expect(card.audience).toEqual([fx().owner.id]);
-    expect(card.meta).not.toHaveProperty("deviceWait");
+    // Its row keeps only the card's allowlisted state (thirty-fifth round), never the device's words.
+    expect(JSON.stringify(card.meta)).not.toContain("Sam's Mac");
     await deviceWaitAction({ db: fx().db }, fx().owner.id, fx().org.id, ctx.runId, "stop");
     expect((await ownCardMeta(fx().db, fx().org.id, card.id, "deviceWait")) as { state?: string }).toMatchObject({
       state: "stopped",

@@ -203,7 +203,8 @@ export async function votePoll(
   const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
   await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
   if (new Set(poll.votes.map((v) => v.userId)).size >= poll.people) {
-    return (await closePoll(deps, orgId, artifactId)) ?? poll;
+    // A close that can't deliver now is tried again by its job when its time comes.
+    return (await closePoll(deps, orgId, artifactId).catch(() => null)) ?? poll;
   }
   return poll;
 }
@@ -231,36 +232,44 @@ async function resultText(
  * result. Returns null when it had already closed or is gone.
  */
 export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: string): Promise<PollView | null> {
-  const [closed] = await deps.db
-    .update(polls)
-    .set({ closedAt: new Date() })
-    .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
-    .returning();
-  if (!closed) return null;
-  const [row] = await deps.db
-    .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
-  if (!row?.channelId) return null;
-  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId };
-  const a = await getArtifact(deps, actor, orgId, artifactId);
-  if (a.content.kind !== "poll" || !a.channelId) return null;
-  const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
-  await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
-  const [run] = await deps.db
-    .select()
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, closed.runId)));
-  if (!run) return poll;
-  const notice: Notice = {
-    kind: "poll_result",
-    from: "Your poll",
-    text: await resultText(deps.db, a.content, poll),
-    refs: { artifactId, runId: run.id },
-  };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
-  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
-  return poll;
+  // Closed, read and delivered as one (thirty-fifth round): a close whose result can't reach its agent now rolls back,
+  // so the job tries again, instead of a poll closed whose result is never heard.
+  const out = await deps.db.transaction(async (tx) => {
+    const [closed] = await tx
+      .update(polls)
+      .set({ closedAt: new Date() })
+      .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
+      .returning();
+    if (!closed) return null;
+    const [row] = await tx
+      .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
+      .from(artifacts)
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
+    if (!row?.channelId) return null;
+    // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
+    // run keeps, so it reads its own poll; an agent with no run reads nothing held.
+    const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
+    const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
+    if (a.content.kind !== "poll" || !a.channelId) return null;
+    const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
+    const [run] = await tx
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, closed.runId)));
+    if (!run) return { poll, channelId: a.channelId, delivered: null };
+    const notice: Notice = {
+      kind: "poll_result",
+      from: "Your poll",
+      text: await resultText(tx as unknown as Database, a.content, poll),
+      refs: { artifactId, runId: run.id },
+    };
+    const delivered = await deliverNoticeIfHeard(tx, run, notice);
+    return { poll, channelId: a.channelId, delivered };
+  });
+  if (!out) return null;
+  await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: out.channelId, poll: out.poll });
+  if (out.delivered) await publishDelivery(deps.pubsub, out.delivered).catch(() => {});
+  return out.poll;
 }
 
 type ReplyDeps = ArtifactDeps & { pubsub: PubSub; judge?: Judge; talker?: Talker };
@@ -345,27 +354,43 @@ const unposted = (artifactId: string) =>
     lt(choiceAnswers.createdAt, new Date(Date.now() - UNPOSTED_CLAIM_MS)),
   );
 
-/** The written answers a reply carries (`meta.choiceReply.others`), the person's message being where they live. */
-async function writtenAnswers(db: Database, orgId: string, messageId: string) {
+/**
+ * The written answers a reply carries (`meta.choiceReply.others`), the person's message being where they live. A reply
+ * to a held card is held as the card is (R14): its words are kept out of the row, so they are read where they are kept,
+ * for a viewer it was checked for (thirty-fifth round); `viewerId` null: for the card's live frame, which goes only to
+ * those readers (`CARD_EVENTS`).
+ */
+async function writtenAnswers(db: Database, orgId: string, messageId: string, viewerId: string | null) {
   const [row] = await db
-    .select({ meta: messages.meta })
+    .select({ meta: messages.meta, audience: messages.audience })
     .from(messages)
     .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId)))
     .limit(1);
-  const others = (row?.meta.choiceReply as { others?: unknown } | undefined)?.others;
+  if (!row) return undefined;
+  const { heldMetaOf } = await import("./personal-agents/held-text");
+  const meta =
+    row.audience && (viewerId === null || row.audience.includes(viewerId))
+      ? ((await heldMetaOf(db, orgId, messageId)) ?? row.meta)
+      : row.meta;
+  const others = (meta?.choiceReply as { others?: unknown } | undefined)?.others;
   return Array.isArray(others) && others.every((o) => o === null || typeof o === "string")
     ? (others as (string | null)[])
     : undefined;
 }
 
-async function loadChoicesView(db: Database, orgId: string, artifactId: string): Promise<ChoicesView> {
+async function loadChoicesView(
+  db: Database,
+  orgId: string,
+  artifactId: string,
+  viewerId: string | null = null,
+): Promise<ChoicesView> {
   const [row] = await db
     .select()
     .from(choiceAnswers)
     .where(and(eq(choiceAnswers.artifactId, artifactId), eq(choiceAnswers.orgId, orgId)));
   const lost = row && !row.messageId && row.createdAt.getTime() < Date.now() - UNPOSTED_CLAIM_MS;
   if (!row || lost) return { id: artifactId, answer: null };
-  const others = row.messageId ? await writtenAnswers(db, orgId, row.messageId) : undefined;
+  const others = row.messageId ? await writtenAnswers(db, orgId, row.messageId, viewerId) : undefined;
   return {
     id: artifactId,
     answer: {
@@ -382,7 +407,7 @@ async function loadChoicesView(db: Database, orgId: string, artifactId: string):
 export async function getChoices(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices") throw new NotFoundError("Choice card not found");
-  return loadChoicesView(deps.db, orgId, artifactId);
+  return loadChoicesView(deps.db, orgId, artifactId, userId);
 }
 
 /**
