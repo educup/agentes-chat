@@ -3718,7 +3718,33 @@ describe("round 15: the core of what a run reached (ADR 0283 §13)", () => {
     const out = await use(tools, reader, "read_document", { file: file.id });
     expect(out.isError).toBe(true);
     expect(out.content).not.toContain("plano aberto");
-    await docs.close?.();
+    await docs.stop();
+  });
+
+  test("K8: an unreached personal run asking or telling a workspace agent is refused before anything is sent", async () => {
+    f = await setup();
+    const { w, ctx } = await started("dm");
+    expect(await reachedOf(ctx.runId)).toBe(false);
+    const before = (await f.db.select().from(schema.messages)).length;
+    for (const [name, input] of [
+      ["ask_agent", { agent: "dev", question: "como está o deploy?" }],
+      ["tell_agent", { agent: "dev", message: "verifique o deploy" }],
+    ] as const) {
+      const res = await gateway(createAskAgentToolSource()).invoke(ctx, {
+        toolUseId: `tu_${crypto.randomUUID()}`,
+        name,
+        input,
+      });
+      if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+      expect([name, (res.output.data as { code?: string } | undefined)?.code]).toEqual([
+        name,
+        "personal_agent.workspace_refused",
+      ]);
+      expect(res.output.content).toContain("nothing was sent");
+    }
+    expect(await f.db.select().from(schema.agentConsultations)).toEqual([]);
+    expect((await f.db.select().from(schema.messages)).length).toBe(before);
+    void w;
   });
 
   test("a message forwarded from outside our apps, read from history, can't be placed: reached", async () => {

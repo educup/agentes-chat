@@ -156,14 +156,18 @@ export type ConsultationCloseReason =
 const refuse = (content: string): ToolOutput => ({ content, isError: true });
 
 /**
- * A held run's question or note (ADR 0283 §13, twelfth round) goes to a personal agent only: a workspace agent's run
- * never takes held words in, so it gets none, and the person asks again where everyone can see it.
+ * A personal agent's question or note (ADR 0283 §13, twelfth and fifteenth rounds) goes to a personal agent only. Its
+ * words keep its run's audience (`messages.audience`), and a workspace agent's run never takes words held to one: it
+ * would get the question withheld, so the call is refused before anything is sent, reached or not, with what to do.
  */
 async function heldToWorkspace(ctx: ToolContext, target: { id: string; scope?: string | null }, handle: string) {
   if (target.scope === "personal" || !ctx.runId) return null;
-  if (!(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return null;
+  const reached = await heldReached(ctx.db, ctx.orgId, ctx.runId);
+  if (!reached && !(await storedAudience(ctx.db, ctx.orgId, ctx.runId))) return null;
   return {
-    content: `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`,
+    content: reached
+      ? `This run read restricted content, and @${handle} is a workspace agent: it can't take any of it. Ask again where everyone can see it.`
+      : `@${handle} is a workspace agent: it can't read what a personal agent writes for the people here, so nothing was sent. The person can mention @${handle} where it works instead.`,
     isError: true,
     data: { code: "personal_agent.workspace_refused" },
   } satisfies ToolOutput;
@@ -1688,8 +1692,18 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
   const request = owing.map((r) => r.question).join("\n\n");
   // No shared judge reads words held to an audience (ADR 0283 §13): the asker's own reply when it is held, or what
   // came back from a held run. It goes on instead, with what may reach it.
+  // The questions it owes are their askers' words (fifteenth round): the judge, a reader that keeps no audience, gets
+  // them only when each is admitted for no audience at all (`admitHeld`).
+  const questionsOpen = await admitHeld(
+    deps.db,
+    asker.orgId,
+    null,
+    owing.map((r) => ({ id: r.id, producerRunId: r.askerRunId })),
+  );
   const heldInput =
-    (await runHeld(deps.db, asker)) || (await Promise.all(back.map((r) => relayNeedsLock(deps.db, r)))).some(Boolean);
+    (await runHeld(deps.db, asker)) ||
+    owing.some((r) => !questionsOpen.has(r.id)) ||
+    (await Promise.all(back.map((r) => relayNeedsLock(deps.db, r)))).some(Boolean);
   const goesOn =
     heldInput ||
     (await handedBackGoesOn(deps.judge, {
