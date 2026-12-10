@@ -28,6 +28,7 @@ import {
   type ToolSource,
 } from "../src";
 import { listAudit } from "../src/agent-audit";
+import { createProposedAgent, getAgentProposal } from "../src/agent-proposals";
 import { clearCaches } from "../src/cache";
 import { confirmCalendarProposal, findFreeTime, proposeCalendarEvent } from "../src/calendar";
 import { createCalendarToolSource } from "../src/calendar-tools";
@@ -36,6 +37,7 @@ import { consolidateByMeaning } from "../src/context/consolidate";
 import { learnFromRefusal } from "../src/context/feedback";
 import {
   consolidateItem,
+  editContextItem,
   HeldOnTheWay,
   listTeamMemories,
   makeTeamMemory,
@@ -43,7 +45,9 @@ import {
   revertMemoryChange,
 } from "../src/context/items";
 import { findCandidates } from "../src/context/judgments";
+import { settleProposals } from "../src/context/proposal-review";
 import {
+  ASKED_IN_CONVERSATION,
   askProposal,
   decideProposal,
   everyoneReadsItem,
@@ -69,6 +73,7 @@ import { BOUNDED_TOOL_REFUSAL } from "../src/personal-agents/tool-policy";
 import { routineRunCalls } from "../src/routine-hooks";
 import { addRunStep } from "../src/runs";
 import { searchVisible } from "../src/search";
+import { createSetupToolSource } from "../src/setup-tools";
 import { enabledSkills } from "../src/skills";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -3862,5 +3867,258 @@ describe("thirty-first round: a narrowed mail watch keeps out what only its old 
     );
     expect(gated).toContain("pedido 369");
     expect(gated).not.toContain("segredo-368");
+  });
+});
+
+describe("thirty-third round: a proposal's reason is gated on its own (H1)", () => {
+  test("a personal run's reason from its owner's DM is never stored nor sent; the change itself still proposed", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, w.withDot.id, "arquive o dev");
+    const { proposals } = await proposeSettings(
+      { db: f.db },
+      {
+        orgId: f.org.id,
+        agentId: w.dot.id,
+        targets: [{ agentId: f.agent.id, lines: [{ field: "archive", to: true }] }],
+        rationale: "Por causa do segredo-370.",
+        requesterId: w.bruno.id,
+        runId: ctx.runId,
+      },
+    );
+    expect(proposals.map((p) => p.rationale)).toEqual([ASKED_IN_CONVERSATION]);
+    expect(await everything()).not.toContain("segredo-370");
+  });
+
+  test("propose_remove_agents names its run: a reason said in #general is kept", async () => {
+    f = await setup();
+    const w = await world();
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "arquive o dev");
+    const out = await use(
+      [createSetupToolSource({ pubsub: f.pubsub, context: f.context })],
+      ctx,
+      "propose_remove_agents",
+      {
+        agents: ["dev"],
+        reason: "Ninguém usa o público-371.",
+      },
+    );
+    expect(out.isError ?? false).toBe(false);
+    const rows = await f.db.select().from(schema.contextProposals);
+    expect(rows.map((r) => r.rationale)).toEqual(["Ninguém usa o público-371."]);
+  });
+});
+
+describe("thirty-third round: the review and the history read a proposal only while it stands (H2)", () => {
+  /** A workspace proposal of a lesson whose item a personal run brought from #finance. */
+  const privateLesson = async (w: Awaited<ReturnType<typeof world>>, status: "pending" | "rejected") => {
+    const dots = await runOf(w.dot.id, w.bruno.id, w.finance.id, "x");
+    const item = await itemOf(f.agent.id, null, "O segredo-372 vale.", { sourceIds: [dots.triggerMessageId] });
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "agent_instructions",
+        agentId: f.agent.id,
+        proposedByAgentId: f.agent.id,
+        baseHash: "x",
+        proposedText: "- O segredo-372 vale.",
+        diff: "+- O segredo-372 vale.",
+        rationale: "Visto no segredo-372.",
+        itemIds: [item.id],
+        status,
+      })
+      .returning();
+    if (!p) throw new Error("no proposal");
+    return p;
+  };
+
+  test("the shared model never reads a pending lesson that no longer stands", async () => {
+    const seen: string[] = [];
+    f = await setup({
+      reply: ((req: { messages: unknown }) => {
+        seen.push(JSON.stringify(req.messages));
+        return { chunks: ["{}"] };
+      }) as never,
+    });
+    const w = await world();
+    const p = await privateLesson(w, "pending");
+    await settleProposals({ context: f.context }, { orgId: f.org.id, ids: [p.id], origin: "memory" }).catch(() => {});
+    expect(seen.join("")).not.toContain("segredo-372");
+  });
+
+  test("a refused one that no longer stands shows its outcome, never its lesson, reason or text", async () => {
+    f = await setup();
+    const w = await world();
+    const p = await privateLesson(w, "rejected");
+    const listed = await listProposals(f.db, f.owner.id, f.org.id, { ids: [p.id] });
+    expect(listed.map((r) => r.status)).toEqual(["rejected"]);
+    expect(JSON.stringify(listed)).not.toContain("segredo-372");
+    expect(listed[0]?.itemIds).toEqual([]);
+  });
+});
+
+describe("thirty-third round: a change by id reads the target by the predicate first (M3)", () => {
+  test("a team row whose lineage is private can't be edited, pinned, updated or forgotten", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const dots = await runOf(w.dot.id, w.bruno.id, w.finance.id, "x");
+    const row = await teamItem(w, "O segredo-373 vale.", [dots.triggerMessageId], "fact");
+    await expect(editContextItem(f.db, f.owner.id, f.org.id, row.id, { pinned: true })).rejects.toThrow();
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "esqueça");
+    expect((await use(contextTools(), ctx, "forget", { item_id: row.id })).isError).toBe(true);
+    expect(
+      (await use(contextTools(), ctx, "update_memory", { item_id: row.id, content: "Outro texto." })).isError,
+    ).toBe(true);
+    const [still] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, row.id));
+    expect([still?.status, still?.pinned]).toEqual(["active", false]);
+    expect(await f.db.select().from(schema.agentActions)).toEqual([]);
+  });
+});
+
+describe("thirty-third round: a shared update names its run apart from its sources (M4)", () => {
+  test("an unreached personal run's edit of a public team rule in #general stays the team's", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: w.bruno.id },
+      body: "o deploy é sexta",
+    });
+    const rule = await teamItem(w, "O deploy é sexta.", [said.id]);
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "na verdade o deploy-374 é quinta");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    const res = await use(contextTools(), ctx, "update_memory", {
+      item_id: rule.id,
+      content: "O deploy-374 é quinta.",
+    });
+    expect(res.isError ?? false).toBe(false);
+    const [next] = (await f.db.select().from(schema.contextItems)).filter((r) => r.content.includes("deploy-374"));
+    expect(next?.sourceIds).not.toContain(ctx.runId);
+    expect(JSON.stringify(next?.evidence)).toContain(ctx.runId);
+    clearCaches();
+    expect(await teamMemoryForPrompt(f.db, f.org.id)).toContain("deploy-374");
+  });
+});
+
+describe("thirty-third round: an unreached personal run's agent card can be opened and applied (M5)", () => {
+  test("its held card is read for the viewer and applied after its words are checked under the lock", async () => {
+    f = await setup();
+    const w = await world("admin");
+    const ctx = await runOf(w.dot.id, w.bruno.id, f.general.id, "cria um agente de design");
+    await ensurePersonalAudience(f.db, { orgId: f.org.id, id: ctx.runId, agentId: w.dot.id });
+    const out = await use(
+      [createSetupToolSource({ pubsub: f.pubsub, ai: { gateway: f.gateway } })],
+      ctx,
+      "propose_agent",
+      {
+        name: "Ada",
+        handle: "ada",
+        role: "Designer",
+        instructions: "Desenha as telas.",
+        channels: ["#general"],
+        why: "Pediram alguém para o design.",
+      },
+    );
+    expect(out.isError ?? false).toBe(false);
+    const messageId =
+      (out as { data?: { agentProposal?: { messageId?: string } } }).data?.agentProposal?.messageId ?? "";
+    const view = await getAgentProposal({ db: f.db }, w.bruno.id, f.org.id, messageId);
+    expect(JSON.stringify(view)).toContain("Desenha as telas");
+    const made = await createProposedAgent({ db: f.db, pubsub: f.pubsub } as never, w.bruno.id, f.org.id, messageId);
+    expect(made.agent.instructions).toContain("Desenha as telas");
+  });
+});
+
+describe("thirty-third round: the agent that decided is named only to its owner (M6)", () => {
+  test("another person's personal agent that left a proposal out reads as none", async () => {
+    f = await setup();
+    const w = await world();
+    const [p] = await f.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: f.org.id,
+        target: "agent_role",
+        agentId: f.agent.id,
+        proposedByAgentId: f.agent.id,
+        baseHash: "x",
+        proposedText: "Designer",
+        diff: "",
+        rationale: ASKED_IN_CONVERSATION,
+        status: "rejected",
+        decidedByAgentId: w.dot.id,
+        review: "Não.",
+      })
+      .returning();
+    const listed = await listProposals(f.db, f.owner.id, f.org.id, { ids: [p?.id ?? ""] });
+    expect(listed.map((r) => r.decidedByAgentId)).toEqual([null]);
+  });
+});
+
+describe("thirty-third round: mail filters read what came, not the display line (low)", () => {
+  test("a subject word past the shown cut still matches the watch", async () => {
+    f = await setup();
+    const w = await world();
+    const box = await mailbox(w.bruno.id, f.agent.id);
+    const routine = await routineRow(f.agent.id, w.bruno.id);
+    const [watch] = await f.db
+      .insert(schema.mailWatches)
+      .values({
+        orgId: f.org.id,
+        routineId: routine.id,
+        accountId: box.id,
+        folder: "INBOX",
+        filter: { subject: "pedido" },
+      })
+      .returning();
+    const long = `${"x".repeat(160)} pedido 375`;
+    const run = await runOf(f.agent.id, w.bruno.id, f.general.id);
+    const gated = JSON.stringify(
+      await routineEventAsRun(
+        f.db,
+        await runRow(run.runId),
+        { scope: "workspace" },
+        { id: routine.id, agentId: f.agent.id, creatorUserId: w.bruno.id },
+        {
+          type: "email.received",
+          accountId: box.id,
+          watchId: watch?.id,
+          messages: [
+            {
+              accountId: box.id,
+              folder: "INBOX",
+              id: "m375",
+              from: "c@x.com",
+              subject: long.slice(0, 150),
+              date: new Date().toISOString(),
+              snippet: "",
+              match: { address: "c@x.com", subject: long, snippet: "" },
+            },
+          ],
+          extra: 0,
+          summary: "",
+        },
+      ),
+    );
+    expect(gated).toContain("m375");
+  });
+});
+
+describe("thirty-third round: a search document with no readable row never ranks (files L2)", () => {
+  test("an item deleted since keeps out of the results", async () => {
+    f = await setup();
+    const w = await world();
+    const row = await teamItem(w, "O orçamento-376 do mês.", [], "fact");
+    await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: row.id });
+    await f.db.delete(schema.contextItems).where(eq(schema.contextItems.id, row.id));
+    const hits = await searchVisible(f.context, {
+      orgId: f.org.id,
+      text: "orçamento-376",
+      visibleChannelIds: [f.general.id],
+      kinds: ["context_item"],
+      limit: 10,
+    });
+    expect(hits.map((h) => h.sourceId)).not.toContain(row.id);
   });
 });

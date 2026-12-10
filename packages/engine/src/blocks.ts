@@ -24,7 +24,7 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -258,8 +258,8 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
     text: await resultText(deps.db, a.content, poll),
     refs: { artifactId, runId: run.id },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
   return poll;
 }
 
@@ -289,12 +289,19 @@ async function replyAsPerson(
   deps: ReplyDeps,
   userId: string,
   orgId: string,
-  a: { channelId: string | null; threadId: string | null; createdBy: { id: string } },
+  a: { id?: string; channelId: string | null; threadId: string | null; createdBy: { id: string } },
   text: string,
   meta: Record<string, unknown>,
   clientId?: string | null,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
+  // Its title, questions and labels are the card's words: a card a reached run made is held to the people its runs kept
+  // (ADR 0283 §13, thirty-third round, R14), and so is this answer, checked before it is posted.
+  const { heldFileAudiences } = await import("./personal-agents/admit");
+  const held = "id" in a && typeof a.id === "string" ? await heldFileAudiences(deps.db, a.id) : [];
+  const audience = held.length
+    ? held.reduce((acc, next) => acc.filter((id) => next.includes(id)), held[0] as string[])
+    : null;
   const [where] = await deps.db
     .select({ kind: channels.kind, handle: agents.handle })
     .from(channels)
@@ -302,7 +309,13 @@ async function replyAsPerson(
     .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)));
   // Other agents may be in the channel: the answer goes to the one that asked.
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId: a.threadId, clientId, meta });
+  return postPersonMessage(deps, userId, orgId, a.channelId, {
+    body,
+    threadId: a.threadId,
+    clientId,
+    meta,
+    ...(audience ? { audience } : {}),
+  });
 }
 
 /**

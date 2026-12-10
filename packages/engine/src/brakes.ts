@@ -24,7 +24,7 @@ import { insertMessage, type Message, messageView } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { type AgentRun, replyThreadOf } from "./runs";
 
 export { AUTONOMY_DEFAULTS, type AutonomySettings, autonomySettings, COST_KINDS, type CostKind, LONG_STEPS, mayCall };
@@ -334,6 +334,9 @@ export async function decideCostlyProposal(
     throw new ForbiddenError("Only the agent's owner or an admin can decide this for every time");
   const cost = signal.signature as CostKind;
   const out = await db.transaction(async (tx) => {
+    // It updates the card's message and then tells the run: the exclusive audience lock first (thirty-third round).
+    const { audienceIfPersonal } = await import("./personal-agents/gate");
+    await audienceIfPersonal(tx, orgId);
     const [decided] = await tx
       .update(autonomySignals)
       .set({ state: decision, decidedByUserId: actorId, doneAt: new Date() })
@@ -370,7 +373,7 @@ export async function decideCostlyProposal(
     const go = decision === "go" || decision === "always";
     const who = member.handle ? `@${member.handle}` : "The person";
     const delivered = run
-      ? await deliverNoticeToRun(tx, run, {
+      ? await deliverNoticeIfHeard(tx, run, {
           kind: "proposal_result",
           text: go
             ? `${who} said go: you may go ahead with ${COST_WORDS[cost]} (${signal.title}). Do it now and report what came of it.`

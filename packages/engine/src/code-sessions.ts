@@ -2274,6 +2274,9 @@ export async function tellCodeSessionOrigin(
     },
   };
   const delivered = await db.transaction(async (tx) => {
+    // It updates the card's message and then tells the run: the exclusive audience lock first (thirty-third round).
+    const { audienceIfPersonal } = await import("./personal-agents/gate");
+    await audienceIfPersonal(tx, row.orgId);
     const [claimed] = await tx
       .update(messages)
       .set({ meta: sql`jsonb_set(${messages.meta}, '{codeSession,told}', ${told})` })

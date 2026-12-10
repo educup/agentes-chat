@@ -64,7 +64,7 @@ import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./reque
 import { isRoutineRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
 import { stoppedToSend } from "./run-inbox";
-import { deliverNoticeToRun, resumeRunWithResult } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun, resumeRunWithResult } from "./run-resume";
 import { inChannelRun } from "./run-scope";
 import { runState } from "./run-state";
 import { tellAgentStopped } from "./run-stopped";
@@ -1058,6 +1058,24 @@ async function takeAnswerOrigins(
 }
 
 /**
+ * An external agent's answer whose notice the gate refused (ADR 0283 §5: the asker's readers changed since it asked):
+ * settled all the same, its words on no row (the withheld text, as a relay that may not go), and reported, so no later
+ * report tries to deliver it again where it can't go.
+ */
+async function unheardExternal<T extends AgentConsultationRow>(tx: Executor, row: T, at: Date): Promise<T> {
+  const [settled] = await tx
+    .update(agentConsultations)
+    .set({
+      ...(row.status === "answered" ? { status: "failed" as const } : {}),
+      ...(row.answer ? { answer: PERSONAL_ANSWER_WITHHELD } : {}),
+      reportedAt: at,
+    })
+    .where(eq(agentConsultations.id, row.id))
+    .returning();
+  return (settled as T | undefined) ?? row;
+}
+
+/**
  * What a held or personal producer's outcome says past its audience (ADR 0283 §13): an answer is withheld, a failure
  * keeps its typed code alone.
  */
@@ -1752,19 +1770,25 @@ async function closeInTx(
     asker && between ? await handBack(tx, asker, closed, handle, Boolean(options.told), audience, origins) : null;
   // A question's answer from a person's conversation: its notice commits with the close, so a close is never left
   // without the asker hearing it (ADR 0283 §13), with the audience it was checked for.
+  const external = await isExternalAgent(tx, closed.orgId, closed.targetAgentId);
+  const telling = Boolean(asker && !between && isAsyncConsultation(closed) && closed.kind !== "note" && !options.told);
+  // An external agent's answer settles in a job of its own (ADR 0283 §13): when the gate refuses its notice because
+  // the asker's readers changed since it asked (`personal_agent.audience_changed`), it still settles, never retried
+  // and lost; nothing of it goes where it can't (`deliverNoticeIfHeard`).
   const noticed =
-    asker && !between && isAsyncConsultation(closed) && closed.kind !== "note" && !options.told
-      ? await deliverNoticeToRun(
+    asker && telling
+      ? await (external ? deliverNoticeIfHeard : deliverNoticeToRun)(
           tx,
           asker,
           consultationNotice(closed, handle, {
             hidden: await keptFromPeople(tx, closed),
             readOutside: await answerReadOutside(tx, closed),
-            external: await isExternalAgent(tx, closed.orgId, closed.targetAgentId),
+            external,
           }),
           { audience, origins },
         )
       : null;
+  if (telling && external && !noticed) closed = await unheardExternal(tx, closed, now);
   if (noticed) await tx.update(agentConsultations).set({ reportedAt: now }).where(eq(agentConsultations.id, closed.id));
   return { closed, asker, handle, between, delivered, noticed, status, locks };
 }
@@ -2851,12 +2875,14 @@ async function answerLate(
       external: true,
       late: true,
     });
-    const delivered = await deliverNoticeToRun(
+    // Refused because the asker's readers changed (`deliverNoticeIfHeard`): it still settles, its words on no row.
+    const delivered = await deliverNoticeIfHeard(
       tx,
       asker,
       notice,
       between ? { wake: false, audience, origins } : { audience, origins },
     );
+    if (!delivered) late = await unheardExternal(tx, late, new Date());
     await tx.update(agentConsultations).set({ reportedAt: new Date() }).where(eq(agentConsultations.id, late.id));
     return { late, delivered, asker };
   });

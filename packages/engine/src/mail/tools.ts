@@ -1092,8 +1092,14 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         checkCall: async (input, ctx) => {
           const refused = fromRefusal(input);
           if (refused) return refused;
+          if (!str(input.in_reply_to)) return { ok: true };
+          // Decided before reading (R15, thirty-third round): the message a personal agent's reply draft answers holds
+          // its run to the mailbox's owner, and a held run's draft is refused everywhere (it has no owner's card), so it
+          // is refused before the message is read and the refusal takes nothing in (R5). A new draft reads nothing.
+          if (ctx.runId && (await isPersonalAgentId(ctx.db, ctx.orgId, ctx.agentId)))
+            return { ok: false, message: BOUNDED_TOOL_REFUSAL };
           // A reply draft answers a message this agent may read (and its card says which one).
-          return str(input.in_reply_to) ? checkMessage(ctx, str(input.in_reply_to)) : { ok: true };
+          return checkMessage(ctx, str(input.in_reply_to));
         },
         execute: async (input, ctx) => {
           try {

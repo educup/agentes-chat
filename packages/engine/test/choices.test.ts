@@ -242,3 +242,18 @@ test("the prompt says when to use a card only where the tool is", async () => {
   expect(await system(false)).not.toContain("ask_choices");
   expect(ASK_CHOICES_LINE).toContain("Never for an open question");
 });
+
+test("a card a reached personal run made: its answer carries the card's audience and is refused where others read", async () => {
+  f = await setup({ blockTools: true, reply: agent });
+  const row = await asked();
+  const { addMember, makePersonal } = await import("./fixtures");
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  const { absorb } = await import("../src/personal-agents/provenance");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  await absorb(f.db, f.org.id, run?.id ?? "", { audience: [f.owner.id], reached: true });
+  // Someone outside the card's audience reads #general.
+  await addMember(f.db, f.org.id, "member", "bob-r33");
+  await expect(answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] })).rejects.toThrow();
+  const posted = (await f.db.select().from(schema.messages)).filter((m) => m.meta.choiceReply);
+  expect(posted).toEqual([]);
+});

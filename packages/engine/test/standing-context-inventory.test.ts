@@ -310,3 +310,34 @@ test("R13: in memory's transactions the audience lock comes before any run row l
   }
   expect(late).toEqual([]);
 });
+
+/**
+ * Thirty-third round (H1): every free-text field a proposal kind stores (its text, its diff, its reason, a setting's
+ * words) is gated where it is written. Each proposal writer names its free-text fields and what gates each one: the
+ * gate itself (`standingWriteGate`), or, for a reason checked on its own, `standingAllowed` with a neutral fallback.
+ */
+const FREE_TEXT: Record<string, Record<string, RegExp>> = {
+  "src/context/proposals.ts#proposeChange": {
+    proposedText: /standingWriteGate\(/,
+    rationale: /standingWriteGate\(/,
+  },
+  "src/context/proposals.ts#proposeSettings": {
+    "settings (name, group, look)": /if \(texts\)\s*await standingWriteGate\(/,
+    rationale: /standingAllowed\([\s\S]*rationale: said \? r\.rationale : ASKED_IN_CONVERSATION/,
+  },
+  "src/context/proposals.ts#offerTextChange": { proposedText: /standingWriteGate\(/, rationale: /standingWriteGate\(/ },
+  "src/context/proposals.ts#proposeFromItem": { proposedText: /standingWriteGate\(/ },
+  "src/context/proposals.ts#proposeSkillChange": { proposedText: /standingWriteGate\(/ },
+};
+
+test("H1: every proposal kind's free-text fields are gated where they are written", () => {
+  const found = scan();
+  const writers = [...found.keys()].filter((k) => k.startsWith("proposal\t")).map((k) => k.slice("proposal\t".length));
+  expect(writers.sort()).toEqual(Object.keys(FREE_TEXT).sort());
+  const ungated: string[] = [];
+  for (const [writer, fields] of Object.entries(FREE_TEXT)) {
+    const text = found.get(`proposal\t${writer}`) ?? "";
+    for (const [field, gate] of Object.entries(fields)) if (!gate.test(text)) ungated.push(`${writer}: ${field}`);
+  }
+  expect(ungated).toEqual([]);
+});

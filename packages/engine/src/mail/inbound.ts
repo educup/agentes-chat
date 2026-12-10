@@ -41,11 +41,39 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
   return true;
 }
 
+/** What a watch's filter reads of a message, kept apart from what the prompt shows (thirty-third round, low). */
+interface MailMatch {
+  /** The sender's address as it came, lower-cased: never reparsed from the display line. */
+  address: string | null;
+  subject: string;
+  snippet: string;
+}
+
+const MATCH_CHARS = { subject: 1000, snippet: 2000 };
+
+/** What the filter reads of `m`, as it came. */
+const matchOf = (m: MailSummary): MailMatch => ({
+  address: m.from?.address ? m.from.address.trim().toLowerCase() : null,
+  subject: (m.subject ?? "").slice(0, MATCH_CHARS.subject),
+  snippet: (m.snippet ?? "").slice(0, MATCH_CHARS.snippet),
+});
+
 /**
  * Whether a queued message still matches the watch's filter now (thirty-first round, low): a watch narrowed since
- * never hands on what only its old filter matched. Its sender is kept as a line ("Name <address>").
+ * never hands on what only its old filter matched. By what the filter read as it came (`match`, thirty-third round);
+ * a message queued before that by its display fields.
  */
-export function queuedMatchesFilter(filter: MailFilter, m: { from?: unknown; subject?: unknown; snippet?: unknown }) {
+export function queuedMatchesFilter(
+  filter: MailFilter,
+  m: { from?: unknown; subject?: unknown; snippet?: unknown; match?: unknown },
+) {
+  const kept = m.match as Partial<MailMatch> | undefined;
+  if (kept && typeof kept === "object" && typeof kept.subject === "string" && typeof kept.snippet === "string")
+    return matchesMailFilter(filter, {
+      from: kept.address ? { address: kept.address, name: "" } : null,
+      subject: kept.subject,
+      snippet: kept.snippet,
+    } as unknown as MailSummary);
   const from = typeof m.from === "string" ? m.from : "";
   const address = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
   return matchesMailFilter(filter, {
@@ -65,6 +93,8 @@ interface QueuedMail {
   subject: string;
   date: string;
   snippet: string;
+  /** What the watch's filter read as it came (thirty-third round): the merge and the prompt recheck it by this. */
+  match?: MailMatch;
 }
 
 /** The event summary: who, what, when, a short snippet, per message; marker-free, one line each. */
@@ -139,6 +169,7 @@ export async function ingestMail(
         subject: oneLine(m.subject, 150),
         date: m.date,
         snippet: oneLine(m.snippet, 200),
+        match: matchOf(m),
       }),
     );
   if (added.length === 0) return { added: 0, fired: false };

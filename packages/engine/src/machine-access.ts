@@ -37,7 +37,7 @@ import { insertMessage, messageView } from "./messages";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { folderPickable } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import { hopLimitReached, runStretchOf } from "./stretch";
@@ -265,14 +265,14 @@ async function wakePermissionWaiter(
     .limit(1);
   if (!run) return;
   const delivered = await deps.db.transaction((tx) =>
-    deliverNoticeToRun(tx, run, {
+    deliverNoticeIfHeard(tx, run, {
       kind: "wait_result",
       text: permissionAllowedText(computer, permission),
       from: `The agentes.chat app on ${computer}`,
       refs: { runId: run.id, permission },
     }),
   );
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface ReduceAccessInput {

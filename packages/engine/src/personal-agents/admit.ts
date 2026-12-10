@@ -1,6 +1,6 @@
 import { type Executor, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { anchorsOfRun } from "./consultation-audience";
-import { heldWordsForRun } from "./held-text";
+import { heldWordsForRun, runOfHeld } from "./held-text";
 import { absorb, absorbMessages, absorbRuns, messageCarriesMoreSql, runCarriesMoreSql } from "./provenance";
 import { audienceOfAnchors, knownReader, markReached, ownPlace, storedAudience } from "./reach";
 
@@ -800,4 +800,15 @@ export async function admitAndMark<T>(
   );
   await markRead(db, orgId, readerRunId, marked);
   return returned;
+}
+
+/**
+ * A run's own held messages (written by it, or for it: a `say_now` line, a follow-up it set), their words read back for
+ * that run alone (thirty-third round, R14): every other row as it is.
+ */
+export async function ownWordsForRun<
+  T extends { id: string; body: string; meta: Record<string, unknown> | null; agentRunId?: string | null },
+>(db: Executor, orgId: string, runId: string, rows: T[]): Promise<T[]> {
+  const own = rows.filter((r) => runOfHeld(r) === runId).map((r) => r.id);
+  return own.length ? heldWordsForRun(db, orgId, rows, own) : rows;
 }

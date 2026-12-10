@@ -3106,3 +3106,81 @@ describe("the gateway's held recheck refuses no consultation of an external agen
     });
   }
 });
+
+describe("a personal external agent's answer once the asker's readers changed (ADR 0283 §5, phase 2's thirty-third round)", () => {
+  test("someone joined where Pia asked: the answer settles, withheld, and is never silently dropped", async () => {
+    f = await setup();
+    const bruno = await member("bruno");
+    const dot = await personalExternal(bruno.id);
+    const pia = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Pia", handle: "pia", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await makePersonal(f.db, pia.id, bruno.id);
+    const [vault] = await f.db
+      .insert(schema.channels)
+      .values({ orgId: f.org.id, name: "vault", visibility: "private", kind: "channel" })
+      .returning();
+    const channelId = vault?.id as string;
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId, userId: bruno.id },
+      { orgId: f.org.id, channelId, agentId: pia.id },
+      { orgId: f.org.id, channelId, agentId: dot.agentId },
+    ]);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId,
+      author: { type: "person", userId: bruno.id },
+      body: "@pia ask dot",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: pia.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await ensurePersonalAudience(f.db, run);
+    const res = await createToolGateway({ sources: [createAskAgentToolSource()] }).invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: pia.id,
+        runId: run.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+      },
+      { toolUseId: `tu_${crypto.randomUUID()}`, name: "ask_agent", input: { agent: "dot", question: "the total?" } },
+    );
+    if (res.type !== "result" || (res.output as { isError?: boolean }).isError)
+      throw new Error(`not asked: ${JSON.stringify(res)}`);
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, run.id));
+    const [row] = await f.db
+      .select()
+      .from(schema.agentConsultations)
+      .where(eq(schema.agentConsultations.targetAgentId, dot.agentId));
+    if (!row) throw new Error("no question");
+    // Carla joins the channel Pia asked from before Dot answers.
+    const carla = await member("carla");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId, userId: carla.id });
+    await postAsExternalAgent(traffic(), dot.principal, { replyTo: row.messageId, text: "Dot says: it is 42" });
+    await drainOutbox(f.db, f.handlers);
+    const [after] = await f.db.select().from(schema.agentConsultations).where(eq(schema.agentConsultations.id, row.id));
+    // Settled, not left open: withheld, its words on no row and in no message Carla reads.
+    expect(after?.status).not.toBe("open");
+    expect(after?.answer ?? "").not.toContain("Dot says: it is 42");
+    const seen = await listMessages(f.db, carla.id, f.org.id, channelId);
+    expect(JSON.stringify(seen)).not.toContain("Dot says: it is 42");
+  });
+});

@@ -137,8 +137,11 @@ export async function linesSaid(
     )
     .orderBy(messages.createdAt)
     .limit(limit);
-  return rows.map((r) => {
-    const line = r.meta.sayNow as { took?: unknown; progress?: unknown } | undefined;
+  // The run's own lines: held to its audience, their words read back out of band for it (thirty-third round, R14).
+  const { ownWordsForRun } = await import("./personal-agents/admit");
+  const full = await ownWordsForRun(db, run.orgId, run.id, rows);
+  return full.map((r) => {
+    const line = r.meta?.sayNow as { took?: unknown; progress?: unknown } | undefined;
     const took = line?.took;
     return {
       id: r.id,

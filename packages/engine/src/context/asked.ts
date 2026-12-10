@@ -16,7 +16,7 @@ import { insertMessage, messageView, type ReplyRef } from "../messages";
 import { BusyJobError, enqueue, type OutboxJob } from "../outbox";
 import { unaskedDestination } from "../outside";
 import { answerOnPlan } from "../router-plan";
-import { deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "../run-resume";
 import { bodyCode } from "../run-tools";
 import { agentApps, deletes, type ReceiptLine } from "../settings-proposals";
 import { keyedModel } from "../skill-library";
@@ -751,7 +751,7 @@ export async function settleAskedLater(deps: AskedDeps, job: Pick<OutboxJob, "or
         text: "The skill you turned on for yourself is on now: go on with the work that needed it. They already see that it changed.",
         refs: { runId },
       };
-      const delivered = await db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
+      const delivered = await db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
       if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
     }
   } else {

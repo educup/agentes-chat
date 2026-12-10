@@ -21,7 +21,7 @@ import { agentRepositoryList, parseRepo, repoInList } from "./git/repos";
 import { ownTyped } from "./message-origin";
 import { getMessage, type Message } from "./messages";
 import type { Notice } from "./notices";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { runColumns } from "./run-state";
 import type { AgentRun } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -302,8 +302,8 @@ async function tellAgent(
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, message.orgId), eq(agentRuns.id, message.agentRunId)));
   if (!run) return;
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice, options));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice, options));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 const nameOf = async (db: Database, userId: string) =>
