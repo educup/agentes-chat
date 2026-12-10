@@ -341,7 +341,7 @@ describe("Composio client", () => {
       },
       { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { labelIds: "INBOX" } },
       { connected_account_id: "ca_g", user_id: "org_1", trigger_config: { query: "label:clientes" } },
-      { connected_account_id: "ca_o", user_id: "org_1", trigger_config: { folder: "AAFolder" } },
+      { connected_account_id: "ca_o", user_id: "org_1", trigger_config: { folder_id: "AAFolder" } },
       {
         connected_account_id: "ca_g",
         user_id: "org_1",

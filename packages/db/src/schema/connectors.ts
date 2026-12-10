@@ -105,6 +105,11 @@ export const connectorConnections = pgTable(
      * give it to agents, and its tools serve only runs they are behind. Null: the team's. It leaves with them.
      */
     ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * When a person's own connection became the team's (`moveConnectionToTeam`): what it heard as theirs before then
+     * (a Telegram message sent earlier, delivered late) never becomes the team's.
+     */
+    movedToTeamAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp({ withTimezone: true }),

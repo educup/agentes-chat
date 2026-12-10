@@ -64,6 +64,7 @@ import { openTasksBrief } from "./issues";
 import { fileConversationBrief, liveRefLine } from "./live/conversation";
 import type { MachineCaller } from "./machine-hub";
 import { type TaskEnd, taskEndText } from "./machine-task-text";
+import { mailEventForModel } from "./mail/inbound";
 import { type MessageMedia, mediaOf } from "./media";
 import { type DescribedMessage, describeMessages } from "./message-links";
 import { relayedPersonMessage } from "./message-origin";
@@ -2092,7 +2093,10 @@ async function routineContext(
   // what it does, so this run speaks even when nothing is news.
   const speaks = brief.report === "always" || (brief.trigger === "manual" && !last);
   const lastAt = last ? (last.startedAt ?? last.at) : null;
-  const event = current?.event && Object.keys(current.event).length > 0 ? current.event : null;
+  const stored = current?.event && Object.keys(current.event).length > 0 ? current.event : null;
+  // Queued mail is checked again as the agent's access stands now: a run can wait, or start again, after it changed.
+  const event =
+    stored?.type === "email.received" ? await mailEventForModel(db, run.orgId, routineId, stored, now) : stored;
   const name = brief.name || row?.name || "routine";
   const who = creator ?? "its creator";
 

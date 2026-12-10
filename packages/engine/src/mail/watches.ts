@@ -1,5 +1,5 @@
 import type { MailAdapters } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
 import { ValidationError } from "../errors";
 import { isRightHandId } from "../right-hand";
 import { hasScope } from "../tools/scopes";
@@ -98,6 +98,13 @@ export async function watchesOf(db: Database, routineIds: string[]) {
 
 type SyncDeps = { db: Database; mail?: MailAdapters | null };
 
+/**
+ * The shape of the Composio trigger this server makes for a watch (`mail_watches.trigger_version`): 2 asks Composio
+ * for the watched folder (a Gmail label, an Outlook folder). A watch whose trigger is older is made again
+ * (`upgradeMailTriggers`), so a label watch made before stops subscribing to the inbox.
+ */
+export const MAIL_TRIGGER_VERSION = 2;
+
 async function dropTrigger(deps: SyncDeps, watch: MailWatchRow) {
   if (watch.externalTriggerId) await deps.mail?.composio?.client.deleteTrigger(watch.externalTriggerId).catch(() => {});
 }
@@ -169,7 +176,17 @@ export async function syncMailWatch(
     }
     return row ?? null;
   }
-  if (row.externalTriggerId) return row;
+  if (row.externalTriggerId && row.triggerVersion >= MAIL_TRIGGER_VERSION) return row;
+  if (row.externalTriggerId) {
+    // Made by an older shape: replaced with one that asks for its folder.
+    await dropTrigger(deps, row);
+    [row] = await deps.db
+      .update(mailWatches)
+      .set({ externalTriggerId: null, updatedAt: now })
+      .where(eq(mailWatches.id, row.id))
+      .returning();
+    if (!row) return null;
+  }
   if (!client || !account.externalAccountId || account.status !== "active") {
     [row] = await deps.db
       .update(mailWatches)
@@ -191,7 +208,13 @@ export async function syncMailWatch(
     });
     [row] = await deps.db
       .update(mailWatches)
-      .set({ externalTriggerId: triggerId, status: "active", lastError: null, updatedAt: now })
+      .set({
+        externalTriggerId: triggerId,
+        triggerVersion: MAIL_TRIGGER_VERSION,
+        status: "active",
+        lastError: null,
+        updatedAt: now,
+      })
       .where(eq(mailWatches.id, watchId))
       .returning();
   } catch (error) {
@@ -223,6 +246,30 @@ export async function restartMailWatches(deps: SyncDeps, accountId: string) {
       .where(eq(mailWatches.id, watch.id));
     await syncMailWatch(deps, routine, { accountId, folder: watch.folder, filter: watch.filter });
   }
+}
+
+/**
+ * Worker tick: watches whose Composio trigger an older server made (`MAIL_TRIGGER_VERSION`) get one of the current
+ * shape, a few at a time. Returns how many were made again.
+ */
+export async function upgradeMailTriggers(deps: SyncDeps, limit = 50) {
+  if (!deps.mail?.composio) return 0;
+  const rows = await deps.db
+    .select({ watch: mailWatches, routine: routines })
+    .from(mailWatches)
+    .innerJoin(routines, eq(routines.id, mailWatches.routineId))
+    .where(and(isNotNull(mailWatches.externalTriggerId), lt(mailWatches.triggerVersion, MAIL_TRIGGER_VERSION)))
+    .limit(limit);
+  let upgraded = 0;
+  for (const { watch, routine } of rows) {
+    const row = await syncMailWatch(deps, routine, {
+      accountId: watch.accountId,
+      folder: watch.folder,
+      filter: watch.filter,
+    }).catch(() => null);
+    if (row?.triggerVersion === MAIL_TRIGGER_VERSION && row.externalTriggerId) upgraded++;
+  }
+  return upgraded;
 }
 
 /** IMAP: a resumed routine starts again from "now" (no burst of everything that arrived while paused). */

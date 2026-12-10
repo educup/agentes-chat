@@ -64,6 +64,8 @@ export function createFakeMailConnector(
     archived: [] as string[],
     trashed: [] as string[],
     attachments: new Map<string, { filename: string; contentType: string; data: Uint8Array }>(),
+    /** What `inboxId` answers, as Graph's well-known `inbox` would (null: the provider doesn't say). */
+    inboxId: null as string | null,
     /** Thrown by every call while set (e.g. a `MailAuthError`). */
     failWith: null as Error | null,
     closed: 0,
@@ -121,6 +123,10 @@ export function createFakeMailConnector(
     async listFolders() {
       guard();
       return folders;
+    },
+    async inboxId() {
+      guard();
+      return state.inboxId;
     },
     async search(q: MailQuery) {
       guard();

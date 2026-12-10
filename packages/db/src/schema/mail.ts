@@ -178,6 +178,11 @@ export const mailWatches = pgTable(
     /** `{ from?: string[], subject?: string, text?: string }` (from: addresses or `@domains`). */
     filter: jsonb().$type<{ from?: string[]; subject?: string; text?: string }>().notNull().default({}),
     externalTriggerId: text(),
+    /**
+     * The shape of the Composio trigger `externalTriggerId` was made with (`MAIL_TRIGGER_VERSION` in the engine): an
+     * older one is made again, so a subscription made before the trigger asked for its folder stops watching another.
+     */
+    triggerVersion: integer().notNull().default(1),
     lastUid: bigint({ mode: "number" }),
     uidValidity: bigint({ mode: "number" }),
     lastCheckedAt: timestamp({ withTimezone: true }),

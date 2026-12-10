@@ -111,6 +111,11 @@ export interface OutgoingMail {
 
 export interface MailProvider {
   listFolders(): Promise<MailFolder[]>;
+  /**
+   * The id the provider itself gives the inbox (Graph's well-known `inbox`), where folder ids are opaque; absent where
+   * the inbox's id is `INBOX` (Gmail, IMAP). Never guessed from a folder's name: null when the provider doesn't say.
+   */
+  inboxId?(): Promise<string | null>;
   search(query: MailQuery): Promise<MailSummary[]>;
   read(id: string): Promise<MailMessage>;
   attachment(

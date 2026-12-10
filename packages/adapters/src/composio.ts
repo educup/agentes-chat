@@ -466,10 +466,13 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
           // All Mail: no label to watch, the spam and the trash left out.
           triggerConfig = { query: query ? `-in:spam -in:trash ${query}` : "-in:spam -in:trash" };
         } else {
+          // A query takes precedence over `labelIds` at Composio, and Gmail's search names labels, not their ids: with
+          // a filter the label is left to our own check (`ingestMail`), which never trusts the subscription.
           triggerConfig = { labelIds: folder, ...(query ? { query } : {}) };
         }
       } else {
-        triggerConfig = { folder };
+        // Outlook's trigger takes `folder_id`: a folder id or a well-known name (its own default is `inbox`).
+        triggerConfig = { folder_id: folder.toUpperCase() === "INBOX" ? "inbox" : folder };
       }
       const result = await request("POST", `/trigger_instances/${COMPOSIO_MAIL_TRIGGERS[input.toolkit]}/upsert`, {
         connected_account_id: input.connectedAccountId,
@@ -996,6 +999,11 @@ function outlookProvider(client: ComposioClient, account: ComposioAccount): Mail
   }
 
   return {
+    async inboxId() {
+      const data = unwrap(await exec("OUTLOOK_GET_MAIL_FOLDER", { mail_folder_id: "inbox", select: "id" }));
+      return str(data.id) ?? null;
+    },
+
     async listFolders() {
       const data = unwrap(await exec("OUTLOOK_LIST_MAIL_FOLDERS", { top: 100 }));
       return arr(data.value ?? data.folders)
