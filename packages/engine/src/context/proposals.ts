@@ -578,7 +578,9 @@ async function proposalsShown<T extends Proposal>(db: Database, actorId: string,
   const out: T[] = [];
   for (const r of rows) {
     if (r.target === "org_context") {
-      if (can(membership, "configure")) out.push(r);
+      // Who configures the workspace, and who asked for it (ADR 0283 §13, twenty-seventh round): its card is theirs to
+      // see and send on; deciding it stays who configures (`mayDecide`).
+      if (can(membership, "configure") || r.requestedByUserId === actorId) out.push(r);
       continue;
     }
     if (!r.agentId) {
@@ -910,7 +912,18 @@ export async function decideProposal(
           const card = await cardOf(tx, p);
           if (card) await recordSettingsReceipt(tx, p, actorId, card, agent.name, UNDO_WINDOW_MS);
         }
-      } else if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      } else {
+        // A personal agent's change to its own instructions or role (twenty-seventh round, R7): its owner applies it,
+        // reading the whole text; never the review, nor anyone else.
+        if (
+          (p.target === "agent_instructions" || p.target === "agent_role") &&
+          agent.scope === "personal" &&
+          p.proposedByAgentId === agent.id &&
+          (review || agent.ownerUserId !== actorId)
+        )
+          throw new ForbiddenError("Only its owner applies what their agent proposed for itself, reading it whole");
+        if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      }
     }
     const [row] = await tx
       .update(contextProposals)
@@ -1696,17 +1709,21 @@ export async function proposeChange(
     await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
   );
   const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
-  const publishes = fresh.some((r) => r.target === "org_context");
   const proposals = await db.transaction(async (tx) => {
-    // Serialized with every write that widens or narrows who reads a conversation (the audience lock first, R6).
-    if (runId && publishes) {
+    // Serialized with every write that widens or narrows who reads a conversation: the audience lock first, then the
+    // run's row (R6, R9).
+    if (runId) {
       const { lockAudience } = await import("../personal-agents/reach");
       await lockAudience(tx, orgId);
+      await stillUnreached(tx, orgId, runId);
+      // Where its words came from (twenty-seventh round, R7): the team's context, or another agent's instructions or
+      // role, only from what is structurally the whole workspace's; its own agent's also from what only its owner reads.
+      const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
+      const sourced = fresh.some(
+        (r) => r.target === "org_context" || r.target === "agent_instructions" || r.target === "agent_role",
+      );
+      if (sourced) await requireRunWordsFor(tx, orgId, runId, own ? "own" : "team");
     }
-    if (runId) await stillUnreached(tx, orgId, runId);
-    // The team's context is read by everyone (ADR 0283 §13, twenty-fifth round): a personal agent's run proposes it only
-    // from a conversation every member reads; unreached, its own private conversation is still not everyone's.
-    if (runId && publishes && !(await everyoneReadsRun(tx, orgId, runId))) throw new NotEveryonesWords();
     return tx.insert(contextProposals).values(fresh).returning();
   });
   const out: (Proposal & { canDecide: boolean })[] = [];
@@ -1718,33 +1735,69 @@ export async function proposeChange(
 export class NotEveryonesWords extends Error {
   constructor() {
     super(
-      "Not proposed: this conversation isn't read by the whole team, so what was said here can't become the team's context. Offer to keep it in this conversation instead.",
+      "Not proposed: where this was said isn't the whole workspace's (a public channel), so it can't become what every member or another agent reads. Offer to keep it in this conversation instead.",
     );
   }
 }
 
+/** Where a run's words came from, for R7: its agent's scope and owner, and whether they are structurally public. */
+export interface RunWords {
+  personal: boolean;
+  agentId: string;
+  ownerUserId: string | null;
+  /** Every conversation it answers in (`anchorsOfRun`) is the whole workspace's, and its thread isn't confidential. */
+  public: boolean;
+}
+
 /**
- * Whether every member of the workspace reads where run `runId` answers (its conversation and chain, `anchorsOfRun`),
- * now: always for a workspace agent's run, whose proposal a reviewer reads before it is the team's.
+ * Where run `runId`'s words came from (ADR 0283 §13, twenty-seventh round, R7): a personal agent's run's words become
+ * what every member reads (team memory, the team's context, another agent's instructions) only when every conversation
+ * it answers in is structurally the whole workspace's (a public channel without audience roles, `everyonesChannelSql`,
+ * as `everyoneReadsItem` reads an item's sources) and its thread isn't confidential: never "everyone reads it now", which
+ * a later invitee breaks. Null when the run can't be found. Call it under `lockAudience`, in the write's transaction.
  */
-async function everyoneReadsRun(db: Executor, orgId: string, runId: string) {
-  const [run] = await db
-    .select({ scope: agents.scope })
-    .from(schema.agentRuns)
-    .innerJoin(agents, eq(agents.id, schema.agentRuns.agentId))
-    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
-  if (!run) return false;
-  if (run.scope !== "personal") return true;
+export async function runWords(db: Executor, orgId: string, runId: string): Promise<RunWords | null> {
+  const [run] = rowsOf<{ scope: string; agent_id: string; owner: string | null; confidential: boolean | string }>(
+    await db.execute(sql`select a.scope, a.id as agent_id, a.owner_user_id as owner,
+        ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential
+      from ${schema.agentRuns} r join ${agents} a on a.id = r.agent_id
+      where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
+  );
+  if (!run) return null;
   const { anchorsOfRun } = await import("../personal-agents/consultation-audience");
-  const { audienceOfAnchors } = await import("../personal-agents/reach");
   const anchors = await anchorsOfRun(db, orgId, runId);
-  if (anchors.length === 0) return false;
-  const readers = new Set(await audienceOfAnchors(db, orgId, anchors));
-  const members = await db
-    .select({ id: schema.organizationMembers.userId })
-    .from(schema.organizationMembers)
-    .where(eq(schema.organizationMembers.orgId, orgId));
-  return members.every((m) => readers.has(m.id));
+  const everyones = anchors.length
+    ? rowsOf<{ n: number | string }>(
+        await db.execute(sql`select count(*) as n from channels c
+          where c.org_id = ${orgId}::uuid and c.id = any(${`{${anchors.join(",")}}`}::uuid[]) and ${everyonesChannelSql("c")}`),
+      )[0]
+    : undefined;
+  const confidential = run.confidential === true || run.confidential === "t";
+  return {
+    personal: run.scope === "personal",
+    agentId: run.agent_id,
+    ownerUserId: run.owner,
+    public: anchors.length > 0 && Number(everyones?.n ?? 0) === anchors.length && !confidential,
+  };
+}
+
+/**
+ * R7 for what run `runId` writes where others read it: refuses (`NotEveryonesWords`) a personal agent's run's words
+ * for the team (`team`: team memory, the team's context, another agent's instructions or role) unless they are
+ * structurally public (`runWords`); its own agent's instructions or role (`own`) also when only its owner reads where
+ * it answers, since the owner then decides them reading the whole text. A workspace agent's run: as before (who
+ * reviews memory, or decides the proposal, reads it first).
+ */
+export async function requireRunWordsFor(db: Executor, orgId: string, runId: string, sink: "team" | "own") {
+  const words = await runWords(db, orgId, runId);
+  if (!words) throw new NotEveryonesWords();
+  if (!words.personal || words.public) return;
+  if (sink === "own" && words.ownerUserId) {
+    const { readersOfRun } = await import("../personal-agents/consultation-audience");
+    const readers = await readersOfRun(db, orgId, runId);
+    if (readers.length === 1 && readers[0] === words.ownerUserId) return;
+  }
+  throw new NotEveryonesWords();
 }
 
 /** `meta.actionCard` of the right hand's settings card (ADR 0137): its rows, read live (`GET …/proposals?ids=`). */
