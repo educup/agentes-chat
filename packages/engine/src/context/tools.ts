@@ -45,6 +45,7 @@ import {
   admitHeld,
   admitHeldItems,
   admitHeldMessages,
+  decideHeld,
   decideHeldItems,
   fillAdmitted,
   heldItemSql,
@@ -200,6 +201,16 @@ async function ownMemoryReaders(_input: Record<string, unknown>, ctx: ToolContex
   const { personalOwnerOf } = await import("../personal-agents/reach");
   const owner = (await personalOwnerOf(ctx.db, ctx.orgId, ctx.agentId))?.owner;
   return owner ? [owner] : null;
+}
+
+/**
+ * Whether the calling run keeps an audience (a personal agent's run): a rule it saves names it among its sources
+ * (ADR 0283 §13, seventeenth round, R2), so the rule holds only where that audience reads (`rulesForRun`).
+ */
+async function keptAudience(ctx: ToolContext) {
+  if (!ctx.runId) return false;
+  const { storedAudience } = await import("../personal-agents/reach");
+  return (await storedAudience(ctx.db, ctx.orgId, ctx.runId)) !== null;
 }
 
 async function heldRunWrites(ctx: ToolContext) {
@@ -1002,7 +1013,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title: quote ? str(input.title) || cutText(content, 200) : str(input.title),
               subject: str(input.key).trim() || str(input.title) || content.slice(0, 120),
               content: text,
-              sourceIds: [ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
+              sourceIds: [ctx.triggerMessageId, ...(held || (rule && (await keptAudience(ctx))) ? [ctx.runId] : [])],
               // A rule about the agent's own conduct holds in every conversation: no channel keeps it out of a run.
               // Only when a person said it. What the right hand keeps for a person stays in their DM with it.
               // Its rule too: it holds by its giver, not by channel (`rulesForPerson`), and lists only to who reads there.
@@ -1129,7 +1140,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A title describing the old text would be shown above the new one: none rather than a stale one.
               title: quote ? str(input.title).trim() || cutText(str(input.content), 200) : str(input.title).trim(),
               content: text,
-              sourceIds: [...item.sourceIds, ctx.triggerMessageId, ...(held ? [ctx.runId] : [])],
+              sourceIds: [
+                ...item.sourceIds,
+                ctx.triggerMessageId,
+                ...(held || (item.kind === "rule" && (await keptAudience(ctx))) ? [ctx.runId] : []),
+              ],
               channelIds: item.kind === "rule" ? [] : [...new Set([...item.channelIds, ctx.channelId])],
               trust,
               evidence: requester
@@ -2433,22 +2448,22 @@ async function ownPastSteps(
   );
   // In the agents' DM, only the steps of runs for the same person.
   const kept = dm ? await Promise.all(rows.map((r) => r.channel_id !== dm.channelId || dm.ofRun(r.run_id))) : null;
-  // A held run's steps (ADR 0283 §13): only where its words fit this run (`admitHeld`).
-  const fits = await admitHeld(
+  // A held run's steps (ADR 0283 §13): only where its words fit this run, decided first and taken in for the steps
+  // shown after the same-person filter and the cut (seventeenth round, R5).
+  const decision = await decideHeld(
     db,
     orgId,
     runId || null,
     rows.map((r) => ({ id: r.run_id, producerRunId: r.run_id })),
   );
-  return rows
-    .filter((r, i) => kept?.[i] !== false && fits.has(r.run_id))
-    .slice(0, STEPS_SHOWN)
-    .map((r) => {
-      const day = new Date(r.created_at).toISOString().slice(0, 10);
-      const cli = cliStepOf(r.data);
-      const step = cli ? cliWorkLine(cli) : `${r.data.name ?? "?"} ${cutText(JSON.stringify(r.data.input ?? {}), 300)}`;
-      return `[your earlier step] (${day}) ${step} (${r.failed ? "error" : "ok"})`;
-    });
+  const shown = rows.filter((r, i) => kept?.[i] !== false && decision.admitted.has(r.run_id)).slice(0, STEPS_SHOWN);
+  await decision.takeIn(shown.map((r) => r.run_id));
+  return shown.map((r) => {
+    const day = new Date(r.created_at).toISOString().slice(0, 10);
+    const cli = cliStepOf(r.data);
+    const step = cli ? cliWorkLine(cli) : `${r.data.name ?? "?"} ${cutText(JSON.stringify(r.data.input ?? {}), 300)}`;
+    return `[your earlier step] (${day}) ${step} (${r.failed ? "error" : "ok"})`;
+  });
 }
 
 /** What `search_context` and `remember` say about a team, and the same for one person (ADR 0159). */

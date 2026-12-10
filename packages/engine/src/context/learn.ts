@@ -26,6 +26,7 @@ import { cutText, cutTextEnd } from "../format";
 import { ownTyped } from "../message-origin";
 import { enqueue } from "../outbox";
 import { conversationHasOthers, runItselfReadOutside, runReadOutsideById } from "../outside";
+import { sealedItemSql } from "../personal-agents/reach";
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
@@ -583,10 +584,19 @@ export async function learnRun(
         .map((c) => String((c.input as { name?: unknown } | null)?.name ?? "").toLowerCase()),
     ),
   ].filter(Boolean);
-  const ownSkills = await db
-    .select({ slug: skills.slug })
-    .from(skills)
-    .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt)));
+  // The skills it made, as the run reads skills (ADR 0283 §13, seventeenth round, R1): a person's own only where that
+  // person alone reads the answer (`ownerSkillsFit`), marked for those named.
+  const { markSkillsRead, ownerSkillsFit, skillOwnerSql } = await import("../skills");
+  const ownSkills = await ownerSkillsFit(
+    db,
+    run.orgId,
+    run.id,
+    await db
+      .select({ id: skills.id, slug: skills.slug, ownerUserId: skillOwnerSql })
+      .from(skills)
+      .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt))),
+  );
+  await markSkillsRead(db, run.orgId, run.id, ownSkills);
   // What it already knows, as the run itself would read it (ADR 0283 §13, sixteenth round, R1): only items of the
   // conversations it may read (`injectableChannels`), never someone's own, and of those made of held words only the ones
   // admitted to the run, which marks exactly the titles it names here.
@@ -610,6 +620,8 @@ export async function learnRun(
         or(eq(contextItems.agentId, agent.id), isNull(contextItems.agentId)),
         ne(contextItems.scopeType, "person"),
         arrayContained(contextItems.channelIds, allowed),
+        // A personal agent's memory never holds what was made of confidential text (ADR 0283 §5), as retrieval reads it.
+        agent.scope === "personal" ? sql`not ${sealedItemSql('"context_items"')}` : undefined,
       ),
     )
     .orderBy(desc(contextItems.updatedAt))
@@ -694,6 +706,10 @@ export async function learnRun(
     return on;
   };
 
+  // What it read to learn may have held the run (ADR 0283 §13, seventeenth round, R3): checked again before anything
+  // is kept, as the job checked it before reading.
+  const { heldReached } = await import("../personal-agents/reach");
+  if (await heldReached(db, run.orgId, run.id)) return { ...out, skipped: "learning_off" };
   for (const item of parsed.items.slice(0, 10)) {
     const refs = item.refs.map((r) => r.trim());
     const cited = {
@@ -894,7 +910,18 @@ async function conversationOf(db: Database, run: typeof agentRuns.$inferSelect) 
     )
     .orderBy(desc(messages.createdAt))
     .limit(LEARN_MESSAGES + 6);
-  const list = rows.reverse();
+  // The agents' DM: only the exchanges made for the same person, as the run's own history reads them (`forSamePerson`,
+  // ADR 0283 §13, seventeenth round): never another consultation chain's questions and answers.
+  const [here] = await db
+    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
+    .from(schema.channels)
+    .where(and(eq(schema.channels.orgId, run.orgId), eq(schema.channels.id, run.channelId)));
+  const { isAgentOnlyDm } = await import("../dms");
+  const { isRoutineRoomKey } = await import("../routine-brief");
+  const all = rows.reverse();
+  const agentsDm = !run.background && here && isAgentOnlyDm(here) && !isRoutineRoomKey(here.dmKey);
+  const { forSamePerson } = await import("../context");
+  const list = agentsDm ? (await forSamePerson(db, run, all, run.triggerMessageId)).history : all;
   const people = [...new Set(list.flatMap((m) => (m.authorUserId ? [m.authorUserId] : [])))];
   const team = [...new Set(list.flatMap((m) => (m.authorAgentId ? [m.authorAgentId] : [])))];
   const [names, handles] = await Promise.all([

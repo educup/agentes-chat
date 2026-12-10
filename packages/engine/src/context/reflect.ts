@@ -147,6 +147,49 @@ export interface ReflectResult {
  * agent is an outcome. Bounded per thread; it reads messages and outcomes
  * only (never its own outputs) and posts nothing, so it can't start chains.
  */
+/** Where outcomes happened: their channel, else their run's; by outcome id (none: placed nowhere). */
+async function placesOfOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
+  const runIds = [...new Set(rows.flatMap((o) => (!o.channelId && o.runId ? [o.runId] : [])))];
+  const runs = runIds.length
+    ? await db
+        .select({ id: schema.agentRuns.id, channelId: schema.agentRuns.channelId })
+        .from(schema.agentRuns)
+        .where(and(eq(schema.agentRuns.orgId, orgId), inArray(schema.agentRuns.id, runIds)))
+    : [];
+  const runPlace = new Map(runs.map((r) => [r.id, r.channelId]));
+  return new Map(
+    rows.map((o) => {
+      const place = o.channelId ?? (o.runId ? runPlace.get(o.runId) : undefined);
+      return [o.id, place ? [place] : []];
+    }),
+  );
+}
+
+/** Of `rows`, the outcomes reflection in `channelId` may read: of it, of a channel every member reads, or unplaced. */
+async function outcomesReadHere(db: Database, orgId: string, channelId: string, rows: Outcome[]) {
+  const places = await placesOfOutcomes(db, orgId, rows);
+  const named = [...new Set([...places.values()].flat())].filter((c) => c !== channelId);
+  const everyones = named.length
+    ? new Set(
+        (
+          await db
+            .select({ id: schema.channels.id })
+            .from(schema.channels)
+            .where(
+              and(
+                eq(schema.channels.orgId, orgId),
+                inArray(schema.channels.id, named),
+                eq(schema.channels.kind, "channel"),
+                eq(schema.channels.visibility, "public"),
+                sql`cardinality(${schema.channels.audienceRoleIds}) = 0`,
+              ),
+            )
+        ).map((c) => c.id),
+      )
+    : new Set<string>();
+  return rows.filter((o) => (places.get(o.id) ?? []).every((c) => c === channelId || everyones.has(c)));
+}
+
 export async function reflectThread(
   deps: ContextDeps,
   input: { orgId: string; threadRootId: string },
@@ -166,11 +209,19 @@ export async function reflectThread(
   if (state?.coveredUntil && state.coveredUntil >= last.createdAt) return { ...out, skipped: "nothing_new" };
 
   const agentIds = [...new Set(thread.messages.flatMap((m) => (m.authorAgentId ? [m.authorAgentId] : [])))];
-  const outcomeRows = await outcomesForThread(db, input.orgId, {
-    threadRootId: input.threadRootId,
-    agentIds,
-    since: new Date(thread.root.createdAt.getTime() - 7 * 86_400_000),
-  });
+  // Reflection writes for this conversation and the team (ADR 0283 §13, seventeenth round, R2): an outcome comes in only
+  // when it happened here, where every member reads, or nowhere in particular (a webhook's); never one of a
+  // conversation fewer people read.
+  const outcomeRows = await outcomesReadHere(
+    db,
+    input.orgId,
+    thread.root.channelId,
+    await outcomesForThread(db, input.orgId, {
+      threadRootId: input.threadRootId,
+      agentIds,
+      since: new Date(thread.root.createdAt.getTime() - 7 * 86_400_000),
+    }),
+  );
   const reactions = await db
     .select()
     .from(messageReactions)
@@ -223,6 +274,8 @@ export async function reflectThread(
   });
   const parsed = parseReflectOutput(result.text);
   const channelIds = [thread.root.channelId];
+  // Where each outcome happened: an item made of one holds there too (R2).
+  const outcomePlaces = await placesOfOutcomes(db, input.orgId, outcomeRows);
   const now = new Date().toISOString();
   // A lesson about an agent the thread names by a handle it had before a rename is about that agent.
   const about = await currentHandles(
@@ -291,7 +344,12 @@ export async function reflectThread(
           subject: item.subject,
           content: item.content,
           sourceIds,
-          channelIds,
+          channelIds: [
+            ...new Set([
+              ...channelIds,
+              ...sources.flatMap((s) => (s.outcome ? (outcomePlaces.get(s.outcome.id) ?? []) : [])),
+            ]),
+          ],
           trust: trusted ? "high" : "low",
           evidence,
           confidence: item.confidence,

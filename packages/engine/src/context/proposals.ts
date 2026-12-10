@@ -283,8 +283,14 @@ async function everyoneReadsItem(db: Database, item: ContextItem) {
   const [row] = rowsOf<{ ok: boolean | string }>(
     await db.execute(sql`select not ${heldItemSql("ci")}
         and not exists (select 1 from channels c where c.id = any(ci.channel_ids) and not ${everyonesChannelSql("c")})
-        and not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
-          where m.org_id = ci.org_id and m.id = any(ci.source_ids) and not ${everyonesChannelSql("mc")}) as ok
+        -- Every source resolves to a message or an outcome placed where every member reads (seventeenth round, R2):
+        -- one that resolves to neither (a run, an unplaced outcome, something gone) keeps the item from promotion.
+        and not exists (select 1 from unnest(ci.source_ids) s(id)
+          where not exists (select 1 from messages m join channels mc on mc.id = m.channel_id
+              where m.org_id = ci.org_id and m.id = s.id and ${everyonesChannelSql("mc")})
+            and not exists (select 1 from outcomes o left join agent_runs orr on orr.id = o.run_id
+              join channels oc on oc.id = coalesce(o.channel_id, orr.channel_id)
+              where o.org_id = ci.org_id and o.id = s.id and ${everyonesChannelSql("oc")})) as ok
       from context_items ci where ci.id = ${item.id}::uuid and ci.org_id = ${item.orgId}::uuid`),
   );
   return row?.ok === true || row?.ok === "t";
