@@ -1534,6 +1534,31 @@ describe("eighteenth round: a personal agent's routines reach where its owner do
       trigger: { type: "schedule", phrase: "a cada hora", timezone: "UTC" },
     });
     expect(routine.id).toBeTruthy();
+    // Nineteenth round: its first firing starts its run there (not paused: it is in no channel), and the next one reads
+    // the report it left there (`routineReportAccess` by its owner's reach).
+    const { runRoutineNow } = await import("../src");
+    const deps = { db: f.db, pubsub: f.pubsub, context: f.context };
+    await runRoutineNow(deps, w.bruno.id, f.org.id, routine.id);
+    await drainOutbox(f.db, f.handlers);
+    const [first] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+    expect(first?.code ?? null).not.toBe("agent_not_in_channel");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+    if (!run || !first) throw new Error(`no routine run: ${JSON.stringify(first)}`);
+    const report = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: w.finance.id,
+      author: { type: "agent", agentId: w.dot.id, runId: null, hop: 0, stretchId: null },
+      body: "Resumo de ontem: tudo calmo.",
+      meta: { routine: { id: routine.id, name: "Resumo", runId: first.id } },
+    });
+    await f.db
+      .update(schema.routineRuns)
+      .set({ status: "reported", messageId: report.id, createdAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(schema.routineRuns.id, first.id));
+    const dot = (await f.db.select().from(schema.agents).where(eq(schema.agents.id, w.dot.id)))[0];
+    if (!dot) throw new Error("no agent");
+    const built = JSON.stringify(await buildRunContext(f.db, run, dot, { maxMessages: 30, routine: true }));
+    expect(built).toContain("tudo calmo");
   });
 
   test("a chat event reaches its run only where everyone it reports to reads where it was said, marked", async () => {

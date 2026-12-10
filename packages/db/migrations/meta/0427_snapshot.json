@@ -594,6 +594,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "asker_reached": {
+          "name": "asker_reached",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "wait_id": {
           "name": "wait_id",
           "type": "text",

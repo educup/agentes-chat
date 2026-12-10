@@ -35,7 +35,11 @@ export async function anchorsOfRun(db: Executor, orgId: string, runId: string): 
   const [run] = rowsOf<{ channel_id: string; kind: string; dm_key: string | null; report: string | null }>(
     await db.execute(sql`select r.channel_id, c.kind, c.dm_key,
         (select bm.meta->'routineBrief'->'deliverTo'->>'channelId' from ${messages} bm
-          where bm.org_id = r.org_id and bm.id = r.trigger_message_id) as report
+          where bm.org_id = r.org_id and bm.id = r.trigger_message_id
+            and jsonb_typeof(bm.meta->'routineBrief'->'routineId') = 'string'
+            and jsonb_typeof(bm.meta->'routineBrief'->'routineRunId') = 'string'
+            and not exists (select 1 from confidential_threads ct where ct.org_id = r.org_id
+              and ct.root_message_id = r.thread_root_id)) as report
       from ${agentRuns} r
       join ${channels} c on c.id = r.channel_id where r.org_id = ${orgId}::uuid and r.id = ${runId}::uuid`),
   );

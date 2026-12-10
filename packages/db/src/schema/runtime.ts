@@ -1112,6 +1112,11 @@ export const agentConsultations = pgTable(
     /** The question or the note as posted there (the other agent's run's trigger). */
     messageId: uuid().notNull(),
     targetRunId: uuid(),
+    /**
+     * Whether the asking run had reached something private when it asked (ADR 0283 §13, nineteenth round): every
+     * message or notice that quotes the question carries it, whatever the asker reached since.
+     */
+    askerReached: boolean().notNull().default(false),
     waitId: text().notNull(),
     question: text().notNull(),
     /** Agents already in this chain of consultations (no cycles). */

@@ -1430,7 +1430,7 @@ export async function handOffsFrom(
     );
     await decision.takeIn([...asked.map((r) => `q:${r.id}`), ...answered.map((r) => `a:${r.id}`)], { mark: false });
     await markRead(db, run.orgId, run.id ?? null, [
-      ...asked.map((r) => ({ id: `q:${r.id}`, refs: [r.asker_run_id] })),
+      ...asked.map((r) => ({ id: `q:${r.id}`, questionOf: r.id })),
       ...answered.map((r) => ({ id: `a:${r.id}`, refs: [r.id] })),
     ]);
   }
@@ -3762,7 +3762,7 @@ export async function handedFor(
     { mark: false },
   );
   await markRead(db, orgId, readerRunId, [
-    ...shown.filter((x) => x.question).map((x) => ({ id: `q:${x.r.id}`, refs: [x.r.askerRunId] })),
+    ...shown.filter((x) => x.question).map((x) => ({ id: `q:${x.r.id}`, questionOf: x.r.id })),
     ...shown
       .filter((x) => x.words && !x.answerHidden && x.r.targetRunId)
       .map((x) => ({ id: `a:${x.r.id}`, refs: [x.r.id] })),
