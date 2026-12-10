@@ -5518,6 +5518,8 @@ describe("round 29: the core (ADR 0283 §13)", () => {
     const [p] = await f.db.select().from(schema.contextProposals);
     expect(p?.sourceRunId).toBe(run.runId);
     const { listProposals } = await import("../src/context/proposals");
-    expect((await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" })).map((r) => r.id)).toContain(p?.id);
+    expect((await listProposals(f.db, f.owner.id, f.org.id, { status: "pending" })).map((r) => r.id)).toContain(
+      p?.id ?? "",
+    );
   });
 });
