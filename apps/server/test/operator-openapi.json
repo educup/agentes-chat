@@ -5561,6 +5561,7 @@
                 "enum": [
                   "agent_archived",
                   "channel_deleted",
+                  "message_deleted",
                   "consultation_expired",
                   "rerouted",
                   "mission_stopped",
@@ -7057,6 +7058,7 @@
                           "enum": [
                             "agent_archived",
                             "channel_deleted",
+                            "message_deleted",
                             "consultation_expired",
                             "rerouted",
                             "mission_stopped",
@@ -8137,6 +8139,7 @@
                       "enum": [
                         "agent_archived",
                         "channel_deleted",
+                        "message_deleted",
                         "consultation_expired",
                         "rerouted",
                         "mission_stopped",
