@@ -152,6 +152,9 @@ test("bearer upsert, durable replies and signed pending resolution stay scoped t
     expect(await (await patch(id, { status: "resolved" })).json()).toMatchObject({
       meta: { forum: { status: "in_progress", resolvePending: true } },
     });
+  const [role] = await t.db.insert(schema.orgRoles).values({ orgId, name: "Resolver" }).returning();
+  if (!role) throw new Error("Missing role");
+  await t.db.insert(schema.organizationMemberRoles).values({ orgId, userId: user.id, roleId: role.id });
   await t.drain();
   const events = calls.filter((c) => c.body.includes("forum.resolve_requested"));
   expect(events).toHaveLength(1);
@@ -163,6 +166,7 @@ test("bearer upsert, durable replies and signed pending resolution stay scoped t
     channel_id: channelId,
     post_id: id,
     actor_id: user.id,
+    actor_role_ids: [role.id],
     external_id: "item-1",
   });
   await send({ ...data, status: "resolved" });

@@ -1,10 +1,12 @@
 import {
   createForumPost,
+  decideExternalApproval,
   ForumCreateSchema,
   ForumPatchSchema,
   ForumSettingsSchema,
   getForumSettings,
   listMessages,
+  operationIdSchema,
   patchForumPost,
   setForumSettings,
 } from "@agenteschat/engine";
@@ -21,6 +23,28 @@ export function forumRoutes(deps: AppDeps) {
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const engine = { db: deps.db, pubsub: deps.adapters.pubsub };
+  app.openapi(
+    createRoute({
+      ...common,
+      method: "post",
+      path: "/organizations/{orgId}/channels/{channelId}/messages/{messageId}/approval",
+      summary: "Decide an external agent action as the requester",
+      request: {
+        params: params.extend({ messageId: z.uuid() }),
+        body: body(z.strictObject({ decision: z.enum(["approve", "reject"]), operation_id: operationIdSchema })),
+      },
+      responses: { 200: json(z.object({ status: z.string() })), ...errors },
+    }),
+    async (c) =>
+      c.json(
+        await decideExternalApproval(engine, {
+          ...c.req.valid("param"),
+          ...c.req.valid("json"),
+          userId: c.get("user").id,
+        }),
+        200,
+      ),
+  );
   app.openapi(
     createRoute({
       ...common,

@@ -145,6 +145,7 @@ export const RESET_ERASES = [
   // An external agent's settings, inbox, posts' idempotency keys and event subscriptions go with it (ADR 0281); its
   // agent row is a tombstone.
   "external_agent_posts",
+  "external_approvals",
   "external_agent_wakes",
   "t3_bindings",
   "mcp_event_subscriptions",

@@ -27,6 +27,7 @@ background-delivery	context.learn	personal-safe	guard:publishListChanged	publish
 background-delivery	context.reflect	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 background-delivery	device.wait_expired	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	email.send	not-personal-reachable	source:4b7efbbec62c	Delivers previously queued mail to its recorded recipient.
+background-delivery	external_agent.expire_approval	personal-safe	guard:expireExternalApproval	Only expired pending or approved rows can change. The job carries a message ID and stays out of operator diagnostics.
 background-delivery	external_agent.webhook	personal-safe	test:personal-external-deliveries	A personal external agent's wakes leave only while its owner is a member and never from a confidential thread.
 background-delivery	external_agent.t3	personal-safe	test:personal-t3-delivery	Dispatch and reply recheck the owner, membership and allowed audience.
 background-delivery	external_agent.answer	personal-safe	test:external-consultation-answers,external-consultation-expiry	An external agent's answer settles only the consultation it names (or the single open one), and its notice goes only to the asking run's conversation.
@@ -546,6 +547,11 @@ event-publisher	packages/engine/src/executor.ts#waitForDroppedComputer/publishCh
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishMessageCreated(dynamic):2	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
+event-publisher	packages/engine/src/external-agents/approvals.ts#claimApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#decideExternalApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#expireExternalApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#finishApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#publish/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Status changes use normal channel projection of the existing reply.
 event-publisher	packages/engine/src/external-agents/traffic.ts#postAsExternalAgent/publishMessageCreated(dynamic):1	personal-safe	guard:memberChannel	memberChannel is called on this path.
 event-publisher	packages/engine/src/external-agents/wakes.ts#handOffExternalRun/publishChannelEvent(agent.idle):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/external-agents/wakes.ts#handOffExternalRun/publishChannelEvent(run.finished):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -1331,7 +1337,10 @@ event-type	verification	not-personal-reachable	source:643d54371042	Protocol name
 event-type	voice.dropped	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	wake	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	wiki.page.updated	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
+mcp	external-agent.claim_approval	personal-safe	guard:claimApproval	The source must be a readable human message with current membership and permissions.
+mcp	external-agent.finish_approval	personal-safe	guard:finishApproval	Only the claiming agent can record the result.
 mcp	external-agent.get_identity	not-personal-reachable	source:30db44f2de77	Returns only the external credential’s own agent identity and last-posted time.
+mcp	external-agent.get_request_access	personal-safe	guard:getRequestAccess	The source must be a readable human message with current membership and permissions.
 mcp	external-agent.list_channels	personal-safe	guard:externalChannels	assertExternalMayWork and externalChannels selects only the agent’s memberships
 mcp	external-agent.post_message	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 mcp	external-agent.read_conversation	personal-safe	test:external-consultation-reads	Reads recheck membership, visibleMessageSql and a consultation's source, resolved now, before any content.
@@ -2032,6 +2041,7 @@ route	GET /migrate.sh	not-personal-reachable	source:cffda09a14d8	Installation, a
 route	PATCH /api/app/organizations/{orgId}/channels/{channelId}/forum/posts/{postId}	personal-safe	guard:requireChannelAccess	Normal channel membership, message visibility and posting permissions apply.
 route	PATCH /api/app/organizations/{orgId}/personal-agents/settings	personal-safe	guard:requirePersonalAgentsAdmin	Workspace administrators manage the personal agent switches.
 route	POST /api/app/organizations/{orgId}/channels/{channelId}/forum/posts	personal-safe	guard:requireChannelAccess	Normal channel membership, message visibility and posting permissions apply.
+route	POST /api/app/organizations/{orgId}/channels/{channelId}/messages/{messageId}/approval	personal-safe	guard:decideExternalApproval	The authenticated requester must still belong to the private channel and hold a required role.
 route	POST /api/app/organizations/{orgId}/personal-keys	personal-safe	guard:requireKeyHolder	The new key belongs to the authenticated member.
 route	POST /api/app/organizations/{orgId}/personal-keys/{credentialId}/check	personal-safe	guard:checkPersonalKey	Tests a key after checking that the current person owns it.
 route	POST /api/v1/channels/{channelId}/forum/posts/{externalId}/replies	personal-safe	guard:importForum	Only app-owned roots in granted channels are writable. Returns identifiers only.

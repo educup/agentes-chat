@@ -1,7 +1,6 @@
 import type { PubSub, RateLimiter } from "@agenteschat/adapters";
 import { retryInSeconds } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, eq, gt, inArray, isNull, lt, ne, type SQL, schema, sql } from "@agenteschat/db";
-import { confidentialThreadSql } from "../confidential";
+import { and, asc, type Database, desc, eq, gt, inArray, isNull, lt, ne, schema, sql } from "@agenteschat/db";
 import { lockAudience } from "../consultation-origins";
 import { EXTERNAL_ANSWER_JOB, pendingConsultationFor } from "../consultations";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
@@ -10,11 +9,11 @@ import { appAuthorOf } from "../integrations/author";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
 import { enqueue } from "../outbox";
-import { visibleMessageSql } from "../personal-agents/activity";
 import { admitHeld } from "../personal-agents/admit";
 import { standingRefusal } from "../standing";
+import { approvalSchema, type Proposal, prepareApproval } from "./approvals";
 import type { ExternalAgentPrincipal } from "./principal";
-import { consultationMessageReadableSql, externalReadsSql } from "./reach";
+import { externalReadable, externalReadsSql } from "./reach";
 
 const { agents, channelMembers, channels, externalAgentPosts, externalAgentWakes, messages, users } = schema;
 
@@ -52,30 +51,6 @@ export interface AgentReadMessage {
   created_at: string;
   reply_count?: number;
 }
-
-/**
- * What it may not read: a deleted message, a notice for an agent, a confidential thread's words. A thread is
- * confidential by its row (`confidential_threads`, on the root the message is under now), the one record that says so
- * at once: a message's own `meta.confidential` comes with its seal, which a message written while the mark committed
- * or moved into the thread since gets only at the daily pass (`sealStragglers`). The flag is checked too.
- */
-const readableAlways = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
-  and ${visibleMessageSql(null)}
-  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true'
-  and not ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}`;
-
-/**
- * What it may read, for this agent: `readableAlways`, and a question or a note another agent sent it only while the
- * conversation it came from still allows it (ADR 0283 §13, `consultationMessageReadableSql`).
- */
-const externalReadable = (agentId: string) =>
-  and(
-    readableAlways,
-    consultationMessageReadableSql(sql`${agentId}::uuid`, {
-      orgId: sql`${messages.orgId}`,
-      meta: sql`${messages.meta}`,
-    }),
-  ) as SQL;
 
 /** A conversation it reads (`externalReadsSql`: today, one it is a member of), not archived; 404 otherwise. */
 async function memberChannel(db: Database, p: ExternalAgentPrincipal, channelId: string) {
@@ -299,6 +274,7 @@ export async function readExternalConversation(
 }
 
 export interface ExternalPostInput {
+  approval?: Proposal;
   actions?: { label: string; url: string }[];
   /** Where to post; taken from `replyTo` when that is given. */
   channelId?: string | null;
@@ -401,7 +377,7 @@ export async function postAsExternalAgent(
   const key = input.idempotencyKey?.trim().slice(0, 64) || null;
   const target = targetOf({ channelId, threadId });
   // Asked again with a key already used: its message, without spending a post (`duplicateOf` checks it).
-  if (key) {
+  if (key && !input.approval) {
     const already = await claimOf(deps.db, p, key);
     if (already) return duplicateOf(deps.db, p, already, { channelId, threadId });
   }
@@ -419,6 +395,19 @@ export async function postAsExternalAgent(
         .from(schema.agentConsultations)
         .where(eq(schema.agentConsultations.id, answering.id))
         .for("update");
+    if (input.approval && (!input.replyTo || answering)) throw new ForbiddenError();
+    const proposal =
+      input.approval && input.replyTo
+        ? await prepareApproval(
+            tx as Database,
+            p,
+            input.replyTo,
+            conversationId,
+            threadId,
+            approvalSchema.parse(input.approval),
+          )
+        : null;
+    if (proposal?.duplicate) return { priorMessageId: proposal.duplicate, requester: proposal.requester };
     if (key) {
       // The key is claimed with the message, in one transaction: a call racing this one waits on the claim and, once
       // this commits, finds it taken and answers with this message. A claim past a day is taken again.
@@ -431,6 +420,7 @@ export async function postAsExternalAgent(
           where: lt(externalAgentPosts.createdAt, new Date(Date.now() - IDEMPOTENCY_MS)),
         })
         .returning({ key: externalAgentPosts.key });
+      if (!claimed && proposal) throw new ConflictError("This key is already in use");
       if (!claimed) return null;
     }
     const out = await insertMessageWithRuns(
@@ -448,6 +438,7 @@ export async function postAsExternalAgent(
         },
         body: text,
         meta: {
+          ...(proposal ? { approval: proposal.meta } : {}),
           external: { ...(key ? { key } : {}) },
           ...(input.replyTo && input.actions?.length ? { actions: input.actions } : {}),
           // An answer to a question names the run here that handed it over (ADR 0283 §13, R19): a personal external
@@ -458,6 +449,7 @@ export async function postAsExternalAgent(
       },
       { startRuns: true },
     );
+    if (proposal?.save) await proposal.save(out.message.id);
     if (key)
       await tx
         .update(externalAgentPosts)
@@ -478,6 +470,13 @@ export async function postAsExternalAgent(
     if (!winner) throw new ConflictError("This idempotency_key is being used", "external_agent.idempotency");
     return duplicateOf(deps.db, p, winner, { channelId, threadId });
   }
+  if ("priorMessageId" in posted)
+    return duplicateOf(
+      deps.db,
+      p,
+      { messageId: posted.priorMessageId, target, requester: posted.requester },
+      { channelId, threadId },
+    );
   const { message, runs } = posted;
   void wakeForRuns(
     deps.db,
@@ -519,7 +518,7 @@ const targetOf = (where: { channelId: string; threadId: string | null }) =>
 async function duplicateOf(
   db: Database,
   p: ExternalAgentPrincipal,
-  claim: { messageId: string; target: string },
+  claim: { messageId: string; target: string; requester?: string },
   where: { channelId: string; threadId: string | null },
 ) {
   if (claim.target !== targetOf(where))
@@ -536,7 +535,7 @@ async function duplicateOf(
         eq(messages.id, claim.messageId),
         eq(messages.channelId, where.channelId),
         where.threadId ? eq(messages.threadId, where.threadId) : isNull(messages.threadId),
-        externalReadable(p.agentId),
+        externalReadable(p.agentId, claim.requester),
         sql`exists (select 1 from ${channels} c where c.id = ${messages.channelId}
             and c.org_id = ${p.orgId}::uuid and c.archived_at is null)`,
         externalReadsSql(sql`${p.agentId}::uuid`, sql`${messages.channelId}`),

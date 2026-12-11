@@ -108,10 +108,12 @@ import {
   deliverWakeEvent,
   deviceWaitHooks,
   type EmailArt,
+  EXPIRE_EXTERNAL_APPROVAL,
   EXTERNAL_WEBHOOK_JOB,
   emailArtAt,
   ensureCodeSessionsOn,
   envSpeechEngines,
+  expireExternalApproval,
   FORUM_RESOLVE_JOB,
   feedbackDestination,
   type GatewayEmbeddings,
@@ -1044,6 +1046,10 @@ export function buildEngine(o: EngineOptions) {
   const handlers = createJobHandlers(jobDeps);
   // An agent's reply where an integration app reads, to the app's webhook (ADR 0251), through the address-checking fetch.
   const integrationDelivery = { db, keyWrappers, fetch: o.integrationFetch ?? outboundFetch() };
+  handlers[EXPIRE_EXTERNAL_APPROVAL] = async (job) => {
+    if (job.orgId)
+      await expireExternalApproval({ db, pubsub: adapters.pubsub }, job.orgId, String(job.payload.messageId));
+  };
   handlers[FORUM_RESOLVE_JOB] = async (job) => {
     if (!job.orgId) return;
     const { appId, postId, actorId, channelId, requestId } = job.payload;
