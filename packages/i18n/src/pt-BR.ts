@@ -18912,6 +18912,8 @@ export const ptBR = {
     },
     personalAgent: {
       disabled: "Os agentes pessoais estão desligados neste workspace. Peça a um admin para ligar.",
+      budgetInvalid: "Informe um orçamento mensal de US$ 0 a US$ 1.000.000.",
+      capInvalid: "Informe um limite de 1 a {{max}} agentes pessoais por pessoa.",
       limit: "Você já tem {{limit}} agentes pessoais. Arquive um para criar outro.",
       dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
       ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",

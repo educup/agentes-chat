@@ -18620,6 +18620,8 @@
     },
     "personalAgent": {
       "disabled": "Los agentes personales están desactivados en este workspace. Pide a un admin que los active.",
+      "budgetInvalid": "Ingresa un presupuesto mensual de 0 a 1 000 000 USD.",
+      "capInvalid": "Ingresa un límite de 1 a {{max}} agentes personales por persona.",
       "limit": "Ya tienes {{limit}} agentes personales. Archiva uno para crear otro.",
       "dailyLimit": "Creaste {{limit}} agentes personales hoy. Inténtalo de nuevo mañana.",
       "ownerOnly": "Un agente personal solo habla con su dueño, y solo esa persona lo cambia.",

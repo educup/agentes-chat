@@ -19210,6 +19210,10 @@ export const en = {
     personalAgent: {
       /** `personal_agent.disabled`: the workspace's admins turned personal agents off. */
       disabled: "Personal agents are off in this workspace. Ask an admin to turn them on.",
+      /** `personal_agent.budget_invalid`: the monthly budget is invalid or out of range. */
+      budgetInvalid: "Enter a monthly budget from $0 to $1,000,000.",
+      /** `personal_agent.cap_invalid`: the per-person limit is outside 1 to {{max}}. */
+      capInvalid: "Enter a limit from 1 to {{max}} personal agents per person.",
       /** `personal_agent.limit`: a person has as many live personal agents as allowed. */
       limit: "You already have {{limit}} personal agents. Archive one to make another.",
       /** `personal_agent.daily_limit`: a person made as many personal agents as a day allows. */

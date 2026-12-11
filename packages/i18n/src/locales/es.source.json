@@ -44420,6 +44420,12 @@
   "errors.personalAgent.disabled": {
     "value": "Personal agents are off in this workspace. Ask an admin to turn them on."
   },
+  "errors.personalAgent.budgetInvalid": {
+    "value": "Enter a monthly budget from $0 to $1,000,000."
+  },
+  "errors.personalAgent.capInvalid": {
+    "value": "Enter a limit from 1 to {{max}} personal agents per person."
+  },
   "errors.personalAgent.limit": {
     "value": "You already have {{limit}} personal agents. Archive one to make another."
   },
