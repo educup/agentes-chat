@@ -310,3 +310,29 @@ describe("forty-first round: a line written for a reached run carries its reach 
       ).rejects.toThrow();
   });
 });
+
+describe("forty-first round: a poll's patience is its own window, whatever stops its result (C)", () => {
+  test("a place to go but the delivery refused: retried within its window, then closed heard by nobody", async () => {
+    const { pollRetryAt } = await import("../src/blocks");
+    const { pollId } = await heldPoll();
+    // Every poll result refused where it would be written, its owner's DM included.
+    await fx().db.execute(sql`create function refuse_poll_result() returns trigger language plpgsql as $$
+      begin if NEW.meta->'notice'->>'kind' = 'poll_result' then raise exception 'refused'; end if; return NEW; end $$`);
+    await fx().db.execute(
+      sql`create trigger refuse_poll_result before insert on messages for each row execute function refuse_poll_result()`,
+    );
+    await expect(closePoll(fx().artifactDeps, fx().org.id, pollId)).rejects.toThrow();
+    const [open] = await fx().db.select().from(schema.polls).where(eq(schema.polls.artifactId, pollId));
+    expect(open?.closedAt).toBeNull();
+    const next = await pollRetryAt(fx().db, fx().org.id, pollId);
+    expect(next).not.toBeNull();
+    expect((next?.getTime() ?? 0) <= (open?.closesAt.getTime() ?? 0) + 2 * 3600_000 + 1000).toBe(true);
+    await fx()
+      .db.update(schema.polls)
+      .set({ closesAt: new Date(Date.now() - 3 * 3600_000) })
+      .where(eq(schema.polls.artifactId, pollId));
+    expect(await pollRetryAt(fx().db, fx().org.id, pollId)).toBeNull();
+    const closed = await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    expect(closed?.closedAt).not.toBeNull();
+  });
+});
