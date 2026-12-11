@@ -65,9 +65,9 @@ export function AgentDecision({ org, message, viewer }: { org: string; message: 
     <div className="forum-stack forum-card">
       {card.title && <strong>{card.title}</strong>}
       {card.preview && (
-        <div style={{ whiteSpace: "pre-wrap" }} dir="auto" translate="no">
+        <pre className="forum-approval-preview" dir="auto" translate="no">
           {card.preview}
-        </div>
+        </pre>
       )}
       <span role="status">{t(`messageApproval.${card.status}`)}</span>
       {card.error && <span role="alert">{errorText(t, card.error)}</span>}

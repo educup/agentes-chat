@@ -27,6 +27,8 @@
   min-width: 0;
 }
 .forum-board {
+  margin-inline: calc(-1 * var(--space-4));
+  padding-inline: var(--space-4);
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(min(18rem, 90%), 1fr);
@@ -59,6 +61,14 @@
   height: auto;
   font-weight: 600;
   max-width: 100%;
+}
+.forum-approval-preview {
+  align-self: stretch;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .forum-preview {
   white-space: pre-wrap;
