@@ -19158,6 +19158,8 @@ export const en = {
       ownerOnly: "A personal agent talks only to its owner, and only they change it.",
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
+      keyChecks: "You reached the hourly limit for checking personal keys. Try again later.",
+      keyProvider: "Choose a provider API key for your personal agent.",
       /** `personal_agent.external_limit`: a person has as many external personal agents as allowed. */
       externalLimit: "You already have {{limit}} external personal agents.",
       /** `personal_agent.reach_invalid`: its reach settings don't parse ({{max}}: the most conversations a list holds). */

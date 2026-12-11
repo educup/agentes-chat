@@ -44321,6 +44321,12 @@
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
   },
+  "errors.personalAgent.keyChecks": {
+    "value": "You reached the hourly limit for checking personal keys. Try again later."
+  },
+  "errors.personalAgent.keyProvider": {
+    "value": "Choose a provider API key for your personal agent."
+  },
   "errors.personalAgent.externalLimit": {
     "value": "You already have {{limit}} external personal agents."
   },

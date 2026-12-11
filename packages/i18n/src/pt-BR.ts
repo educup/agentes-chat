@@ -18880,6 +18880,8 @@ export const ptBR = {
       dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
       ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
       workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
+      keyChecks: "Você atingiu o limite de verificações de chaves pessoais por hora. Tente mais tarde.",
+      keyProvider: "Escolha uma chave de API de um provedor para seu agente pessoal.",
       externalLimit: "Você já tem {{limit}} agentes pessoais externos.",
       reachInvalid: "Escolha onde ele lê: só onde você chamar, todos, ou até {{max}} conversas.",
       reachConversation: "Escolha só conversas em que você está: canais em canais, mensagens diretas em mensagens.",

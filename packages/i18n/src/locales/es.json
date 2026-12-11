@@ -18579,6 +18579,8 @@
       "dailyLimit": "Creaste {{limit}} agentes personales hoy. Inténtalo de nuevo mañana.",
       "ownerOnly": "Un agente personal solo habla con su dueño, y solo esa persona lo cambia.",
       "workspaceKey": "Un agente personal no puede usar una clave de API del workspace.",
+      "keyChecks": "Alcanzaste el límite de verificaciones de claves personales por hora. Vuelve a intentarlo más tarde.",
+      "keyProvider": "Elige una clave de API de un proveedor para tu agente personal.",
       "externalLimit": "Ya tienes {{limit}} agentes personales externos.",
       "reachInvalid": "Elige dónde lee: solo donde lo llames, todo, o hasta {{max}} conversaciones.",
       "reachConversation": "Elige solo conversaciones en las que estés: canales en canales, mensajes directos en mensajes.",
