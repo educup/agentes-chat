@@ -16,7 +16,7 @@ import { insertMessage, messageView, type ReplyRef } from "../messages";
 import { BusyJobError, enqueue, type OutboxJob } from "../outbox";
 import { unaskedDestination } from "../outside";
 import { answerOnPlan } from "../router-plan";
-import { deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "../run-resume";
 import { bodyCode } from "../run-tools";
 import { agentApps, deletes, type ReceiptLine } from "../settings-proposals";
 import { keyedModel } from "../skill-library";
@@ -509,11 +509,31 @@ async function leave(deps: AskedDeps, p: Proposal, line: "waits" | "notApplied",
   await declineByAgent(deps, p, p.proposedByAgentId, reviewLine(locale, line), locale, cause, true);
 }
 
+/** Whether a row is a personal agent's own instructions or role, proposed by itself. */
+async function ownTextOfPersonal(db: Ctx["db"], orgId: string, rows: Proposal[]) {
+  const own = rows.filter(
+    (p) =>
+      (p.target === "agent_instructions" || p.target === "agent_role") &&
+      !!p.agentId &&
+      p.proposedByAgentId === p.agentId,
+  );
+  if (own.length === 0) return false;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  for (const p of own) if (await isPersonalAgentId(db, orgId, p.agentId as string)) return true;
+  return false;
+}
+
 /**
  * What became of changes a person asked for. `done`: made, with a receipt. `soon`: checked when the turn ends, on the
  * plan it holds. `asks`: one tap of theirs.
  */
 async function settleAsked(deps: AskedDeps, ctx: Ctx, person: string, rows: Proposal[]) {
+  // A personal agent's change to its own instructions or role (ADR 0283 §13, R7, twenty-ninth round): its owner accepts
+  // it on its card, reading the whole text, never by the conversation's words nor an approval that didn't show it.
+  if (await ownTextOfPersonal(ctx.db, ctx.orgId, rows)) {
+    for (const p of rows) await leave(deps, p, "waits");
+    return { state: "asks" as const, failed: [] };
+  }
   // "Always ask" asks, whoever wrote what (ADR 0173): these tools' own question stands in for the approval card.
   if (!ctx.approved && (await approvalsLevelOf(ctx.db, ctx.orgId, ctx.agentId)) === "always") {
     for (const p of rows) await leave(deps, p, "waits");
@@ -733,7 +753,7 @@ export async function settleAskedLater(deps: AskedDeps, job: Pick<OutboxJob, "or
         text: "The skill you turned on for yourself is on now: go on with the work that needed it. They already see that it changed.",
         refs: { runId },
       };
-      const delivered = await db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
+      const delivered = await db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
       if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
     }
   } else {

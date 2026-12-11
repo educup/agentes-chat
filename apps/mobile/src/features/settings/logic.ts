@@ -126,14 +126,8 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
     href: "/settings/integrations",
     allowed: (o) => can(o, "manage_connectors"),
   },
-  // External agents (ADR 0281): who manages agents, as on the web.
-  {
-    id: "external",
-    group: "connectors",
-    icon: "agent",
-    href: "/settings/external",
-    allowed: (o) => can(o, "manage_agents"),
-  },
+  // External agents (ADR 0281): every member, for their own personal ones (ADR 0283 §10), as on the web.
+  { id: "external", group: "connectors", icon: "agent", href: "/settings/external", allowed: () => true },
   // The Vault (ADR 0144): every member keeps their own logins and keys there and sees the team's shared with them.
   { id: "vault", group: "vault", icon: "lock", href: "/settings/vault", allowed: (o) => can(o, "read") },
   // Dispositivos: every member sees the computers and the phones they reach, and connects their own (ADR 0025).

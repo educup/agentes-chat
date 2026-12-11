@@ -9514,6 +9514,11 @@
                 "more": {
                   "type": "boolean",
                   "description": "Text is left: read on from `offset` plus the length of `text`."
+                },
+                "withheld": {
+                  "type": "boolean",
+                  "enum": [true],
+                  "description": "Its headers and body aren't shown: it came through a connected app, which the operator doesn't use, or names no source. Its number, time and size stay."
                 }
               },
               "required": [

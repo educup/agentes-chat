@@ -8006,6 +8006,8 @@ export const ptBR = {
       hidden: "Só admins e {{owner}} veem as execuções.",
       errors: {
         budget_exceeded: "O orçamento do mês acabou.",
+        personal_audience_changed:
+          "Alguém entrou onde ele responde enquanto trabalhava, então ele parou. Peça de novo.",
         too_many_tool_calls: "Passou do limite de ferramentas numa execução.",
         stuck: "Parou porque travou.",
         brain_interrupted: "A IA parou antes de terminar.",
@@ -18541,6 +18543,8 @@ export const ptBR = {
     teamProposal: {
       undoExpired:
         "Já passou um dia desde que este time foi criado, então não dá para desfazer aqui. Arquive os agentes nas páginas deles.",
+      /** A personal agent's proposal from what only you read: nobody who decides it may see it (ADR 0283). */
+      noReader: "Ninguém que pode decidir esta proposta pode ler de onde ela veio, então ela fica com você.",
     },
     /** The first agents a person's own AI proposed (ADR 0264). */
     firstAgents: {
@@ -18573,6 +18577,8 @@ export const ptBR = {
       fromNotMailbox: "“Enviar como” precisa ser um endereço desta caixa. Escolha outro.",
       ownerOnly: "Só {{ownerName}} pode dar a um agente acesso a {{address}}: foi quem conectou a caixa.",
       ownerOnlyUnknown: "Só quem conectou {{address}} pode dar a um agente acesso a ela.",
+      /** A routine watching a folder its agent's mail rules don't let it read (ADR 0283). */
+      folderNotAllowed: "Este agente só pode ler e-mails em algumas pastas desta caixa: acompanhe uma delas.",
     },
     join: {
       linkClosed: "Este link não funciona mais. Peça um novo a quem mandou.",
@@ -18874,6 +18880,13 @@ export const ptBR = {
       dailyLimit: "Você criou {{limit}} agentes pessoais hoje. Tente de novo amanhã.",
       ownerOnly: "Um agente pessoal só fala com quem o criou, e só essa pessoa o muda.",
       workspaceKey: "Um agente pessoal não pode usar uma chave de API do workspace.",
+      externalLimit: "Você já tem {{limit}} agentes pessoais externos.",
+      reachInvalid: "Escolha onde ele lê: só onde você chamar, todos, ou até {{max}} conversas.",
+      reachConversation: "Escolha só conversas em que você está: canais em canais, mensagens diretas em mensagens.",
+      noMembership: "Um agente pessoal não entra em canais: ele lê o que você lê, onde você deixar.",
+      postsWhereCalled: "Um agente pessoal só responde onde quem o criou o chamou e pode escrever.",
+      audienceChanged: "Alguém entrou nesta conversa enquanto ele trabalhava, então ele parou. Peça de novo.",
+      fileAudience: "Um agente pessoal não salva nem move um arquivo onde mais gente o vê do que onde você pediu.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",
@@ -20148,6 +20161,10 @@ export const ptBR = {
     serverCopied: "Endereço copiado",
     add: "Adicionar agente externo",
     emptyTitle: "Nenhum agente externo ainda",
+    forMe: "Para mim",
+    forMeHelp: "Só você fala com ele e vê o token dele.",
+    forWorkspace: "Para o workspace",
+    personal: "Pessoal",
     empty:
       "Traga um dot do ChatGPT, um Grok Bot ou qualquer cliente MCP como um colega que as pessoas mencionam e chamam.",
     help: "Como conectar o ChatGPT ou o Grok",
@@ -20541,6 +20558,8 @@ export const ptBR = {
       asMe: "Eu ({{name}})",
       asAgent: "{{name}} (@{{handle}})",
       asAgentNote: "O app lê e posta como {{name}}. As pessoas mencionam, escrevem e recebem as respostas dele.",
+      asNewPersonal: "+ Novo agente pessoal",
+      asNewPersonalNote: "Um agente pessoal chamado {{app}} é criado para você.",
       signedInAs: "Entrando como {{name}} ({{email}})",
       switchAccount: "Trocar de conta",
       workspace: "Workspace",
@@ -21791,6 +21810,7 @@ export const ptBR = {
       waitingComputer: "Espera o computador voltar",
       waitingProvider: "A IA não está respondendo · tenta de novo sozinho",
       waitingAgents: "Passou uma parte adiante e espera o retorno",
+      waitingExternal: "Responde de fora",
       queued: "Na fila",
       /** Whoever asked writes now, under its own name: what the other agent did. */
       answered: "Escrevendo, o {{name}} respondeu",
@@ -21888,6 +21908,8 @@ export const ptBR = {
       waitingAgents: "O {{name}} passou uma parte adiante e espera o retorno",
       waitingAgents_female: "A {{name}} passou uma parte adiante e espera o retorno",
       queued: "{{name}} está na fila",
+      waitingExternal: "O {{name}} responde de fora",
+      waitingExternal_female: "A {{name}} responde de fora",
     },
     /**
      * The slim row before a reply whose agent asked others first ("Theo ⇄ Atlas · 2 min"): the short word after the

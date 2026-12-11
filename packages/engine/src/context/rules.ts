@@ -1,4 +1,4 @@
-import { and, type Executor, eq, isNull, ne, or, schema } from "@agenteschat/db";
+import { and, type Executor, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
 import { decidesAgentApprovals } from "../approval-rules";
 import { type AuthorityRun, fedByWebhook, type RunAuthority, runAuthority } from "../authority";
 import { caches, rulesPresenceKey } from "../cache";
@@ -61,6 +61,8 @@ export async function rulesForPerson(
       at: contextItems.createdAt,
       name: users.name,
       scopeType: contextItems.scopeType,
+      sourceIds: contextItems.sourceIds,
+      channelIds: contextItems.channelIds,
     })
     .from(contextItems)
     .leftJoin(users, eq(users.id, contextItems.createdById))
@@ -86,21 +88,93 @@ export async function rulesForPerson(
   return rows.filter((r) => r.scopeType === "person" || holds.get(r.by ?? ""));
 }
 
+/**
+ * Of a personal agent's rules, those run `run` may read (ADR 0283 §13, seventeenth round, R1): admitted by the audience
+ * of what they were made of (`decideHeldItems`: the run that saved one keeps its own, its owner's DM), and every
+ * conversation a source message was written in read by everyone the run answers. Taken in (absorbed, marked) for
+ * the ones it is given.
+ */
+async function rulesFitRun<T extends { id: string; sourceIds: string[]; channelIds: string[] }>(
+  db: Executor,
+  run: AuthorityRun,
+  rules: T[],
+): Promise<T[]> {
+  if (rules.length === 0) return rules;
+  const { decideHeldItems } = await import("../personal-agents/admit");
+  const { readersOfRun } = await import("../personal-agents/consultation-audience");
+  const { audienceOfAnchors } = await import("../personal-agents/reach");
+  const decision = await decideHeldItems(
+    db,
+    run.orgId,
+    run.id,
+    rules.map((r) => ({ id: r.id, kind: "rule", sourceIds: r.sourceIds, channelIds: r.channelIds })),
+  );
+  const sources = [...new Set(rules.flatMap((r) => r.sourceIds))];
+  const placed = sources.length
+    ? await db
+        .select({ id: schema.messages.id, channelId: schema.messages.channelId })
+        .from(schema.messages)
+        .where(and(eq(schema.messages.orgId, run.orgId), inArray(schema.messages.id, sources)))
+    : [];
+  const placeOf = new Map(placed.map((m) => [m.id, m.channelId]));
+  // Every source resolves to a record (eighteenth round): a message, or a run (the one that saved it). One that
+  // resolves to neither can't be admitted, nor can a rule made of confidential text (`sealedItemSql`).
+  const runs = sources.filter((id) => !placeOf.has(id));
+  const known = new Set([
+    ...placeOf.keys(),
+    ...(runs.length
+      ? (
+          await db
+            .select({ id: schema.agentRuns.id })
+            .from(schema.agentRuns)
+            .where(and(eq(schema.agentRuns.orgId, run.orgId), inArray(schema.agentRuns.id, runs)))
+        ).map((r) => r.id)
+      : []),
+  ]);
+  const { sealedItemIds } = await import("../personal-agents/reach");
+  const sealed = await sealedItemIds(
+    db,
+    run.orgId,
+    rules.map((r) => r.id),
+  );
+  const placesOf = (r: T) => [
+    ...new Set([...r.channelIds, ...r.sourceIds.flatMap((id) => (placeOf.get(id) ? [placeOf.get(id) as string] : []))]),
+  ];
+  // The audience the run keeps (twenty-first round), someone who left a place since included.
+  const readers = await readersOfRun(db, run.orgId, run.id);
+  const readersOf = new Map<string, Set<string>>();
+  for (const place of new Set(rules.flatMap(placesOf)))
+    readersOf.set(place, new Set(await audienceOfAnchors(db, run.orgId, [place])));
+  const kept = rules.filter(
+    (r) =>
+      decision.admitted.has(r.id) &&
+      !sealed.has(r.id) &&
+      r.sourceIds.every((id) => known.has(id)) &&
+      readers.length > 0 &&
+      placesOf(r).every((place) => readers.every((id) => readersOf.get(place)?.has(id))),
+  );
+  await decision.takeIn(kept.map((r) => r.id));
+  return kept;
+}
+
 /** "# Rules people gave you" for a run, or "" when none holds in it. */
 export async function rulesForRun(
   db: Executor,
   run: AuthorityRun,
-  agent: { id: string; ownerUserId: string | null; ownerRoleId?: string | null },
+  agent: { id: string; ownerUserId: string | null; ownerRoleId?: string | null; scope?: string },
 ): Promise<{ text: string; itemIds: string[] }> {
   if (!(await holdsRules(db, run.orgId, agent.id))) return { text: "", itemIds: [] };
   const authority = await runAuthority(db, run);
-  const rules = await rulesForPerson(db, {
+  const given = await rulesForPerson(db, {
     orgId: run.orgId,
     agentId: agent.id,
     ownerUserId: agent.ownerUserId,
     ownerRoleId: agent.ownerRoleId ?? null,
     personId: ruleReaderOf(authority),
   });
+  // A personal agent's rule holds only where its words may go (ADR 0283 §13, seventeenth round, R1): one given in its
+  // owner's DM never comes into a run others read.
+  const rules = agent.scope === "personal" ? await rulesFitRun(db, run, given) : given;
   if (rules.length === 0) return { text: "", itemIds: [] };
   const lines = rules.map(
     (r) =>

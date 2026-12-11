@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, eq, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { recordAgentActions } from "./agent-actions";
+import { getAgentCached } from "./agents";
 import { sniffModelImage } from "./avatars";
 import { readsOrMayJoin } from "./channels";
 import { cardPlace } from "./consultations";
@@ -17,6 +18,7 @@ import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
 import { can, getMembership } from "./organizations";
+import { fencedHostWrite } from "./personal-agents/computer";
 import { personBehindCall } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
@@ -30,7 +32,9 @@ import {
   importPickedSkills,
   importSkillFromUrl,
   importSkillsFromFile,
+  markSkillsRead,
   notKeptReason,
+  ownerSkillsFit,
   parseGithubUrl,
   SKILL_LIMITS,
   SKILLS_PER_ARCHIVE,
@@ -117,7 +121,10 @@ async function skillToRead(ctx: ToolContext, name: string) {
   const mine = await agentSkillByName(ctx.db, ctx.orgId, ctx.agentId, name, ctx.runId);
   if (mine) return { skill: mine, managed: false };
   const person = await personBehindCall(ctx);
-  const skill = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  const found = person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, person) : null;
+  // Their own skill read to manage it: as one in use, only where the run answers them alone (sixteenth round, R1).
+  const [skill] = found ? await ownerSkillsFit(ctx.db, ctx.orgId, ctx.runId || null, [found]) : [];
+  if (skill) await markSkillsRead(ctx.db, ctx.orgId, ctx.runId || null, [skill]);
   return skill ? { skill, managed: true } : null;
 }
 
@@ -168,9 +175,12 @@ export function createSkillToolSource(
     if (!computer) return { why: "There is no computer here to save it on." };
     const pull = { db: ctx.db, blobs: deps.blobs, publicUrl: computer.publicUrl };
     return withSandbox(computer, ctx, async (c) => {
+      // A file other than text goes to the computer (ADR 0283, sixteenth round): checked on the computer it is written
+      // to, inside the widening fence through the copy (nineteenth round); a text read writes nothing.
       const at = sessionFolder(ctx, c);
       const path = pathIn(at);
-      await copyToComputer(pull, ctx, c, path, file);
+      const copied = await fencedHostWrite(ctx.db, ctx, c.machineId, () => copyToComputer(pull, ctx, c, path, file));
+      if ("refused" in copied) throw new Error(copied.refused);
       return { saved: path, at };
     }).catch((error: unknown) => ({ why: error instanceof Error ? error.message : String(error) }));
   };
@@ -369,12 +379,15 @@ export function createSkillToolSource(
             };
           }
           // Use keeps an agent-made skill from being archived for disuse (ADR 0120), and shows in Skills: how often
-          // and where it was used.
-          await ctx.db
-            .update(schema.skills)
-            .set({ useCount: sql`${schema.skills.useCount} + 1`, lastUsedAt: new Date() })
-            .where(eq(schema.skills.id, skill.id));
-          await recordSkillUse(ctx.db, ctx, skill.id);
+          // and where it was used. A personal agent's use stays out of those shared counters (ADR 0283, fifteenth
+          // round): when and where it works is its owner's.
+          if ((await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))?.scope !== "personal") {
+            await ctx.db
+              .update(schema.skills)
+              .set({ useCount: sql`${schema.skills.useCount} + 1`, lastUsedAt: new Date() })
+              .where(eq(schema.skills.id, skill.id));
+            await recordSkillUse(ctx.db, ctx, skill.id);
+          }
           return {
             content: `Skill "${skill.name}" (v${skill.version}) loaded.\n\n${skill.body}\n\nFiles (read with read_skill_file):\n${list}`,
             data: { skill: { id: skill.id, name: skill.name, version: skill.version } },
@@ -596,6 +609,8 @@ export function createSkillToolSource(
                 targets: [{ agentId: ctx.agentId, lines: [{ field: "skill", skillId: skill.id, to: true }] }],
                 rationale: str(input.description),
                 requesterId: person,
+                // The run proposing it (thirty-third round, H1): its reason is gated by where it was said.
+                runId: ctx.runId,
               },
             );
             const words = await askedWords(ctx.db, ctx, person);

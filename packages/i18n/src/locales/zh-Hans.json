@@ -7111,6 +7111,7 @@
       "hidden": "只有管理员和 {{owner}} 能看到运行记录。",
       "errors": {
         "budget_exceeded": "每月预算已用完。",
+        "personal_audience_changed": "它工作期间有人加入了它回复的地方，所以它停下了。请再问一次。",
         "too_many_tool_calls": "单次运行超出了工具调用上限。",
         "stuck": "因卡住而停止。",
         "brain_interrupted": "AI 在完成前停止了。",
@@ -17175,7 +17176,8 @@
       "outsideOwner": "外部协作者不能成为所有者。"
     },
     "teamProposal": {
-      "undoExpired": "这个团队创建已超过一天，无法在这里撤销。请在各智能体的页面上归档它们。"
+      "undoExpired": "这个团队创建已超过一天，无法在这里撤销。请在各智能体的页面上归档它们。",
+      "noReader": "能决定这个提议的人都无法读取它的来源，所以它留在你这里。"
     },
     "firstAgents": {
       "needsAdmin": "在这个工作区创建智能体需要管理员。请让管理员帮你创建。",
@@ -17205,7 +17207,8 @@
       "accountNotFound": "这个邮箱已不再连接，请在“连接器”中重新连接。",
       "fromNotMailbox": "“发件身份”必须是这个邮箱的地址之一，请换一个。",
       "ownerOnly": "只有 {{ownerName}} 可以授予智能体访问 {{address}} 的权限，因为是他们连接的。",
-      "ownerOnlyUnknown": "只有连接 {{address}} 的人可以授予智能体访问权限。"
+      "ownerOnlyUnknown": "只有连接 {{address}} 的人可以授予智能体访问权限。",
+      "folderNotAllowed": "此智能体只能读取此邮箱部分文件夹中的邮件：请关注其中一个。"
     },
     "join": {
       "linkClosed": "这个链接已失效，请向发送者索要新链接。",
@@ -17476,7 +17479,14 @@
       "limit": "你已有 {{limit}} 个个人智能体。归档一个后才能再创建。",
       "dailyLimit": "你今天已创建 {{limit}} 个个人智能体。请明天再试。",
       "ownerOnly": "个人智能体只与其主人对话，也只有主人能修改它。",
-      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。"
+      "workspaceKey": "个人智能体不能使用工作区的 API 密钥。",
+      "externalLimit": "你已有 {{limit}} 个外部个人智能体。",
+      "reachInvalid": "选择它读取的范围：仅在你呼叫它的地方、全部，或最多 {{max}} 个对话。",
+      "reachConversation": "只选择你所在的对话：频道放在频道下，私信放在消息下。",
+      "noMembership": "个人智能体不会被加入频道：它读取你能读的内容，在你允许的地方。",
+      "postsWhereCalled": "个人智能体只在其所有者呼叫它且可以发言的地方回复。",
+      "audienceChanged": "它工作期间有人加入了这个对话，所以它停下了。请再问一次。",
+      "fileAudience": "个人智能体不能把文件保存或移动到比你提问处更多人能看到的地方。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",
@@ -18672,6 +18682,10 @@
     "serverCopied": "地址已复制",
     "add": "添加外部代理",
     "emptyTitle": "还没有外部代理",
+    "forMe": "给我自己",
+    "forMeHelp": "只有你能和它对话并看到它的令牌。",
+    "forWorkspace": "给工作区",
+    "personal": "个人",
     "empty": "把 ChatGPT dot、Grok Bot 或任何 MCP 客户端作为大家可以提及和发消息的队友加入。",
     "help": "如何连接 ChatGPT 或 Grok",
     "name": "名称",
@@ -19047,6 +19061,8 @@
       "asMe": "我({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "应用以 {{name}} 的身份读取和发布。大家可以提及它、给它发消息并得到它的回复。",
+      "asNewPersonal": "+ 新建个人智能体",
+      "asNewPersonalNote": "会为你创建一个名为 {{app}} 的个人智能体。",
       "signedInAs": "已登录为 {{name}}（{{email}}）",
       "switchAccount": "切换账号",
       "workspace": "工作区",
@@ -20225,6 +20241,7 @@
       "waitingProvider": "AI 没有响应 · 会自动重试",
       "waitingAgents": "把部分工作交了出去，正在等待回复",
       "queued": "正在排队",
+      "waitingExternal": "从外部回答",
       "answered": "正在撰写，{{name}} 已回答",
       "done": "正在撰写，{{name}} 已完成",
       "notDone": "正在撰写，{{name}} 没有完成",
@@ -20291,7 +20308,8 @@
       "waitingProvider": "{{name}}：AI 没有响应 · 会自动重试",
       "waitingAgents": "{{name}} 把部分工作交了出去，正在等待回复",
       "waitingAgents_female": "{{name}} 把部分工作交了出去，正在等待回复",
-      "queued": "{{name}} 正在排队"
+      "queued": "{{name}} 正在排队",
+      "waitingExternal": "{{name}} 从外部回答"
     },
     "consultPair": {
       "took": "用了 {{time}}",

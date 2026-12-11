@@ -3,6 +3,7 @@ import { getAgentCached } from "./agents";
 import { agentRoom } from "./artifacts";
 import { cutText } from "./format";
 import { can, getMembership } from "./organizations";
+import { markRead } from "./personal-agents/admit";
 import { chosenAudience, personBehindCall, routineCreatorOfCall, visibleToField, wikiActorOfCall } from "./requester";
 import { isRightHand } from "./right-hand";
 import { audienceOfConversation } from "./task-access";
@@ -84,9 +85,22 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     // A run stays its person's for good: someone who left asks for nothing.
     const membership = userId ? await getMembership(ctx.db, userId, ctx.orgId) : null;
     if (!userId || !membership) return null;
+    // A run held to an audience (ADR 0283 §5, §13; only a personal agent's ever is): what it writes in the wiki would
+    // reach everyone the page does, which nothing bounds to that audience. It writes nothing there (the gateway
+    // refuses these tools too).
+    const { heldReached } = await import("./personal-agents/reach");
+    if (ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId))) return null;
     // The right hand writes as its person could (ADR 0137 amendment of 2026-11-07): never past their `edit_wiki`.
     if (!can(membership, "edit_wiki") && isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId))) return null;
-    return { type: "agent", agentId: ctx.agentId, requestedByUserId: userId, channelId: ctx.channelId };
+    const { wikiAudienceOf } = await import("./personal-agents/consultation-audience");
+    const audience = await wikiAudienceOf(ctx.db, ctx);
+    return {
+      type: "agent",
+      agentId: ctx.agentId,
+      requestedByUserId: userId,
+      channelId: ctx.channelId,
+      ...audience,
+    };
   }
 
   const tools: ToolDefinition[] = [
@@ -108,6 +122,13 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
           const note =
             held && (await sendHeldToDm({ db: ctx.db, pubsub: deps.pubsub }, heldRun(ctx))) ? RESTRICTED_HERE : "";
           if (pages.length === 0) return { content: note || "No wiki pages match." };
+          // What it returns (ADR 0283 §13, fifteenth round, R1): a page not everyone reads reaches the run.
+          await markRead(
+            ctx.db,
+            ctx.orgId,
+            ctx.runId || null,
+            pages.map((p) => ({ id: p.id, refs: [p.id] })),
+          );
           return {
             content: [
               note,
@@ -144,6 +165,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
             return { content: RESTRICTED_HERE };
           }
           const p = await getWikiPage(ctx.db, actor, ctx.orgId, str(input.page));
+          await markRead(ctx.db, ctx.orgId, ctx.runId || null, [{ id: p.id, refs: [p.id] }]);
           await recordWikiReads(ctx.db, {
             orgId: ctx.orgId,
             agentId: ctx.agentId,

@@ -19,7 +19,7 @@ import {
   postPersonMessage,
   type ToolContext,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { type Fixture, makePersonal, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -309,6 +309,62 @@ describe("withdraw_request", () => {
     // Only its question card.
     const lines = await f.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, f.agent.id));
     expect(lines.filter((m) => !m.meta.questionId && !m.meta.notice)).toEqual([]);
+  });
+
+  test("withdrawn by a run held to an audience: no reason crosses to the waiting run or its card (ADR 0283 §13)", async () => {
+    f = await setup({
+      askUser: true,
+      toolSources: [createWithdrawRequestToolSource()],
+      reply: (req) => {
+        if (JSON.stringify(req.messages.at(-1)?.content).includes("You withdrew this question yourself"))
+          return { chunks: [] };
+        return {
+          chunks: [],
+          toolUses: [
+            {
+              name: "ask_user",
+              input: {
+                why: "I need a person's answer before I go on: it decides the deploy.",
+                question: "Qual ambiente?",
+              },
+            },
+          ],
+        };
+      },
+    });
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ask = await post("@dev deploy it");
+    await drainOutbox(f.db, f.handlers);
+    const [q] = await f.db.select().from(schema.agentQuestions);
+    const [held] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: ask.id,
+        triggerMessageId: crypto.randomUUID(),
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+        personalAudience: [f.owner.id],
+        personalReached: true,
+      })
+      .returning();
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: held?.id ?? "",
+      channelId: f.general.id,
+      threadRootId: ask.id,
+      triggerMessageId: ask.id,
+    };
+    const [tool] = await createWithdrawRequestToolSource().tools(ctx);
+    expect((await tool?.execute({ id: q?.id ?? "", reason: "o segredo-111" }, ctx))?.content).toContain("Withdrawn");
+    await drainOutbox(f.db, f.handlers);
+    expect(JSON.stringify(f.provider.calls.map((c) => c.request.messages))).not.toContain("segredo-111");
+    expect(JSON.stringify(await f.db.select().from(schema.messages))).not.toContain("segredo-111");
   });
 
   test("withdrawn by its own newer run: woken with no call made, what it writes is never posted (the newer run answers)", async () => {

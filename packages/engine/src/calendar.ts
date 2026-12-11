@@ -1010,8 +1010,18 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
   return { events, routines: routineRuns, reminders, deadlines, proposals };
 }
 
+/**
+ * What a personal agent's run may learn of others' time (ADR 0283 §5): events its owner takes part in or made, and
+ * events of a conversation in its reach for this run (`personalScopeOf`). Anything else is no busy block for it.
+ */
+export interface CalendarReach {
+  /** Its owner, whose own events count: only where its owner reads alone (their DM with it); else null. */
+  owner: string | null;
+  channels: readonly string[];
+}
+
 /** Busy blocks (no details) of people and agents between two instants. */
-async function busy(db: Database, orgId: string, who: CalendarActor[], from: Date, to: Date) {
+async function busy(db: Database, orgId: string, who: CalendarActor[], from: Date, to: Date, reach?: CalendarReach) {
   if (who.length === 0) return [];
   const rows = await db
     .select({ event: calendarEvents, attendee: calendarAttendees })
@@ -1027,6 +1037,15 @@ async function busy(db: Database, orgId: string, who: CalendarActor[], from: Dat
         sql`${calendarAttendees.status} <> 'declined'`,
         isNull(calendarEvents.deletedAt),
         lte(calendarEvents.startAt, to),
+        reach
+          ? sql`(${
+              reach.owner
+                ? sql`(${calendarEvents.createdByType} = 'person' and ${calendarEvents.createdById} = ${reach.owner})
+              or exists (select 1 from ${calendarAttendees} oa where oa.event_id = ${calendarEvents.id}
+                and oa.attendee_type = 'person' and oa.attendee_id = ${reach.owner}) or`
+                : sql``
+            } ${calendarEvents.channelId} = any(${`{${reach.channels.join(",")}}`}::uuid[]))`
+          : undefined,
       ),
     );
   return expand(
@@ -1045,29 +1064,52 @@ export async function findFreeTime(
   db: Database,
   orgId: string,
   who: CalendarActor[],
-  options: { durationMinutes: number; from: Date; days: number; timezone: string; limit?: number },
+  options: {
+    durationMinutes: number;
+    from: Date;
+    days: number;
+    timezone: string;
+    limit?: number;
+    /** A personal agent's run: only the events its reach lets it know of (`CalendarReach`). */
+    reach?: CalendarReach;
+    /**
+     * The events that shaped the answer (ADR 0283 §13, nineteenth round): those busy within the stretch searched, by
+     * id and conversation (none: someone's own), for the caller to place what it returns.
+     */
+    shapedBy?: (events: { id: string; channelId: string | null }[]) => void;
+  },
 ) {
   const to = new Date(options.from.getTime() + options.days * 86_400_000);
-  const blocks = await busy(db, orgId, who, options.from, to);
+  const blocks = await busy(db, orgId, who, options.from, to, options.reach);
   const duration = options.durationMinutes * 60_000;
   const slots: { start: string; end: string }[] = [];
   const step = 30 * 60_000;
+  const shaping = new Map<string, { id: string; channelId: string | null }>();
   let t = Math.ceil(options.from.getTime() / step) * step;
   while (t + duration <= to.getTime() && slots.length < (options.limit ?? 3)) {
     const p = zonedParts(new Date(t), options.timezone);
     const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
     const endParts = zonedParts(new Date(t + duration), options.timezone);
+    // Starts and ends on the same local workday, within 09:00–18:00 (twenty-second round: never across midnight).
+    const sameDay = endParts.year === p.year && endParts.month === p.month && endParts.day === p.day;
     const inHours =
       weekday !== 0 &&
       weekday !== 6 &&
+      sameDay &&
       p.hour >= 9 &&
+      p.hour < 18 &&
       (endParts.hour < 18 || (endParts.hour === 18 && endParts.minute === 0));
-    const clash = blocks.some((b) => b.start.getTime() < t + duration && b.end.getTime() > t);
+    // Only a slot it would have offered is one a block changed (twenty-first round): one out of hours never was.
+    const clashing = inHours ? blocks.filter((b) => b.start.getTime() < t + duration && b.end.getTime() > t) : [];
+    for (const b of clashing) shaping.set(b.row.id, { id: b.row.id, channelId: b.row.channelId });
+    const clash = clashing.length > 0;
     if (inHours && !clash) {
       slots.push({ start: new Date(t).toISOString(), end: new Date(t + duration).toISOString() });
       t += duration;
     } else t += step;
   }
+  // What shaped the answer: the events that took a slot it would have offered.
+  options.shapedBy?.([...shaping.values()]);
   return slots;
 }
 
@@ -1197,7 +1239,9 @@ export async function confirmCalendarProposal(deps: CalendarDeps, userId: string
   const agent = await getAgent(deps.db, orgId, p.agentId);
   const participants = [
     ...(p.participants as CalendarActor[]),
-    ...(agent ? [{ type: "agent" as const, id: agent.id }] : []),
+    // A personal agent is no attendee (events invite the workspace's agents alone): its owner's confirmation makes the
+    // event without it (ADR 0283 §13, twentieth round, R4).
+    ...(agent && agent.scope !== "personal" ? [{ type: "agent" as const, id: agent.id }] : []),
   ];
   // Claimed before the event is made: two confirmations at once make one event, not two.
   await claimProposal(deps.db, p.id, "confirmed");

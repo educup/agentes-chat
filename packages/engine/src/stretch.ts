@@ -518,6 +518,9 @@ export async function continueStretch(
     throw new ForbiddenError("Only who asked, the agents' owners or an admin can do this", "run.answer_forbidden");
   const stretchId = Bun.randomUUIDv7();
   const done = await db.transaction(async (tx) => {
+    // The consultations it hands on take the audience lock (shared): before any run's row (R13).
+    const { audienceShared } = await import("./personal-agents/gate");
+    await audienceShared(tx, message.orgId);
     await lockCard(tx, card.stretchId);
     // What it holds now: a wake-up held after the caller read the card may have joined it since.
     const now = stretchCardOf((await getMessage(tx, message.orgId, message.id))?.meta);

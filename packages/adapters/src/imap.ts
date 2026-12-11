@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ConnectionOptions } from "node:tls";
-import { ImapFlow, type SearchObject } from "imapflow";
+import { ImapFlow, type MessageStructureObject, type SearchObject } from "imapflow";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type Mail from "nodemailer/lib/mailer";
@@ -134,6 +134,197 @@ function tlsOptions(host: string): ConnectionOptions {
   return { rejectUnauthorized: true, servername: host, minVersion: "TLSv1.2" };
 }
 
+/**
+ * The most encoded bytes read for an attachment of at most `maxBytes` (thirty-third and thirty-fifth rounds): for
+ * base64 and quoted-printable, explicit and generous, so any line length and soft breaks fit (quoted-printable at worst
+ * triples a byte); for an identity encoding (7bit, 8bit, binary, a forwarded message's), `maxBytes` itself. What is
+ * enforced is the decoded size, as it is produced.
+ */
+export const encodedBudget = (encoding: string | undefined, maxBytes: number) =>
+  isEncoded(encoding) ? maxBytes * 4 + 64 * 1024 : maxBytes;
+
+const isEncoded = (encoding: string | undefined) => {
+  const e = (encoding ?? "7bit").toLowerCase();
+  return e === "base64" || e === "quoted-printable";
+};
+
+/** An attachment that can't be read whole, or isn't what its structure says: refused, never cut short. */
+const notWhole = () => new MailError("The attachment could not be read whole", false);
+const tooLarge = () => new MailError("Attachment is too large", false);
+
+const B64 = (() => {
+  const t = new Int16Array(256).fill(-1);
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (let i = 0; i < chars.length; i++) t[chars.charCodeAt(i)] = i;
+  return t;
+})();
+
+/**
+ * Base64 decoded into one output of at most `maxBytes` (thirty-fifth round), refused the moment it would pass it. Group
+ * by padded group (thirty-third round): a `=` in the middle (two encodings joined) ends one group and the next goes on;
+ * a group cut short is refused. Characters outside the alphabet (line ends) are skipped.
+ */
+function decodeBase64(raw: Buffer, maxBytes: number): Buffer {
+  const out = Buffer.alloc(Math.min(maxBytes, Math.ceil((raw.length * 3) / 4)));
+  let n = 0;
+  let acc = 0;
+  let got = 0;
+  let pad = 0;
+  const put = (byte: number) => {
+    if (n >= maxBytes) throw tooLarge();
+    out[n++] = byte;
+  };
+  // A group of `got` characters (2 to 4) carries got - 1 bytes; one alone carries none and is no group.
+  const flush = () => {
+    if (got === 0) return;
+    if (got === 1) throw notWhole();
+    const bits = acc << (6 * (4 - got));
+    put((bits >> 16) & 0xff);
+    if (got >= 3) put((bits >> 8) & 0xff);
+    if (got === 4) put(bits & 0xff);
+    acc = 0;
+    got = 0;
+  };
+  for (const c of raw) {
+    if (c === 61) {
+      // `=`: the group ends here, padded to four.
+      if (got < 2) throw notWhole();
+      pad++;
+      if (got + pad > 4) throw notWhole();
+      if (got + pad === 4) {
+        flush();
+        pad = 0;
+      }
+      continue;
+    }
+    const v = B64[c] ?? -1;
+    if (v < 0) continue;
+    if (pad > 0) throw notWhole();
+    acc = (acc << 6) | v;
+    got++;
+    if (got === 4) flush();
+  }
+  if (pad > 0) throw notWhole();
+  flush();
+  return out.subarray(0, n);
+}
+
+/**
+ * A part's bytes from its transfer encoding (base64, quoted-printable, else as they are): what the file is, at most
+ * `maxBytes` of it, refused as soon as it would pass that (thirty-fifth round).
+ */
+export function decodeTransfer(
+  raw: Uint8Array,
+  encoding: string | undefined,
+  maxBytes = Number.MAX_SAFE_INTEGER,
+): Buffer {
+  const e = (encoding ?? "7bit").toLowerCase();
+  const buf = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (e === "base64") return decodeBase64(buf, maxBytes);
+  if (e !== "quoted-printable") {
+    if (buf.length > maxBytes) throw tooLarge();
+    return Buffer.from(buf);
+  }
+  const out = Buffer.alloc(Math.min(buf.length, maxBytes));
+  let n = 0;
+  const put = (byte: number) => {
+    if (n >= maxBytes) throw tooLarge();
+    out[n++] = byte;
+  };
+  const hex = (c: number) =>
+    c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1;
+  for (let i = 0; i < buf.length; i++) {
+    const c = buf[i] as number;
+    if (c !== 61) {
+      put(c);
+      continue;
+    }
+    // A soft line break: `=` then CRLF (or LF), optionally after trailing spaces.
+    let j = i + 1;
+    while (buf[j] === 32 || buf[j] === 9) j++;
+    if (buf[j] === 13 && buf[j + 1] === 10) {
+      i = j + 1;
+      continue;
+    }
+    if (buf[j] === 10) {
+      i = j;
+      continue;
+    }
+    const hi = hex(buf[i + 1] ?? -1);
+    const lo = hex(buf[i + 2] ?? -1);
+    if (hi >= 0 && lo >= 0) {
+      put(hi * 16 + lo);
+      i += 2;
+    } else put(c);
+  }
+  return out.subarray(0, n);
+}
+
+/**
+ * One part of `structure` by its section number (`listAttachments`' ids). A forwarded message (`message/rfc822`) is the
+ * wrapper itself, whatever is inside it (thirty-third round): never a part of the message it carries, whose section
+ * would fetch the whole wrapped message decoded as something else.
+ */
+function partOf(structure: MessageStructureObject | undefined, part: string): MessageStructureObject | null {
+  if (!structure) return null;
+  const isMessage = structure.type?.toLowerCase() === "message/rfc822";
+  if ((structure.part ?? "1") === part && (isMessage || !structure.childNodes?.length)) return structure;
+  if (isMessage) return null;
+  for (const child of structure.childNodes ?? []) {
+    const found = partOf(child, part);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * One part of a message, never more than `maxBytes`, and never cut short (thirty-first, thirty-third and thirty-fifth
+ * rounds). imapflow's own download limits the encoded bytes before it decodes, so a cut part decodes to less than the
+ * limit and looks whole. Here the part's encoded bytes are fetched as they are, from offset 0, asking one byte past its
+ * encoding's budget (`encodedBudget`): an answer from elsewhere (its partial origin) isn't the part; one that reaches
+ * what was asked is too large; one that ends before it is the whole part, whatever size its BODYSTRUCTURE gives (some
+ * servers give it only roughly), which is used only to refuse a part too large before fetching it. It is then decoded
+ * with its own transfer encoding (`decodeTransfer`; a forwarded message's wrapper's, identity unless it has one), refused
+ * as soon as it passes `maxBytes`.
+ */
+export async function downloadCapped(
+  client: Pick<ImapFlow, "fetchOne">,
+  uid: number,
+  part: string,
+  maxBytes: number,
+): Promise<{ data: Uint8Array; contentType?: string } | null> {
+  const meta = await client.fetchOne(String(uid), { uid: true, bodyStructure: true }, { uid: true });
+  const node = meta ? partOf(meta.bodyStructure, part) : null;
+  if (!node) return null;
+  const budget = encodedBudget(node.encoding, maxBytes);
+  if (typeof node.size === "number" && node.size > budget) throw tooLarge();
+  const asked = budget + 1;
+  const row = await client.fetchOne(
+    String(uid),
+    { uid: true, bodyParts: [{ key: part, start: 0, maxLength: asked }] },
+    { uid: true },
+  );
+  if (!row) return null;
+  // The part's answer, named as asked or with a partial marker (`2<0>`).
+  const entry = [...(row.bodyParts ?? new Map<string, Buffer>()).entries()].find(([k]) => {
+    const name = k.toLowerCase();
+    return name === part.toLowerCase() || name.startsWith(`${part.toLowerCase()}<`);
+  });
+  if (!entry) return null;
+  const [key, raw] = entry;
+  // From where it was asked (imapflow keeps each partial answer's `<origin>` here, not in its types): anything else
+  // isn't the part, nor is an answer marked partial whose origin wasn't recorded (thirty-seventh round). All that was
+  // asked: there is more of it, past the budget.
+  const origin = (row as { partialOrigins?: Map<string, number> }).partialOrigins?.get(key);
+  if (origin !== undefined && origin !== 0) throw notWhole();
+  if (origin === undefined && key.includes("<")) throw notWhole();
+  if (raw.length >= asked) throw tooLarge();
+  const data = decodeTransfer(raw, node.encoding, maxBytes);
+  const type = node.type.toLowerCase();
+  const charset = Object.entries(node.parameters ?? {}).find(([k]) => k.toLowerCase() === "charset")?.[1];
+  return { data, contentType: `${type}${charset && type.startsWith("text/") ? `; charset=${charset}` : ""}` };
+}
+
 /** Real IMAP session over imapflow. */
 export async function connectImapFlow(config: ImapConnectConfig): Promise<ImapSession> {
   const startTls = config.port === 143;
@@ -212,23 +403,7 @@ export async function connectImapFlow(config: ImapConnectConfig): Promise<ImapSe
       const row = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
       return row ? (row.source ?? null) : null;
     },
-    async download(uid, part, maxBytes) {
-      const result = await client.download(String(uid), part, { uid: true, maxBytes });
-      if (!("content" in result) || !result.content) return null;
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of result.content) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        size += buf.length;
-        if (size > maxBytes) throw new MailError("Attachment is too large", false);
-        chunks.push(buf);
-      }
-      const meta = result.meta;
-      const contentType = meta?.contentType
-        ? `${meta.contentType}${meta.charset && meta.contentType.startsWith("text/") ? `; charset=${meta.charset}` : ""}`
-        : undefined;
-      return { data: Buffer.concat(chunks), ...(contentType ? { contentType } : {}) };
-    },
+    download: (uid, part, maxBytes) => downloadCapped(client, uid, part, maxBytes),
     async append(path, raw, flags) {
       const result = await client.append(path, Buffer.from(raw), flags);
       if (!result) throw new MailError(`Could not save the message in ${path}`, false);
@@ -462,14 +637,25 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
           date: new Date(),
           messageId: `<${randomUUID()}@${domainOf(from)}>`,
         };
-        if (mail.inReplyTo) {
+        if (mail.resolved) {
+          // Resolved before it was approved (R8): exactly these headers and attachments, nothing read again.
+          if (mail.resolved.inReplyTo) options.inReplyTo = mail.resolved.inReplyTo;
+          if (mail.resolved.references?.length) options.references = mail.resolved.references;
+          if (mail.resolved.attachments.length) {
+            options.attachments = mail.resolved.attachments.map((a) => ({
+              filename: a.filename,
+              content: Buffer.from(a.data),
+              contentType: a.contentType,
+            }));
+          }
+        } else if (mail.inReplyTo) {
           const original = await readMessage(s, mail.inReplyTo);
           const headers = replyHeaders(original);
           if (headers.inReplyTo) options.inReplyTo = headers.inReplyTo;
           if (headers.references) options.references = headers.references;
           options.subject = replySubject(mail.subject, original.subject);
         }
-        if (mail.forwardOf) {
+        if (mail.forwardOf && !mail.resolved) {
           const original = await readMessage(s, mail.forwardOf);
           const ref = parseMessageId(mail.forwardOf);
           options.subject = forwardSubject(mail.subject, original.subject);
@@ -496,6 +682,7 @@ export function createImapMailConnector(options: ImapAdapterOptions = {}): MailC
       };
 
       const provider: MailProvider = {
+        exactSend: true,
         listFolders: () => run((s) => loadFolders(s, true)),
 
         search: (query) =>

@@ -981,3 +981,20 @@ test("a run continued with extra usage off stops again at the plan's own allowan
   expect(seen).toHaveLength(0);
   expect((await runs(f)).at(-1)?.status).toBe("waiting_input");
 });
+
+test("Continuar agora on a personal agent's held usage card: recognized by its ids, the run goes on", async () => {
+  f = await setup({ contextTools: true, budgetNanoUsd: BUDGET, reply: stepper(12) });
+  const { makePersonal } = await import("./fixtures");
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await spend(f, 99);
+  await post(f, "@dev analisa os pedidos");
+  await drainOutbox(f.db, f.handlers);
+  const [paused] = await runs(f);
+  // The card, held to the run's audience: its row keeps the ids the handler finds it by.
+  const held = (await f.db.select().from(schema.messages)).find((m) => m.audience && m.authorType === "agent");
+  if (!paused || !held) throw new Error("no held card");
+  const deps = { db: f.db, pubsub: f.pubsub, gateway: f.gateway };
+  expect(await answerNow(deps, f.owner.id, f.org.id, held.id)).toEqual({
+    runs: [{ agentId: f.agent.id, runId: paused.id }],
+  });
+});

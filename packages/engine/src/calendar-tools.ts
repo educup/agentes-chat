@@ -7,6 +7,8 @@ import {
   proposeCalendarEvent,
   resolveParticipants,
 } from "./calendar";
+import { markRead } from "./personal-agents/admit";
+import { personalScopeOf } from "./personal-agents/reach";
 import { agentSearchChannels } from "./search";
 import type { ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -46,9 +48,19 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
           const days = typeof input.days === "number" ? input.days : 7;
           const from = new Date();
           const to = new Date(from.getTime() + days * 86_400_000);
-          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId);
+          const channels = await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, {
+            runId: ctx.runId,
+          });
           const events = await agentEvents(ctx.db, ctx.orgId, ctx.agentId, channels, from, to);
           if (events.length === 0) return { content: "No events." };
+          // What it returns (ADR 0283 §13, fifteenth round, R1): an event by the conversation it belongs to; one only
+          // its attendees see can't be placed as anyone else's, and reaches the run.
+          await markRead(
+            ctx.db,
+            ctx.orgId,
+            ctx.runId || null,
+            events.map((e) => (e.channelId ? { id: e.id, channelId: e.channelId } : { id: e.id, unknown: true })),
+          );
           return {
             content: events
               .sort((a, b) => a.start.localeCompare(b.start))
@@ -85,12 +97,34 @@ export function createCalendarToolSource(deps: CalendarDeps): ToolSource {
         try {
           const who = await resolveParticipants(ctx.db, ctx.orgId, handles(input.participants));
           const timezone = await orgTimezone(deps, ctx.orgId);
+          // A personal agent knows only the time its reach shows (ADR 0283 §5).
+          const personal = await personalScopeOf(ctx.db, ctx);
+          let shaping: { id: string; channelId: string | null }[] = [];
           const slots = await findFreeTime(ctx.db, ctx.orgId, who, {
+            shapedBy: (events) => {
+              shaping = events;
+            },
             durationMinutes: Number(input.duration_minutes),
             from: new Date(),
             days: typeof input.days === "number" ? input.days : 7,
             timezone,
+            // Its owner's own events only in their DM with it; anywhere else, only what the conversations read for
+            // everyone there show.
+            ...(personal
+              ? { reach: { owner: personal.alone ? personal.owner : null, channels: personal.channels } }
+              : {}),
           });
+          // What shaped the answer places the run (ADR 0283 §13, nineteenth round, R1): an event of a conversation by
+          // it, someone's own (no conversation) as from outside.
+          if (personal && shaping.length > 0) {
+            const { markRead } = await import("./personal-agents/admit");
+            await markRead(
+              ctx.db,
+              ctx.orgId,
+              ctx.runId || null,
+              shaping.map((e) => (e.channelId ? { id: e.id, channelId: e.channelId } : { id: e.id, unknown: true })),
+            );
+          }
           if (slots.length === 0) return { content: "No common free slot in that period." };
           return {
             content: `Free for everyone (${timezone}):\n${slots.map((s) => `${s.start} → ${s.end}`).join("\n")}`,

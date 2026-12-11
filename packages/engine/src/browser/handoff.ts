@@ -54,6 +54,10 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { setCardState } from "../personal-agents/card-state";
+import { computerUseRefusal, lockComputer, ownerPrivateComputer } from "../personal-agents/computer";
+import { heldReached } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL } from "../personal-agents/tool-policy";
 import { isRightHand, isRightHandId } from "../right-hand";
 import {
   machineScope,
@@ -794,14 +798,20 @@ const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHa
   note: row.status === "failed" ? row.note : null,
 });
 
-/** Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. */
+/**
+ * Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. Through
+ * the one card-state writer (thirty-fifth round, R16, `setCardState`): a held card whose conversation someone joined
+ * since keeps its state for the readers it was checked for, never failing the transition.
+ */
 async function syncCard(db: Executor, row: BrowserHandoffRow) {
   if (row.kind !== "ask") return;
   const view = await cardView(db, row);
-  await db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{browserHandoff}', ${JSON.stringify(view)}::jsonb)` })
-    .where(and(eq(messages.id, row.id), eq(messages.orgId, row.orgId)));
+  await setCardState(
+    db,
+    { orgId: row.orgId, messageId: row.id },
+    "browserHandoff",
+    view as unknown as Record<string, unknown>,
+  );
 }
 
 /** Where a handoff lives in the conversation: an ask's card message. */
@@ -846,12 +856,28 @@ export function openHandoffsOfMachine(db: Executor, machineId: string) {
 /** The agent's page with its computer open (`?computer=1`; older links' `?browser=1` and `?desktop=1` open it too). */
 export const agentBrowserLink = (orgId: string, agentId: string) => `/org/${orgId}/agents/${agentId}?computer=1`;
 
+/** Whether `row`'s instructions may be shown on its computer: any agent's but a personal one's not on its owner's own. */
+async function instructionsShown(db: Executor, row: BrowserHandoffRow) {
+  const [agent] = await db
+    .select({ scope: agents.scope, owner: agents.ownerUserId })
+    .from(agents)
+    .where(eq(agents.id, row.agentId));
+  if (!agent) return false;
+  if (agent.scope !== "personal") return true;
+  return Boolean(
+    agent.owner && (await ownerPrivateComputer(db, row.orgId, agent.owner, row.machineId).catch(() => false)),
+  );
+}
+
 /**
  * An open handoff as the computer's desktop app shows it (`browser.handoff`):
  * waiting or in control, who is in control, what was asked, where its card is.
  */
 export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise<BrowserHandoffInfo | null> {
   if (!OPEN.includes(row.status)) return null;
+  // What was asked goes to the computer's desktop app only where its readers are proven (seventeenth round): a personal
+  // agent's on its owner's own computer alone, checked each time it is sent (a reconnect's resync included).
+  const told = await instructionsShown(db, row);
   const [person] = row.controllerUserId
     ? await db.select({ name: users.name }).from(users).where(eq(users.id, row.controllerUserId))
     : [];
@@ -874,9 +900,25 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
   return {
     status: row.status === "active" && row.controllerUserId ? "active" : "pending",
     ...(person?.name ? { controller: person.name } : {}),
-    ...(row.instructions ? { request: row.instructions.slice(0, 300) } : {}),
+    ...(row.instructions && told ? { request: row.instructions.slice(0, 300) } : {}),
     link,
   };
+}
+
+/**
+ * Tells a computer's desktop app an open handoff (`handoffInfo`), decided and sent under the computer's lock (ADR 0283
+ * R6, twenty-seventh round): a change that opens the computer to others waits until it is sent, so what was asked goes
+ * only to a computer that was its owner's alone as it was sent. Both the live path and a reconnect's resync send so.
+ */
+export async function dispatchHandoffInfo(
+  db: import("@agenteschat/db").Database,
+  row: BrowserHandoffRow,
+  send: (info: BrowserHandoffInfo | null) => void,
+) {
+  await db.transaction(async (tx) => {
+    await lockComputer(tx, row.machineId);
+    send(await handoffInfo(tx, row));
+  });
 }
 
 /**
@@ -898,6 +940,8 @@ async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?
       seatUserId: row.seatUserId,
     })
     .catch(() => {});
+  // Told where it shows; a held card's state reaches only the readers it was checked for (thirty-fifth round, R16:
+  // `CARD_EVENTS` projects it), so its stored readers hear it live and nobody else does.
   const places = [await handoffPlace(deps.db, row)];
   if (movedFrom && movedFrom !== row.runId) places.push(await runPlace(deps.db, row.orgId, movedFrom));
   const seen = new Set<string>();
@@ -1026,6 +1070,10 @@ export function createBrowserHandoffToolSource(
         if (error instanceof SandboxUnavailableError) return { content: error.message, isError: true };
         throw error;
       }
+    } else {
+      // The computer's door before anything goes to it, the page's address probed below included (seventeenth round).
+      const kept = await computerUseRefusal(ctx.db, ctx, place.machineId, false);
+      if (kept) return { content: kept, isError: true };
     }
     if (screen === "browser" && hub) {
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
@@ -1098,6 +1146,11 @@ export function createBrowserHandoffToolSource(
           : await browserHandoffRecipient({ db: ctx.db }, ctx.orgId, ctx.runId, ctx.agentId);
       asked = member?.userId ?? (requester && drivers.includes(requester) ? requester : null);
     }
+    // Everyone it would go to, desktop drivers included, inside a held run's audience (seventeenth round): one check of
+    // the recipients the code computes, not of the tool's declared ones.
+    const bound = await heldReached(ctx.db, ctx.orgId, ctx.runId);
+    if (bound && [asked, ...(drivers ?? [])].some((id) => id && !bound.includes(id)))
+      return { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } };
     const where =
       asked && !(await isChannelMember(ctx.db, run.orgId, runAt.channelId, asked))
         ? { channelId: (await openPersonAgentDm(ctx.db, run.orgId, asked, run.agentId)).id, threadId: null }
@@ -1195,6 +1248,12 @@ export function createBrowserHandoffToolSource(
       title: label,
       detail: typeof input.instructions === "string" ? input.instructions : undefined,
     }),
+    // Who reads what it writes besides its gated card (ADR 0283, sixteenth round): who may drive the computer, which is
+    // a personal agent's owner alone. Any other agent's is never held.
+    heldReaders: async (_input, ctx) => {
+      const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+      return agent?.scope === "personal" && agent.ownerUserId ? [agent.ownerUserId] : null;
+    },
     execute: (input, ctx) => ask(screen, input, ctx),
   });
   const tools: Record<ScreenKind, ToolDefinition> = {
@@ -1689,16 +1748,38 @@ export async function setControlDeadline(db: Executor, handoffId: string, userId
  * minute). Then resumes runs still waiting on a handoff that ended (a resume
  * that failed earlier): resuming is idempotent, so nothing is lost.
  */
-export async function expireBrowserHandoffs(deps: HandoffDeps, now = new Date()) {
-  const expired = await deps.db.transaction(async (tx) => {
-    const rows = await tx
-      .update(browserHandoffs)
-      .set({ status: "expired", resolvedAt: now })
-      .where(and(inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)))
-      .returning();
-    for (const row of rows) await syncCard(tx, row);
-    return rows;
-  });
+export async function expireBrowserHandoffs(
+  deps: HandoffDeps,
+  now = new Date(),
+  /** One that couldn't end now (thirty-fifth round): reported, and tried again next time. */
+  failed: (handoffId: string, error: unknown) => void = () => {},
+) {
+  // Each one in its own transaction (thirty-third round): one that can't end now (its card refused) leaves the others
+  // ended, and is tried again next time.
+  const due = await deps.db
+    .select({ id: browserHandoffs.id })
+    .from(browserHandoffs)
+    .where(and(inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)));
+  const expired: BrowserHandoffRow[] = [];
+  for (const { id } of due) {
+    const row = await deps.db
+      .transaction(async (tx) => {
+        const [ended] = await tx
+          .update(browserHandoffs)
+          .set({ status: "expired", resolvedAt: now })
+          .where(
+            and(eq(browserHandoffs.id, id), inArray(browserHandoffs.status, OPEN), lt(browserHandoffs.expiresAt, now)),
+          )
+          .returning();
+        if (ended) await syncCard(tx, ended);
+        return ended ?? null;
+      })
+      .catch((error: unknown) => {
+        failed(id, error);
+        return null;
+      });
+    if (row) expired.push(row);
+  }
   for (const row of expired) await settle(deps, row);
   const stranded = await deps.db
     .select({ handoff: browserHandoffs })

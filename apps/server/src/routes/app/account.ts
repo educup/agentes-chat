@@ -2128,6 +2128,9 @@ export function accountRoutes(deps: AppDeps) {
           z.object({
             heir: z.object({ userId: z.string(), name: z.string() }).nullable(),
             agents: z.array(Named),
+            personalAgents: z.array(Named).openapi({
+              description: "Their personal agents (ADR 0283 §6): archived with them, never handed to the heir.",
+            }),
             losePlan: z.array(Named),
             computers: z.array(Named),
             routines: z.number().int(),

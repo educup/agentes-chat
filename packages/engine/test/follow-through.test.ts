@@ -447,6 +447,7 @@ test("canceled by the agent or by a person, a follow-up wakes nobody; a second c
     expect.arrayContaining([
       {
         runId: run.id,
+        heldFrom: run.id,
         at: expect.any(String),
         about: "ver o deploy",
         state: "canceled",
@@ -456,6 +457,7 @@ test("canceled by the agent or by a person, a follow-up wakes nobody; a second c
       },
       {
         runId: run.id,
+        heldFrom: run.id,
         at: expect.any(String),
         about: "ver o deploy",
         state: "canceled",

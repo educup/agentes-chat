@@ -54,7 +54,6 @@ const {
   missions,
   missionParticipants,
   routines,
-  messageReactions,
   machines,
   approvals,
   notifications,
@@ -216,6 +215,17 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     ...(file ? { artifactId: file.id } : {}),
     ...(codeSession ? { codeSessionId: codeSession.id } : {}),
   };
+  // A message held to an audience (`messages.audience`: a personal agent's, a relayed answer or notice, `say_now`)
+  // tells only the people it was checked for (ADR 0283 §5): nobody who joined after it was written hears it, nor gets
+  // its preview in a push.
+  const audience = message.audience ? new Set(message.audience) : null;
+  const tell = (input: Parameters<typeof notify>[1]) =>
+    notify(
+      deps,
+      audience
+        ? { ...input, userIds: [...input.userIds].filter((id): id is string => !!id && audience.has(id)) }
+        : input,
+    );
   const done = new Set<string>(authorUser ? [authorUser] : []);
 
   // An agent's answer: the person behind its run hears it (ADR 0071), once per conversation until read, so they
@@ -255,7 +265,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       !(ownerSees || (await inChannel(deps, message.channelId, [asker])).length > 0)
     )
       continue;
-    await notify(deps, {
+    await tell({
       orgId,
       userIds: [asker],
       kind: "agent_reply",
@@ -301,12 +311,12 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       actor,
       source: where,
     };
-    await notify(deps, {
+    await tell({
       ...notice,
       userIds: to.filter((id) => mentioned.has(id)),
       latest: { ...latest, mentioned: true, ...(!news ? { focusOnly: true } : {}) },
     });
-    if (news) await notify(deps, { ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
+    if (news) await tell({ ...notice, userIds: to.filter((id) => !mentioned.has(id)), latest });
     return;
   }
 
@@ -317,7 +327,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   );
   const labelSource = message.threadId && !file ? { labelMessageId: message.threadId } : {};
   if (mentioned.length > 0) {
-    await notify(deps, {
+    await tell({
       orgId,
       userIds: mentioned,
       kind: "mention",
@@ -355,7 +365,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   );
   const to = await inChannel(deps, message.channelId, inThread);
   if (to.length === 0) return;
-  await notify(deps, {
+  await tell({
     orgId,
     userIds: to,
     kind: "thread_reply",
@@ -405,11 +415,14 @@ export async function notifyReaction(
     .select({ kind: channels.kind, name: channels.name })
     .from(channels)
     .where(eq(channels.id, message.channelId));
-  const given = await db
-    .select({ reaction: messageReactions.reaction, userId: messageReactions.userId })
-    .from(messageReactions)
-    .where(and(eq(messageReactions.orgId, input.orgId), eq(messageReactions.messageId, message.id)))
-    .orderBy(asc(messageReactions.createdAt));
+  // Only what its author may see (ADR 0283 §13, twenty-first round): a reached run's reaction checked for other
+  // readers neither notifies them nor shows among the emoji.
+  const { reactionRowsOf, reactionsSeenBy } = await import("./messages");
+  const rows = await reactionRowsOf(db, input.orgId, [message.id]);
+  const given = reactionsSeenBy(rows, message.authorUserId);
+  // The agent's reaction that calls this is its latest row: one its author may not see notifies no one.
+  const latest = input.agentId ? rows.filter((r) => r.agentId === input.agentId).at(-1) : undefined;
+  if (input.agentId && (!latest || !given.includes(latest))) return;
   const emojis = [
     ...new Set(
       given.filter((g) => g.userId !== message.authorUserId).map((g) => REACTION_EMOJI[g.reaction] ?? g.reaction),
@@ -951,12 +964,30 @@ export async function notifyAgentUnreached(
     channelId: string;
     threadId?: string | null;
     messageId?: string;
+    /** The agent the routine fired as (its run's): a personal agent's routine is named to no one else (ADR 0283). */
+    firingAgentId: string | null;
   },
 ) {
   const owners = await agentOwners(deps, input.agentId);
+  // A personal agent's routine (ADR 0283) is named to no one else, by the agent it fired as and the one it belongs to
+  // now: another agent's owners read a fixed label.
+  const personal = await deps.db
+    .select({ id: schema.agents.id })
+    .from(schema.agents)
+    .where(
+      and(
+        eq(schema.agents.orgId, input.orgId),
+        eq(schema.agents.scope, "personal"),
+        sql`(${schema.agents.id} = ${input.firingAgentId ?? null}::uuid or ${schema.agents.id} =
+          (select rt.agent_id from routines rt where rt.id = ${input.routineId}::uuid))`,
+      ),
+    )
+    .limit(1);
+  const recipients = owners.length > 0 ? owners : await agentManagerIds(deps.db, input.orgId, input.agentId);
+  const routineName = personal.length > 0 ? "" : input.routineName;
   await notify(deps, {
     orgId: input.orgId,
-    userIds: owners.length > 0 ? owners : await agentManagerIds(deps.db, input.orgId, input.agentId),
+    userIds: recipients,
     kind: "agent_unreached",
     groupKey: `agent_unreached:${input.routineId}:${input.agentId}`,
     actor: agent(input.agentId),
@@ -967,9 +998,9 @@ export async function notifyAgentUnreached(
       channelId: input.channelId,
       ...(input.threadId ? { threadId: input.threadId } : {}),
       ...(input.messageId ? { messageId: input.messageId } : {}),
-      label: input.routineName,
+      label: routineName,
     },
-    latest: { title: input.routineName, reason: "routine_creator_reach" },
+    latest: { title: routineName, reason: "routine_creator_reach" },
   });
 }
 

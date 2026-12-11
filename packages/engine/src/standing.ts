@@ -8,7 +8,7 @@ import { caches, STANDING_CACHE_MS } from "./cache";
 import { confidentialThreadSql } from "./confidential";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
-import type { Judge } from "./judge";
+import type { Judge, JudgeRequest } from "./judge";
 import type { MachineHub } from "./machine-hub";
 import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notification-producers";
 import { enqueue } from "./outbox";
@@ -319,10 +319,14 @@ async function agentHold(
       .select({
         heldAt: agents.operatorHoldAt,
         reason: agents.operatorHoldReason,
-        // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here.
+        // A personal agent held by an admin, or by the workspace's switch turned off (ADR 0283 §9), computed here; or
+        // whose owner is no active member now (held, blocked, gone: ADR 0283 §6), read fresh like an operator's hold.
         adminHeld: sql<boolean>`(${agents.scope} = 'personal' and (${agents.adminHoldAt} is not null
           or coalesce((select (os.personal_agents ->> 'enabled')::boolean = false from ${schema.organizationSettings} os
-            where os.org_id = ${orgId}::uuid), false)))`,
+            where os.org_id = ${orgId}::uuid), false)
+          or not exists (select 1 from ${organizationMembers} pom join ${users} pu on pu.id = pom.user_id
+            where pom.org_id = ${agents.orgId} and pom.user_id = ${agents.ownerUserId}
+              and pu.blocked_at is null and pu.deletion_due_at is null)))`,
       })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), sql`(${agents.id} = ${agentId}::uuid or (${seatOfIt}))`));
@@ -366,7 +370,18 @@ export async function assertCanWork(db: Executor, orgId: string, agentId?: strin
  * The judge, asking nothing for a workspace that isn't active: Jev bills the server, not the workspace,
  * and callers already carry on without an answer.
  */
-export function standingJudge(db: Database, judge: Judge): Judge {
+export function standingJudge(
+  db: Database,
+  judge: Judge,
+  options: {
+    /**
+     * The judge of a personal agent's run that reached something private (ADR 0283, nineteenth round): its own model
+     * on its owner's own account, when it thinks on one; null otherwise. The shared judge (Jev, the workspace's small
+     * model) never reads such a run: without its own, the request fails and its caller decides without a judge.
+     */
+    own?: (request: JudgeRequest) => Promise<Judge | null>;
+  } = {},
+): Judge {
   return {
     // Read live: the name follows whether Jev has a key now.
     get name() {
@@ -377,7 +392,7 @@ export function standingJudge(db: Database, judge: Judge): Judge {
       if (request.agentId || request.runId) {
         const { agentRuns } = schema;
         const [privateSource] = await db
-          .select({ id: agents.id })
+          .select({ id: agents.id, scope: agents.scope, reached: agentRuns.personalReached })
           .from(agents)
           .leftJoin(
             agentRuns,
@@ -393,11 +408,22 @@ export function standingJudge(db: Database, judge: Judge): Judge {
               sql`(
             (${agents.scope} = 'personal' and (${agents.id} = ${request.agentId ?? null}::uuid or ${agentRuns.id} is not null))
             or ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}
+            -- A run held to an audience (ADR 0283 §13): its words reach no shared judge.
+            or ${agentRuns.personalAudience} is not null
           )`,
             ),
           )
           .limit(1);
-        if (privateSource) throw new ForbiddenError("This judge cannot read a private run");
+        if (privateSource) {
+          // One choke point for every judgment of a run (ADR 0283, nineteenth round): a reached personal run is judged
+          // only by its own model on its owner's account; an unreached one, as before, by none.
+          const own =
+            privateSource.scope === "personal" && privateSource.reached === true && options.own
+              ? await options.own(request).catch(() => null)
+              : null;
+          if (own) return own.ask(request);
+          throw new ForbiddenError("This judge cannot read a private run");
+        }
       }
       return judge.ask(request);
     },
@@ -617,6 +643,7 @@ export async function setAgentHold(
   if (!row) return null;
   caches.standing.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:${agentId}`);
+  caches.agents.delete(`${orgId}:personal`);
   const { heldAt, reason, name } = row;
   const deps = { db, pubsub };
   const kind = agentHoldKind(reason);

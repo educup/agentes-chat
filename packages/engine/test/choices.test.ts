@@ -242,3 +242,77 @@ test("the prompt says when to use a card only where the tool is", async () => {
   expect(await system(false)).not.toContain("ask_choices");
   expect(ASK_CHOICES_LINE).toContain("Never for an open question");
 });
+
+test("a card a reached personal run made: after someone joined, its owner's answer goes to their DM with the agent, held", async () => {
+  f = await setup({ blockTools: true, reply: agent });
+  const row = await asked();
+  const { addMember, makePersonal } = await import("./fixtures");
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  const { absorb } = await import("../src/personal-agents/provenance");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  await absorb(f.db, f.org.id, run?.id ?? "", { audience: [f.owner.id], reached: true });
+  // Someone outside the card's audience reads #general (thirty-seventh round): the answer can't be posted there.
+  await addMember(f.db, f.org.id, "member", "bob-r33");
+  const { message } = await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [1] });
+  const posted = (await f.db.select().from(schema.messages)).filter((m) => m.id === message.id);
+  expect(posted[0]?.channelId).not.toBe(f.general.id);
+  expect(posted[0]?.audience).toEqual([f.owner.id]);
+  const [answer] = await f.db.select().from(schema.choiceAnswers).where(eq(schema.choiceAnswers.artifactId, row.id));
+  expect(answer?.messageId).toBe(message.id);
+});
+
+test("a held card's answer goes to the agent that asked alone, read by no shared judge, whatever agent it names", async () => {
+  const kinds: string[] = [];
+  f = await setup({
+    blockTools: true,
+    judge: (kind) => {
+      kinds.push(kind);
+      return undefined;
+    },
+    reply: (req: ModelRequest) => {
+      const text = JSON.stringify(req.messages.at(-1)?.content);
+      if (text.includes("tool_result")) return { chunks: ["Escolhe aí."] };
+      if (text.includes("deploy"))
+        return {
+          chunks: [],
+          toolUses: [
+            {
+              name: "ask_choices",
+              input: {
+                title: "Deploy",
+                questions: [{ question: "Aviso @ops do deploy?", options: [{ label: "Sim" }, { label: "Não" }] }],
+              },
+            },
+          ],
+        };
+      return { chunks: ["ok"] };
+    },
+  });
+  const row = await asked();
+  const { makePersonal } = await import("./fixtures");
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  const { absorb } = await import("../src/personal-agents/provenance");
+  const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  await absorb(f.db, f.org.id, run?.id ?? "", {
+    audience: await audienceOfAnchors(f.db, f.org.id, [f.general.id]),
+    reached: true,
+  });
+  // Another agent in #general, named in the card's question.
+  const { addChannelMember, createAgent } = await import("../src");
+  const ops = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Ops", handle: "ops", credentialId: f.credential.id },
+    { model: "claude-sonnet-5-5" },
+  );
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ops.id });
+  const before = (await f.db.select().from(schema.agentRuns)).length;
+  kinds.length = 0;
+  // Held to the card's audience (its words out of band), routed to the agent that asked alone.
+  await answerChoices(deps(), f.owner.id, f.org.id, row.id, { picks: [0] });
+  expect(kinds).toEqual([]);
+  const runs = (await f.db.select().from(schema.agentRuns)).slice(before);
+  expect(runs.every((r) => r.agentId === f.agent.id)).toBe(true);
+});

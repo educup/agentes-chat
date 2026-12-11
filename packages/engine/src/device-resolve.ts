@@ -17,11 +17,12 @@ import {
   phoneRule,
   sessionAllows,
 } from "./devices";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
 import { maintenancePhrase } from "./machines";
 import { notify, resolveNotifications } from "./notifications";
+import { lockComputer, openingComputer, revokePrivateTurns } from "./personal-agents/computer";
 import { place } from "./places";
 import { personAtComputerWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
@@ -311,20 +312,34 @@ async function askDeviceOwner(
     )
     .limit(1);
   if (open) return open.id;
-  const [row] = await ctx.db
-    .insert(deviceAccessRequests)
-    .values({
-      orgId: ctx.orgId,
-      machineId,
-      phoneId,
-      requesterUserId: input.requester,
-      agentId: ctx.agentId,
-      runId: ctx.runId,
-      codeSessionId: sessionId,
-      reason: input.why.slice(0, 300),
-      expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
-    })
-    .returning({ id: deviceAccessRequests.id });
+  // The run's note goes to the device's owner only if the run, read live under a share lock on its row in the
+  // transaction that writes the request, may tell them (ADR 0283 R3/R6, twentieth round): a run reached since with
+  // the owner outside its audience asks in the tool's own words.
+  let why = input.why;
+  const row = await ctx.db.transaction(async (tx) => {
+    if (why && ctx.runId && /^[0-9a-f-]{36}$/i.test(ctx.runId)) {
+      const [run] = rowsOf<{ reached: boolean | string; audience: string[] | null }>(
+        await tx.execute(sql`select personal_reached as reached, personal_audience as audience from agent_runs
+          where org_id = ${ctx.orgId}::uuid and id = ${ctx.runId}::uuid for share`),
+      );
+      if ((run?.reached === true || run?.reached === "t") && !(run.audience ?? []).includes(input.owner)) why = "";
+    }
+    const [inserted] = await tx
+      .insert(deviceAccessRequests)
+      .values({
+        orgId: ctx.orgId,
+        machineId,
+        phoneId,
+        requesterUserId: input.requester,
+        agentId: ctx.agentId,
+        runId: ctx.runId,
+        codeSessionId: sessionId,
+        reason: why.slice(0, 300),
+        expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
+      })
+      .returning({ id: deviceAccessRequests.id });
+    return inserted;
+  });
   if (!row) throw new Error("device_access_requests insert returned nothing");
   await notify(deps, {
     orgId: ctx.orgId,
@@ -344,7 +359,7 @@ async function askDeviceOwner(
       ...(sessionId ? { codeSessionId: sessionId } : {}),
       label: targetName(target),
     },
-    latest: { title: input.requesterName, ...(input.why ? { text: input.why } : {}) },
+    latest: { title: input.requesterName, ...(why ? { text: why } : {}) },
   }).catch(() => undefined);
   return row.id;
 }
@@ -491,26 +506,59 @@ export async function decideDeviceAccess(
   if (rule.ownerUserId !== actorId) throw new ForbiddenError("Only the device's owner can answer this");
   if (row.status !== "pending") throw new ValidationError("This request was already answered");
   const status = decision === "no" ? "denied" : decision;
-  // Only while it is still pending: of two answers at once (two of the owner's screens), one stands.
-  const [decided] = await deps.db
-    .update(deviceAccessRequests)
-    .set({ status, decidedByUserId: actorId, decidedAt: new Date() })
-    .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
-    .returning({ id: deviceAccessRequests.id });
-  if (!decided) throw new ValidationError("This request was already answered");
-  if (decision === "always") {
-    // The requester joins the rule the owner reads (the phone's own, or for an iPhone its host's).
-    const followsHost = phone ? phone.followsHost : true;
-    const table = phone && !followsHost ? machinePhones : machines;
-    const id = phone && !followsHost ? phone.id : (host?.id ?? "");
-    const users = [...new Set([...rule.audience.userIds, row.requesterUserId])];
-    if (rule.audience.mode !== "everyone") {
-      await deps.db
+  // The requester joins the rule the owner reads (the phone's own, or for an iPhone its host's).
+  const followsHost = phone ? phone.followsHost : true;
+  const table = phone && !followsHost ? machinePhones : machines;
+  const id = phone && !followsHost ? phone.id : (host?.id ?? "");
+  // Every "Allow always" is decided under the lock from the rule as it is then (twentieth round): a snapshot read here
+  // (`everyone` narrowed meanwhile, say) decides nothing.
+  const widens = decision === "always";
+  // One transaction with the answer (ADR 0283 R6, eighteenth round): a computer's rule widened here goes through the same
+  // fence as any other change that opens it (`lockComputer`, its personal runs stopped first), so no personal turn or
+  // write is admitted in between, and a run that can't be stopped leaves the request pending.
+  const opens = widens && table === machines && id !== "";
+  const answer = () =>
+    deps.db.transaction(async (tx) => {
+      if (opens) {
+        await lockComputer(tx, id);
+        await revokePrivateTurns({ db: tx, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, orgId, id, true);
+      }
+      // Only while it is still pending: of two answers at once (two of the owner's screens), one stands.
+      const [decided] = await tx
+        .update(deviceAccessRequests)
+        .set({ status, decidedByUserId: actorId, decidedAt: new Date() })
+        .where(and(eq(deviceAccessRequests.id, row.id), eq(deviceAccessRequests.status, "pending")))
+        .returning({ id: deviceAccessRequests.id });
+      if (!decided) throw new ValidationError("This request was already answered");
+      if (!widens) return;
+      // The device read again under the lock, its rows locked (ADR 0283 R6, nineteenth round): the requester joins the
+      // rule as it is now, its owner still the one answering, on the target the fence was taken for.
+      const [nowPhone] = row.phoneId
+        ? await tx.select().from(machinePhones).where(eq(machinePhones.id, row.phoneId)).for("update")
+        : [];
+      const [nowHost] = row.machineId
+        ? await tx.select(deviceComputerColumns).from(machines).where(eq(machines.id, row.machineId)).for("update")
+        : [];
+      const now = nowPhone
+        ? phoneRule(nowPhone, nowHost ? machineRule(nowHost) : null)
+        : nowHost
+          ? machineRule(nowHost)
+          : null;
+      if (!now) throw new NotFoundError("That device is gone");
+      if (now.ownerUserId !== actorId) throw new ForbiddenError("Only the device's owner can answer this");
+      const nowTable = nowPhone && !nowPhone.followsHost ? machinePhones : machines;
+      const nowId = nowPhone && !nowPhone.followsHost ? nowPhone.id : (nowHost?.id ?? "");
+      if (nowTable !== table || nowId !== id)
+        throw new ConflictError("This device changed while you answered. Answer again.", "device.changed");
+      if (now.audience.mode === "everyone") return;
+      const users = [...new Set([...now.audience.userIds, row.requesterUserId])];
+      await tx
         .update(table)
-        .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: rule.audience.roleIds })
+        .set({ audienceMode: "people", audienceUserIds: users, audienceRoleIds: now.audience.roleIds })
         .where(eq(table.id, id));
-    }
-  }
+    });
+  // The writes admitted there before go first (`openingComputer`).
+  await (opens ? openingComputer(id, answer) : answer());
   await resolveNotifications(deps, orgId, { groupKey: `device-access:${row.id}` }).catch(() => 0);
   // Who may watch the phone in the session changed with the answer (`CodeSession.devices[].watch`).
   if (row.codeSessionId) await announceCodeSessionById(deps, orgId, row.codeSessionId).catch(() => undefined);

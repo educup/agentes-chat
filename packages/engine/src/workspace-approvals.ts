@@ -76,6 +76,7 @@ export async function setWorkspaceApprovalsLevel(
   });
   for (const { id } of changed) caches.agents.delete(`${orgId}:${id}`);
   caches.agents.delete(`${orgId}:team`);
+  caches.agents.delete(`${orgId}:personal`);
   if (level === "never") {
     await releaseUnasked({ db, pubsub: options.pubsub }, actorId, orgId, { agentIds: changed.map((a) => a.id) });
   }

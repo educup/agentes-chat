@@ -2381,7 +2381,7 @@ export async function setAgentSkills(
  * Vault's person of a run, ADR 0144), whose own wins over a team skill of the same name. The person is looked up only
  * when a personal skill is among them. No run (`runId` absent): the team's alone.
  */
-async function usableInRun<T extends { name: string; ownerUserId: string | null }>(
+async function usableInRun<T extends { id: string; name: string; ownerUserId: string | null }>(
   db: Database,
   run: { orgId: string; agentId: string; runId?: string | null },
   rows: T[],
@@ -2390,9 +2390,73 @@ async function usableInRun<T extends { name: string; ownerUserId: string | null 
   const person = run.runId
     ? (await vaultPersonOfRun(db, { orgId: run.orgId, agentId: run.agentId, runId: run.runId })).personId
     : null;
-  const usable = rows.filter((r) => !r.ownerUserId || r.ownerUserId === person);
+  const usable = await ownerSkillsFit(
+    db,
+    run.orgId,
+    run.runId,
+    rows.filter((r) => !r.ownerUserId || r.ownerUserId === person),
+  );
   const personal = new Set(usable.filter((r) => r.ownerUserId).map((r) => r.name));
-  return usable.filter((r) => r.ownerUserId || !personal.has(r.name));
+  const out = usable.filter((r) => r.ownerUserId || !personal.has(r.name));
+  // Marked for what it returns, after the team's of the same name gave way (R5).
+  await markSkillsRead(db, run.orgId, run.runId, out);
+  return out;
+}
+
+/**
+ * Of `rows`, for a personal agent's run, a person's own skills only where it answers that person alone (ADR 0283 §13,
+ * sixteenth round, R1; a workspace agent's run keeps the Vault's rule):
+ * every reader where its answer goes is the skill's person (`audienceOfAnchors`). A personal agent's run takes such a
+ * skill in as its person's private source (`admitHeld` with audience {person}, absorbing it); `markSkillsRead` marks
+ * the ones the caller returns. The team's pass untouched; no run: none of a person's.
+ */
+export async function ownerSkillsFit<T extends { id: string; ownerUserId: string | null }>(
+  db: Database,
+  orgId: string,
+  runId: string | null | undefined,
+  rows: T[],
+): Promise<T[]> {
+  const owned = rows.filter((r) => r.ownerUserId);
+  if (owned.length === 0) return rows;
+  if (!runId) return rows.filter((r) => !r.ownerUserId);
+  const { anchorsOfRun } = await import("./personal-agents/consultation-audience");
+  const { audienceOfAnchors, readerFacts } = await import("./personal-agents/reach");
+  // A workspace agent's run keeps the Vault's rule (ADR 0144): the person behind it uses their own skill wherever it
+  // answers them. Only a personal agent's run is bound to who reads its answer.
+  if (!(await readerFacts(db, orgId, runId))?.personal) return rows;
+  const readers = await audienceOfAnchors(db, orgId, await anchorsOfRun(db, orgId, runId));
+  let fit = owned.filter((r) => readers.length > 0 && readers.every((id) => id === r.ownerUserId));
+  if (fit.length > 0) {
+    const { admitHeld } = await import("./personal-agents/admit");
+    const ok = await admitHeld(
+      db,
+      orgId,
+      runId,
+      fit.map((r) => ({ id: r.id, audience: [r.ownerUserId as string] })),
+      { mark: false },
+    );
+    fit = fit.filter((r) => ok.has(r.id));
+  }
+  const kept = new Set(fit.map((r) => r.id));
+  return rows.filter((r) => !r.ownerUserId || kept.has(r.id));
+}
+
+/** Marks run `runId` reached for the person's own skills among `rows`, which it is given (R1, R5): a private source. */
+export async function markSkillsRead(
+  db: Database,
+  orgId: string,
+  runId: string | null | undefined,
+  rows: readonly { id: string; ownerUserId: string | null }[],
+) {
+  const owned = rows.filter((r) => r.ownerUserId);
+  if (!runId || owned.length === 0) return;
+  const { markRead } = await import("./personal-agents/admit");
+  await markRead(
+    db,
+    orgId,
+    runId,
+    owned.map((r) => ({ id: r.id, unknown: true })),
+  );
 }
 
 /** The agent's enabled skills a run may use (name and description only: the body loads on demand). */

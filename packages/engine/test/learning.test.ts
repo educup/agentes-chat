@@ -37,7 +37,8 @@ import {
 import { learnTags, readsOutside, reportLearnFailure } from "../src/context/learn";
 import { continuationVerdict, runCalls } from "../src/continuation";
 import { createLlmJudge, judgeCallOf, withJudgeCall, withJudgeFallback } from "../src/judge";
-import { addMember, setup as baseSetup, type Fixture } from "./fixtures";
+import { standingJudge } from "../src/standing";
+import { addMember, setup as baseSetup, type Fixture, makePersonal } from "./fixtures";
 
 let f: Fixture;
 afterEach(() => f?.close());
@@ -1754,5 +1755,40 @@ describe("quiet learning (ADR 0120 addendum)", () => {
       (await listAgentMemoryRows(f.db, userId, f.org.id, f.agent.id)).items.map((i) => i.kind).sort();
     expect(await seen(f.owner.id)).toEqual(["fact", "lesson"]);
     expect(await seen(bia.id)).toEqual(["fact"]);
+  });
+});
+
+describe("a personal agent's run learns from code signals (ADR 0283 §13, sixteenth round, R4)", () => {
+  test("its turn, which no shared judge reads, still queues learning when it figured something out", async () => {
+    let step = 0;
+    f = await setup({
+      judge: (kind, id) => (kind === "follow_through" && id === "learn" ? "method" : undefined),
+      // Five addresses that fail, then the one that works (`fixedAfterFailing`, at least `minToolCalls` calls).
+      reply: () => {
+        step++;
+        if (step <= 5)
+          return {
+            chunks: [],
+            toolUses: [{ name: "fetch_url", input: { url: `https://northwind.example/models/${step}` } }],
+          };
+        if (step === 6) return { chunks: [], toolUses: [{ name: "fetch_url", input: { url: MODELS_URL } }] };
+        return { chunks: ["ts-small, ts-large"] };
+      },
+    });
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    // As the server runs it (`engine.ts`): the shared judge refuses every personal agent's run.
+    const judge = f.context.judge;
+    if (!judge) throw new Error("no judge");
+    const asks = judge.ask.bind(judge);
+    const guarded = standingJudge(f.db, { name: judge.name, ask: asks });
+    judge.ask = (request) => guarded.ask(request);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev pull the models from the Northwind API",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    expect(run?.personalReached).toBe(false);
+    const [day] = await f.db.select().from(schema.agentLearningDays);
+    expect(day?.jobs).toBe(1);
   });
 });

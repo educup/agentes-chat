@@ -27,12 +27,14 @@ import {
   GIT_TOKEN_TTL_SECONDS,
   type GitHubAppConfig,
   handleGitProxy,
+  insertMessage,
   issueGitToken,
   MACHINE_CLONE_SECONDS,
   MACHINE_CLONE_WAIT_SECONDS,
   type MachineHub,
   machineGitSetup,
   namedRepo,
+  openPersonAgentDm,
   pkt,
   postPersonMessage,
   prepareAgentCode,
@@ -48,7 +50,8 @@ import {
   verifyGitToken,
   ZERO_OID,
 } from "../src";
-import { addMember, type Fixture, SECRET, setup } from "./fixtures";
+import { heldReached } from "../src/personal-agents/reach";
+import { addMember, type Fixture, makePersonal, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -365,6 +368,74 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
     ).toBeNull();
   });
 
+  test("a personal agent's checkouts sync only on its owner's private computer (ADR 0283, seventeenth round)", async () => {
+    const w = await world();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    expect(await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId)).not.toBeNull();
+    await f.db
+      .update(schema.machines)
+      .set({ belongsToWorkspace: true })
+      .where(eq(schema.machines.id, w.paired.machineId));
+    expect(await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId)).toBeNull();
+  });
+
+  test("a turn's credential names its run, so the proxy judges a personal agent's push for it (ADR 0283)", async () => {
+    const w = await world();
+    await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app"]);
+    const runId = crypto.randomUUID();
+    await prepareAgentCode(w.machineDeps, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      threadRootId: null,
+      trigger: "olha acme/app",
+      messages: [],
+      session: { machineId: w.paired.machineId, cwd: "" },
+      runId,
+    });
+    await settleCheckoutSyncs();
+    const token = w.runner.syncs().at(-1)?.proxy.token ?? "";
+    expect(verifyGitToken(SECRET, token)?.runId).toBe(runId);
+    // Without a run (a sync nobody's turn asked for), it names none.
+    const setup = await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId);
+    expect(verifyGitToken(SECRET, setup?.proxy.token ?? "")?.runId).toBeUndefined();
+  });
+
+  test("a personal agent's sync nobody's turn asked for names the run working on the computer (ADR 0283)", async () => {
+    const w = await world();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+    const asked = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "oi",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: dm.id,
+        threadRootId: asked.id,
+        triggerMessageId: asked.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    await f.db.insert(schema.runToolTokens).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: w.paired.machineId,
+      runId: run.id,
+      tokenHash: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const setup = await machineGitSetup(w.machineDeps, f.org.id, f.agent.id, w.paired.machineId);
+    expect(verifyGitToken(SECRET, setup?.proxy.token ?? "")?.runId).toBe(run.id);
+  });
+
   test("before a chat turn: checkouts updated, the turn starts in the repository it is about, # Your code", async () => {
     const w = await world();
     await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app", "acme/web", "acme/infra"]);
@@ -595,6 +666,16 @@ describe("a turn starts at once; its checkouts sync beside it", () => {
     expect(out.isError).toBeFalsy();
     expect(out.content).toContain("Your checkouts were updated");
     expect(out.content).toContain(`acme/web at ${FOLDER}/repos/acme/web: its update failed (${TIMED_OUT})`);
+  });
+
+  test("wait_for_code: what a personal agent's checkouts say holds its run to its owner (ADR 0283)", async () => {
+    const w = await synced();
+    const wait = await waitTool(w);
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    w.clock.at += 60_000;
+    const out = await wait.execute({}, wait.ctx);
+    expect(out.isError).toBeFalsy();
+    expect(await heldReached(f.db, f.org.id, wait.ctx.runId)).toEqual([f.owner.id]);
   });
 
   test("wait_for_code: another process's sync is waited for; with none on it starts one; one just done is enough", async () => {

@@ -294,3 +294,21 @@ test("the filter reads addresses as payloads write them; a created id from JSON 
   );
   expect(createdId("done")).toBeNull();
 });
+
+test("ADR 0283 §13, twenty-seventh round: a connected app's call keeps who it was for as it came", async () => {
+  f = await setup();
+  const { connection, calls, deps } = await millionSend();
+  const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+    name: "Pedidos por e-mail",
+    agentId: f.agent.id,
+    prompt: "Responda o pedido novo.",
+    target: { type: "channel", channelId: f.general.id },
+    trigger: { type: "connector", connectionId: connection.id, event: "millionsend.email.received", inboxId: INBOX },
+  });
+  const created = calls.find((c) => c.name === "create_webhook");
+  const token = String(created?.args.endpoint).split("/api/hooks/")[1] ?? "";
+  expect(await post(token, received("ana@cliente.example", "Pedido 1"), "msg_a")).toMatchObject({ status: 202 });
+  const [run] = await runsOf(routine.id);
+  const kept = (run?.event as { calls?: { connectionId?: string; audience?: unknown }[] } | null)?.calls ?? [];
+  expect(kept.map((c) => [c.connectionId, c.audience])).toEqual([[connection.id, "workspace"]]);
+});

@@ -7,6 +7,7 @@ import { getChannelCached } from "../context";
 import { publishMessageCreated } from "../events";
 import type { Judge } from "../judge";
 import { insertMessage, messageView } from "../messages";
+import { admitFile, decideHeld, filesAdmissible, fillAdmitted } from "../personal-agents/admit";
 import { replyThreadOf } from "../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -69,9 +70,20 @@ interface PinnedComment {
 }
 
 /** The conversation's comments with a pin, oldest first (the apps' numbers). */
-async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise<PinnedComment[]> {
+async function pinnedComments(
+  ctx: ToolContext,
+  file: ConversationFile,
+): Promise<PinnedComment[] & { takeIn: (shown: readonly PinnedComment[]) => Promise<void> }> {
+  const none = () => Object.assign([] as PinnedComment[], { takeIn: async () => {} });
   const rows = await ctx.db
-    .select({ id: messages.id, authorType: messages.authorType, body: messages.body, meta: messages.meta })
+    .select({
+      id: messages.id,
+      authorType: messages.authorType,
+      body: messages.body,
+      meta: messages.meta,
+      audience: messages.audience,
+      agentRunId: messages.agentRunId,
+    })
     .from(messages)
     .where(
       and(
@@ -82,20 +94,42 @@ async function pinnedComments(ctx: ToolContext, file: ConversationFile): Promise
       ),
     )
     .orderBy(asc(messages.createdAt), asc(messages.id));
+  // The file's selections and markup only for a run that may read the file (sixteenth round, H3).
+  if (!(await filesAdmissible(ctx.db, ctx.orgId, ctx.runId || null, [file.id])).has(file.id)) return none();
+  // Held words (ADR 0283 §13): a comment's text only where it fits this run, decided here with no side effect; the run
+  // takes in only the comments a tool returns (`takeIn`, seventeenth round, R5).
+  const decision = await decideHeld(
+    ctx.db,
+    ctx.orgId,
+    ctx.runId || null,
+    rows.map((r) => ({ id: r.id, messageId: r.id, audience: r.audience, producerRunId: r.agentRunId })),
+  );
+  const fits = decision.admitted;
+  const words = new Map((await fillAdmitted(ctx.db, ctx.orgId, fits, rows)).map((r) => [r.id, r.body]));
   const out: PinnedComment[] = [];
+  // A comment this run may not read is neither numbered nor listed (eighteenth and nineteenth rounds): its place,
+  // picture, frame and words stay out, and a pin the run adds is numbered after the ones it reads.
   for (const r of rows) {
     const ref = liveRefOf(r.meta);
     if (!ref || ref.artifactId !== file.id || !ref.selection || !isPinned(ref.selection)) continue;
+    if (!fits.has(r.id)) continue;
     out.push({
       n: out.length + 1,
       id: r.id,
       authorType: r.authorType,
-      body: r.body,
+      body: words.get(r.id) ?? r.body,
       selection: ref.selection,
       resolved: resolvedOf(r.meta) !== null,
     });
   }
-  return out;
+  // What a tool returns of the file and its comments, the run takes in (absorbed and marked), and only then.
+  return Object.assign(out, {
+    takeIn: async (shown: readonly PinnedComment[]) => {
+      if (shown.length === 0) return;
+      await decision.takeIn(shown.map((c) => c.id));
+      await admitFile(ctx.db, ctx.orgId, ctx.runId || null, file.id);
+    },
+  });
 }
 
 /** The comment `which` names: its number ("4"), or one of the ids its line gives (a picture's). */
@@ -147,6 +181,7 @@ function lookTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition
       try {
         const list = await pinnedComments(ctx, file);
         const c = findComment(list, input.comment);
+        if (c) await list.takeIn([c]);
         if (!c) {
           return {
             content: list.length
@@ -319,6 +354,7 @@ function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         }
         // Its label is its pin's number, as the apps write theirs: the next one. Kept as a person's selection is
         // (`cleanSelection`): an area stays inside the file, fractions and the moment rounded.
+        // Numbered after the comments the run may read (nineteenth round): a withheld pin takes no number.
         const label = String((await pinnedComments(ctx, file)).length + 1);
         const selection: LiveAskSelection = cleanSelection({
           label,
@@ -385,7 +421,7 @@ function resolveTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         const resolved = input.resolved !== false;
         await resolveComment(
           { db: ctx.db, pubsub: deps.pubsub },
-          { type: "agent", agentId: ctx.agentId },
+          { type: "agent", agentId: ctx.agentId, runId: ctx.runId || null },
           ctx.orgId,
           c.id,
           resolved,

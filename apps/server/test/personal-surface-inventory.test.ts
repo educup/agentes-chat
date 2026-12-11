@@ -26,8 +26,119 @@ const coversRoutes = (routes: Record<string, string>) => ({
   boundary: ({ entry }: InventoryEntry) => routes[entry] ?? "",
 });
 
+const external = "packages/engine/test/personal-external-agents.test.ts";
+const externalServer = "apps/server/test/personal-external-agents.test.ts";
+const externalRoutes = `${app}external-agents`;
+
 /** Bind owner/other behavior to an HTTP entry point or the shared output boundary it actually exercises. */
 const behaviors: Record<string, Behavior> = {
+  // ADR 0283 phase 4: a member's own external agent, its settings, consent, deliveries, reads and answers.
+  "personal-external-settings": {
+    file: externalServer,
+    title: "any member makes one for themselves, and only they see and manage it",
+    ...coversRoutes({
+      [`POST ${externalRoutes}`]: "assertMayCreatePersonalAgent",
+      [`GET ${externalRoutes}`]: "managesExternalAgent",
+      [`GET ${externalRoutes}/{agentId}`]: "managedExternalAgent",
+      [`POST ${externalRoutes}/{agentId}/token`]: "managedExternalAgent",
+      [`DELETE ${externalRoutes}/{agentId}/token`]: "managedExternalAgent",
+      [`PUT ${externalRoutes}/{agentId}/webhook`]: "managedExternalAgent",
+      [`DELETE ${externalRoutes}/{agentId}/connections/{grantId}`]: "managedExternalAgent",
+    }),
+  },
+  "personal-external-consent": {
+    file: externalServer,
+    title: "Connect as lists their own personal agents and offers a new one; nobody else's",
+    ...coversRoutes({
+      "GET /api/app/authorize/{req}": "managesExternalAgent",
+      "POST /api/app/authorize/{req}/agent": "managesExternalAgent",
+    }),
+  },
+  "personal-external-event-deliveries": {
+    file: external,
+    title: "a personal agent's MCP event carries ids only, as its webhook does",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" &&
+      entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:1",
+    boundary: () => "personalOwnerActive",
+  },
+  "personal-external-test-wakes": {
+    file: external,
+    title: "a personal agent's test wake carries ids only on both transports, a template's {{agent}} too",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" &&
+      entry === "packages/engine/src/external-agents/events.ts#res/dispatchCallback:2",
+    boundary: () => "eventData",
+  },
+  "personal-external-test-wake-route": {
+    file: externalServer,
+    title: "only its owner sends it a test wake or rotates its signing secret; the wake carries ids only",
+    ...coversRoutes({
+      [`POST ${externalRoutes}/{agentId}/test-wake`]: "managedExternalAgent",
+      [`POST ${externalRoutes}/{agentId}/webhook/secret`]: "managedExternalAgent",
+    }),
+  },
+  "external-consultation-close": {
+    file: external,
+    title: "unanswered in 15 minutes the asker is told so; a late answer within a day reaches it, once",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      (entry === "packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1" ||
+        entry === "packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):2"),
+  },
+  "external-consultation-handback": {
+    file: external,
+    title: "a question an agents' DM run asked an external agent goes back to that run when it expires",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" &&
+      (entry === "packages/engine/src/consultations.ts#afterClose/publishDelivery(dynamic):1" ||
+        entry === "packages/engine/src/consultations.ts#afterClose/publishChannelEvent(agent.consulted):1"),
+  },
+  "personal-external-parked-worker": {
+    file: external,
+    title: "a parked delivery waits through the worker without spending its tries, and goes once restored",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "mcp_event.deliver",
+  },
+  "external-consultation-late": {
+    file: external,
+    title: "unanswered in 15 minutes the asker is told so; a late answer within a day reaches it, once",
+    covers: ({ surface, entry }) =>
+      surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/"),
+    boundary: () => "deliverNoticeToRun",
+  },
+  "personal-external-deliveries": {
+    file: external,
+    title:
+      "its wakes leave by webhook only to its owner's endpoint, only while its owner is a member, never from a confidential thread",
+    covers: ({ surface, entry }) =>
+      surface === "background-delivery" &&
+      (entry === "external_agent.webhook" ||
+        entry === "packages/engine/src/external-agents/webhook.ts#res/dispatchCallback:1"),
+    boundary: () => "personalOwnerActive",
+  },
+  "external-consultation-reads": {
+    file: external,
+    title: "once the external agent can't read where a question came from, its wake and the question are gone",
+    covers: ({ surface, entry }) =>
+      surface === "mcp" && /^external-agent\.(read_inbox|read_thread|read_conversation)$/.test(entry),
+    boundary: () => "consultationMessageReadableSql",
+  },
+  "personal-external-oauth-parking": {
+    file: externalServer,
+    title: "a refresh and a code exchange in flight wait it out, and work again once it is back",
+    covers: ({ surface, entry }) => surface === "route" && entry === "POST /api/oauth/token",
+    boundary: () => "parkedGrant",
+  },
+  "external-consultation-expiry": {
+    file: external,
+    title: "an answer posted in time is the answer: the sweep waits for it and never turns it into a late one",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "external_agent.answer",
+  },
+  "external-consultation-answers": {
+    file: external,
+    title: "an explicit reply answers exactly the question it names; a plain post only the one open question",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "external_agent.answer",
+  },
   "integration-messages": {
     file: "apps/server/test/integration-apps.test.ts",
     title: "integration polling, posting and webhooks exclude personal cards",
@@ -331,6 +442,11 @@ const behaviors: Record<string, Behavior> = {
     title: "MCP import summary only lists a personal skill for its owner",
     covers: ({ surface, entry }) => surface === "mcp" && entry === "person.import_summary",
   },
+  "reach-settings": {
+    file: server,
+    title: "its owner sets its reach; an admin reads the modes only, and nobody else sets it",
+    ...coversRoutes({ [`PUT ${app}agents/{agentId}/reach`]: "setPersonalAgentReach" }),
+  },
   "agent-directory-socket": {
     ownerComparison: true,
     file: "apps/server/test/ws.test.ts",
@@ -405,9 +521,15 @@ const behaviors: Record<string, Behavior> = {
       "operator GET /api/operator/v1/orgs/{orgId}/routines": "operatorRoutines",
     }),
   },
+  "screen-handoff-held": {
+    file: "packages/engine/test/personal-agents-reach-computer-r16.test.ts",
+    title: "a screen handed to a person is audience-aware: a personal agent's reaches its owner alone",
+    covers: ({ surface, entry }) =>
+      surface === "model" && entry.startsWith("packages/engine/src/browser/handoff.ts#tool/ask:"),
+  },
   "stable-git-identity": {
     file: "packages/engine/test/git.test.ts",
-    title: "a personal Git identity owns only its stable namespace",
+    title: "an unreached personal run pushes as a workspace agent does, to its own namespace alone",
     covers: ({ surface, entry }) => surface === "route" && entry.startsWith("POST /api/git/"),
   },
   "directory-history": {
@@ -691,6 +813,7 @@ async function verifyBehaviors(required: Behavior[]) {
         `--reporter-outfile=${report}`,
         "--timeout",
         "20000",
+        "--parallel=4",
       ],
       {
         cwd: repo,
@@ -714,14 +837,20 @@ async function verifyBehaviors(required: Behavior[]) {
   }
 }
 
-test("each personal-agent boundary has a current privacy classification", async () => {
-  const rows = readFileSync(resolve(repo, table), "utf8").trimEnd().split("\n");
-  expect(rows.shift()).toBe(header);
-  const inventory = await personalSurfaceInventory();
-  expect(inventoryProblems(inventory, rows)).toEqual([]);
-  const required = Object.values(behaviors).filter((behavior) => inventory.some(behavior.covers));
-  expect(await verifyBehaviors(required)).toEqual([]);
-}, 150_000);
+// It runs its proofs in a test run of its own: CI's parallel shards skip it and run it in a step alone
+// (`PRIVACY_PROOFS=separate`, .github/workflows/ci.yml), so it never fights a shard's workers for the same cores.
+test.skipIf(process.env.PRIVACY_PROOFS === "separate")(
+  "each personal-agent boundary has a current privacy classification",
+  async () => {
+    const rows = readFileSync(resolve(repo, table), "utf8").trimEnd().split("\n");
+    expect(rows.shift()).toBe(header);
+    const inventory = await personalSurfaceInventory();
+    expect(inventoryProblems(inventory, rows)).toEqual([]);
+    const required = Object.values(behaviors).filter((behavior) => inventory.some(behavior.covers));
+    expect(await verifyBehaviors(required)).toEqual([]);
+  },
+  150_000,
+);
 
 test("classification fails when the recorded guard disappears or a publisher gets a new payload path", () => {
   const entry = {

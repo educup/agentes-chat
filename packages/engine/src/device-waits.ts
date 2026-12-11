@@ -10,6 +10,9 @@ import { insertMessage, messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { setCardState } from "./personal-agents/card-state";
+import { ownCardMeta } from "./personal-agents/held-text";
+import { heldReached, lockAudience } from "./personal-agents/reach";
 import { resumeRunWithResult, type StoredTranscript } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -162,17 +165,26 @@ export async function startDeviceWait(
     state: "waiting",
   };
   const threadId = replyThreadOf(ctx);
+  // The card names the device, its host and who holds it, for the run (ADR 0283, sixteenth round): it carries the run's
+  // audience, so it is gated where it is posted like any of the run's messages.
+  // Only a run that reached something private holds it (R4, twenty-second round): an unreached run's card is any
+  // card. Its id is the wait's own, found again by it whatever of its meta is held out of band (`cardOf`).
+  const audience = ctx.runId ? await heldReached(ctx.db, ctx.orgId, ctx.runId) : null;
   const message = await insertMessage(ctx.db, {
+    id: cardIdOf(waitId) ?? undefined,
     orgId: ctx.orgId,
     channelId: ctx.channelId,
     threadId,
     author: { type: "agent", agentId: ctx.agentId, runId: null, hop: 0, stretchId: null },
     body: input.body,
-    meta: { deviceWait: card },
+    // The run whose note it carries (R19, forty-third round): who reads the card carries that run's reach.
+    meta: { deviceWait: card, ...(ctx.runId ? { producerRunIds: [ctx.runId] } : {}) },
+    ...(audience ? { audience } : {}),
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message)).catch(() => undefined);
-  // Asked for it already: the access request is what the owner reads.
-  if (owner && owner !== input.requester && input.reason !== "asked") {
+  // Asked for it already: the access request is what the owner reads. A held run tells no one outside its audience.
+  const held = ctx.runId ? await heldReached(ctx.db, ctx.orgId, ctx.runId) : null;
+  if (owner && owner !== input.requester && input.reason !== "asked" && (!held || held.includes(owner))) {
     const names = input.requester ? await firstNames(ctx.db, [input.requester]) : new Map<string, string>();
     await notify(deps, {
       orgId: ctx.orgId,
@@ -253,42 +265,82 @@ export async function openDeviceWaits(
   return out;
 }
 
-/** The card message of a wait. */
+/** The card message's id a wait keeps (its id's own uuid, `newDeviceWaitId`): the card is found by it. */
+const cardIdOf = (waitId: string) => {
+  const last = waitId.split(":").at(-1) ?? "";
+  return /^[0-9a-f-]{36}$/i.test(last) ? last : null;
+};
+
+/**
+ * The card message of a wait (twenty-second round): by the id the wait keeps, else (a card written before) by its
+ * meta; a card held to its run's audience read from out of band (`ownCardMeta`).
+ */
 async function cardOf(db: Executor, run: OpenWait["run"], waitId: string) {
+  const id = cardIdOf(waitId);
   const [m] = await db
-    .select({ id: messages.id, threadId: messages.threadId, meta: messages.meta })
+    .select({ id: messages.id, threadId: messages.threadId, meta: messages.meta, audience: messages.audience })
     .from(messages)
     .where(
       and(
         eq(messages.orgId, run.orgId),
         eq(messages.channelId, run.channelId),
         eq(messages.authorAgentId, run.agentId),
-        sql`${messages.meta}->'deviceWait'->>'waitId' = ${waitId}`,
+        sql`(${messages.id} = ${id}::uuid or ${messages.meta}->'deviceWait'->>'waitId' = ${waitId})`,
       ),
     )
     .limit(1);
-  const card = m?.meta?.deviceWait as DeviceWaitCard | undefined;
-  return m && card ? { id: m.id, threadId: m.threadId, card } : null;
+  if (!m) return null;
+  // A held card's row keeps only its allowlisted state (thirty-fifth round, R16): the card is its held words.
+  const card = ((m.audience ? await ownCardMeta(db, run.orgId, m.id, "deviceWait") : undefined) ??
+    m.meta?.deviceWait) as DeviceWaitCard | undefined;
+  return card ? { id: m.id, threadId: m.threadId, card, held: m.audience !== null } : null;
 }
 
-/** The card stops looking live: its state, the apps told, the owner's notification done. */
-async function endCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: string, state: DeviceWaitState) {
-  const found = await cardOf(deps.db, run, waitId);
-  if (found?.card.state !== "waiting") return found?.card ?? null;
-  const card: DeviceWaitCard = { ...found.card, state, endedAt: (deps.now?.() ?? new Date()).toISOString() };
-  await deps.db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{deviceWait}', ${JSON.stringify(card)}::jsonb)` })
-    .where(and(eq(messages.orgId, run.orgId), eq(messages.id, found.id)));
+/**
+ * The card stops looking live, as one write with what ends it (thirty-fifth round, R16): its state set through
+ * `setCardState`, which a held card's conversation outgrowing never refuses. Null: no card waiting.
+ */
+async function endCardState(db: Executor, run: OpenWait["run"], waitId: string, state: DeviceWaitState, now: Date) {
+  const found = await cardOf(db, run, waitId);
+  if (found?.card.state !== "waiting") return null;
+  const card: DeviceWaitCard = { ...found.card, state, endedAt: now.toISOString() };
+  await setCardState(
+    db,
+    { orgId: run.orgId, messageId: found.id },
+    "deviceWait",
+    card as unknown as Record<string, unknown>,
+  );
+  return { found, card };
+}
+
+/** After the card's state committed: the apps told (its readers only, `CARD_EVENTS`), the owner's notification done. */
+async function endCard(
+  deps: DeviceWaitDeps,
+  run: OpenWait["run"],
+  waitId: string,
+  ended: { found: NonNullable<Awaited<ReturnType<typeof cardOf>>>; card: DeviceWaitCard },
+) {
+  const { found, card } = ended;
+  // A held card's live frame says only how it ended: its device and words reach its readers with the message.
   await publishChannelEvent(deps.pubsub, {
     type: "device_wait.updated",
     channelId: run.channelId,
     threadId: found.threadId,
     messageId: found.id,
-    deviceWait: card as unknown as Record<string, unknown>,
+    deviceWait: (found.held ? { state: card.state, endedAt: card.endedAt } : card) as unknown as Record<
+      string,
+      unknown
+    >,
   });
   await resolveNotifications(deps, run.orgId, { groupKey: `device-waiting:${waitId}` }).catch(() => 0);
-  return card;
+}
+
+/** The card stops looking live: its state, the apps told, the owner's notification done. */
+async function finishCard(deps: DeviceWaitDeps, run: OpenWait["run"], waitId: string, state: DeviceWaitState) {
+  const ended = await endCardState(deps.db, run, waitId, state, deps.now?.() ?? new Date());
+  if (!ended) return (await cardOf(deps.db, run, waitId))?.card ?? null;
+  await endCard(deps, run, waitId, ended);
+  return ended.card;
 }
 
 /** Ends cards of waits the run no longer waits on (a person's message moved it on). */
@@ -298,7 +350,7 @@ export async function endDeviceWaitCards(
   waitIds: string[],
   state: DeviceWaitState,
 ) {
-  for (const waitId of waitIds.filter(isDeviceWaitId)) await endCard(deps, run, waitId, state).catch(() => null);
+  for (const waitId of waitIds.filter(isDeviceWaitId)) await finishCard(deps, run, waitId, state).catch(() => null);
 }
 
 /**
@@ -313,13 +365,21 @@ async function endWait(
 ) {
   const found = await cardOf(deps.db, wait.run, wait.waitId);
   if (state === "back" && found?.card.reason === "asked") return false;
-  const resumed = await resumeRunWithResult(deps.db, {
-    runId: wait.run.id,
-    waitId: wait.waitId,
-    result: { content: text(found?.card ?? null) },
-    waitingOnly: true,
+  // The run's result and its card's state in one transaction (thirty-fifth round, R16): a card that can't take its
+  // state no longer leaves a run resumed under a card still waiting. A held card's write takes the workspace's
+  // audience lock (its gate), so it is taken first, before the run's row (R9, R13).
+  const { resumed, ended } = await deps.db.transaction(async (tx) => {
+    if (found?.held) await lockAudience(tx, wait.run.orgId);
+    const resumed = await resumeRunWithResult(tx as unknown as Database, {
+      runId: wait.run.id,
+      waitId: wait.waitId,
+      result: { content: text(found?.card ?? null) },
+      waitingOnly: true,
+    });
+    const ended = await endCardState(tx, wait.run, wait.waitId, state, deps.now?.() ?? new Date());
+    return { resumed, ended };
   });
-  await endCard(deps, wait.run, wait.waitId, state);
+  if (ended) await endCard(deps, wait.run, wait.waitId, ended);
   return resumed !== null;
 }
 

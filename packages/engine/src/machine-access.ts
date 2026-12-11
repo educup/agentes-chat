@@ -37,7 +37,7 @@ import { insertMessage, messageView } from "./messages";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { folderPickable } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import { hopLimitReached, runStretchOf } from "./stretch";
@@ -265,14 +265,14 @@ async function wakePermissionWaiter(
     .limit(1);
   if (!run) return;
   const delivered = await deps.db.transaction((tx) =>
-    deliverNoticeToRun(tx, run, {
+    deliverNoticeIfHeard(tx, run, {
       kind: "wait_result",
       text: permissionAllowedText(computer, permission),
       from: `The agentes.chat app on ${computer}`,
       refs: { runId: run.id, permission },
     }),
   );
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface ReduceAccessInput {
@@ -675,6 +675,8 @@ async function postRequestedNote(deps: AccessDeps, row: AccessRequestRow, comput
     author: { type: "agent", agentId: row.agentId, runId: null, hop: 0, stretchId: null },
     body: `Asked the owner of ${computer} for ${row.path}${row.reason ? ` (${row.reason})` : ""}. Without the app there, they can run: ${command}`,
     meta: {
+      // The run whose words it carries (R19, forty-third round).
+      ...(row.runId ? { producerRunIds: [row.runId] } : {}),
       machineAccess: { requestId: row.id, path: row.path, decision: "pending", computer, machineId: row.machineId },
       bodyCode: "machine_access_requested",
       bodyParams: { path: row.path, computer, command },
@@ -847,7 +849,8 @@ export async function wakeForAccessDecision(deps: AccessDeps, requestId: string,
       threadId: row.threadRootId,
       author: { type: "agent", agentId: row.agentId, runId: null, hop, stretchId },
       body: notice.body,
-      meta: notice.meta,
+      // The run whose words it carries (R19, forty-third round).
+      meta: { ...notice.meta, ...(row.runId ? { producerRunIds: [row.runId] } : {}) },
     });
     const runs =
       eligible.length > 0 && !(await hopLimitReached(tx, message, options.maxHops))

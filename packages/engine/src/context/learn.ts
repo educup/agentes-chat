@@ -1,6 +1,7 @@
 import type { ErrorTags } from "@agenteschat/adapters";
 import {
   and,
+  arrayContained,
   type Database,
   desc,
   type Executor,
@@ -26,6 +27,7 @@ import { cutText, cutTextEnd } from "../format";
 import { ownTyped } from "../message-origin";
 import { enqueue } from "../outbox";
 import { conversationHasOthers, runItselfReadOutside, runReadOutsideById } from "../outside";
+import { sealedItemSql } from "../personal-agents/reach";
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
@@ -46,6 +48,7 @@ import {
   savedReceiptLine,
 } from "./items";
 import { changeSkillAsAgent } from "./learned-skills";
+import { standingAllowed, standingReadableSql, standingWriteGate } from "./standing";
 import { type ContextDeps, isTrustedMessage, judgeOf, memoryJudging, resolveSummaryModel } from "./summaries";
 
 const {
@@ -286,7 +289,8 @@ export async function afterTurnDone(
 ) {
   try {
     const { db } = deps;
-    // Nothing is learned from a run of a confidential thread (ADR 0190): the job's model would read what it read.
+    // Nothing is learned from a run of a confidential thread (ADR 0190): the job's model would read what it read. Nor
+    // from a run held to an audience (ADR 0283 §13): what it learned would reach past it.
     if (isConfidentialRun(run.id)) return false;
     const cfg = learnConfig(deps);
     const [calls, { ids: usedHowTos, counted }] = await Promise.all([runCalls(db, run), injectedHowTos(db, run)]);
@@ -307,6 +311,9 @@ export async function afterTurnDone(
     if (!learn) return false;
     // A person's correction is never crowded out by the day's other learning (a routine every 15 minutes).
     if (input.signal !== "correction" && (await jobsToday(db, run.agentId)) >= cfg.maxPerAgentDay) return false;
+    // Read last, only when it would queue: a turn that learns nothing pays nothing for it.
+    const { heldReached } = await import("../personal-agents/reach");
+    if (await heldReached(db, run.orgId, run.id)) return false;
     await enqueue(db, {
       orgId: run.orgId,
       kind: LEARN_JOB,
@@ -519,6 +526,8 @@ export async function learnRun(
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, input.orgId), eq(agentRuns.id, input.runId)));
   if (!run) return { ...out, skipped: "missing" };
+  // A run held to an audience (ADR 0283 §13) teaches nothing others keep: refused here too, whenever it was queued.
+  if (run.personalReached) return { ...out, skipped: "learning_off" };
   if (run.contextRedactedAt) return { ...out, skipped: "deleted" };
   if (run.contextMessageIds?.length || run.contextOverflowChannels !== null) {
     const [redacted] = await db
@@ -563,7 +572,8 @@ export async function learnRun(
   if (await threadIsConfidential(db, run.orgId, run.threadRootId)) return { ...out, skipped: "confidential" };
   const [agent] = await db.select().from(agents).where(eq(agents.id, run.agentId));
   if (!agent || agent.archivedAt) return { ...out, skipped: "missing" };
-  if (agent.scope === "personal") return { ...out, skipped: "learning_off" };
+  // A personal agent's run that reached nothing private learns as a workspace agent's would there (ADR 0283 §13,
+  // fifteenth round: unreached parity); a reached one never got here (`personalReached` above).
   // The right hand learns like every agent, but answers everyone: what it learns stays where it was said, and a person
   // (or the workspace) can turn it off. Nobody behind the run: nobody to keep it for.
   const rightHand = isRightHand(agent);
@@ -613,22 +623,64 @@ export async function learnRun(
         .map((c) => String((c.input as { name?: unknown } | null)?.name ?? "").toLowerCase()),
     ),
   ].filter(Boolean);
-  const ownSkills = await db
-    .select({ slug: skills.slug })
-    .from(skills)
-    .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt)));
-  const known = await db
-    .select({ id: contextItems.id, title: contextItems.title, subject: contextItems.subjectKey })
+  // The skills it made, as the run reads skills (ADR 0283 §13, seventeenth round, R1): a person's own only where that
+  // person alone reads the answer (`ownerSkillsFit`), marked for those named.
+  const { markSkillsRead, ownerSkillsFit, skillOwnerSql } = await import("../skills");
+  const ownSkills = await ownerSkillsFit(
+    db,
+    run.orgId,
+    run.id,
+    await db
+      .select({ id: skills.id, slug: skills.slug, ownerUserId: skillOwnerSql })
+      .from(skills)
+      .where(and(eq(skills.orgId, run.orgId), eq(skills.ownerAgentId, agent.id), isNull(skills.deletedAt))),
+  );
+  // What it already knows, as the run itself would read it (ADR 0283 §13, sixteenth round, R1): only items of the
+  // conversations it may read (`injectableChannels`), never someone's own, and of those made of held words only the ones
+  // admitted to the run, which marks exactly the titles it names here.
+  const { injectableChannels } = await import("./tools");
+  const allowed = await injectableChannels(db, run.orgId, agent.id, run.channelId, { runId: run.id });
+  const candidates = await db
+    .select({
+      id: contextItems.id,
+      kind: contextItems.kind,
+      title: contextItems.title,
+      subject: contextItems.subjectKey,
+      sourceIds: contextItems.sourceIds,
+      channelIds: contextItems.channelIds,
+    })
     .from(contextItems)
     .where(
       and(
         eq(contextItems.orgId, run.orgId),
         eq(contextItems.status, "active"),
+        isNull(contextItems.supersededBy),
         or(eq(contextItems.agentId, agent.id), isNull(contextItems.agentId)),
+        // A shared one by the standing-context read predicate (R10 b, twenty-ninth round).
+        standingReadableSql(),
+        ne(contextItems.scopeType, "person"),
+        arrayContained(contextItems.channelIds, allowed),
+        // A personal agent's memory never holds what was made of confidential text (ADR 0283 §5), as retrieval reads it.
+        agent.scope === "personal" ? sql`not ${sealedItemSql('"context_items"')}` : undefined,
       ),
     )
     .orderBy(desc(contextItems.updatedAt))
     .limit(10);
+  // In an agents' DM, only what was kept for the same person, as retrieval reads it (`agentsDmReads`, eighteenth round);
+  // decided first, taken in for the titles named (R5).
+  const { decideRunItems } = await import("./run-items");
+  const { agentsDmReads, readerOfRun } = await import("../agents-dm-reads");
+  const dm = await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id);
+  const decision = await decideRunItems(db, run.orgId, run.id, candidates);
+  const admitted = candidates.filter((k) => decision.admitted.has(k.id));
+  const fromDm = dm ? await Promise.all(admitted.map((k) => dm.item(k))) : null;
+  const inDm = admitted.filter((_, i) => fromDm?.[i] !== false);
+  // Before the workspace's model is asked (ADR 0283 §13, twenty-first round, R1): a personal run's prompt carries no
+  // title that would reach it (from a conversation elsewhere not everyone reads), and no person's own skill (a private
+  // source: it always would). Classified by the same rule that marks (`run_reach`), tried and rolled back.
+  const personalRun = agent.scope === "personal";
+  const known = personalRun ? await notReaching(db, run, inDm) : inDm;
+  const shownSkills = personalRun ? ownSkills.filter((k) => !k.ownerUserId) : ownSkills;
 
   const sources = {
     runIds: [run.id],
@@ -655,10 +707,14 @@ export async function learnRun(
     ...lines,
     "Tool calls:",
     ...(steps.length ? steps : ["(none)"]),
-    `Skills loaded in this turn: ${loaded.join(", ") || "none"}. Skills it made: ${ownSkills.map((s) => s.slug).join(", ") || "none"}.`,
+    `Skills loaded in this turn: ${loaded.join(", ") || "none"}. Skills it made: ${shownSkills.map((s) => s.slug).join(", ") || "none"}.`,
     `Already in memory: ${known.map((k) => k.title || k.subject).join("; ") || "nothing"}.`,
   ].join("\n");
 
+  // What it read to learn may have reached the run (ADR 0283 R3, nineteenth round): checked before the workspace's model
+  // is asked, which reads none of a reached run's words (the gateway refuses it too).
+  if (await (await import("../personal-agents/reach")).heldReached(deps.db, run.orgId, run.id))
+    return { ...out, skipped: "learning_off" };
   let result: Awaited<ReturnType<typeof deps.gateway.complete>>;
   try {
     result = await deps.gateway.complete({
@@ -688,6 +744,10 @@ export async function learnRun(
     });
     return { ...out, skipped: "model_failed" };
   }
+  // What it was given, taken in and marked only now it was sent (twentieth round, R5): a call the reach check or a
+  // model failure cancelled marked nothing. What it then keeps is checked again under the run's lock (`unreachedNow`).
+  await markSkillsRead(db, run.orgId, run.id, shownSkills);
+  await decision.takeIn(known.map((k) => k.id));
   const parsed = parseLearnOutput(result.text);
   const now = new Date().toISOString();
   // Who holds what reaches every channel from a public one; from a DM, a private channel or a task it stays there.
@@ -698,8 +758,33 @@ export async function learnRun(
         .where(and(eq(channels.orgId, run.orgId), eq(channels.id, run.channelId)))
     : [];
   const everywhere = where?.kind === "channel" && where.visibility === "public";
+  // Reached on the way (reading a candidate can reach it): nothing is kept, checked under the run's row lock in each
+  // write's transaction (ADR 0283 §13, eighteenth round, R6).
+  const unreachedNow = async (tx: Executor) => {
+    const [row] = await tx
+      .select({ reached: agentRuns.personalReached })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id)))
+      .for("update");
+    if (row?.reached) throw new ReachedOnTheWay();
+  };
   const judging = {
-    ...memoryJudging(deps),
+    // As the run itself writes (`memoryJudging` with its source): a personal agent's memory is never judged by meaning,
+    // and a candidate made of held words is one only where this run is admitted to it.
+    ...memoryJudging(deps, { db, agentId: agent.id, runId: run.id }),
+    // Every write of learning, its own agent's included, after the shared writes' guard: learning keeps nothing once
+    // reached on the way. A shared one (no agent) is standing context: the gate first (R10 a, twenty-ninth round), which
+    // takes the audience lock before the run's row (R9).
+    beforeWrite: async (tx: Executor, input: NewContextItem) => {
+      if (!input.agentId)
+        await standingWriteGate(
+          tx,
+          run.orgId,
+          { runId: run.id, sourceIds: input.sourceIds ?? [], channelIds: input.channelIds ?? [] },
+          { shared: true },
+        );
+      await unreachedNow(tx);
+    },
     mayReplace: (old: { createdByKind: string }) => old.createdByKind !== "person",
   };
 
@@ -710,6 +795,10 @@ export async function learnRun(
     return on;
   };
 
+  // What it read to learn may have held the run (ADR 0283 §13, seventeenth round, R3): checked again before anything
+  // is kept, as the job checked it before reading.
+  const { heldReached } = await import("../personal-agents/reach");
+  if (await heldReached(db, run.orgId, run.id)) return { ...out, skipped: "learning_off" };
   for (const item of parsed.items.slice(0, 10)) {
     const refs = item.refs.map((r) => r.trim());
     const cited = {
@@ -804,7 +893,9 @@ export async function learnRun(
               : key || undefined,
       // A pointer, not a page's say: short.
       content: item.kind === "access" ? cutText(item.content.trim(), 300) : item.content.trim(),
-      sourceIds: [...new Set(cited.messages.map((m) => m.id))],
+      // What the run kept an audience for (a personal agent's run, ADR 0283 §13, sixteenth round, R2): the item names
+      // the run too, so every reader holds it to that audience, as for what the run saves itself.
+      sourceIds: [...new Set([...cited.messages.map((m) => m.id), ...(run.personalAudience ? [run.id] : [])])],
       channelIds: rightHand
         ? [run.channelId]
         : scope === "workspace" && item.kind === "access" && everywhere
@@ -819,8 +910,21 @@ export async function learnRun(
       createdByKind: "agent",
       createdById: agent.id,
     };
+    // What only some read stays its own (R7, twenty-ninth round): a shared destination its sources don't allow is kept
+    // as the agent's.
+    const shared = !base.agentId;
+    const kept: NewContextItem =
+      shared &&
+      !(await standingAllowed(
+        db,
+        run.orgId,
+        { runId: run.id, sourceIds: base.sourceIds ?? [], channelIds: base.channelIds ?? [] },
+        { shared: true },
+      ))
+        ? { ...base, scopeType: "agent", scopeId: agent.id, agentId: agent.id }
+        : base;
     try {
-      const res = await consolidateItem(db, base, judging);
+      const res = await consolidateItem(db, kept, judging);
       out.saved.push({ id: res.item.id, action: res.action, trust: res.item.trust, scopeType: res.item.scopeType });
       // Only what a person told it, or what changes a person's memory, gets one plain line in the chat.
       const line = savedReceiptLine(res);
@@ -839,7 +943,8 @@ export async function learnRun(
             after: { itemId: res.item.id },
           },
         ]);
-    } catch {
+    } catch (error) {
+      if (error instanceof ReachedOnTheWay) return { ...out, skipped: "learning_off" };
       out.rejected.push({ content: item.content, reason: "refused" });
     }
   }
@@ -849,20 +954,62 @@ export async function learnRun(
     const slug = fix.slug.trim().toLowerCase();
     if (!loaded.includes(slug)) continue;
     try {
-      const change = await changeSkillAsAgent(
-        { db, pubsub: deps.pubsub, judge: judgeOf(deps) },
-        ctx,
-        slug,
-        fix.body,
-        runTrust.trust,
-      );
+      // The skill's change in one transaction with the check (R6): a run reached by now changes nothing.
+      const change = await db.transaction(async (tx) => {
+        await unreachedNow(tx);
+        return changeSkillAsAgent(
+          { db: tx as unknown as Database, pubsub: deps.pubsub, judge: judgeOf(deps) },
+          { ...ctx, db: tx as unknown as Database },
+          slug,
+          fix.body,
+          runTrust.trust,
+        );
+      });
       out.skills.push({ slug, action: change.action });
-    } catch {
+    } catch (error) {
+      if (error instanceof ReachedOnTheWay) return { ...out, skipped: "learning_off" };
       out.skills.push({ slug, action: "refused" });
     }
   }
   return out;
 }
+
+/**
+ * Of `items`, those run `run` reads without being reached (twenty-first round): each tried alone with the mark that
+ * reading it would make (`markItemsRead`, the one classifier), in a transaction rolled back, so nothing is marked here.
+ */
+async function notReaching<T extends { id: string; kind: string; sourceIds: string[]; channelIds: string[] }>(
+  db: Database,
+  run: { orgId: string; id: string },
+  items: T[],
+): Promise<T[]> {
+  const { markItemsRead } = await import("../personal-agents/admit");
+  const kept: T[] = [];
+  for (const item of items) {
+    let reaches = true;
+    await db
+      .transaction(async (tx) => {
+        await markItemsRead(tx, run.orgId, run.id, [item]);
+        const [row] = await tx
+          .select({ reached: agentRuns.personalReached })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id)));
+        reaches = row?.reached === true;
+        throw new TrialRolledBack();
+      })
+      .catch((error) => {
+        if (!(error instanceof TrialRolledBack)) throw error;
+      });
+    if (!reaches) kept.push(item);
+  }
+  return kept;
+}
+
+/** Ends a trial transaction: what it wrote is never kept (`notReaching`). */
+class TrialRolledBack extends Error {}
+
+/** Learning's run reached something private while it learned: nothing more is kept (`learnRun`). */
+class ReachedOnTheWay extends Error {}
 
 /** The right hand learns on its own from this person: the workspace and the person both leave it on. */
 export async function rightHandLearnsFrom(db: Database, orgId: string, userId: string) {
@@ -908,7 +1055,18 @@ async function conversationOf(db: Database, run: typeof agentRuns.$inferSelect) 
     )
     .orderBy(desc(messages.createdAt))
     .limit(LEARN_MESSAGES + 6);
-  const list = rows.reverse();
+  // The agents' DM: only the exchanges made for the same person, as the run's own history reads them (`forSamePerson`,
+  // ADR 0283 §13, seventeenth round): never another consultation chain's questions and answers.
+  const [here] = await db
+    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
+    .from(schema.channels)
+    .where(and(eq(schema.channels.orgId, run.orgId), eq(schema.channels.id, run.channelId)));
+  const { isAgentOnlyDm } = await import("../dms");
+  const { isRoutineRoomKey } = await import("../routine-brief");
+  const all = rows.reverse();
+  const agentsDm = !run.background && here && isAgentOnlyDm(here) && !isRoutineRoomKey(here.dmKey);
+  const { forSamePerson } = await import("../context");
+  const list = agentsDm ? (await forSamePerson(db, run, all, run.triggerMessageId)).history : all;
   const people = [...new Set(list.flatMap((m) => (m.authorUserId ? [m.authorUserId] : [])))];
   const team = [...new Set(list.flatMap((m) => (m.authorAgentId ? [m.authorAgentId] : [])))];
   const [names, handles] = await Promise.all([

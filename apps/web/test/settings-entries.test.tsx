@@ -74,7 +74,8 @@ describe("the list", () => {
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await go("settings/connectors", state);
     expect(rows()).toEqual(["Sua conta", "Pessoas", "IA e uso", "Conectores", "Cofre", "Dispositivos"]);
-    expect(tabs()).toEqual([]);
+    // Agentes externos is every member's, for their own personal ones (ADR 0283 §10).
+    expect(tabs()).toEqual(["Conectores e MCPs", "Agentes externos"]);
   });
 
   test("⌘K finds the Vault by what it keeps, in any of the words people use for it", async () => {

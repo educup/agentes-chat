@@ -138,9 +138,11 @@ describe("other agents can consult it", () => {
     expect(agentsDmPrompt()).not.toContain("`send_dm` reaches");
 
     // Where Lia reads: the consultation's state, never Nino's words (the list, the panel, the trail on Dev's reply).
-    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [listed] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(listed).toMatchObject({ status: "answered", answer: null, progress: null });
-    const opened = await consultationConversation(f.db, f.org.id, f.general.id, consultation?.id ?? "");
+    const opened = await consultationConversation(f.db, f.org.id, f.general.id, consultation?.id ?? "", {
+      viewerId: f.owner.id,
+    });
     expect(opened?.consultation.answer).toBeNull();
     expect(opened?.messages).toEqual([]);
     const replies = (await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, f.general.id)))
@@ -160,7 +162,7 @@ describe("other agents can consult it", () => {
     expect(await answersAgentsOnly(f.db, f.org.id, runId)).toBe(false);
     expect((await consultationOrigin(f.db, f.org.id, runId))?.channelId).toBe(f.general.id);
     await drainOutbox(f.db, f.handlers);
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]?.answer).toBe("Paga.");
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]?.answer).toBe("Paga.");
     expect(agentsDmPrompt()).toContain("Still missing: ask ana with `ask_user`");
     expect(agentsDmPrompt()).toContain(
       "When ana should hear something from you directly, `send_dm` reaches them, even unasked.",

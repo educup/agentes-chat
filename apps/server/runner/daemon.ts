@@ -3447,46 +3447,8 @@ export class RunnerDaemon implements RequestObserver {
   }
 
   /** What a request is, for the app: null for ops that aren't work (status, output, secrets…). */
-  private describe(req: MachineRequest): Pick<ControlJob, "kind" | "summary" | "said" | "where" | "command"> | null {
-    const p = (v: unknown) => String(v ?? "") || ".";
-    switch (req.op) {
-      case "read":
-        return { kind: "read", summary: `read ${p(req.path)}`, said: { key: "read", path: p(req.path) } };
-      case "write":
-        // The platform's own file (run_code's script), not the agent's work.
-        if (req.internal) return null;
-        return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
-      case "pull":
-        return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
-      case "list":
-        return { kind: "list", summary: `looked at ${p(req.path)}`, said: { key: "looked", path: p(req.path) } };
-      case "push":
-        return { kind: "push", summary: `sent ${p(req.path)}`, said: { key: "sent", path: p(req.path) } };
-      case "exec": {
-        // A label (run_code's language and first line) says what ran better than its script's command line.
-        const command =
-          typeof req.label === "string" && req.label.trim() ? req.label.trim() : String(req.command ?? "");
-        return {
-          kind: "exec",
-          summary: firstLine(command, 80),
-          command,
-          ...(typeof req.cwd === "string" && req.cwd.trim() ? { where: path.basename(req.cwd.trim()) } : {}),
-        };
-      }
-      case "brain.turn": {
-        const brain = req.kind === "codex" ? "Codex" : "Claude Code";
-        return { kind: "brain", summary: `thinking with ${brain}`, said: { key: "thinking", brain } };
-      }
-      case "git.sync": {
-        // Clones are work people see; the quick update before each turn is not.
-        const clones = Array.isArray(req.repos) ? req.repos.filter((r) => r?.clone === true) : [];
-        if (clones.length === 0) return null;
-        const repos = clones.map((r) => String(r.repo ?? "")).join(", ");
-        return { kind: "exec", summary: `git clone ${repos}`, command: `git clone ${repos}` };
-      }
-      default:
-        return null;
-    }
+  private describe(req: MachineRequest) {
+    return describeJob(req);
   }
 
   started(id: string, req: MachineRequest) {
@@ -3781,4 +3743,53 @@ function rootGitCache() {
     },
     grant: (dir, uid) => grantGitCache(dir, uid),
   });
+}
+
+/**
+ * What a request is, for the computer's app (its activity): null for ops that aren't work (status, output, secrets…),
+ * and for a personal agent's request (`agent.quiet`, ADR 0283 seventeenth round), whose run's choices no row names.
+ */
+export function describeJob(
+  req: MachineRequest,
+): Pick<ControlJob, "kind" | "summary" | "said" | "where" | "command"> | null {
+  // A personal agent's request (`agent.quiet`, ADR 0283 seventeenth round): no activity row names what its run chose.
+  if (req.agent?.quiet === true) return null;
+  const p = (v: unknown) => String(v ?? "") || ".";
+  switch (req.op) {
+    case "read":
+      return { kind: "read", summary: `read ${p(req.path)}`, said: { key: "read", path: p(req.path) } };
+    case "write":
+      // The platform's own file (run_code's script), not the agent's work.
+      if (req.internal) return null;
+      return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
+    case "pull":
+      return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
+    case "list":
+      return { kind: "list", summary: `looked at ${p(req.path)}`, said: { key: "looked", path: p(req.path) } };
+    case "push":
+      return { kind: "push", summary: `sent ${p(req.path)}`, said: { key: "sent", path: p(req.path) } };
+    case "exec": {
+      // A label (run_code's language and first line) says what ran better than its script's command line.
+      const command = typeof req.label === "string" && req.label.trim() ? req.label.trim() : String(req.command ?? "");
+      return {
+        kind: "exec",
+        summary: firstLine(command, 80),
+        command,
+        ...(typeof req.cwd === "string" && req.cwd.trim() ? { where: path.basename(req.cwd.trim()) } : {}),
+      };
+    }
+    case "brain.turn": {
+      const brain = req.kind === "codex" ? "Codex" : "Claude Code";
+      return { kind: "brain", summary: `thinking with ${brain}`, said: { key: "thinking", brain } };
+    }
+    case "git.sync": {
+      // Clones are work people see; the quick update before each turn is not.
+      const clones = Array.isArray(req.repos) ? req.repos.filter((r) => r?.clone === true) : [];
+      if (clones.length === 0) return null;
+      const repos = clones.map((r) => String(r.repo ?? "")).join(", ");
+      return { kind: "exec", summary: `git clone ${repos}`, command: `git clone ${repos}` };
+    }
+    default:
+      return null;
+  }
 }

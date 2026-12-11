@@ -50,6 +50,8 @@ export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run:
           eq(messages.orgId, run.orgId),
           eq(messages.channelId, dm.id),
           sql`${messages.meta}->'notice'->'refs'->>'heldFrom' = ${run.runId}`,
+          // Its own note: every notice written for the run names it too (forty-first round).
+          sql`${messages.meta}->'notice'->>'kind' = 'agent_note'`,
         ),
       )
       .limit(1);

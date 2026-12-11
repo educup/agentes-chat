@@ -324,6 +324,18 @@ export async function widgetRoutineEnded(
       const status = (current?.status ?? widget.status) as WidgetStatus;
       await publishWidgetChanged(deps.pubsub, board, widgetEvent(widget, status)).catch(() => {});
     }
+    // A run held to an audience (ADR 0283 §13) leaves no words of its own in the widget's failure: only its code.
+    const widgetRunHeld = async () =>
+      Boolean(
+        agentRunId &&
+          (
+            await db
+              .select({ id: schema.agentRuns.id })
+              .from(schema.agentRuns)
+              .where(and(eq(schema.agentRuns.id, agentRunId), sql`${schema.agentRuns.personalReached}`))
+              .limit(1)
+          )[0],
+      );
     const change = widgetChangeOf(rr?.event ?? null)?.text ?? null;
     // This failure is the one that pauses the routine (the ledger counts it next).
     const fatigued = routine.active && routine.failuresInRow + 1 >= ROUTINE_FATIGUE_LIMIT;
@@ -367,7 +379,7 @@ export async function widgetRoutineEnded(
         await failWidget(deps, widget, board, {
           code: end.code ?? WIDGET_FAILURES.error,
           // Its run found no AI after all: why, as the run kept it (`AgentAi.reason`), for the apps' words.
-          detail: end.code === "no_ai" ? rr?.summary : null,
+          detail: end.code === "no_ai" && !(await widgetRunHeld()) ? rr?.summary : null,
           routineRunId: end.routineRunId,
           agentRunId,
           change,

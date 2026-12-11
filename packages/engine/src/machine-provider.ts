@@ -22,6 +22,7 @@ import { ARTIFACT_LIMITS } from "./artifacts";
 import { ToolOffError } from "./errors";
 import { type MachineCaller, MachineRequestError, type MachineStatus } from "./machine-hub";
 import { MachineOfflineError, MachinePausedError } from "./machines";
+import { HostRefusal } from "./personal-agents/computer";
 import { personAtComputerWay, runnerUpdateWay } from "./runner-update";
 
 /** Provider id of connected machines; their computer id is the machine id. */
@@ -176,12 +177,25 @@ export async function requestMadePassword(
  * past that the computer moves them itself over HTTP, to our upload URL (`push`) or from our file URL (`pull`).
  * Every request is for `agent`, which the runner keeps in its own folder of the workspace.
  */
-export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentScope, device = false): SandboxProvider {
+export function createMachineSandboxProvider(
+  hub: MachineCaller,
+  agent: AgentScope,
+  device = false,
+  options: {
+    /**
+     * Sends a request whose path the run chose (a read, a listing, an export or upload), for a personal agent's run:
+     * checked on the computer at the send itself (`fencedSend`, ADR 0283 twentieth round). Absent: sent as is.
+     */
+    words?: <T>(id: string, send: () => Promise<T>) => Promise<T>;
+  } = {},
+): SandboxProvider {
+  const words = <T>(id: string, send: () => Promise<T>) => (options.words ? options.words(id, send) : send());
   const guard = async <T>(id: string, fn: () => Promise<T>, path?: string, tooLarge?: string): Promise<T> => {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof MachineOfflineError || error instanceof MachinePausedError) throw error;
+      if (error instanceof MachineOfflineError || error instanceof MachinePausedError || error instanceof HostRefusal)
+        throw error;
       throw explain(error, await hub.status(id), { path, device, tooLarge });
     }
   };
@@ -247,11 +261,15 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       );
     },
     async readFile(id, path) {
-      const r = await guard(id, () => hub.call(id, { agent, op: "read", path, maxBytes: MAX_INLINE_FILE_BYTES }), path);
+      const r = await guard(
+        id,
+        () => words(id, () => hub.call(id, { agent, op: "read", path, maxBytes: MAX_INLINE_FILE_BYTES })),
+        path,
+      );
       return r.base64 === null ? null : new Uint8Array(Buffer.from(r.base64, "base64"));
     },
     async listFiles(id, path, depth = 3) {
-      const r = await guard(id, () => hub.call(id, { agent, op: "list", path, depth }), path);
+      const r = await guard(id, () => words(id, () => hub.call(id, { agent, op: "list", path, depth })), path);
       return r.entries;
     },
     async secret(id, request) {
@@ -284,22 +302,22 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       return guard(
         id,
         () =>
-          hub
-            .call(id, {
+          words(id, () =>
+            hub.call(id, {
               agent,
               op: "push",
               path,
               url: target.url,
               uploadId: target.uploadId,
               maxBytes: target.maxBytes,
-            })
-            .catch((error: unknown) => {
-              if (!(error instanceof MachineRequestError) || error.code !== "too_large") throw error;
-              throw new Error(
-                `${path} is over the ${MB(target.maxBytes)} the Drive takes per file, so it stayed on the computer. Make it smaller (a video: re-encode it at a lower resolution or bitrate) or send it in parts under ${MB(target.maxBytes)}, then upload again.`,
-                { cause: error },
-              );
             }),
+          ).catch((error: unknown) => {
+            if (!(error instanceof MachineRequestError) || error.code !== "too_large") throw error;
+            throw new Error(
+              `${path} is over the ${MB(target.maxBytes)} the Drive takes per file, so it stayed on the computer. Make it smaller (a video: re-encode it at a lower resolution or bitrate) or send it in parts under ${MB(target.maxBytes)}, then upload again.`,
+              { cause: error },
+            );
+          }),
         path,
         `${path} is too large to send to the Drive (max ${MB(target.maxBytes)}).`,
       );

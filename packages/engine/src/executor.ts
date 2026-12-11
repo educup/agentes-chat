@@ -231,6 +231,7 @@ import {
 import { recordContextUse } from "./context/feedback";
 import { afterTurnDone, learnTags, reportLearnFailure } from "./context/learn";
 import { rulesForRun } from "./context/rules";
+import { admitRunItems } from "./context/run-items";
 import { memoryArmOf } from "./context/scorecard";
 import { type ContextDeps, currentPeriodSummary, currentThreadSummary, ensureThreadSummary } from "./context/summaries";
 import { EXPAND_TOOL, GET_SUMMARY_TOOL, itemLabel, retrieveForRun } from "./context/tools";
@@ -353,6 +354,7 @@ import { forgetRunReads, holdsRunReads } from "./outbound";
 import { enqueue, PermanentJobError } from "./outbox";
 import { type OutsideMemo, personWords, runReadOutside } from "./outside";
 import { assertPersonUnderLimit } from "./person-usage";
+import { markRead, readAsRun, runMessage } from "./personal-agents/admit";
 import {
   PLAN_WAIT_BODY,
   publicPercent,
@@ -360,6 +362,21 @@ import {
   publicReset,
   type UsageReset,
 } from "./personal-agents/plan-quotas";
+import {
+  deliveryHeld,
+  PersonalAudienceChangedError,
+  personalDeliveryRefusal,
+  personalPostRefusal,
+} from "./personal-agents/posting";
+import {
+  ensurePersonalAudience,
+  lockAudience,
+  reachKey,
+  reachSettingsOf,
+  rememberReader,
+  storedAudience,
+} from "./personal-agents/reach";
+import { bindSession } from "./personal-agents/session-admit";
 import { placesNote } from "./places";
 import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUnionMs } from "./profile";
 import { ASK_USER_TOOL, QUESTION_MAX_CHARS, questionResult } from "./questions";
@@ -448,6 +465,7 @@ import {
   OUR_ERROR,
   offlineComputerTranscript,
   PERSON_LIMIT,
+  PERSONAL_AUDIENCE_CHANGED,
   personStopOf,
   providerFailureOf,
   providerFailureText,
@@ -1239,6 +1257,8 @@ const STUCK_TEXT = "I got stuck and stopped before finishing.";
 /** Errors that will not get better by retrying: the run fails right away with a readable reason. */
 const userFacing = (error: unknown): string | null => {
   if (error instanceof BrainFailure) return error.retryable ? null : error.code;
+  // Who reads where a personal agent answers grew while it worked (ADR 0283 §5): final, in the owner's words.
+  if (error instanceof PersonalAudienceChangedError) return PERSONAL_AUDIENCE_CHANGED;
   if (error instanceof BudgetExceededError) return "budget_exceeded";
   // The message says what to do ("Add an API key…"); the UI shows it translated by its code (`runErrorDetail`).
   if (error instanceof MissingCredentialError) return error.message;
@@ -1736,11 +1756,19 @@ async function executeRunInner(
   // Asked in the main timeline, the run answers there; asked in a thread, in that thread.
   // A top-level trigger is read here, together with the channel, and reused for the context below.
   const topLevel = run.threadRootId === run.triggerMessageId;
+  // The read doors know where this run answers from here on: its own conversation's reads mark nothing (`markReached`).
+  rememberReader(run.id, {
+    channelId: run.channelId,
+    threadRootId: run.threadRootId,
+    triggerMessageId: run.triggerMessageId,
+  });
   const [firstChannel, topTrigger] = await Promise.all([
     getChannelCached(db, run.orgId, run.channelId),
-    topLevel ? getMessage(db, run.orgId, run.triggerMessageId) : Promise.resolve(null),
+    // The run reads its trigger with any held words delivered to it (ADR 0283 §13).
+    topLevel ? runMessage(db, run.orgId, run.id, run.triggerMessageId) : Promise.resolve(null),
   ]);
   let channelRow = firstChannel;
+  if (firstChannel) rememberReader(run.id, { channelId: run.channelId, agentsDm: isAgentOnlyDm(firstChannel) });
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the
   // thread's row is read only for a message that carries it (a marked message can also sit outside such a thread).
   const sealedAtClaim =
@@ -1992,7 +2020,11 @@ async function executeRunInner(
   const learnLater = (d: TurnEndDecision) => {
     const context = deps.context;
     const correction = learned === "correction";
-    if (!context || (d.verdict !== "done" && d.rule !== "no_judge" && !correction)) return;
+    // A personal agent's run is never judged by the shared judge (`standingJudge`): its turn ends on `judge_error`, and
+    // what it taught is read from code signals alone, as with no judge (ADR 0283 §13, sixteenth round, R4). Learning
+    // still refuses a reached run (`afterTurnDone`, `learnRun`).
+    const unjudged = d.rule === "no_judge" || (d.rule === "judge_error" && agent?.scope === "personal");
+    if (!context || (d.verdict !== "done" && !unjudged && !correction)) return;
     const judged = d.verdict === "done" || correction;
     const signal = learned;
     later(() => afterTurnDone(context, run, { judged, signal }));
@@ -2139,6 +2171,23 @@ async function executeRunInner(
       (await getMessage(db, run.orgId, run.triggerMessageId))?.authorType === "person";
     return kept ? failNoAi("plan_hold") : fail(refusal.message);
   }
+  // A personal agent's audience is taken as it starts, before anything is read for it, never wider than what it kept
+  // (ADR 0283 §5), and it answers only where its owner may post, to that audience (§7).
+  // Read from the process's agent cache, which the run reads below anyway: a workspace agent's run pays nothing here.
+  const personalRun = (await getAgentCached(db, run.orgId, run.agentId))?.scope === "personal";
+  // The read doors know this run from here on (`markReached`): no statement of theirs for a workspace agent's run.
+  rememberReader(run.id, {
+    channelId: run.channelId,
+    threadRootId: run.threadRootId,
+    triggerMessageId: run.triggerMessageId,
+    personal: personalRun,
+    ...(channelRow ? { agentsDm: isAgentOnlyDm(channelRow) } : {}),
+  });
+  if (personalRun) await ensurePersonalAudience(db, run);
+  const postRefusal = personalRun ? await personalPostRefusal(db, run) : null;
+  if (postRefusal) {
+    return fail(postRefusal instanceof PersonalAudienceChangedError ? PERSONAL_AUDIENCE_CHANGED : postRefusal.message);
+  }
 
   const ctx: ToolContext = {
     db,
@@ -2253,7 +2302,7 @@ async function executeRunInner(
     stored?.scope === "personal" && (await threadIsConfidential(db, run.orgId, run.threadRootId));
   if (await personalThreadSealed()) return fail("A personal agent cannot read a confidential thread.");
   if (stored?.scope === "personal") {
-    const source = topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+    const source = topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
     const fromOwner =
       source?.authorType === "person" &&
       source.authorUserId === stored.ownerUserId &&
@@ -2261,8 +2310,22 @@ async function executeRunInner(
       !(await threadIsConfidential(db, run.orgId, source.threadId ?? source.id));
     if (!fromOwner) {
       const { allowsPersonalContinuation } = await import("./continue-run");
-      if (!(await allowsPersonalContinuation(db, run, stored.ownerUserId, source))) {
+      const { allowsPersonalConsultation } = await import("./personal-agents/consult");
+      if (
+        !(await allowsPersonalContinuation(db, run, stored.ownerUserId, source)) &&
+        // Another agent's question or note asked for its owner (ADR 0283 §13), checked against its persisted row.
+        !(await allowsPersonalConsultation(db, run, source?.id))
+      ) {
         return fail("A personal agent only answers its owner's unsealed messages.");
+      }
+    }
+    // Before anything of the conversation is read (ADR 0283 §5): it works only where its owner reads as themselves.
+    // An agents' DM is no person's; its admission above (the persisted consultation) is the only way in there.
+    const here = await getChannelCached(db, run.orgId, run.channelId);
+    if (!(here && isAgentOnlyDm(here))) {
+      const { ownerReadsChannel } = await import("./personal-agents/reach");
+      if (!stored.ownerUserId || !(await ownerReadsChannel(db, run.orgId, stored.ownerUserId, run.channelId))) {
+        return fail("A personal agent works only where its owner reads.");
       }
     }
   }
@@ -2329,6 +2392,7 @@ async function executeRunInner(
             .select()
             .from(schema.messages)
             .where(and(eq(schema.messages.orgId, run.orgId), eq(schema.messages.id, run.triggerMessageId)))
+            .then((rows) => readAsRun(db, run.orgId, run.id, rows))
             .then((rows) => (rows[0]?.deletedAt ? rows : embedEarly(rows))),
     deps.tools ? deps.tools.granted(ctx, heldBack) : Promise.resolve([]),
     needsContext && agent && !agent.archivedAt
@@ -2572,7 +2636,7 @@ async function executeRunInner(
 
   // Started by a routine: its answer carries the routine (the app shows a small tag on the
   // agent's message, since the routine's own call isn't shown), and it may end in silence.
-  const triggerMessage = trigger ?? topTrigger ?? (await getMessage(db, run.orgId, run.triggerMessageId));
+  const triggerMessage = trigger ?? topTrigger ?? (await runMessage(db, run.orgId, run.id, run.triggerMessageId));
   const triggerNotice = (triggerMessage?.meta?.notice as { kind?: unknown } | undefined)?.kind;
   const wokenByResult = triggerNotice === "proposal_result" || triggerNotice === "wait_result";
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
@@ -2793,6 +2857,16 @@ async function executeRunInner(
    * Posts as the agent where it replies, at the end of the conversation (what it writes shows whole there, once: none of
    * it went out live, ADR 0010). `note`: a line the server writes about the run (not its words).
    */
+  /**
+   * A transaction that writes what people read of this run (ADR 0283 §5, §13): for a run held to an audience (a
+   * personal agent's, or one that took in its words), the audience lock is its first statement, before any row lock,
+   * the one order every delivery and relay keeps.
+   */
+  const deliveryTx: typeof db.transaction = (fn, config) =>
+    db.transaction(async (tx) => {
+      if (await deliveryHeld(tx, run)) await lockAudience(tx, run.orgId);
+      return fn(tx);
+    }, config);
   const post = async (
     tx: Executor,
     threadId: string | null,
@@ -2811,7 +2885,8 @@ async function executeRunInner(
     if (
       stored?.scope === "personal" &&
       (!stored.ownerUserId ||
-        !(await personCanPost(tx, run.orgId, stored.ownerUserId, run.channelId)) ||
+        (!(channelRow && isAgentOnlyDm(channelRow)) &&
+          !(await personCanPost(tx, run.orgId, stored.ownerUserId, run.channelId))) ||
         (await threadIsConfidential(tx, run.orgId, run.threadRootId)))
     ) {
       throw new Error("A personal agent can reply only where its owner can post.");
@@ -3110,7 +3185,13 @@ async function executeRunInner(
         deps.voiceStatus ? deps.voiceStatus(run.orgId).catch(() => null) : null,
       ]);
     // What its servers connected by address say on using their tools: granted, like the repositories above.
-    const serverNotes = serverInstructionsPrompt(granted);
+    // A person's own app's notes only where the run may read them (ADR 0283 §13, eighteenth round, R1).
+    const { connectorNotesAsRun } = await import("./personal-agents/routine-events");
+    const serverNotes = serverInstructionsPrompt(
+      await connectorNotesAsRun(db, { orgId: run.orgId, id: run.id }, agent, granted).catch(() =>
+        granted.filter((t) => !t.serverInstructions),
+      ),
+    );
     const [context, memory, wikiPages, rules] = await Promise.all([
       buildRunContext(db, run, agent, {
         maxMessages: deps.contextMessages,
@@ -3201,12 +3282,18 @@ async function executeRunInner(
               text: trigger?.body ?? "",
               channelText: channelRow?.topic ?? "",
               queryEmbedding,
-              reader: async () => ({
-                type: "agent",
-                agentId: agent.id,
-                requestedByUserId: wikiPersonOf(await authority()),
-                channelId: run.channelId,
-              }),
+              reader: async () => {
+                // In an agents' DM with a personal agent, where its chains began (ADR 0283 §13).
+                const { wikiAudienceOf } = await import("./personal-agents/consultation-audience");
+                const audience = await wikiAudienceOf(db, { ...run, runId: run.id });
+                return {
+                  type: "agent" as const,
+                  agentId: agent.id,
+                  requestedByUserId: wikiPersonOf(await authority()),
+                  channelId: run.channelId,
+                  ...audience,
+                };
+              },
             },
           ).catch(() => ({ text: "", pageIds: [] as string[], held: false }))
         : Promise.resolve({ text: "", pageIds: [] as string[], held: false }),
@@ -3247,16 +3334,22 @@ async function executeRunInner(
         ? await currentThreadSummary(db, run.orgId, run.threadRootId).catch(() => null)
         : await writing;
       const dm = found
-        ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id))
+        ? await agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id), run.id)
         : null;
-      const summary = found && (!dm || (await dm.item(found))) ? found : null;
+      // A summary of held words (ADR 0283 §13, fourteenth round): only where they fit this run, which keeps their
+      // audience, as `get_summary` reads it. Withheld, the run reads none (nor is told one is coming).
+      const readable = found && (!dm || (await dm.item(found))) ? found : null;
+      const withheld =
+        readable !== null &&
+        !(await admitRunItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
+      const summary = withheld ? null : readable;
       if (summary) {
         messageSources.push(...summary.sourceIds);
         system.push({
           conversation: true,
           text: `# Earlier in this thread (summary)\n${itemLabel(summary)} ${summary.content}`,
         });
-      } else if (asks) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
+      } else if (asks && !withheld) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
       prof.part("summary");
     } else if (context.stats.earlierCut && !appRun) {
       // Older channel messages left out: the summary the nightly sweep keeps of its last days stands in. Read, never
@@ -3304,6 +3397,13 @@ async function executeRunInner(
     }
     if (wikiPages.text) {
       const pageIds = wikiPages.pageIds;
+      // The pages put in its context (ADR 0283 §13, fifteenth round, R1): one not everyone reads reaches the run.
+      await markRead(
+        db,
+        run.orgId,
+        run.id,
+        pageIds.map((id) => ({ id, refs: [id] })),
+      );
       later(() =>
         recordWikiReads(db, {
           orgId: run.orgId,
@@ -3365,6 +3465,8 @@ async function executeRunInner(
     const promptNames = ["rules", "org", "agent", "team", "skills"];
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
     /** What `promptKey` hashes, by name; `true`: the value's items go in on their own. */
+    // Who reads where a personal agent's answer goes, taken before its context was read (ADR 0283 §5).
+    const personalAudience = agent.scope === "personal" ? await storedAudience(db, run.orgId, run.id) : null;
     const keyParts: [string, unknown, boolean?][] = [
       ...context.sessionPrompt.map((text, i) => [promptNames[i] ?? `part${i}`, text] as [string, unknown]),
       ["repositories", repositories],
@@ -3385,6 +3487,11 @@ async function executeRunInner(
       // A session a person's own connection was offered in holds what it read: only their runs resume it
       // (ADR 0099 addendum). Absent otherwise, so no other session's key changes.
       ["personal", personal, true],
+      // A personal agent's reach settings (ADR 0283 §5): narrowing them starts a fresh session rather than keep what an
+      // older one read. Absent for any other agent, so no other session's key changes.
+      ["reach", agent.scope === "personal" ? [reachKey(reachSettingsOf(agent.reach))] : [], true],
+      // And who reads where its answer goes: a reader more starts a fresh session (ADR 0283 §5).
+      ["audience", personalAudience ? [personalAudience.join(",")] : [], true],
     ];
     const chatSourceFingerprint = system.find((block) => block.chatEvent)?.chatSourceFingerprint;
     transcript = {
@@ -3508,7 +3615,7 @@ async function executeRunInner(
     // a computer to come back, which an online one would close at once as back.
     const note =
       n === 0 && !run.background && viaRoutine === null
-        ? await db.transaction(async (tx) => {
+        ? await deliveryTx(async (tx) => {
             const m = await post(
               tx,
               replyThreadId,
@@ -3769,7 +3876,7 @@ async function executeRunInner(
     if (partial.trim() && t.messages.at(-1)?.role !== "assistant")
       t.messages.push({ role: "assistant", content: [{ type: "text", text: partial.trim() }] });
     const note = stopNote(person?.name, stopper?.name);
-    const message = await db.transaction(async (tx) => {
+    const message = await deliveryTx(async (tx) => {
       // What rides on the reply (files, memory, its browser's trail).
       const carried = takeMemoryUpdates(t);
       // Written before the person's message, so it reads before it: after it, the cut text would pass for the answer.
@@ -3987,7 +4094,7 @@ async function executeRunInner(
     if (there) brainPlan = there;
     else {
       const fresh = Bun.randomUUIDv7();
-      await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+      await bindSession(db, run, fresh);
       brainPlan = { ...brainPlan, session: { ...homeSession, id: fresh, resume: false } };
       delete transcript.spill;
     }
@@ -4016,7 +4123,7 @@ async function executeRunInner(
     if (there && (stays || !there.unavailable || !NO_AI_CODES.has(there.unavailable.code))) brainPlan = there;
     else {
       const fresh = Bun.randomUUIDv7();
-      await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+      await bindSession(db, run, fresh);
       brainPlan = { ...brainPlan, session: { ...brainPlan.session, id: fresh, resume: false } };
       delete transcript.accountMove;
       transcript.freshSession = fresh;
@@ -4249,7 +4356,7 @@ async function executeRunInner(
     }
     // The steps it took so far are written first: they are the work this reply lists.
     await deferred;
-    const posted = await db.transaction(async (tx) => {
+    const posted = await deliveryTx(async (tx) => {
       const m = await post(tx, replyThreadId, said, withFallback(t, undefined));
       await addRunStep(tx, run, "message", { messageId: m.id });
       return m;
@@ -4284,7 +4391,7 @@ async function executeRunInner(
   } | null = null;
   let triggerText = trigger?.body ?? topTrigger?.body ?? "";
   if (plan.kind !== "model" && !triggerText) {
-    triggerText = (await getMessage(db, run.orgId, run.triggerMessageId))?.body ?? "";
+    triggerText = (await runMessage(db, run.orgId, run.id, run.triggerMessageId))?.body ?? "";
   }
   /** What a computer brain reads next when it isn't the trigger: results after a pause, new messages. */
   // A prompt saved by a claim that parked before its turn already holds the cut turn's words and the trigger.
@@ -4347,7 +4454,7 @@ async function executeRunInner(
     // Long work (ADR 0121): this closing line is its report, home; out of steps or stuck, it didn't finish.
     const unfinished = code === "step_limit" ? "run.too_many_tool_calls" : code === "stuck" ? "run.stuck" : undefined;
     const held = t.held || t.heldWording;
-    const posted = await db.transaction(async (tx) => {
+    const posted = await deliveryTx(async (tx) => {
       const lead = held ? await post(tx, workThread(), held, withFallback(t, takeMemoryUpdates(t))) : null;
       if (lead) {
         t.postedCount++;
@@ -4403,7 +4510,7 @@ async function executeRunInner(
     const words = withoutSaidNow(stripSentinel(dropSquashedEcho((t.cutReply ?? "").trim())), t.saidNow);
     delete t.cutReply;
     if (!words) return;
-    const m = await db.transaction(async (tx) => {
+    const m = await deliveryTx(async (tx) => {
       const m = await post(tx, workThread(), words, withFallback(t, takeMemoryUpdates(t)));
       t.postedUpTo = t.messages.length;
       t.postedCount++;
@@ -4483,6 +4590,9 @@ async function executeRunInner(
     delete t.held;
     delete t.heldWording;
     const pause = await db.transaction(async (tx) => {
+      // Its cards are its words, gated as they are posted: the audience lock before its row (R13).
+      const { audienceFirst } = await import("./personal-agents/gate");
+      await audienceFirst(tx, run.id);
       const posted = await postPauseCards(tx, run, {
         approvals: [],
         questions: [{ id: questionId, toolUseId, text, choices: null }],
@@ -4619,7 +4729,7 @@ async function executeRunInner(
     });
     const to = next.plan?.account;
     if (!next.plan || !to || !next.plan.session) return next;
-    await db.update(agentRuns).set({ brainSessionId: next.plan.session.id }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, next.plan.session.id);
     plan = next.plan;
     triedThisClaim.add(to.id);
     // Left for a free account, not refused: it takes the run back when that one fills up.
@@ -4666,7 +4776,7 @@ async function executeRunInner(
     const t = transcript as Transcript;
     delete t.accountMove;
     t.freshSession = Bun.randomUUIDv7();
-    await db.update(agentRuns).set({ brainSessionId: t.freshSession }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, t.freshSession);
   };
 
   /** The plan on its own computer, while this claim's fresh turn thinks on another one (`spillOver`). */
@@ -4699,7 +4809,7 @@ async function executeRunInner(
     const found = await spillTarget(deps, agent, plan, personId, session, cause === "chosen", transcript.spillRefused);
     if (!found) return false;
     delete transcript.spillLookedAt;
-    await db.update(agentRuns).set({ brainSessionId: session.id }).where(eq(agentRuns.id, run.id));
+    await bindSession(db, run, session.id);
     spillHome = plan;
     plan = found.plan;
     transcript.spill = {
@@ -4771,8 +4881,7 @@ async function executeRunInner(
       plan = spillHome;
       spillHome = null;
       delete t.spill;
-      if (plan.session)
-        await db.update(agentRuns).set({ brainSessionId: plan.session.id }).where(eq(agentRuns.id, run.id));
+      if (plan.session) await bindSession(db, run, plan.session.id);
       later(() => addRunStep(db, run, "context", { spillBack: { from: refused, code: u.code } }));
       return "moved";
     }
@@ -5016,7 +5125,7 @@ async function executeRunInner(
     const note = quiet
       ? null
       : cut
-        ? await db.transaction(async (tx) => {
+        ? await deliveryTx(async (tx) => {
             // One line per agent, conversation and outage: a lender going from offline to stalled, a retry, another
             // message all keep the key.
             if (await noInternetSaid(tx, run, cut.key, replyThreadId)) return null;
@@ -5034,7 +5143,7 @@ async function executeRunInner(
             t.postedCount++;
             return m;
           })
-        : await db.transaction(async (tx) => {
+        : await deliveryTx(async (tx) => {
             // One note per agent and conversation until it answers; an outage's, one per computer and conversation.
             if (await waitNoteSaid(tx, run, machineId, replyThreadId, offline)) return null;
             if (offline && t.offlineComputer)
@@ -5295,7 +5404,9 @@ async function executeRunInner(
     // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
     delete t.heldWording;
     // The bridge posted its cards when it asked: what it says goes with them.
-    const message = text ? await post(db, replyThreadId, text, withFallback(t, takeMemoryUpdates(t)), at) : null;
+    const message = text
+      ? await deliveryTx((tx) => post(tx, replyThreadId, text, withFallback(t, takeMemoryUpdates(t)), at))
+      : null;
     if (message) t.postedCount++;
     t.postedUpTo = t.messages.length;
     await db
@@ -5356,7 +5467,7 @@ async function executeRunInner(
       await saveTranscript(db, t);
       return fail(`brain_interrupted: ${why}`, { code: failure.code, detail: why });
     }
-    const reply = await db.transaction(async (tx) => {
+    const reply = await deliveryTx(async (tx) => {
       const m = await post(tx, workThread(), said ? `${said}\n\n${note}` : note, {
         ...(takeMemoryUpdates(t) ?? {}),
         brainInterrupted: { brain: from, code: failure.code, message: why, text: said, tools: executed },
@@ -5666,7 +5777,7 @@ async function executeRunInner(
     const waitId = Bun.randomUUIDv7();
     let joined = null as Message | null;
     const note = say
-      ? await db.transaction(async (tx) => {
+      ? await deliveryTx(async (tx) => {
           if (u.pause) {
             const card = await postUsagePauseCard(
               tx,
@@ -6897,7 +7008,7 @@ async function executeRunInner(
             !plan.missionId
           ) {
             const fresh = Bun.randomUUIDv7();
-            await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+            await bindSession(db, run, fresh);
             plan = { ...plan, model: undefined, session: { ...plan.session, id: fresh, resume: false } };
             continue;
           }
@@ -6915,7 +7026,7 @@ async function executeRunInner(
             !transcript.sessionLost
           ) {
             const fresh = Bun.randomUUIDv7();
-            await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+            await bindSession(db, run, fresh);
             plan = { ...plan, session: { ...plan.session, id: fresh, resume: false } };
             transcript.sessionLost = gone;
             await saveTranscript(db, transcript);
@@ -7463,7 +7574,7 @@ async function executeRunInner(
         const said = await heldWords(repeatsLastPost(spoken) ? "" : spoken);
         // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
         delete t.heldWording;
-        const posted = await db.transaction(async (tx) => {
+        const posted = await deliveryTx(async (tx) => {
           const lead = said ? await post(tx, replyThreadId, said, withFallback(t, takeMemoryUpdates(t))) : null;
           // The cards, the same way a computer brain's bridged call posts them (`postPauseCards`).
           const pause = await postPauseCards(tx, run, {
@@ -7991,7 +8102,7 @@ async function executeRunInner(
         }
         const posted =
           text && !repeatsLastPost(text)
-            ? await db.transaction(async (tx) => {
+            ? await deliveryTx(async (tx) => {
                 const m = await post(tx, replyThreadId, text, withFallback(t, withCode(takeMemoryUpdates(t), code)));
                 t.postedUpTo = t.messages.length;
                 t.postedCount++;
@@ -8015,7 +8126,7 @@ async function executeRunInner(
       }
       // A move made since (a computer brain's tool, through the bridge): the report goes home, or it waits in line.
       if (await workWaitsInLine()) return parkQueuedWork();
-      const reply = await db.transaction(async (tx) => {
+      const reply = await deliveryTx(async (tx) => {
         // Told to wrap up near its cap, or found stuck twice: this is where it stands, and Continuar under it goes
         // on from here.
         const ended =
@@ -8798,7 +8909,7 @@ async function loneCall(
   };
 }
 
-function postAgentMessage(
+async function postAgentMessage(
   tx: Executor,
   run: AgentRun,
   threadId: string | null,
@@ -8806,6 +8917,10 @@ function postAgentMessage(
   meta?: Record<string, unknown>,
   createdAt?: Date,
 ) {
+  // Fresh at every reply, under the workspace's audience lock until this insert commits: a channel a personal agent's
+  // owner left or was denied in, or one where someone new may read, gets nothing (ADR 0283 §5, §7).
+  const refusal = await personalDeliveryRefusal(tx, run);
+  if (refusal) throw refusal;
   return insertMessage(tx, {
     orgId: run.orgId,
     channelId: run.channelId,

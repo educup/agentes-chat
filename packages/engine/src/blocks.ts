@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
+import { and, count, type Database, type Executor, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
 import { type ApprovalView, listApprovals } from "./approvals";
 import {
@@ -14,7 +14,7 @@ import {
 import { runAuthorityById, UUID } from "./authority";
 import { type BlockStateView, getBlockState } from "./block-state";
 import { requireChannelAccess } from "./channels";
-import { publishDelivery } from "./delivery";
+import { deliverNotice, publishDelivery } from "./delivery";
 import { inAgentOnlyDm, isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -24,7 +24,8 @@ import { MAX_MESSAGE_LENGTH, type MessageView, postPersonMessage } from "./messa
 import type { Notice } from "./notices";
 import { can } from "./organizations";
 import { enqueue } from "./outbox";
-import { deliverNoticeToRun } from "./run-resume";
+import { audienceChanged, heldAnswerPlace } from "./personal-agents/held-reply";
+import { deliverNoticeIfHeard, forPeople } from "./run-resume";
 import { replyThreadOf } from "./runs";
 import type { Talker } from "./talker";
 import { confidentialRefusal } from "./tools/confidential-lock";
@@ -44,6 +45,29 @@ export const SHOW_BLOCK_TOOL = "show_block";
 export const START_POLL_TOOL = "start_poll";
 export const ASK_CHOICES_TOOL = "ask_choices";
 export const POLL_CLOSE_JOB = "poll.close";
+/**
+ * How long past its time a poll's result keeps trying to be read and heard (forty-first round: whatever stops it, and
+ * whatever its job's attempts): its job is queued again until then (`pollRetryAt`); after that it closes, heard by
+ * nobody.
+ */
+export const POLL_RESULT_PATIENCE_MS = 2 * 3600_000;
+/** How often, within that window, a poll whose result couldn't be heard tries again. */
+export const POLL_RESULT_RETRY_MS = 10 * 60_000;
+
+/**
+ * When a poll whose close failed tries again (forty-first round): within its window (`POLL_RESULT_PATIENCE_MS` past
+ * its time), every `POLL_RESULT_RETRY_MS` and once right after the window ends. Null: closed, gone or past its window.
+ */
+export async function pollRetryAt(db: Executor, orgId: string, artifactId: string, now = Date.now()) {
+  const [row] = await db
+    .select({ closesAt: polls.closesAt, closedAt: polls.closedAt })
+    .from(polls)
+    .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId)));
+  if (!row || row.closedAt) return null;
+  const end = row.closesAt.getTime() + POLL_RESULT_PATIENCE_MS;
+  if (now > end) return null;
+  return new Date(Math.min(now + POLL_RESULT_RETRY_MS, end + 1000));
+}
 
 const DEFAULT_POLL_HOURS = 24;
 const MAX_POLL_HOURS = 7 * 24;
@@ -203,7 +227,8 @@ export async function votePoll(
   const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
   await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
   if (new Set(poll.votes.map((v) => v.userId)).size >= poll.people) {
-    return (await closePoll(deps, orgId, artifactId)) ?? poll;
+    // A close that can't deliver now is tried again by its job when its time comes.
+    return (await closePoll(deps, orgId, artifactId).catch(() => null)) ?? poll;
   }
   return poll;
 }
@@ -231,36 +256,102 @@ async function resultText(
  * result. Returns null when it had already closed or is gone.
  */
 export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: string): Promise<PollView | null> {
-  const [closed] = await deps.db
-    .update(polls)
-    .set({ closedAt: new Date() })
-    .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
-    .returning();
-  if (!closed) return null;
-  const [row] = await deps.db
-    .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
-  if (!row?.channelId) return null;
-  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId };
-  const a = await getArtifact(deps, actor, orgId, artifactId);
+  // Closed, read and delivered as one (thirty-fifth and thirty-seventh rounds): a close whose result can't be read now,
+  // or delivered anywhere its readers alone read, rolls back, so the job tries again, instead of a poll closed whose
+  // result is never heard.
+  const out = await deps.db.transaction(async (tx) => {
+    const [closed] = await tx
+      .update(polls)
+      .set({ closedAt: new Date() })
+      .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId), isNull(polls.closedAt)))
+      .returning();
+    if (!closed) return null;
+    const [row] = await tx
+      .select({ agentId: artifacts.createdById, channelId: artifacts.channelId })
+      .from(artifacts)
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.orgId, orgId), isNull(artifacts.deletedAt)));
+    if (!row?.channelId) return null;
+    const [run] = await tx
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, closed.runId)));
+    // No run to hear it (its row is gone): it closes, read by nobody (thirty-seventh round), instead of failing to read
+    // and closing again every time.
+    if (!run) {
+      const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, row.channelId);
+      return { poll, channelId: row.channelId, delivered: null };
+    }
+    // Past its window (forty-first round), whatever stops its result being read or heard closes it, heard by nobody:
+    // tried in a savepoint, so what failed is undone and the close stands.
+    const patient = Date.now() - closed.closesAt.getTime() <= POLL_RESULT_PATIENCE_MS;
+    const channelId = row.channelId;
+    const asked = { agentId: row.agentId, channelId };
+    if (!patient) {
+      const heard = await tx
+        .transaction((sp) => hearPoll(sp, deps, orgId, artifactId, run, asked, closed))
+        .catch(() => null);
+      return (
+        heard ?? {
+          poll: await loadPollView(tx as unknown as Database, orgId, artifactId, channelId),
+          channelId,
+          delivered: null,
+        }
+      );
+    }
+    return hearPoll(tx, deps, orgId, artifactId, run, asked, closed);
+  });
+  if (!out) return null;
+  await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: out.channelId, poll: out.poll });
+  if (out.delivered) await publishDelivery(deps.pubsub, out.delivered).catch(() => {});
+  return out.poll;
+}
+
+/** A closed poll's result, read as the run that asked and delivered where its readers alone read (`closePoll`). */
+async function hearPoll(
+  tx: Executor,
+  deps: ArtifactDeps,
+  orgId: string,
+  artifactId: string,
+  run: typeof agentRuns.$inferSelect,
+  row: { agentId: string; channelId: string },
+  closed: { runId: string; closesAt: Date },
+) {
+  // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
+  // run keeps, so it reads its own poll.
+  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
+  const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
   if (a.content.kind !== "poll" || !a.channelId) return null;
-  const poll = await loadPollView(deps.db, orgId, artifactId, a.channelId);
-  await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: a.channelId, poll });
-  const [run] = await deps.db
-    .select()
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, closed.runId)));
-  if (!run) return poll;
+  const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
   const notice: Notice = {
     kind: "poll_result",
     from: "Your poll",
-    text: await resultText(deps.db, a.content, poll),
+    text: await resultText(tx as unknown as Database, a.content, poll),
     refs: { artifactId, runId: run.id },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
-  return poll;
+  let delivered = await deliverNoticeIfHeard(tx, run, notice);
+  if (!delivered) {
+    // Its conversation grew past the run's readers since (thirty-seventh round): the result goes to the personal
+    // agent's owner's DM with it, held to the run's audience; with no such place, the close rolls back and its job
+    // tries again later, never a poll closed whose result nobody heard.
+    const place = await heldAnswerPlace(tx, orgId, run.agentId, null);
+    // Nowhere to go (the agent no longer personal, its owner gone): tried again within its window, then closed,
+    // heard by nobody (thirty-ninth and forty-first rounds).
+    if (!place) throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
+    delivered = await deliverNotice(tx, {
+      orgId,
+      agentId: run.agentId,
+      channelId: place.channelId,
+      threadId: null,
+      hop: run.hop,
+      stretchId: null,
+      // Held from the run that asked (thirty-ninth round): who reads it carries what that run reached.
+      notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
+      body: forPeople(notice),
+      trigger: "dm",
+      forRunId: run.id,
+    });
+  }
+  return { poll, channelId: a.channelId, delivered };
 }
 
 type ReplyDeps = ArtifactDeps & { pubsub: PubSub; judge?: Judge; talker?: Talker };
@@ -289,12 +380,19 @@ async function replyAsPerson(
   deps: ReplyDeps,
   userId: string,
   orgId: string,
-  a: { channelId: string | null; threadId: string | null; createdBy: { id: string } },
+  a: { id?: string; channelId: string | null; threadId: string | null; createdBy: { id: string } },
   text: string,
   meta: Record<string, unknown>,
   clientId?: string | null,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
+  // Its title, questions and labels are the card's words: a card a reached run made is held to the people its runs kept
+  // (ADR 0283 §13, thirty-third round, R14), and so is this answer, checked before it is posted.
+  const { heldFileAudiences } = await import("./personal-agents/admit");
+  const held = "id" in a && typeof a.id === "string" ? await heldFileAudiences(deps.db, a.id) : [];
+  const audience = held.length
+    ? held.reduce((acc, next) => acc.filter((id) => next.includes(id)), held[0] as string[])
+    : null;
   const [where] = await deps.db
     .select({ kind: channels.kind, handle: agents.handle })
     .from(channels)
@@ -302,7 +400,27 @@ async function replyAsPerson(
     .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)));
   // Other agents may be in the channel: the answer goes to the one that asked.
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId: a.threadId, clientId, meta });
+  // A held card's answer (thirty-fifth round): to the agent that asked alone, read by no shared judge (its words are
+  // the card's), before anything routes it.
+  const postDeps = audience ? { db: deps.db, pubsub: deps.pubsub } : deps;
+  const heldTo = audience ? { audience, ...(where?.handle ? { onlyAgent: where.handle } : {}) } : {};
+  try {
+    return await postPersonMessage(postDeps, userId, orgId, a.channelId, {
+      body,
+      threadId: a.threadId,
+      clientId,
+      meta,
+      ...heldTo,
+    });
+  } catch (error) {
+    // Someone joined the card's conversation since (thirty-seventh round): its answer can't be posted where they read.
+    // From the personal agent's owner, it goes to their DM with it, which they alone read, held to the card's readers;
+    // a reader who isn't the owner has no such place, and is told so.
+    if (!audience || !audienceChanged(error)) throw error;
+    const place = await heldAnswerPlace(deps.db, orgId, a.createdBy.id, audience);
+    if (!place || place.owner !== userId) throw error;
+    return postPersonMessage(postDeps, userId, orgId, place.channelId, { body: text, clientId, meta, ...heldTo });
+  }
 }
 
 /**
@@ -332,27 +450,43 @@ const unposted = (artifactId: string) =>
     lt(choiceAnswers.createdAt, new Date(Date.now() - UNPOSTED_CLAIM_MS)),
   );
 
-/** The written answers a reply carries (`meta.choiceReply.others`), the person's message being where they live. */
-async function writtenAnswers(db: Database, orgId: string, messageId: string) {
+/**
+ * The written answers a reply carries (`meta.choiceReply.others`), the person's message being where they live. A reply
+ * to a held card is held as the card is (R14): its words are kept out of the row, so they are read where they are kept,
+ * for a viewer it was checked for (thirty-fifth round); `viewerId` null: for the card's live frame, which goes only to
+ * those readers (`CARD_EVENTS`).
+ */
+async function writtenAnswers(db: Database, orgId: string, messageId: string, viewerId: string | null) {
   const [row] = await db
-    .select({ meta: messages.meta })
+    .select({ meta: messages.meta, audience: messages.audience })
     .from(messages)
     .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId)))
     .limit(1);
-  const others = (row?.meta.choiceReply as { others?: unknown } | undefined)?.others;
+  if (!row) return undefined;
+  const { heldMetaOf } = await import("./personal-agents/held-text");
+  const meta =
+    row.audience && (viewerId === null || row.audience.includes(viewerId))
+      ? ((await heldMetaOf(db, orgId, messageId)) ?? row.meta)
+      : row.meta;
+  const others = (meta?.choiceReply as { others?: unknown } | undefined)?.others;
   return Array.isArray(others) && others.every((o) => o === null || typeof o === "string")
     ? (others as (string | null)[])
     : undefined;
 }
 
-async function loadChoicesView(db: Database, orgId: string, artifactId: string): Promise<ChoicesView> {
+async function loadChoicesView(
+  db: Database,
+  orgId: string,
+  artifactId: string,
+  viewerId: string | null = null,
+): Promise<ChoicesView> {
   const [row] = await db
     .select()
     .from(choiceAnswers)
     .where(and(eq(choiceAnswers.artifactId, artifactId), eq(choiceAnswers.orgId, orgId)));
   const lost = row && !row.messageId && row.createdAt.getTime() < Date.now() - UNPOSTED_CLAIM_MS;
   if (!row || lost) return { id: artifactId, answer: null };
-  const others = row.messageId ? await writtenAnswers(db, orgId, row.messageId) : undefined;
+  const others = row.messageId ? await writtenAnswers(db, orgId, row.messageId, viewerId) : undefined;
   return {
     id: artifactId,
     answer: {
@@ -369,7 +503,7 @@ async function loadChoicesView(db: Database, orgId: string, artifactId: string):
 export async function getChoices(deps: ArtifactDeps, userId: string, orgId: string, artifactId: string) {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices") throw new NotFoundError("Choice card not found");
-  return loadChoicesView(deps.db, orgId, artifactId);
+  return loadChoicesView(deps.db, orgId, artifactId, userId);
 }
 
 /**

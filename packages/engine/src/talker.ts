@@ -10,6 +10,7 @@ import type { SteerHandling } from "./judge";
 import { landedAfterSql } from "./message-place";
 import { insertMessage, type Message, messageView } from "./messages";
 import type { Notice } from "./notices";
+import { audienceFirst } from "./personal-agents/gate";
 import { holdsMessages } from "./run-hold";
 import { type AgentRun, addRunStep, computerWaitOf, isTerminal, replyThreadOf } from "./runs";
 import { runStretchOf } from "./stretch";
@@ -395,6 +396,8 @@ async function postReply(
   waits = false,
 ): Promise<TalkerSkip | null> {
   const result = await deps.db.transaction(async (tx) => {
+    // Its line is the run's words, gated as they are written: the audience lock before the run's row (R9).
+    await audienceFirst(tx, run.id);
     const [locked] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id)).for("update");
     if (!locked || isTerminal(locked.status)) return "ended" as const;
     if (await heldOrHandedOn(tx, locked, message.id)) return "held" as const;

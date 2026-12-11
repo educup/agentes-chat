@@ -718,6 +718,8 @@ export interface RemovalPreview {
   heir: { userId: string; name: string } | null;
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
+  /** Their personal agents (ADR 0283 §6): archived with them, never handed on. Absent from older servers. */
+  personalAgents?: { id: string; name: string }[];
   /** Agents that think with a plan they signed in (or on their computer): they lose it. */
   losePlan: { id: string; name: string }[];
   /** The computers they connected here: removed. */
@@ -1114,6 +1116,21 @@ export interface ForeignMailbox {
   ownerName: string | null;
 }
 
+/** One half of a personal agent's reach (ADR 0283 §5): where its owner calls it, all, or the conversations listed. */
+export type PersonalReachMode = { mode: "mentioned" } | { mode: "all" } | { mode: "some"; ids: string[] };
+
+/** What a personal agent reads of its owner's reach: their channels and their DMs, each by its own mode. */
+export interface PersonalReachSettings {
+  channels: PersonalReachMode;
+  dms: PersonalReachMode;
+}
+
+/** A personal agent's reach as an admin reads it: the modes and, for `some`, how many conversations, never which. */
+export interface PersonalReachSummary {
+  channels: { mode: PersonalReachMode["mode"]; count?: number };
+  dms: { mode: PersonalReachMode["mode"]; count?: number };
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -1127,6 +1144,11 @@ export interface Agent {
   ownerName?: string | null;
   /** A personal agent paused by a workspace admin (ADR 0283 §9): when and who; null or absent when it isn't. */
   adminHold?: { at: string; by: string | null } | null;
+  /**
+   * A personal agent's reach (ADR 0283 §5): its owner reads the settings with their lists, an admin the modes and how
+   * many (`PersonalReachSummary`). Absent for workspace agents and for anyone else.
+   */
+  reach?: PersonalReachSettings | PersonalReachSummary | null;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
   /** Rendering history for mentions that carry this agent's stored ID. */
@@ -2032,7 +2054,9 @@ export type ConsultationCloseReason =
   | "waited_computer"
   | "waited_plan"
   | "waited_ai"
-  | "waited_work";
+  | "waited_work"
+  /** An external agent's answer after the question expired (ADR 0283 §13): the row stays `expired`, with it. */
+  | "answered_late";
 
 /** `message.meta.consulted` on the asking agent's reply: one entry per agent it asked. */
 export interface MessageConsultation {
@@ -2204,7 +2228,7 @@ export interface OpenConsult {
  * `computer`: its computer coming back (no one to ask); `agents`: its part done, what it handed on to other agents;
  * `queued`: a worker to take its run.
  */
-export type ConsultationWait = "approval" | "input" | "computer" | "agents" | "outage" | "queued";
+export type ConsultationWait = "approval" | "input" | "computer" | "agents" | "outage" | "queued" | "external";
 
 /**
  * A question an agent asked another agent from a conversation, or work it handed one (`GET
@@ -2838,10 +2862,15 @@ export interface ApprovalEmail {
   cc: string[];
   bcc: string[];
   subject: string;
-  /** The text, cut after 1500 characters. */
+  /** The whole text (a forward's quoted message included): never cut (ADR 0283 R8). */
   body: string;
   /** The message it answers or forwards (its sender may be unknown). */
   original: { subject: string; from: string | null } | null;
+  /** A forward's attachments as they will be sent: name, type, size in bytes and SHA-256 (ADR 0283 R8). */
+  attachments?: { filename: string; contentType?: string; size: number; sha256: string }[];
+  /** A reply's threading headers, as they will be sent. */
+  inReplyTo?: string;
+  references?: string[];
 }
 
 /** Who asked when nobody was watching (`approvals.origin`). */
@@ -9878,8 +9907,13 @@ export interface AppConsent {
     createdAt?: string;
     /** While it's being deleted, when it goes. Absent from older servers. */
     deletion?: { dueAt: string };
-    /** The external agents here the person manages (ADR 0281): the app may connect as one of them. Absent: none. */
-    externalAgents?: { id: string; name: string; handle: string }[];
+    /**
+     * The external agents here the person may connect as (ADR 0281): their own personal ones first (`personal`, ADR
+     * 0283 §10), then the workspace's they manage. Absent: none.
+     */
+    externalAgents?: { id: string; name: string; handle: string; personal?: true }[];
+    /** They may make a personal external agent here and connect as it at once (ADR 0283 §10). Absent: no. */
+    newPersonalAgent?: true;
   }[];
 }
 
@@ -9889,6 +9923,8 @@ export interface AppConsentDecision {
   access?: AppAccess;
   /** Connect as this external agent (ADR 0281), never as the person: at most `write`. */
   agentId?: string;
+  /** Make a personal external agent named after the app and connect as it (ADR 0283 §10). Not with `agentId`. */
+  newPersonalAgent?: true;
 }
 
 export interface ConnectedApp {
@@ -10410,6 +10446,10 @@ export interface ExternalAgentInput extends ExternalWebhookInput {
   name: string;
   handle: string;
   role?: string;
+  webhookUrl?: string | null;
+  webhookKey?: string | null;
+  /** `personal` (ADR 0283 §10): the maker's own, any member. Default `workspace`, for who manages agents. */
+  scope?: "workspace" | "personal";
   /** A listed template's id. */
   template?: string | null;
 }

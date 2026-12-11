@@ -344,12 +344,13 @@ test("the server's own lessons reach people without their template, a proposal's
   };
   expect(memories.memories).toMatchObject([{ text: "Remover o sistema antigo.", how: "refused" }]);
 
-  // Its memory gone: the code, never the line written for the logs.
+  // Its memory gone: a pending proposal whose items can't all be found can't be placed, and is withheld (ADR 0283 §13,
+  // thirty-first round, M3: fail closed), never shown with the line written for the logs.
   await t.db
     .update(schema.contextProposals)
     .set({ itemIds: [crypto.randomUUID()] })
     .where(eq(schema.contextProposals.id, row?.id ?? ""));
-  expect(await reasons()).toMatchObject([{ why: "", whyCode: "seen", evidence: [] }]);
+  expect(await reasons()).toEqual([]);
 });
 
 test("the team week's reasons reach people as codes, and the list ends an inbox row with nothing left to decide", async () => {
@@ -396,4 +397,28 @@ test("the team week's reasons reach people as codes, and the list ends an inbox 
     .where(eq(schema.contextProposals.id, row?.id ?? ""));
   await list();
   expect(await open()).toEqual([]);
+});
+
+test("forty-first round: a proposal's reason named like an inherited property reaches people as words", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, agentId } = await seedOrg(owner);
+  const api = (path: string) => owner(`/api/app/organizations/${orgId}${path}`);
+  const [me] = await t.db.select().from(schema.organizationMembers).where(eq(schema.organizationMembers.orgId, orgId));
+  await t.db.insert(schema.contextProposals).values({
+    orgId,
+    target: "agent_settings",
+    agentId,
+    baseHash: "x",
+    proposedText: "",
+    diff: "",
+    settings: [],
+    requestedByUserId: me?.userId ?? "",
+    rationale: "toString",
+  });
+  const res = await api("/proposals");
+  expect(res.status).toBe(200);
+  const { proposals } = (await res.json()) as { proposals: { why: string; whyCode: string | null }[] };
+  expect(proposals).toMatchObject([{ why: "toString", whyCode: null }]);
 });

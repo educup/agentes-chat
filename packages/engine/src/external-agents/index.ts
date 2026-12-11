@@ -2,6 +2,7 @@ export * from "./events";
 export * from "./manage";
 export * from "./mcp";
 export * from "./principal";
+export * from "./reach";
 export * from "./templates";
 export * from "./test-wake";
 export * from "./traffic";

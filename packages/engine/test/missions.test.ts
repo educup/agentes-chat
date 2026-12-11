@@ -290,8 +290,11 @@ async function mainCall(tool: string, args: Record<string, unknown>) {
     .set({ status: "done" })
     .where(eq(schema.agentRuns.id, run?.id as string));
   await afterMissionRunEnded(f.missionDeps, run?.id as string);
+  lastMainRunId = run?.id ?? null;
   return out;
 }
+/** The run of the last `mainCall`. */
+let lastMainRunId: string | null = null;
 const done = (out: { content: string; isError?: boolean }) => {
   if (out.isError) throw new Error(`refused: ${out.content}`);
   return out.content;
@@ -325,6 +328,66 @@ describe("missions (ADR 0029)", () => {
     const found = JSON.stringify(await mainCall("get_context", { query: "relatórios secretos" }));
     expect(found).toContain("do dono");
     expect(found).not.toContain("do bob");
+  });
+
+  test("get_context: a personal agent's mission gets no memory from a place its thread's readers don't all read", async () => {
+    await proposed();
+    const { makePersonal } = await import("./fixtures");
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    // Bob reads #general, where the mission's thread is; only the owner reads #board-r27.
+    await addMember(f.db, f.org.id, "member", "bob");
+    const { createChannel, insertMessage } = await import("../src");
+    const board = await createChannel(f.db, f.owner.id, f.org.id, { name: "board-r27", visibility: "private" });
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "a diretoria decide",
+    });
+    for (const [sourceIds, content] of [
+      [[said.id], "Relatórios secretos da diretoria vão às quintas."],
+      [[], "Relatórios secretos de todos vão às sextas."],
+    ] as const) {
+      const item = await insertContextItem(f.db, {
+        orgId: f.org.id,
+        kind: "fact",
+        scopeType: "agent",
+        scopeId: f.agent.id,
+        agentId: f.agent.id,
+        content,
+        sourceIds: [...sourceIds],
+      });
+      await indexSource(f.context, { orgId: f.org.id, kind: "context_item", sourceId: item.id });
+    }
+    const found = JSON.stringify(await mainCall("get_context", { query: "relatórios secretos" }));
+    expect(found).toContain("de todos");
+    expect(found).not.toContain("da diretoria");
+  });
+
+  test("get_context: a message a personal agent's mission is given from a private channel marks its run", async () => {
+    await proposed();
+    const { makePersonal } = await import("./fixtures");
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const { createChannel, insertMessage, setPersonalAgentReach } = await import("../src");
+    await setPersonalAgentReach({ db: f.db }, f.owner.id, f.org.id, f.agent.id, {
+      channels: { mode: "all" },
+      dms: { mode: "mentioned" },
+    });
+    const board = await createChannel(f.db, f.owner.id, f.org.id, { name: "board-r29", visibility: "private" });
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: board.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "Relatórios secretos da diretoria vão às quintas.",
+    });
+    await indexSource(f.context, { orgId: f.org.id, kind: "message", sourceId: said.id });
+    const found = JSON.stringify(await mainCall("get_context", { query: "relatórios secretos" }));
+    expect(found).toContain("da diretoria");
+    const [run] = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.id, lastMainRunId ?? ""));
+    expect(run?.personalReached).toBe(true);
   });
 
   test("proposed from a flat DM: its home is a new thread and the agent's reply in the DM carries the link card", async () => {

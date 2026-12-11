@@ -39,6 +39,8 @@ import {
 import { recordAudit } from "../audit";
 import { NotFoundError, ValidationError } from "../errors";
 import { assertStorageRoom } from "../limits";
+import { admitLiveHead, fileHeldFromPerson, heldFileAudiences } from "../personal-agents/admit";
+import { heldReached } from "../personal-agents/reach";
 import { changeActorOf, originFor, personHides } from "./access";
 import { DocPresence, type PresencePeer } from "./awareness";
 import { agentCheckpointDue, restoredNote, writeCheckpoint } from "./checkpoints";
@@ -489,6 +491,38 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     broadcast(h, updateMessage(update), except);
   };
 
+  /**
+   * A change a reached personal run made (ADR 0283 §13, fifteenth round): sent only to the sockets of people in its
+   * `audience`, here and on every replica, as it is delivered; any other socket on the file is closed before it gets
+   * it (its access is read again when it comes back). `audience` null: an ordinary change.
+   */
+  function deliverUpdate(h: Hosted, update: Uint8Array, audience: readonly string[] | null) {
+    if (!audience) return broadcastUpdate(h, update, null);
+    const allowed = new Set(audience);
+    const message = updateMessage(update);
+    for (const s of [...h.sessions]) {
+      if (allowed.has(s.user.id)) {
+        send(s, message);
+        continue;
+      }
+      leave(s);
+      try {
+        s.conn.close(LIVE_CLOSE.forbidden, "access changed");
+      } catch {}
+    }
+  }
+
+  /** Who a stored change's run holds it to (`heldReached`), read once per run for a batch of changes. */
+  function heldOf(h: Hosted, memo: Map<string, Promise<string[] | null>>, runId: string | null) {
+    if (!runId) return Promise.resolve(null);
+    let held = memo.get(runId);
+    if (!held) {
+      held = heldReached(db, h.orgId, runId);
+      memo.set(runId, held);
+    }
+    return held;
+  }
+
   // ── Size and limits ───────────────────────────────────────────────────────────────────────────────────────────
 
   /** After `bytes` more were applied: whether the document is past a limit now. */
@@ -889,14 +923,14 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
   }
 
   /** A change already stored (another process's, or read back): applied here and sent to this process's sockets. */
-  function applyStored(h: Hosted, update: Uint8Array) {
+  function applyStored(h: Hosted, update: Uint8Array, audience: readonly string[] | null = null) {
     try {
       Y.applyUpdate(h.doc, update, STORE);
     } catch (error) {
       log.error("live stored change unreadable", { fileId: h.fileId, error: String(error) });
       return;
     }
-    broadcastUpdate(h, update, null);
+    deliverUpdate(h, update, audience);
     h.sinceCompaction += update.byteLength;
     grew(h, update.byteLength);
   }
@@ -923,17 +957,28 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
         if (h.dead) return;
         if (!since) return drop(h, LIVE_CLOSE.notFound, "file gone");
         if (since.state) {
+          // Behind a compaction, which run made what is folded: every reached producer of the file holds all of it.
+          // Read before the document takes the state (sixteenth round, H2): nothing is served from it unchecked.
+          const audiences = await heldFileAudiences(db, h.fileId);
+          if (h.dead) return;
           // Behind a compaction: the whole state again, and the sockets get only what they lack.
           const before = Y.encodeStateVector(h.doc);
           Y.applyUpdate(h.doc, since.state, STORE);
           for (const change of since.changes) if (!h.own.has(change.seq)) Y.applyUpdate(h.doc, change.update, STORE);
           const missing = Y.encodeStateAsUpdate(h.doc, before);
-          broadcastUpdate(h, missing, null);
+          deliverUpdate(
+            h,
+            missing,
+            audiences.length ? audiences.reduce((a, b) => a.filter((id) => b.includes(id))) : null,
+          );
           grew(h, missing.byteLength);
         } else {
-          for (const change of since.changes) {
+          const memo = new Map<string, Promise<string[] | null>>();
+          const held = await Promise.all(since.changes.map((change) => heldOf(h, memo, change.runId)));
+          if (h.dead) return;
+          for (const [i, change] of since.changes.entries()) {
             if (change.seq <= h.seq || h.own.has(change.seq)) continue;
-            applyStored(h, change.update);
+            applyStored(h, change.update, held[i] ?? null);
           }
         }
         if (since.row.compactedSeq > h.compactedSeq) {
@@ -956,7 +1001,14 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
    * After changes are stored: this process skips them when they come back, the other processes hear of them, and
    * the jobs the change arms (a quiet-spell version, a compaction) were armed in its transaction.
    */
-  function stored(h: Hosted, appended: Appended, changes: readonly { update: Uint8Array }[], at: Date) {
+  function stored(
+    h: Hosted,
+    appended: Appended,
+    changes: readonly { update: Uint8Array }[],
+    at: Date,
+    /** False for a held change: the event carries no bytes, so another replica reads it back with its run. */
+    inlined = true,
+  ) {
     for (const seq of appended.seqs) h.own.add(seq);
     advanceOwn(h);
     if (appended.compactedSeq > h.compactedSeq) {
@@ -970,7 +1022,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       h.sinceCompaction += update.byteLength;
       const event: RealtimeEvent = { type: "live.update", id: h.fileId, seq, from: replicaId };
       // Base64 grows bytes by a third: one that can't fit isn't even encoded.
-      const inline = update.byteLength < (INLINE_BYTES * 3) / 4 ? { ...event, u: toB64(update) } : null;
+      const inline = inlined && update.byteLength < (INLINE_BYTES * 3) / 4 ? { ...event, u: toB64(update) } : null;
       const fits = inline !== null && JSON.stringify(inline).length < INLINE_BYTES;
       void pubsub.publish(liveTopic(h.fileId), fits ? inline : event).catch(() => {});
     }
@@ -1227,14 +1279,21 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     return run;
   }
 
-  /** Stores an edit's change: numbered, published, then sent to the file's sockets. Its number. */
-  async function storeEdit(h: Hosted, update: Uint8Array, actor: LiveChangeActor): Promise<number> {
+  /**
+   * Stores an edit's change: numbered, published, then applied to the document this process holds and sent to the
+   * file's sockets, in one step after the change and its producer are recorded (sixteenth round, H2): until then no
+   * sync reply, catch-up or state read here can serve it. Its number.
+   */
+  async function storeEdit(h: Hosted, update: Uint8Array, actor: LiveChangeActor, origin: unknown): Promise<number> {
     const at = now();
     const appended = await appendChanges(db, h.orgId, h.fileId, [{ update, actor }], at, {
       inTx: (tx, a) => armJobs(tx, h, a, at, update.byteLength),
     });
-    stored(h, appended, [{ update }], at);
-    broadcastUpdate(h, update, null);
+    // A reached run's change goes to its audience alone; other replicas read it back (`catchUp`) to decide the same.
+    const audience = actor.runId ? await heldReached(db, h.orgId, actor.runId) : null;
+    if (!h.dead) Y.applyUpdate(h.doc, update, origin);
+    stored(h, appended, [{ update }], at, audience === null);
+    deliverUpdate(h, update, audience);
     return appended.headSeq;
   }
 
@@ -1243,13 +1302,13 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
    * (deletions still land, so the file can come back under its limits).
    */
   async function editPastLimit<T>(
-    h: Hosted,
     origin: LiveOrigin,
     fn: (doc: Y.Doc, step: () => Promise<void>) => T | Promise<T>,
+    state: Uint8Array,
   ) {
     const copy = new Y.Doc();
     try {
-      Y.applyUpdate(copy, Y.encodeStateAsUpdate(h.doc));
+      Y.applyUpdate(copy, state);
       const before = Y.encodeStateVector(copy);
       const result = await copy.transact(() => fn(copy, async () => {}), origin);
       const update = Y.encodeStateAsUpdate(copy, before);
@@ -1270,6 +1329,18 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
   ): Promise<{ result: T; seq: number }> {
     await catchUp(h);
     alive(h);
+    // The document the work gets, as read now, admitted for who edits before it is handed over (ADR 0283 §13,
+    // seventeenth round, H3): a change stored after the caller's access check is decided too.
+    const readSeq = h.seq;
+    const readState = Y.encodeStateAsUpdate(h.doc);
+    const ok =
+      origin.kind === "agent" && origin.runId
+        ? await admitLiveHead(db, h.orgId, origin.runId, h.fileId, readSeq)
+        : origin.userId
+          ? !(await fileHeldFromPerson(db, origin.userId, h.fileId))
+          : true;
+    if (!ok) throw new NotFoundError("Artifact not found", "artifact.not_found");
+    alive(h);
     const actor = changeActorOf(origin);
     const agent =
       origin.kind === "agent" && origin.agentId ? { agentId: origin.agentId, runId: origin.runId ?? null } : null;
@@ -1289,7 +1360,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       const update = captured.length === 1 ? (captured[0] as Uint8Array) : Y.mergeUpdates(captured);
       captured.length = 0;
       try {
-        seq = await storeEdit(h, update, actor);
+        seq = await storeEdit(h, update, actor, origin);
       } catch (error) {
         // In this document and not stored: it can't stay. Its sockets reload from the database.
         if (error instanceof NotFoundError) drop(h, LIVE_CLOSE.notFound, "file gone");
@@ -1307,24 +1378,29 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       : async () => {};
     let result: T | undefined;
     let failure: unknown = null;
+    // The work runs on a staged copy (sixteenth round, H2): the hosted document, which sockets sync from and the state
+    // read serves, takes each change only once it is stored with its producer (`storeEdit`).
+    const stage = new Y.Doc();
     try {
       if (h.over) {
-        const done = await editPastLimit(h, origin, fn);
+        const done = await editPastLimit(origin, fn, readState);
         result = done.result;
-        Y.applyUpdate(h.doc, done.update, origin);
         captured.push(done.update);
       } else {
+        Y.applyUpdate(stage, readState, STORE);
         // Each change the work makes is caught as it lands, so a step stores what came before it (one transaction
         // around the whole work would only end at its first wait).
-        h.doc.on("update", capture);
+        stage.on("update", capture);
         try {
-          result = await fn(h.doc, step);
+          result = await fn(stage, step);
         } finally {
-          h.doc.off("update", capture);
+          stage.off("update", capture);
         }
       }
     } catch (error) {
       failure = editRefusal(error);
+    } finally {
+      stage.destroy();
     }
     try {
       // What it changed before failing is in the document: stored all the same.
@@ -1420,6 +1496,11 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
       const h = await acquire(orgId, fileId);
       try {
         const hidden = user.kind === "person" ? await personHides(db, orgId, userId) : false;
+        // The document as held here took only stored changes (`storeEdit`): its producers now are those of what the
+        // socket is about to get, so a person outside a reached one's audience gets none of it (sixteenth round, H2).
+        const audiences = await heldFileAudiences(db, fileId);
+        if (audiences.some((a) => !a.includes(userId)))
+          throw new NotFoundError("Artifact not found", "artifact.not_found");
         alive(h);
         const s = new Session(h, conn, user, conn.mode ?? "edit", sessionOwner);
         s.hidden = hidden;

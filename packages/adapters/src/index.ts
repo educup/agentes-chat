@@ -28,6 +28,7 @@ export * from "./gifs";
 export { cleanOutside, decodeEntities, hasInvisible, htmlToText, replaceDisguised } from "./html-text";
 export * from "./human-check";
 export * from "./imap";
+export { forwardBody, forwardSubject, replyHeaders, replySubject } from "./imap-parse";
 export * from "./keys";
 export * from "./machine-protocol";
 export * from "./mail";

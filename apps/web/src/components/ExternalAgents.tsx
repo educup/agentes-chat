@@ -20,10 +20,12 @@ import {
   testWakeLine,
   webhookAuthOf,
 } from "@agenteschat/client/lib/external-agents";
+import { can } from "@agenteschat/client/lib/permissions";
 import {
   Alert,
   Button,
   Card,
+  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -83,6 +85,8 @@ const iconOf = (name: string): IconName => ((iconNames as string[]).includes(nam
  * any MCP client). Each connects to `/mcp` as itself, with its own token or by signing in "as this agent"; its wakes go
  * to its MCP event subscriptions and its outgoing webhook. Set up from a template or by hand, with a test wake to check
  * it (ADR 0281 §5). Its token and a signed webhook's secret show once; a webhook's key never comes back.
+ * Every member sees it: their own personal external agents (ADR 0283 §10) are theirs to make and manage here, and who
+ * manages agents also sees the workspace's.
  */
 export function ExternalAgentsSection() {
   const { t, i18n } = useTranslation();
@@ -157,6 +161,7 @@ export function ExternalAgentsSection() {
                 <span className="list-title">
                   <span className="app-row__name">{x.agent.name}</span>
                   <span className="small muted">@{x.agent.handle}</span>
+                  {x.agent.scope === "personal" && <Chip>{t("externalAgents.personal")}</Chip>}
                 </span>
               </span>
               <span className="ac-mediarow__end">
@@ -296,6 +301,9 @@ function CreateDialog({
   const { t } = useTranslation();
   const { org } = useOrg();
   const { create } = useExternalAgentActions(org.id);
+  // Who manages agents picks whose it is; everyone else makes their own (ADR 0283 §10).
+  const picks = can(org, "manage_agents");
+  const [scope, setScope] = useState<"personal" | "workspace">(picks ? "workspace" : "personal");
   const templates = setup.templates ?? [];
   const [choice, setChoice] = useState<string>(templates[0]?.id ?? MANUAL);
   const template = templates.find((x) => x.id === choice) ?? null;
@@ -326,6 +334,7 @@ function CreateDialog({
       {
         name: clean,
         handle: at,
+        ...(scope === "personal" ? { scope } : {}),
         ...(template ? { template: template.id } : {}),
         ...(withWebhook && hook.url.trim() ? webhookInput(hook, manual) : {}),
       },
@@ -348,6 +357,30 @@ function CreateDialog({
       >
         <Locked when={pending}>
           <DialogBody className="apps-token">
+            {picks ? (
+              <div className="apps-field" style={{ gap: 6 }}>
+                <OptionList
+                  aria-label={t("externalAgents.add")}
+                  value={scope}
+                  onValueChange={setScope}
+                  options={[
+                    {
+                      value: "workspace" as const,
+                      title: t("externalAgents.forWorkspace"),
+                    },
+                    {
+                      value: "personal" as const,
+                      title: t("externalAgents.forMe"),
+                      description: t("externalAgents.forMeHelp"),
+                    },
+                  ]}
+                />
+              </div>
+            ) : (
+              <SettingNote icon="info" quiet>
+                {t("externalAgents.forMeHelp")}
+              </SettingNote>
+            )}
             <OptionList
               leadingOnTitle
               aria-label={t("externalAgents.choose")}

@@ -660,3 +660,33 @@ describe("Settings: apps and personal tokens", () => {
     expect(grant?.revokedAt).not.toBeNull();
   });
 });
+
+describe("held words (ADR 0283 §13)", () => {
+  /** A message in `channelId` held to everyone who reads it there, by a workspace agent, with no run. */
+  async function heldIn(orgId: string, channelId: string, body: string) {
+    const { insertMessage } = await import("@agenteschat/engine");
+    const { rowsOf, sql } = await import("@agenteschat/db");
+    const readers = rowsOf<{ r: string }>(
+      await t.db.execute(sql`select r from personal_channel_readers(${orgId}::uuid, ${channelId}::uuid) r`),
+    ).map((x) => x.r);
+    const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.orgId, orgId)).limit(1);
+    if (!agent) throw new Error("no agent");
+    return insertMessage(t.db, {
+      orgId,
+      channelId,
+      author: { type: "agent", agentId: agent.id, runId: null, hop: 1, stretchId: null },
+      body,
+      audience: readers,
+    });
+  }
+
+  test("a person's own app reads them, as that person: they read the conversation", async () => {
+    const { b, orgId, channelId } = await setup();
+    const app = await connectApp(t, b, orgId);
+    await heldIn(orgId, channelId, "o segredo-77 do mês");
+    const read = (await callTool(t, app.access, "read_conversation", { channel_id: channelId })).structuredContent as {
+      messages: { untrusted_text: string }[];
+    };
+    expect(read.messages.some((m) => m.untrusted_text.includes("segredo-77"))).toBe(true);
+  });
+});

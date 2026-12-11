@@ -288,6 +288,10 @@ const RoutineRunCall = z
     cut: z.boolean(),
     binary: z.boolean().openapi({ description: "Not text: nothing of its body was kept." }),
     test: z.boolean().openapi({ description: "Testar's sample." }),
+    withheld: z.literal(true).optional().openapi({
+      description:
+        "Its headers and body aren't shown to this viewer: it names no source, or its connected app is one they may not use.",
+    }),
   })
   .openapi("RoutineRunCall");
 const ConnectorEvent = z.enum(CONNECTOR_EVENTS).openapi("RoutineConnectorEvent");
@@ -1076,7 +1080,7 @@ export function routineRoutes(deps: AppDeps) {
     async (c) => {
       const { runId, ...param } = c.req.valid("param");
       const routine = await managed(c.get("user").id, param);
-      return c.json({ calls: await routineRunCalls(db, routine, runId) }, 200);
+      return c.json({ calls: await routineRunCalls(db, routine, runId, c.get("user").id) }, 200);
     },
   );
 

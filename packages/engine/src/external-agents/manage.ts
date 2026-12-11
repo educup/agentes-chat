@@ -4,12 +4,13 @@ import { and, type Database, desc, eq, gt, inArray, isNull, schema, sql } from "
 import { type Agent, agentView, createAgent, NEW_AGENT_DEFAULTS } from "../agents";
 import { revokeAppGrants } from "../apps/revoke";
 import { appsUrls, randomBase62 } from "../apps/urls";
-import { managesAgent } from "../audience";
+import { isPersonalAgent, managesAgent, ownsAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { openSecret, type SealedSecret, sealSecret, sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { assertPublicCallbackUrl, type ResolveHost } from "../net-guard";
-import { requireActiveMembership, requireChangePermission } from "../organizations";
+import { type Membership, requireActiveMembership, requireChangePermission } from "../organizations";
+import { closedRefusal } from "../standing";
 import { checkWakeBody, templateById, WEBHOOK_AUTH_MODES, type WebhookAuth } from "./templates";
 
 const { agents, appGrants, externalAgents, mcpEventSubscriptions } = schema;
@@ -17,7 +18,8 @@ const { agents, appGrants, externalAgents, mcpEventSubscriptions } = schema;
 /**
  * External agents (ADR 0281): agents whose brain lives outside agentes.chat. A workspace member people mention, DM and
  * add to channels like any agent, but no model runs for it here: it is woken (its MCP event subscriptions, its
- * outgoing webhook) and reads and posts through `/mcp` as itself. Made and managed by who may `manage_agents`.
+ * outgoing webhook) and reads and posts through `/mcp` as itself. A workspace's are made and managed by who may
+ * `manage_agents`; a personal one (ADR 0283 §10) by its owner alone, any member, and nobody else.
  */
 export const EXTERNAL_TOKEN_PREFIX = "agx_";
 
@@ -196,6 +198,37 @@ async function sealedKey(
   };
 }
 
+/**
+ * Who manages an external agent's credentials (its token, its webhook, the apps connected as it): for a workspace one,
+ * who may `manage_agents` where it reaches (`managesAgent`); for a personal one, its owner alone (ADR 0283 §2, §10),
+ * never an admin, who only holds or deletes it.
+ */
+export const managesExternalAgent = (
+  agent: Parameters<typeof managesAgent>[0],
+  userId: string,
+  membership: Pick<Membership, "permissions" | "roleIds"> | null | undefined,
+) =>
+  isPersonalAgent(agent)
+    ? !!membership && ownsAgent(agent, userId, membership.roleIds)
+    : managesAgent(agent, userId, membership);
+
+/**
+ * The gate of a change to an external agent's credentials: for a workspace one `manage_agents` in an open workspace
+ * (`requireChangePermission`); for a personal one any member, its owner checked by `managedExternalAgent`, in an open
+ * workspace.
+ */
+export async function requireChange(db: Database, actorId: string, orgId: string, agentId: string) {
+  const [row] = await db
+    .select({ scope: agents.scope })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  if (row?.scope !== "personal") return requireChangePermission(db, actorId, orgId, "manage_agents");
+  const membership = await requireActiveMembership(db, actorId, orgId);
+  const closed = closedRefusal(membership.standing);
+  if (closed) throw closed;
+  return membership;
+}
+
 /** A Standard Webhooks signing secret: `whsec_` and the base64 of 32 random bytes. */
 const newHmacSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
 
@@ -215,7 +248,7 @@ export async function managedExternalAgent(db: Database, actorId: string, orgId:
     .innerJoin(externalAgents, eq(externalAgents.agentId, agents.id))
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId), isNull(agents.deletedAt)));
   if (!found) throw new NotFoundError("External agent not found", "external_agent.not_found");
-  if (!managesAgent(found.agent, actorId, membership)) throw new ForbiddenError();
+  if (!managesExternalAgent(found.agent, actorId, membership)) throw new ForbiddenError();
   return found;
 }
 
@@ -284,7 +317,7 @@ const hostOf = (url: string) => {
   }
 };
 
-/** The workspace's external agents its reader manages, newest first. */
+/** The workspace's external agents its reader manages (their own personal ones among them), newest first. */
 export async function listExternalAgents(db: Database, actorId: string, orgId: string): Promise<ExternalAgentView[]> {
   const membership = await requireActiveMembership(db, actorId, orgId);
   const rows = await db
@@ -293,7 +326,7 @@ export async function listExternalAgents(db: Database, actorId: string, orgId: s
     .innerJoin(externalAgents, eq(externalAgents.agentId, agents.id))
     .where(and(eq(agents.orgId, orgId), isNull(agents.deletedAt), isNull(agents.archivedAt)))
     .orderBy(desc(externalAgents.createdAt));
-  const mine = rows.filter((r) => managesAgent(r.agent, actorId, membership));
+  const mine = rows.filter((r) => managesExternalAgent(r.agent, actorId, membership));
   return Promise.all(mine.map((r) => viewOf(db, r.agent, r.row)));
 }
 
@@ -388,6 +421,12 @@ export interface ExternalAgentInput extends ExternalWebhookInput {
   role?: string;
   /** A listed template (`EXTERNAL_TEMPLATES`) it is set up from: its webhook's mode and body are the defaults. */
   template?: string | null;
+  /**
+   * `personal` (ADR 0283 §2, §10): the maker's own, any member, talking only to them, in their handle namespace; at most
+   * `PERSONAL_LIMITS.external` of their live personal agents, apart from the workspace's `EXTERNAL_LIMITS.perOrg`.
+   * Default `workspace`, for who may `manage_agents`.
+   */
+  scope?: "workspace" | "personal";
 }
 
 /**
@@ -414,17 +453,25 @@ async function secretColumns(
 }
 
 /**
- * A new external agent: an agent (`agents.external`, owned by its maker, answering everyone as a team's agent does)
- * with its own `/mcp` token (`agx_…`, returned once, only its sha256 kept) and, optionally, an outgoing webhook and
- * its secret (sealed; for `hmac`, made here and returned once). Who may `manage_agents` makes one.
+ * A new external agent: an agent (`agents.external`) with its own `/mcp` token (`agx_…`, returned once, only its sha256
+ * kept) and, optionally, an outgoing webhook and its secret (sealed; for `hmac`, made here and returned once). A
+ * workspace's (owned by its maker, answering everyone as a team's agent does) is made by who may `manage_agents`, at
+ * most `EXTERNAL_LIMITS.perOrg`; a personal one (ADR 0283 §2, §10) by any member for themselves, while the workspace
+ * allows personal agents, at most `PERSONAL_LIMITS.external` live ones of theirs (within their
+ * `PERSONAL_LIMITS.perPerson`). `token: false`: none is made (the consent page's "+ new personal agent" connects it by
+ * OAuth at once, and shows no token).
  */
 export async function createExternalAgent(
   deps: WebhookSettingsDeps,
   actorId: string,
   orgId: string,
   input: ExternalAgentInput,
+  options: { token?: boolean } = {},
 ) {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  const own = input.scope === "personal";
+  // A personal one: any member, checked with the workspace's switch and their limits by `createAgent`.
+  if (own) await requireActiveMembership(deps.db, actorId, orgId);
+  else await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
   const template = templateById(input.template);
   const webhook = await checkWebhook(deps, {
     ...input,
@@ -443,53 +490,64 @@ export async function createExternalAgent(
     throw new ValidationError("A webhook needs its key", "external_agent.webhook_key_required");
   if (webhook.url && auth === "header" && !header)
     throw new ValidationError("A header needs its name", "external_agent.webhook_header");
-  const [{ count } = { count: 0 }] = await deps.db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(externalAgents)
-    .innerJoin(agents, eq(agents.id, externalAgents.agentId))
-    .where(and(eq(externalAgents.orgId, orgId), isNull(agents.deletedAt)));
-  if (count >= EXTERNAL_LIMITS.perOrg)
-    throw new ConflictError(
-      `At most ${EXTERNAL_LIMITS.perOrg} external agents in a workspace`,
-      "external_agent.too_many",
-    );
+  const token = options.token === false ? null : newToken();
+  let secret: string | undefined;
+  // The agent, its external row and its caps commit together, under the workspace's handle lock that `createAgent`
+  // takes: two made at once are counted one after the other (a personal one's 10 by `createAgent` itself, ADR 0283).
   const agent = await createAgent(
     deps.db,
     actorId,
     orgId,
-    { name: input.name, handle: input.handle, role: input.role ?? "", audienceMode: "everyone" },
+    own
+      ? { name: input.name, handle: input.handle, role: input.role ?? "", scope: "personal" }
+      : { name: input.name, handle: input.handle, role: input.role ?? "", audienceMode: "everyone" },
     NEW_AGENT_DEFAULTS,
-    { pubsub: deps.pubsub, external: true },
+    {
+      pubsub: deps.pubsub,
+      external: true,
+      alongside: async (tx, made) => {
+        if (!own) {
+          // The workspace's 25, apart from members' personal ones (ADR 0283 §2).
+          const [{ count } = { count: 0 }] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(externalAgents)
+            .innerJoin(agents, eq(agents.id, externalAgents.agentId))
+            .where(and(eq(externalAgents.orgId, orgId), isNull(agents.deletedAt), eq(agents.scope, "workspace")));
+          if (count >= EXTERNAL_LIMITS.perOrg)
+            throw new ConflictError(
+              `At most ${EXTERNAL_LIMITS.perOrg} external agents in a workspace`,
+              "external_agent.too_many",
+            );
+        }
+        const sealed = webhook.url
+          ? await secretColumns(deps, orgId, made.id, webhook.url, auth, header, webhook.key)
+          : null;
+        secret = sealed?.secret;
+        await tx.insert(externalAgents).values({
+          agentId: made.id,
+          orgId,
+          ...(token ? { tokenHash: sha256(token), tokenHint: token.slice(-4), tokenCreatedAt: new Date() } : {}),
+          webhookUrl: webhook.url ?? null,
+          ...(webhook.url ? { webhookAuth: auth, webhookHeaderName: header, webhookBody: body } : {}),
+          ...(sealed?.columns ?? {}),
+          template: template?.id ?? null,
+          createdByUserId: actorId,
+        });
+        await audit(tx, orgId, actorId, "external_agent.created", made.id, {
+          name: made.name,
+          handle: made.handle,
+          webhook: webhook.url != null,
+          ...(webhook.url ? { auth } : {}),
+          ...(template ? { template: template.id } : {}),
+          ...(own ? { scope: "personal" } : {}),
+        });
+      },
+    },
   );
-  const token = newToken();
-  const sealed = webhook.url
-    ? await secretColumns(deps, orgId, agent.id, webhook.url, auth, header, webhook.key)
-    : null;
-  await deps.db.transaction(async (tx) => {
-    await tx.insert(externalAgents).values({
-      agentId: agent.id,
-      orgId,
-      tokenHash: sha256(token),
-      tokenHint: token.slice(-4),
-      tokenCreatedAt: new Date(),
-      webhookUrl: webhook.url ?? null,
-      ...(webhook.url ? { webhookAuth: auth, webhookHeaderName: header, webhookBody: body } : {}),
-      ...(sealed?.columns ?? {}),
-      template: template?.id ?? null,
-      createdByUserId: actorId,
-    });
-    await audit(tx, orgId, actorId, "external_agent.created", agent.id, {
-      name: agent.name,
-      handle: agent.handle,
-      webhook: webhook.url != null,
-      ...(webhook.url ? { auth } : {}),
-      ...(template ? { template: template.id } : {}),
-    });
-  });
   return {
     externalAgent: await getExternalAgent(deps.db, actorId, orgId, agent.id),
     token,
-    ...(sealed?.secret ? { webhookSecret: sealed.secret } : {}),
+    ...(secret ? { webhookSecret: secret } : {}),
   };
 }
 
@@ -507,7 +565,7 @@ export async function updateExternalWebhook(
   agentId: string,
   input: ExternalWebhookInput,
 ): Promise<ExternalAgentView & { webhookSecret?: string }> {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  await requireChange(deps.db, actorId, orgId, agentId);
   await managedExternalAgent(deps.db, actorId, orgId, agentId);
   const webhook = await checkWebhook(deps, input);
   let made: string | undefined;
@@ -597,7 +655,7 @@ export async function updateExternalWebhook(
  * drops the oldest.
  */
 export async function rotateExternalWebhookSecret(deps: ExternalDeps, actorId: string, orgId: string, agentId: string) {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  await requireChange(deps.db, actorId, orgId, agentId);
   await managedExternalAgent(deps.db, actorId, orgId, agentId);
   const secret = newHmacSecret();
   await deps.db.transaction(async (tx) => {
@@ -631,7 +689,7 @@ export async function rotateExternalWebhookSecret(deps: ExternalDeps, actorId: s
 
 /** A new `/mcp` token for it: the old one stops at once. Shown once. */
 export async function rotateExternalToken(deps: ExternalDeps, actorId: string, orgId: string, agentId: string) {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  await requireChange(deps.db, actorId, orgId, agentId);
   await managedExternalAgent(deps.db, actorId, orgId, agentId);
   const token = newToken();
   await deps.db.transaction(async (tx) => {
@@ -652,7 +710,7 @@ export async function rotateExternalToken(deps: ExternalDeps, actorId: string, o
 
 /** Revokes its `/mcp` token (its OAuth connections stay): it can't call with it, and its subscriptions end. */
 export async function revokeExternalToken(deps: ExternalDeps, actorId: string, orgId: string, agentId: string) {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  await requireChange(deps.db, actorId, orgId, agentId);
   const { row } = await managedExternalAgent(deps.db, actorId, orgId, agentId);
   await deps.db.transaction(async (tx) => {
     await tx
@@ -675,7 +733,7 @@ export async function disconnectExternalConnection(
   agentId: string,
   grantId: string,
 ) {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  await requireChange(deps.db, actorId, orgId, agentId);
   await managedExternalAgent(deps.db, actorId, orgId, agentId);
   const [grant] = await deps.db
     .select({ name: appGrants.displayName })

@@ -5,8 +5,10 @@ import { getAgentCached } from "./agents";
 import { getChannelCached } from "./context";
 import { publishMessageCreated } from "./events";
 import {
+  fixedGifQuery,
   type GifMedia,
   type GifRating,
+  HELD_GIF_SEARCH,
   isStickerMood,
   MEDIA_IN_RUN_KEY,
   type MessageMedia,
@@ -18,6 +20,7 @@ import {
   type StickerMood,
 } from "./media";
 import { insertMessage, messageView } from "./messages";
+import { heldReached } from "./personal-agents/reach";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
@@ -86,6 +89,35 @@ export function gifSearchOf(v: unknown): string {
   return words.join(" ").slice(0, SEARCH_CHARS_MAX).trim();
 }
 
+/**
+ * What goes to the GIF provider for `query`: the query itself, or for a held run (`heldReached`) only
+ * the fixed query it names; null: a held run's own words, which never leave.
+ */
+export async function sendableGifQuery(ctx: Pick<ToolContext, "db" | "orgId" | "runId">, query: string) {
+  // An unreached run may search as a workspace agent does (fifteenth round, R4): the rule keys on `heldReached`.
+  if (!ctx.runId || !(await heldReached(ctx.db, ctx.orgId, ctx.runId))) return query;
+  return fixedGifQuery(query);
+}
+
+/**
+ * The GIF search for `asked`, its sendable query decided in the transaction that asks the provider (ADR 0283 R6,
+ * eighteenth round): the run's row read under a share lock (`runReachedLocked`), so it isn't reached between the
+ * decision and the request. `held`: a reached run's own words, which never leave; nothing was asked.
+ */
+export async function searchGifAs<T>(
+  ctx: Pick<ToolContext, "db" | "orgId" | "runId">,
+  asked: string,
+  search: (query: string) => Promise<T>,
+): Promise<{ held: true } | { query: string; found: T }> {
+  if (!ctx.runId) return { query: asked, found: await search(asked) };
+  const { runReachedLocked } = await import("./personal-agents/files");
+  return ctx.db.transaction(async (tx) => {
+    const query = (await runReachedLocked(tx, ctx.orgId, ctx.runId)) ? fixedGifQuery(asked) : asked;
+    if (!query) return { held: true as const };
+    return { query, found: await search(query) };
+  });
+}
+
 export interface MediaToolDeps {
   pubsub?: PubSub;
   /** The server's GIF search (`Adapters.gifs`); null: no `send_gif`, the agents' stickers only. */
@@ -110,7 +142,10 @@ export async function agentGifSearch(
 }
 
 /** What `AgentGifPoster.find` found: the GIF, or why none goes (`query`: the search as the provider got it). */
-export type GifToPost = { gif: GifMedia } | { none: "off" } | { none: "empty" | "down" | "not_found"; query: string };
+export type GifToPost =
+  | { gif: GifMedia }
+  | { none: "off" }
+  | { none: "empty" | "down" | "not_found" | "held"; query: string };
 
 /** A conversation a GIF is posted in: a channel's main timeline (`threadId` null) or one thread of it. */
 export type GifConversation = { channelId: string; threadId: string | null };
@@ -137,16 +172,20 @@ export function createAgentGifPoster(gifs: GifProvider | null | undefined): Agen
     async find(ctx, search, seed, where) {
       const provider = await agentGifSearch(gifs, ctx);
       if (!provider) return { none: "off" };
-      const query = gifSearchOf(search);
-      if (!query) return { none: "empty", query };
+      const asked = gifSearchOf(search);
+      if (!asked) return { none: "empty", query: asked };
+      // Not even its settings read for a held run's own words: decided first, then again as it is asked.
+      if (!(await sendableGifQuery(ctx, asked))) return { none: "held", query: asked };
       const [{ gifRating }, recent] = await Promise.all([
         mediaSettings(ctx.db, ctx.orgId),
         recentGifIds(ctx.db, ctx.orgId, where),
       ]);
       // Undefined: the provider didn't answer (an outage, a limit, too slow).
-      const gif = await findGif(provider, { query, rating: gifRating, seed: `${seed}:${query}`, recent }).catch(
-        () => undefined,
+      const searched = await searchGifAs(ctx, asked, (query) =>
+        findGif(provider, { query, rating: gifRating, seed: `${seed}:${query}`, recent }).catch(() => undefined),
       );
+      if ("held" in searched) return { none: "held", query: asked };
+      const { query, found: gif } = searched;
       if (gif === undefined) return { none: "down", query };
       return gif ? { gif } : { none: "not_found", query };
     },
@@ -274,20 +313,25 @@ function gifTool(deps: MediaToolDeps, gifs: GifProvider, options: { sticker: boo
     describe: (input) => ({ title: "Send a GIF", detail: gifSearchOf(input.search) || undefined }),
     async execute(input, ctx) {
       try {
-        const query = gifSearchOf(input.search);
-        if (!query) return { content: NO_SEARCH, isError: true };
+        const asked = gifSearchOf(input.search);
+        if (!asked) return { content: NO_SEARCH, isError: true };
         const run = await runOf(ctx);
         if (!run) return { content: NO_RUN, isError: true };
         // Before the search: past the cap, nothing is asked of the provider.
         const sent = await runMediaCount(ctx.db, sentBy(ctx, run));
         if (sent >= MEDIA_PER_RUN_MAX) return { content: TOO_MANY, isError: true };
+        if (!(await sendableGifQuery(ctx, asked))) return { content: HELD_GIF_SEARCH, isError: true };
         const [{ gifRating }, recent] = await Promise.all([
           mediaSettings(ctx.db, ctx.orgId),
           recentGifIds(ctx.db, ctx.orgId, { channelId: ctx.channelId, threadId: replyThreadOf(ctx) }),
         ]);
-        const seed = `${ctx.runId}:${query}`;
-        // Undefined: the provider didn't answer (an outage, a limit, too slow), the same as no GIFs for now.
-        const gif = await findGif(gifs, { query, rating: gifRating, seed, recent }).catch(() => undefined);
+        // Undefined: the provider didn't answer (an outage, a limit, too slow), the same as no GIFs for now. Its query
+        // decided again as it is asked (`searchGifAs`).
+        const searched = await searchGifAs(ctx, asked, (query) =>
+          findGif(gifs, { query, rating: gifRating, seed: `${ctx.runId}:${query}`, recent }).catch(() => undefined),
+        );
+        if ("held" in searched) return { content: HELD_GIF_SEARCH, isError: true };
+        const { query, found: gif } = searched;
         if (gif === undefined) return { content: `GIF search isn't answering right now.${instead}`, isError: true };
         if (!gif) {
           return { content: `No GIF found for "${query}". Try other words in English.${instead}`, isError: true };

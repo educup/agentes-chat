@@ -6,7 +6,7 @@ import { publishMessageCreated } from "../events";
 import { messageView } from "../messages";
 import type { Notice } from "../notices";
 import { resolveNotifications } from "../notifications";
-import { deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "../run-resume";
 import { serverKey } from "./oauth-mcp";
 import { isOwnGitAccount } from "./own-github";
 import { presetForServer } from "./presets";
@@ -118,8 +118,8 @@ export async function settleConnectCards(
           : `${who} It isn't on you, so you can't use its tools yet: whoever manages you gives it to you on your page (Connectors). Tell the person this in one short line.`,
         refs: { messageId: message.id, runId: run.id, connectionId: connection.id },
       };
-      const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-      await publishDelivery(deps.pubsub, delivered).catch(() => {});
+      const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+      if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
     }
     return settled.length;
   } catch {

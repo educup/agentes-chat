@@ -73,8 +73,13 @@ import {
   sharedPersonalReply,
   visibleMessageSql,
 } from "./personal-agents/activity";
+import { fileHeldFromSql } from "./personal-agents/admit";
+import { gateMessage, inTransaction } from "./personal-agents/gate";
+import { heldWordsForPeople, ownCardMeta } from "./personal-agents/held-text";
 import { personalAgentsOffSql } from "./personal-agents/manage";
 import { publicUsageBody, publicUsageMeta } from "./personal-agents/plan-quotas";
+import { absorbMessages } from "./personal-agents/provenance";
+import { anchorReadersSql, ownerReadsSql, storedAudience } from "./personal-agents/reach";
 import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import { routineBriefOf, routineInstructionSql } from "./routine-brief";
@@ -103,6 +108,7 @@ import { afterSteered, othersRunsToStop, stopOthersRuns } from "./steering";
 import type { Talker } from "./talker";
 import {
   admitTaskAgents,
+  artifactCol,
   conversationReaderSql,
   fileConversationReaderSql,
   taskAgentSql,
@@ -187,6 +193,38 @@ export interface ReactionCount {
   /** Agents who reacted (the `react` tool). */
   agentIds: string[];
 }
+
+/**
+ * Reaction rows of `messageIds` (oldest first), each with the readers it was checked for (ADR 0283, twentieth round):
+ * a reaction by a personal agent's run that reached something private carries its run's stored audience, which only
+ * narrows after the reaction was checked against the message's readers (`addAgentReaction`); null: anyone who reads
+ * the message sees it.
+ */
+export async function reactionRowsOf(db: Executor, orgId: string, messageIds: readonly string[]) {
+  if (messageIds.length === 0) return [];
+  const r = schema.messageReactions;
+  const run = schema.agentRuns;
+  return db
+    .select({
+      messageId: r.messageId,
+      reaction: r.reaction,
+      userId: r.userId,
+      agentId: r.agentId,
+      runId: r.runId,
+      // The readers checked as it was written (twentieth round); a row from before falls back on its run's audience.
+      audience: sql<
+        string[] | null
+      >`coalesce(${r.audience}, case when ${run.personalReached} then coalesce(${run.personalAudience}, '{}'::text[]) end)`,
+    })
+    .from(r)
+    .leftJoin(run, and(eq(run.orgId, r.orgId), eq(run.id, r.runId)))
+    .where(and(eq(r.orgId, orgId), inArray(r.messageId, [...messageIds])))
+    .orderBy(asc(r.createdAt));
+}
+
+/** The reaction rows `viewerId` may see (`reactionRowsOf`); no viewer: only the ones anyone who reads it sees. */
+export const reactionsSeenBy = <T extends { audience: string[] | null }>(rows: readonly T[], viewerId: string | null) =>
+  rows.filter((row) => !row.audience || (viewerId !== null && row.audience.includes(viewerId)));
 
 /** Rows (oldest first) → one entry per reaction, in the order each was first given. */
 export function groupReactions(rows: { reaction: string; userId: string | null; agentId: string | null }[]) {
@@ -750,6 +788,11 @@ export type MessageAuthor =
     };
 
 export interface NewMessage {
+  /**
+   * An unreached personal run's question or note to a workspace agent (ADR 0283 §13, fifteenth round): written
+   * unheld. Only the consultation path sets it, in a transaction; the database checks the run reached nothing.
+   */
+  unheld?: { consultationId: string; targetAgentId: string };
   orgId: string;
   channelId: string;
   threadId?: string | null;
@@ -764,10 +807,20 @@ export interface NewMessage {
   /** Placed at this time instead of now (an agent's text that came before a card already posted). */
   createdAt?: Date;
   /**
+   * The audience the words it carries are held to (ADR 0283 §13): a relayed answer's. With the author run's own
+   * bound, the message is checked against both (`gateMessage`) and stored with the readers it was checked for.
+   */
+  audience?: readonly string[] | null;
+  /**
    * A person's app id for this send (trimmed, at most 64 chars): a resend with the same one by the same
    * person returns the message already written (`duplicate`), with nothing else written. Ignored for agents.
    */
   clientId?: string | null;
+  /**
+   * Its id, chosen by the server code that writes it (a uuid): a card found again by the id its record keeps (a device
+   * wait's, ADR 0283 twenty-second round), whatever of its meta is held out of band.
+   */
+  id?: string;
 }
 
 /** A `clientId` as it is stored and claimed: trimmed, at most 64 chars; empty is none. */
@@ -970,6 +1023,32 @@ export async function insertMessageWithRuns(
   /** A resend (same person and `clientId`): `message` is the one already written; nothing was written now. */
   duplicate: boolean;
 }> {
+  // The chokepoint for words held to an audience (ADR 0283 §5): a run that kept one, or a relayed answer's. Checked
+  // under the audience lock in this message's own transaction; the database refuses a held write that skipped it.
+  // The run it writes, or the run the server writes it for (`forRunId`: a line it said now, a notice it will read): held
+  // to that run's audience alike (ADR 0283 §5, thirty-first round), or what a reached run absorbed would reach whoever
+  // reads the conversation later.
+  const authorRun = input.author.type === "agent" ? (input.author.runId ?? input.author.forRunId ?? null) : null;
+  if (input.unheld) {
+    if (!inTransaction(tx)) throw new Error("An unheld consultation message is written in a transaction");
+    await tx.execute(
+      sql`select set_config('agentes.unheld_consultation', ${`${input.unheld.consultationId}|${input.unheld.targetAgentId}`}, true)`,
+    );
+  }
+  const held =
+    !input.unheld &&
+    (Boolean(input.audience) || (authorRun ? (await storedAudience(tx, input.orgId, authorRun)) !== null : false));
+  if (held && !inTransaction(tx)) {
+    return (tx as Database).transaction((inner) => insertMessageWithRuns(inner as unknown as Executor, input, options));
+  }
+  const checkedFor = held
+    ? await gateMessage(tx, {
+        orgId: input.orgId,
+        channelId: input.channelId,
+        runId: authorRun,
+        audience: input.audience,
+      })
+    : null;
   const body = await withNamedMentions(tx, input, input.body.trim());
   // Files alone are a message (`meta.artifacts`), and so is a GIF or a sticker (`meta.media`, ADR 0091): the
   // text may be empty then.
@@ -1011,7 +1090,7 @@ export async function insertMessageWithRuns(
   }
   // Handles match [a-z0-9_-]: safe as an array literal.
   const handles = `{${mentions.join(",")}}`;
-  const id = Bun.randomUUIDv7();
+  const id = input.id && UUID.test(input.id) ? input.id : Bun.randomUUIDv7();
   const userId = input.author.type === "person" ? input.author.userId : null;
   const agentId = input.author.type === "agent" ? input.author.agentId : null;
   const runId = input.author.type === "agent" ? input.author.runId : null;
@@ -1086,6 +1165,10 @@ export async function insertMessageWithRuns(
       ${person}::boolean and ${a}.owner_user_id = ${userId} and ${a}.archived_at is null
       and ${a}.operator_hold_at is null and ${a}.admin_hold_at is null and not ${personalAgentsOffSql(org)}
       and not ${confidentialThreadSql(org, sql`${threadId}::uuid`)}
+      -- Only where its owner reads as themselves (ADR 0283 §5): never a conversation they reach only as an
+      -- administrator, such as a limited task's they see by role.
+      and exists (select 1 from ${channels} pch where pch.id = ${input.channelId}::uuid
+        and ${ownerReadsSql("pch", sql`${userId}::text`)})
     ))`;
   };
   const runThreadSealed = sql`(sr.id = ${ofRunId}::uuid and sr.org_id = ${org}
@@ -1192,6 +1275,8 @@ export async function insertMessageWithRuns(
             or ${rightHandReaches(sql`a`, sql`${input.channelId}::uuid`)}))
           or (a.scope = 'personal' and ${person}::boolean and a.owner_user_id = ${userId}
             and not (${threadId}::uuid is not null and ${confidentialThreadSql(org, sql`${threadId}::uuid`)})
+            and exists (select 1 from ${channels} pnc where pnc.id = ${input.channelId}::uuid
+              and ${ownerReadsSql("pnc", sql`${userId}::text`)})
             and not exists (select 1 from ${agents} wa where wa.org_id = a.org_id and wa.scope = 'workspace'
               and wa.handle = a.handle)
             and not exists (select 1 from ${schema.organizationMembers} hm where hm.org_id = a.org_id
@@ -1421,7 +1506,8 @@ export async function insertMessageWithRuns(
                 and r.channel_id = ${input.channelId}::uuid and r.thread_id is null)) as thread
       ), m as (
         insert into ${messages} (id, created_at, org_id, channel_id, thread_id, author_type, author_user_id,
-          author_agent_id, agent_run_id, hop, stretch_id, body, mentioned_agent_ids, mentioned_user_ids, meta, origin)
+          author_agent_id, agent_run_id, hop, stretch_id, body, mentioned_agent_ids, mentioned_user_ids, meta, origin,
+          audience)
         select ${id}::uuid, coalesce(${input.createdAt?.toISOString() ?? null}::timestamptz, now()), ${input.orgId}::uuid, ${input.channelId}::uuid,
           coalesce(${threadId}::uuid, (select thread from sealed)),
           ${input.author.type}::author_type, ${userId}, ${agentId}::uuid, ${runId}::uuid,
@@ -1468,7 +1554,8 @@ export async function insertMessageWithRuns(
                 || case when ${body}::text <> '' then jsonb_build_object('sealedBody', ${sealedWords}::text)
                   else '{}'::jsonb end
               else '{}'::jsonb end,
-          ${origin}
+          ${origin},
+          ${checkedFor ? `{${checkedFor.join(",")}}` : null}::text[]
         where ${threadOk} and ${filesLive} and ${sourcesLive}
           -- An archived thread is read only for people (ADR 0029); an agent's run already going still lands.
           and not exists (select 1 from archived)
@@ -1632,16 +1719,24 @@ export async function insertMessageWithRuns(
     origin: row.origin,
     editedAt: asDate(row.edited_at),
     deletedAt: asDate(row.deleted_at),
+    audience: checkedFor,
   };
   // `[[…]]` links become backlinks of the pages they name (ADR 0023).
   if (body.includes("[[")) {
     await syncWikiLinks(tx, input.orgId, { type: "message", id: message.id, channelId: input.channelId }, body);
   }
+  const startedRuns = parseJson<{ id: string; agentId: string; replyInThread: boolean }[]>(row.runs, []);
+  const steeredRuns = parseJson(row.steered ?? null, [] as { id: string; agentId: string }[]);
+  // Words held to an audience reach every run they start or join here: each is held to that audience from now on
+  // (ADR 0283 §13), in this transaction, so what it writes later passes the same gate.
+  if (checkedFor) {
+    for (const r of [...startedRuns, ...steeredRuns]) await absorbMessages(tx, input.orgId, r.id, [message.id]);
+  }
   return {
     message,
-    runs: parseJson(row.runs, []),
+    runs: startedRuns,
     blocked: parseJson(row.blocked ?? null, [] as string[]),
-    steered: parseJson(row.steered ?? null, [] as { id: string; agentId: string }[]),
+    steered: steeredRuns,
     answered: parseJson<{ id: string | null; agentId: string } | null>(row.answered ?? null, null),
     reopened: row.reopened === true || (row.reopened as unknown) === "t",
     duplicate: false,
@@ -1725,6 +1820,16 @@ export async function postPersonMessage(
     clientId?: string | null;
     /** Server-side attachments (e.g. `{ issueId }` when asking an agent to implement an issue). */
     meta?: Record<string, unknown>;
+    /**
+     * Words this message copies from something held to an audience (a held card's questions, a block's title: ADR 0283
+     * §13, thirty-third round, R14): held to it too, checked by the gate before it is posted or routed.
+     */
+    audience?: string[] | null;
+    /**
+     * The one agent this message goes to (its handle), whatever it names (thirty-fifth round): an answer to a held card,
+     * whose copied words may name others or everyone, reaches the agent that asked and no classifier.
+     */
+    onlyAgent?: string;
     /** Quote reply: the message this one answers (same channel; in a thread, that thread). Stored as `meta.replyTo`. */
     replyTo?: string | null;
     /** Files (artifact ids) uploaded for this message, or files of this channel. Stored as `meta.artifacts`. */
@@ -1762,7 +1867,12 @@ export async function postPersonMessage(
   if (closed) throw closed;
   if (!can(membership, "post")) throw postRefusal(workspace);
   await requireDmWriter(deps.db, orgId, membership, channel);
-  const mentions = await resolveActiveMentions(deps.db, orgId, input.body, userId);
+  const mentions = await resolveActiveMentions(
+    deps.db,
+    orgId,
+    input.onlyAgent ? `@${input.onlyAgent}` : input.body,
+    userId,
+  );
   // A task's conversation (ADR 0145): an agent mentioned there that sees the task joins it, so the mention wakes it,
   // and so does the task's agent, which answers what names nobody there (`taskAgentSql`).
   if (channel.kind === "task") {
@@ -1797,9 +1907,9 @@ export async function postPersonMessage(
     input.attachments?.length ? attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments) : null,
     input.media ? resolveMedia(deps, orgId, input.media) : null,
     // Several agents mentioned: who is asked to act now, who is only referenced (no run for those).
-    deps.judge ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
+    deps.judge && !input.onlyAgent ? classifyAddressees(deps.db, deps.judge, judged, { mentions }) : null,
     // A mention of everyone: one answer for the room, one each, or none (`classifyEveryone`).
-    channel.kind !== "dm" && can(membership, "mention_everyone")
+    channel.kind !== "dm" && can(membership, "mention_everyone") && !input.onlyAgent
       ? classifyEveryone(deps.db, deps.judge, judged, { mentions })
       : null,
   ]);
@@ -1841,6 +1951,7 @@ export async function postPersonMessage(
         body: input.body,
         origin: input.origin ?? "app",
         clientId,
+        ...(input.audience ? { audience: input.audience } : {}),
         meta:
           clientId || meta || input.steer === "now"
             ? {
@@ -2447,6 +2558,10 @@ export async function attachmentRefsFor(db: Database, userId: string, orgId: str
         inArray(a.id, wanted),
         isNull(a.deletedAt),
         or(eq(a.channelId, channelId), and(eq(a.createdByType, "person"), eq(a.createdById, userId))),
+        // A file a reached personal run wrote into (ADR 0283 §13, fifteenth round, R2): its title and name go on a
+        // message only when the sender and everyone who reads where it is sent are in its audience.
+        sql`not ${fileHeldFromSql(artifactCol("id"), [userId])}`,
+        sql`not ${fileHeldFromSql(artifactCol("id"), { among: anchorReadersSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`) })}`,
       ),
     );
   if (rows.length !== wanted.length) {
@@ -2465,16 +2580,16 @@ export async function attachmentRefsFor(db: Database, userId: string, orgId: str
   });
 }
 
-/** Reactions on these messages, grouped like `listReactions`. */
-async function reactionsFor(db: Database, orgId: string, ids: string[]): Promise<Map<string, ReactionCount[]>> {
+/** Reactions on these messages as `viewerId` sees them (`reactionsSeenBy`), grouped like `listReactions`. */
+async function reactionsFor(
+  db: Database,
+  orgId: string,
+  ids: string[],
+  viewerId: string | null,
+): Promise<Map<string, ReactionCount[]>> {
   const out = new Map<string, ReactionCount[]>();
   if (ids.length === 0) return out;
-  const r = schema.messageReactions;
-  const rows = await db
-    .select({ messageId: r.messageId, reaction: r.reaction, userId: r.userId, agentId: r.agentId })
-    .from(r)
-    .where(and(eq(r.orgId, orgId), inArray(r.messageId, ids)))
-    .orderBy(asc(r.createdAt));
+  const rows = reactionsSeenBy(await reactionRowsOf(db, orgId, ids), viewerId);
   const byMessage = new Map<string, typeof rows>();
   for (const row of rows) byMessage.set(row.messageId, [...(byMessage.get(row.messageId) ?? []), row]);
   for (const [id, list] of byMessage) out.set(id, groupReactions(list));
@@ -2487,6 +2602,53 @@ export async function getMessage(db: Executor, orgId: string, messageId: string)
     .from(messages)
     .where(and(eq(messages.id, messageId), eq(messages.orgId, orgId)));
   return row ?? null;
+}
+
+/**
+ * Sets a card message's `actionCard` to `card` while it is in state `from`, its row locked (ADR 0283 §13, thirty-third
+ * round, M5): a held card's state is read out of band (`ownCardMeta`, as a device wait's), since its row keeps none of
+ * the card; the write goes through the row, which the gate keeps out of band again. False when it moved on.
+ */
+export async function setActionCardIf(
+  db: Database,
+  message: { id: string; orgId: string },
+  card: Record<string, unknown>,
+  from: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ meta: messages.meta, audience: messages.audience })
+      .from(messages)
+      .where(and(eq(messages.id, message.id), eq(messages.orgId, message.orgId)))
+      .for("update");
+    if (!row) return false;
+    const current = (
+      row.audience ? await ownCardMeta(tx, message.orgId, message.id, "actionCard") : row.meta?.actionCard
+    ) as { state?: unknown } | undefined;
+    if (current?.state !== from) return false;
+    await tx
+      .update(messages)
+      .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
+      .where(and(eq(messages.id, message.id), eq(messages.orgId, message.orgId)));
+    return true;
+  });
+}
+
+/**
+ * A message as `viewerId` reads it in its conversation (the caller checks they may): its held words put back only
+ * when it was checked for them, or an unreached run wrote it (`heldWordsForPeople`); null when it is held from them.
+ * For a server handler that acts on a card's meta for its viewer (ADR 0283 §13, thirty-third round, M5).
+ */
+export async function getMessageFor(
+  db: Executor,
+  orgId: string,
+  messageId: string,
+  viewerId: string,
+): Promise<Message | null> {
+  const row = await getMessage(db, orgId, messageId);
+  if (!row) return null;
+  const [shown] = await heldWordsForPeople(db, orgId, [row], viewerId);
+  return shown ?? null;
 }
 
 /**
@@ -2805,6 +2967,9 @@ async function withReceipts(
   const owners = await personalAgentOwners(db, orgId);
   const maySee = (id: string) => !privateAgentFor(owners, id, viewerId);
   const ownDetails = (m: Message) => !m.authorAgentId || maySee(m.authorAgentId);
+  // A person reads a held message only if it was checked for them, or an unreached run wrote it (thirty-first round):
+  // one a reached run wrote for fewer people is left out of a later joiner's history.
+  if (viewerId) list = await heldWordsForPeople(db, orgId, list, viewerId);
   list = list.filter((m) => ownDetails(m) || !personalInternalCard(m.meta));
   const detailed = list.filter(ownDetails);
   const agentMessageIds = detailed.flatMap((m) => (m.authorType === "agent" ? [m.id] : []));
@@ -2825,6 +2990,7 @@ async function withReceipts(
       db,
       orgId,
       list.map((m) => m.id),
+      viewerId,
     ),
     memoriesFor(db, orgId, list),
     pinnedOf(db, orgId, list),
@@ -2858,7 +3024,11 @@ async function withReceipts(
     };
   });
   const visible = await hidePersonalActionChecks(db, orgId, views);
-  return withGoneQuotes(db, orgId, await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, visible)));
+  return withGoneQuotes(
+    db,
+    orgId,
+    await withDeletedArtifacts(db, orgId, await withWikiLinks(db, orgId, visible), viewerId),
+  );
 }
 
 /** A quote of a message deleted since keeps only that: the words saved with it go when the original does. */

@@ -34,6 +34,7 @@ import { hasContact } from "../outside";
 import { isRightHandId, rightHandId } from "../right-hand";
 import { enqueueIndex, removeIndexedSources, userVisibleChannels } from "../search";
 import { type Plan, planConsolidation } from "./judgments";
+import { standingReadableSql } from "./standing";
 
 const { agentActions, agents, contextItems, messages } = schema;
 
@@ -497,6 +498,114 @@ export interface MemoryJudging {
   personsRule?: boolean;
   /** The person whose own message the item comes from, and its words (`checkPermissionText`'s `writer`). */
   writtenBy?: { userId: string; words: string };
+  /**
+   * Checked in the write's own transaction, after any candidate was admitted and right before anything is written
+   * (ADR 0283 §13, eighteenth round, R6): it throws to write nothing (a learning run reached on the way).
+   */
+  beforeWrite?: (tx: Executor, input: NewContextItem) => Promise<void>;
+}
+
+/** Whether the writer behind `judging` (its run, else none: a job) may read `old`, held words included. */
+/** A run that reached something private on the way keeps no memory others read (`sharedWriteGuard`). */
+export class HeldOnTheWay extends Error {
+  constructor() {
+    super(
+      "Not saved: this run read restricted content: it keeps memory only for itself (this agent's own), never for a person or the team.",
+    );
+  }
+}
+
+/**
+ * The write guard of a run's own memory writes (ADR 0283 §13, twentieth round, R6): a write others read (a person's,
+ * a channel's, the team's, another agent's) checks, under the run's row lock and in the write's own transaction, that
+ * the run is still unreached; its own agent's memory keeps its held rules.
+ */
+export const sharedWriteGuard = (runId: string, agentId: string) => async (tx: Executor, input: NewContextItem) => {
+  if (input.scopeType === "agent" && input.agentId === agentId) return;
+  await stillUnreached(tx, input.orgId, runId, agentId);
+};
+
+/**
+ * Throws `HeldOnTheWay` when run `runId` is reached, holding its row until the caller's transaction ends (R6). Read in
+ * the write's own workspace (and of `agentId` when given), and closed when it can't be found (twenty-first round): a
+ * write it can't check is no write.
+ */
+export async function stillUnreached(tx: Executor, orgId: string, runId: string, agentId?: string) {
+  const [row] = await tx
+    .select({ reached: schema.agentRuns.personalReached })
+    .from(schema.agentRuns)
+    .where(
+      and(
+        eq(schema.agentRuns.orgId, orgId),
+        eq(schema.agentRuns.id, runId),
+        ...(agentId ? [eq(schema.agentRuns.agentId, agentId)] : []),
+      ),
+    )
+    .for("update");
+  if (!row || row.reached) throw new HeldOnTheWay();
+}
+
+/**
+ * In an agents' DM, the writing run's same-person rule for a candidate (`agentsDmReads.item`, as retrieval reads it);
+ * undefined anywhere else (or for a write with no run).
+ */
+/** The conversations the writing run reads where it answers (`injectableChannels`); undefined for a write with no run. */
+async function writerChannels(db: Database, orgId: string, judging: MemoryJudging, input?: NewContextItem) {
+  const runId = judging.source?.runId;
+  // No run behind it (reflection, a job): the item's own conversations and those every member read (twenty-third round).
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) {
+    const { itemAudienceChannels } = await import("./judgments");
+    return input ? itemAudienceChannels(db, orgId, input.channelIds ?? []) : undefined;
+  }
+  const [run] = await db
+    .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
+    .from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
+  if (!run) return [];
+  const { injectableChannels } = await import("./tools");
+  return injectableChannels(db, orgId, run.agentId, run.channelId, { runId });
+}
+
+async function sameReaderOf(db: Database, orgId: string, judging: MemoryJudging) {
+  const runId = judging.source?.runId;
+  if (!runId || !/^[0-9a-f-]{36}$/i.test(runId)) return undefined;
+  const [run] = await db
+    .select({ channelId: schema.agentRuns.channelId })
+    .from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, runId)));
+  if (!run) return undefined;
+  const { agentsDmReads, readerOfRun } = await import("../agents-dm-reads");
+  const dm = await agentsDmReads(db, orgId, run.channelId, () => readerOfRun(db, orgId, runId), runId);
+  return dm ? (candidate: ContextItem) => dm.item(candidate) : undefined;
+}
+
+async function admitsCandidate(tx: Executor, orgId: string, judging: MemoryJudging, old: ContextItem) {
+  const { admitRunItems } = await import("./run-items");
+  const reader = judging.source?.runId || null;
+  // As retrieval reads it (ADR 0283 §13, twentieth round, R1): every conversation it came from is one the writing run
+  // reads where it answers (`injectableChannels`), and for a personal agent nothing of a sealed source; in an agents'
+  // DM, only what was kept for the same person (`agentsDmReads`, twenty-first round). Checked before its admission, so
+  // a candidate kept out marks nothing.
+  const sameReader = await sameReaderOf(tx as unknown as Database, orgId, judging);
+  if (sameReader && !(await sameReader(old))) return false;
+  if (reader && /^[0-9a-f-]{36}$/i.test(reader)) {
+    const [run] = await tx
+      .select({ agentId: schema.agentRuns.agentId, channelId: schema.agentRuns.channelId })
+      .from(schema.agentRuns)
+      .where(and(eq(schema.agentRuns.orgId, orgId), eq(schema.agentRuns.id, reader)));
+    if (run) {
+      const { injectableChannels } = await import("./tools");
+      const allowed = await injectableChannels(tx as unknown as Database, orgId, run.agentId, run.channelId, {
+        runId: reader,
+      });
+      if (!old.channelIds.every((c) => allowed.includes(c))) return false;
+      if ((await getAgentCached(tx as unknown as Database, orgId, run.agentId))?.scope === "personal") {
+        const { sealedItemIds } = await import("../personal-agents/reach");
+        if ((await sealedItemIds(tx, orgId, [old.id])).has(old.id)) return false;
+      }
+    }
+  }
+  return (await admitRunItems(tx, orgId, reader, [old])).has(old.id);
 }
 
 /**
@@ -536,9 +645,19 @@ export async function consolidateItem(
       (source.confidential || (await getAgentCached(source.db, input.orgId, source.agentId))?.scope === "personal")
     )
   ) {
-    const plan = await planConsolidation(db, judge, input);
+    // As retrieval reads them (twenty-second round, R1): only candidates of the conversations the writing run reads where
+    // it answers (`injectableChannels`), and in an agents' DM the same person's, ever reach the shared judge.
+    const plan = await planConsolidation(
+      db,
+      judge,
+      input,
+      await sameReaderOf(db, input.orgId, judging),
+      await writerChannels(db, input.orgId, judging, input),
+    );
     if (plan) {
       const done = await db.transaction(async (tx) => {
+        // The audience lock (a shared write's gate) before the source rows (R9), then the sources still standing.
+        await judging.beforeWrite?.(tx, input);
         await lockContextSources(tx, input);
         return applyPlan(tx, input, plan, judging.mayReplace);
       });
@@ -546,7 +665,17 @@ export async function consolidateItem(
     }
   }
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
+  // The same subject among what the writer reads, before the newest is taken (ADR 0283 §13, twenty-fourth round): a
+  // write with no run, the item's own conversations and those every member reads (`itemAudienceChannels`); a run's,
+  // where it answers (`injectableChannels`, which `admitsCandidate` checks again with the rest).
+  const readable = await writerChannels(db, input.orgId, judging, input);
   return db.transaction(async (tx) => {
+    // A run's write is gated (`beforeWrite`, which takes the workspace's audience lock): that lock before the source
+    // and run rows `lockContextSources` holds (R9), as the plan's path above keeps it.
+    if (judging.beforeWrite) {
+      const { audienceIfPersonal } = await import("../personal-agents/gate");
+      await audienceIfPersonal(tx, input.orgId);
+    }
     await lockContextSources(tx, input);
     const existing = await tx
       .select()
@@ -558,18 +687,25 @@ export async function consolidateItem(
           eq(contextItems.status, "active"),
           isNull(contextItems.supersededBy),
           input.agentId ? eq(contextItems.agentId, input.agentId) : isNull(contextItems.agentId),
+          // A shared candidate by the standing-context read predicate (R10 b, twenty-ninth round).
+          standingReadableSql(),
           eq(contextItems.scopeType, input.scopeType),
           // A rule holds by its giver (`rulesForPerson`): the same words from someone else are their own rule.
           input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
           // One person's preference never merges into another's: it would read in that person's runs.
           input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
           or(eq(contextItems.subjectKey, subjectKey), sql`${contextItems.content} = ${input.content}`),
+          readable ? arrayContained(contextItems.channelIds, readable) : undefined,
         ),
       )
       .orderBy(desc(contextItems.createdAt))
       .limit(1)
       .for("update");
-    const old = existing[0];
+    const match = existing[0];
+    // An item made of held words (ADR 0283 §13, fifteenth round) is a candidate only for a writer it is admitted to
+    // (`admitHeldItems`, which marks what it read): any other writer takes none of its text and changes nothing of it.
+    const old = match && (await admitsCandidate(tx, input.orgId, judging, match)) ? match : undefined;
+    await judging.beforeWrite?.(tx, input);
     if (!old) return { action: "created", item: await insertContextItem(tx, input) };
 
     if (similarity(old.content, input.content) >= SAME_ITEM_SIMILARITY) {
@@ -745,6 +881,8 @@ export async function listContextItems(
         personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
         // An agent's memory is part of how it works: only for who sees its details.
         or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.details])),
+        // A shared one by the standing-context read predicate (R10 b, twenty-ninth round).
+        standingReadableSql(),
         preferencesSeenBy(membership, actorId),
         filter.createdBy?.length ? inArray(contextItems.createdByKind, filter.createdBy) : undefined,
         filter.agentId ? eq(contextItems.agentId, filter.agentId) : undefined,
@@ -905,6 +1043,8 @@ async function loadItem(db: Database, orgId: string, itemId: string, actorId: st
         eq(contextItems.id, itemId),
         eq(contextItems.orgId, orgId),
         personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
+        // A shared item by the standing-context read predicate before any edit, undo or pin (thirty-third round, M3).
+        standingReadableSql(),
       ),
     );
   if (!row) throw new NotFoundError("Item not found");
@@ -1151,6 +1291,8 @@ export async function listTeamMemories(db: Database, actorId: string, orgId: str
         isNull(contextItems.supersededBy),
         teamMemorySql(),
         arrayContained(contextItems.channelIds, visible),
+        // The standing-context read predicate (R10 b, twenty-ninth round).
+        sql`${standingReadableSql()}`,
       ),
     )
     .orderBy(desc(contextItems.createdAt))
@@ -1165,10 +1307,46 @@ export async function listTeamMemories(db: Database, actorId: string, orgId: str
  */
 export async function makeTeamMemory(db: Database, actorId: string, orgId: string, itemId: string) {
   await requirePermission(db, actorId, orgId, "review_memory");
-  const item = await loadItem(db, orgId, itemId, actorId);
-  if (!item.agentId || item.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(item.kind))
+  const found = await loadItem(db, orgId, itemId, actorId);
+  if (!found.agentId || found.status !== "active" || !(TEAM_KINDS as readonly string[]).includes(found.kind))
     throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
+  // The team's is read by everyone (ADR 0283 §13, twenty-third round): a personal agent's memory, or one made of held
+  // words, becomes it only when every member reads everything it came from. Checked in the write's transaction,
+  // serialized with every write that widens or narrows who reads a conversation (the audience lock), on the item as it
+  // stands then (twenty-fourth round, R6).
+  const { heldItemSql } = await import("../personal-agents/admit");
+  const { lockAudience } = await import("../personal-agents/reach");
   return db.transaction(async (tx) => {
+    await lockAudience(tx, orgId);
+    const [locked] = await tx
+      .select()
+      .from(contextItems)
+      .where(and(eq(contextItems.id, found.id), eq(contextItems.status, "active"), isNull(contextItems.supersededBy)))
+      .for("update");
+    if (!locked?.agentId || !(TEAM_KINDS as readonly string[]).includes(locked.kind))
+      throw new ValidationError("Only an agent's current fact, decision, preference or rule can become the team's");
+    const [held] = await tx
+      .select({ id: contextItems.id })
+      .from(contextItems)
+      .where(and(eq(contextItems.id, locked.id), sql`${heldItemSql('"context_items"')}`));
+    // The standing-context gate (R10 a, twenty-ninth round): where it came from, resolved centrally, a personal
+    // agent's item included; and made of held words, every source the whole workspace's.
+    const { NotEveryonesWords, standingWriteGate } = await import("./standing");
+    const refused = () =>
+      new ForbiddenError("This memory comes from a conversation not everyone reads: it can't become the team's");
+    await standingWriteGate(
+      tx,
+      orgId,
+      { sourceIds: locked.sourceIds, channelIds: locked.channelIds, agentId: locked.agentId },
+      { shared: true },
+    ).catch((error: unknown) => {
+      throw error instanceof NotEveryonesWords ? refused() : error;
+    });
+    if (held) {
+      const { everyoneReadsItem } = await import("./proposals");
+      if (!(await everyoneReadsItem(tx, locked))) throw refused();
+    }
+    const item = locked;
     const team = await insertContextItem(tx, {
       orgId,
       kind: item.kind,
@@ -1198,6 +1376,9 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
             eq(contextItems.kind, item.kind),
             sql`${contextItems.agentId} is not null`,
             personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, actorId),
+            // Never a copy made of held words, nor a personal agent's (its owner's alone): only the one promoted.
+            sql`(${contextItems.id} = ${item.id}::uuid or (not ${heldItemSql('"context_items"')}
+              and not exists (select 1 from agents pa where pa.id = ${contextItems.agentId} and pa.scope = 'personal')))`,
           ),
         )
     ).filter(
@@ -1216,6 +1397,65 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
     }
     return team;
   });
+}
+
+/**
+ * The memory rows `viewerId` reads, under `listContextItems`'s rule (ADR 0283 §13, twenty-fourth round): a personal
+ * agent's only for its owner, an agent's only for who sees its details (its playbook for who edits it), someone's
+ * preference only for them or who reviews memory, from conversations they read; none made of held words, except their
+ * own personal agent's (`ownHeld`). `where` goes in a query on `context_items`; `keeps` checks the playbook after.
+ * `details: false`: the rule an item a person changes is held to (`revertMemoryChange`), who sees the agent's details
+ * or not.
+ */
+async function memoryReadRule(
+  db: Database,
+  orgId: string,
+  viewerId: string,
+  options: { ownHeld?: boolean; details?: boolean } = {},
+) {
+  const details = options.details ?? true;
+  const membership = await getMembership(db, viewerId, orgId);
+  if (!membership) return null;
+  const [visible, seen] = await Promise.all([
+    memoryVisibleChannels(db, orgId, viewerId),
+    agentIdsSeen(db, viewerId, orgId),
+  ]);
+  const { heldItemSql } = await import("../personal-agents/admit");
+  const notHeld = sql`not ${heldItemSql('"context_items"')}`;
+  return {
+    where: and(
+      personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, viewerId),
+      details ? or(isNull(contextItems.agentId), inArray(contextItems.agentId, [...seen.details])) : undefined,
+      // A shared one by the standing-context read predicate (R10 b, twenty-ninth round).
+      standingReadableSql(),
+      preferencesSeenBy(membership, viewerId),
+      arrayContained(contextItems.channelIds, visible),
+      options.ownHeld
+        ? or(
+            notHeld,
+            sql`exists (select 1 from agents ow where ow.id = ${contextItems.agentId} and ow.scope = 'personal'
+              and ow.owner_user_id = ${viewerId})`,
+          )
+        : notHeld,
+    ),
+    keeps: (i: Pick<ContextItem, "kind" | "agentId" | "scopeType" | "createdByKind">) =>
+      !details || !isPlaybook(i) || seen.playbook.has(i.agentId ?? ""),
+  };
+}
+
+/**
+ * The earlier versions of `itemIds` (what each superseded) as `viewerId` may read them: the same rule as reading the
+ * memory itself (`memoryReadRule`, ADR 0283 §13, twenty-fourth round), none made of held words.
+ */
+export async function previousVersionsFor(db: Database, orgId: string, viewerId: string, itemIds: readonly string[]) {
+  if (itemIds.length === 0) return [];
+  const rule = await memoryReadRule(db, orgId, viewerId);
+  if (!rule) return [];
+  const rows = await db
+    .select()
+    .from(contextItems)
+    .where(and(eq(contextItems.orgId, orgId), inArray(contextItems.supersededBy, [...itemIds]), rule.where));
+  return rows.filter(rule.keeps);
 }
 
 /** Items by id regardless of status (for `expand`). */
@@ -1269,6 +1509,19 @@ export async function revertMemoryChange(
     .where(and(eq(contextItems.orgId, orgId), eq(contextItems.supersededBy, item.id)))
     .orderBy(desc(contextItems.createdAt))
     .limit(1);
+  // The version undo brings back is one the actor reads (ADR 0283 §13, twenty-fourth round): an agent's copy a team
+  // item replaced may come from a conversation, an agent or a person they don't see. Not restored, nor returned.
+  if (previous && !(item.status === "archived" && !item.supersededBy)) {
+    const rule = await memoryReadRule(db, orgId, actorId, { ownHeld: true, details: false });
+    const [readable] = rule
+      ? await db
+          .select({ id: contextItems.id })
+          .from(contextItems)
+          .where(and(eq(contextItems.id, previous.id), rule.where))
+      : [];
+    if (!readable || !rule?.keeps(previous))
+      throw new ForbiddenError("The earlier version comes from what you don't read: it can't be brought back by you");
+  }
   return db.transaction(async (tx) => {
     let restored: ContextItem;
     if (item.status === "archived" && !item.supersededBy) {

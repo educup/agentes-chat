@@ -43,7 +43,7 @@ import {
   vaultUpdateText,
 } from "../src";
 import { runLabel } from "../src/sandbox-tools";
-import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { addMember, addUser, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer, pairMachine, RUNNER } from "./machine-fixtures";
 
 const WHY = "The person asked for this and the checks passed: this action finishes what was requested.";
@@ -1184,6 +1184,38 @@ describe("the agent's computer API", () => {
 
 /** A minimal zip (stored entries). */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe("fifteenth round (ADR 0283 §13): what a computer's work leaves in shared records", () => {
+  test("a command's audit row names its run at the top, so a held run's keeps no command", async () => {
+    f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f);
+    const zip = await zipOf({
+      "SKILL.md": "---\nname: kit\ndescription: Kit.\n---\nRode run.py.",
+      "run.py": "print(1)",
+    });
+    const skill = await importSkillZip({ db: f.db, blobs: f.artifactDeps.blobs }, f.owner.id, f.org.id, zip);
+    await setAgentSkills(f.db, f.owner.id, f.org.id, f.agent.id, [{ skillId: skill.id, enabled: true }]);
+    const ctx = await runCtx();
+    expect((await call(ctx, "run_skill_script", { skill: "kit", path: "run.py" })).isError).toBe(false);
+    const execs = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "machine.exec"));
+    expect(execs.length).toBeGreaterThan(0);
+    expect(execs.every((row) => row.runId === ctx.runId)).toBe(true);
+  });
+
+  test("a personal agent's use of a skill stays out of the workspace's counters", async () => {
+    f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const zip = await zipOf({ "SKILL.md": "---\nname: kit\ndescription: Kit.\n---\nLeia." });
+    const skill = await importSkillZip({ db: f.db, blobs: f.artifactDeps.blobs }, f.owner.id, f.org.id, zip);
+    await setAgentSkills(f.db, f.owner.id, f.org.id, f.agent.id, [{ skillId: skill.id, enabled: true }]);
+    const ctx = await runCtx();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    expect((await call(ctx, "load_skill", { name: "kit" })).content).toContain("loaded");
+    const [row] = await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id));
+    expect(row?.useCount).toBe(0);
+    expect(row?.lastUsedAt).toBeNull();
+    expect(await f.db.select().from(schema.skillUses).where(eq(schema.skillUses.skillId, skill.id))).toEqual([]);
+  });
+});
 
 async function zipOf(files: Record<string, string | Uint8Array>) {
   const enc = new TextEncoder();

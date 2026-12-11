@@ -57,6 +57,11 @@ import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { ownTyped } from "../message-origin";
 import { recordRead } from "../outbound";
+import { computerBound, computerSourced, computerToolRefusal } from "../personal-agents/computer";
+import { ownerAloneHolds } from "../personal-agents/owner-send";
+import { absorb } from "../personal-agents/provenance";
+import { heldReached, markReached, storedAudience } from "../personal-agents/reach";
+import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { localizePlaces, namesPlace, place } from "../places";
 import { lineLocale, relayedRefusal, routineCreatorOf } from "../requester";
@@ -120,7 +125,17 @@ import {
   NOT_IN_ALL,
   toolAccess,
 } from "./scopes";
-import type { AheadOutcome, AheadRequest, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./types";
+import { registerToolSource } from "./tool-origins";
+import {
+  type AheadOutcome,
+  type AheadRequest,
+  FULL_DETAIL_CHARS,
+  TOO_LONG_FOR_A_CARD,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolOutput,
+  type ToolSource,
+} from "./types";
 
 const { approvals, approvalRules, agents, agentConsultations, agentRuns, agentRunSteps, messages, routines } = schema;
 type AuditOutcome = schema.AuditOutcome;
@@ -373,6 +388,9 @@ export const actionHash = (action: {
 export const APPROVAL_TTL_MS = 24 * 3600_000;
 /** How much of a call's `describe().detail` an approval card keeps. */
 export const APPROVAL_DETAIL_CHARS = 2000;
+
+const detailCap = (tool: Pick<ToolDefinition, "fullDetail">) =>
+  tool.fullDetail ? FULL_DETAIL_CHARS : APPROVAL_DETAIL_CHARS;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 /** The most of a tool's output the model gets. */
 export const MAX_RESULT_CHARS = 50_000;
@@ -702,6 +720,11 @@ async function withPlaces(ctx: ToolContext, output: ToolOutput): Promise<ToolOut
 
 export function createToolGateway(deps: {
   sources: ToolSource[];
+  /**
+   * Sources listed after `sources` and judged as no built-in's (a test's injected tools, ADR 0283 §13): a held run
+   * may call none of their tools, whatever name they take.
+   */
+  untrustedSources?: ToolSource[];
   now?: () => Date;
   /** What this server can connect: `find_tools` names each connector a search asks for that the agent lacks. */
   catalog?: ServerCatalog;
@@ -714,6 +737,8 @@ export function createToolGateway(deps: {
   pubsub?: PubSub;
 }) {
   const now = deps.now ?? (() => new Date());
+  const untrusted = new Set(deps.untrustedSources ?? []);
+  const sources = [...deps.sources, ...untrusted];
 
   async function allTools(ctx: ToolContext) {
     const byName = new Map<string, ToolDefinition>();
@@ -721,7 +746,10 @@ export function createToolGateway(deps: {
     const timed = async (source: ToolSource) => {
       const started = Date.now();
       try {
-        return await source.tools(ctx);
+        const listed = await source.tools(ctx);
+        // Which source listed each definition: the held-run policy judges a definition, not a name (ADR 0283 §13).
+        for (const tool of listed) registerToolSource(tool, source.name, !untrusted.has(source));
+        return listed;
       } finally {
         const ms = Date.now() - started;
         if (ms > SLOW_TOOL_SOURCE_MS) ctx.slowSource?.(source.name, ms);
@@ -729,7 +757,7 @@ export function createToolGateway(deps: {
     };
     const [agent, lists] = await Promise.all([
       getAgentCached(ctx.db, ctx.orgId, ctx.agentId),
-      Promise.all(deps.sources.map(timed)),
+      Promise.all(sources.map(timed)),
     ]);
     const rightHand = isRightHand(agent);
     for (const list of lists) {
@@ -839,14 +867,32 @@ export function createToolGateway(deps: {
     return presentTools(await granted(ctx), isSensitive, ctx.loadedGroups);
   }
 
-  /** A connector's call counts toward its usage (ADR 0103), whatever it returned. `approvalsGiven` 1: an approved one. */
+  /**
+   * A connector's call counts toward its usage (ADR 0103), whatever it returned. `approvalsGiven` 1: an approved one.
+   * `listed`: the definition as its source listed it (`tool` may be a copy). A computer's tool passes the computer's
+   * door first (`computerToolRefusal`, ADR 0283 §13): a personal agent's run is held to its owner before it reads.
+   */
   async function run(
     tool: ToolDefinition,
     input: Record<string, unknown>,
     ctx: ToolContext,
     approvalsGiven = 0,
+    listed: ToolDefinition = tool,
   ): Promise<ToolOutput> {
+    if (computerSourced(listed)) {
+      const refused = await computerToolRefusal(ctx, listed, input);
+      if (refused) return refused;
+    }
     const output = await outputOf(tool, input, ctx);
+    // A connected app's answer, or its provider's error (ADR 0283 §13, fifteenth round), called now or approved: one
+    // path for both (sixteenth round), before anything stores or returns it. Its readers are the app's, which nothing
+    // here verifies: a person's own app holds a personal run to them; any other reaches it.
+    // An answer given here, before or instead of the app (`local`: a check, a refusal, a read rolled back), marks nothing
+    // (seventeenth round, R5).
+    if (tool.connectionId && ctx.runId && !output.local) {
+      if (tool.ownerUserId) await absorb(ctx.db, ctx.orgId, ctx.runId, { audience: [tool.ownerUserId], reached: true });
+      else await markReached(ctx.db, ctx.orgId, ctx.runId, { unknown: true });
+    }
     if (tool.connector) {
       const { orgId, agentId } = ctx;
       const errors = output.isError ? 1 : 0;
@@ -959,7 +1005,11 @@ export function createToolGateway(deps: {
     ]);
     // An agent that never asks: nothing waits for approval, so the stored call is the run's to do at its time.
     const unasked = unaskedAtNever(level, tool, authority);
-    const described = tool.describe?.(input) ?? { title: tool.name, detail: canonicalJson(input) };
+    const described = tool.describe?.(input, ctx) ?? { title: tool.name, detail: canonicalJson(input) };
+    // A card that can't show exactly what would go (thirty-first round): none is made.
+    if (described.refused) return no(described.refused);
+    // A card that shows the whole of what it does is never cut (R8, twenty-seventh round): too long, it isn't made.
+    if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS) return no(TOO_LONG_FOR_A_CARD);
     const connectionId = tool.connectionId ?? null;
     const [approval] = await ctx.db
       .insert(approvals)
@@ -976,7 +1026,7 @@ export function createToolGateway(deps: {
         params: input,
         actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: input }),
         title: cutMarked(described.title, 300),
-        detail: cutMarked(described.detail ?? "", APPROVAL_DETAIL_CHARS),
+        detail: cutMarked(described.detail ?? "", detailCap(tool)),
         why: request.why,
         ownerUserId: owner.ownerUserId,
         ownerRoleId: owner.ownerRoleId,
@@ -1304,6 +1354,46 @@ export function createToolGateway(deps: {
    * Runs an approved action, exactly as hashed: the stored params, the same tool and scope, at most once. Scope and
    * the arguments' rules are re-checked (they may have changed while it waited). `toolUseId`: the call it answers.
    */
+  /**
+   * Whether a run held to an audience may not call `tool` with `input` (ADR 0283 §13): its policy refuses it while
+   * held, or a reader it names (`heldReaders`) is outside the run's audience. One read of the run's audience, only for
+   * a tool that isn't a plain read.
+   */
+  /**
+   * True: refused. `"owner"`: a send from its owner's own mailbox by a run held to them alone where only they read
+   * (`ownerApprovesWhenHeld`, twenty-fourth round): it goes, always asking its owner on a card only they see.
+   */
+  async function heldRefuses(
+    ctx: ToolContext,
+    tool: ToolDefinition,
+    input: Record<string, unknown>,
+  ): Promise<boolean | "owner"> {
+    if (!ctx.runId) return false;
+    const bounded = boundedPolicyOf(tool, input);
+    if (bounded === "read" || (bounded === "audience-aware" && !tool.heldReaders)) return false;
+    // Held for the refusals (fourteenth round): only once it reached something private from elsewhere. A computer's
+    // tool is judged for the audience its call establishes (fifteenth round, R3: `computerBound`), before it reads.
+    const [reached, computer] = await Promise.all([
+      heldReached(ctx.db, ctx.orgId, ctx.runId),
+      computerBound(ctx, tool),
+    ]);
+    const bound = computer ? (reached ? computer.filter((id) => reached.includes(id)) : computer) : reached;
+    if (!bound) return false;
+    const owner = tool.ownerApprovesWhenHeld;
+    // From a mailbox only its owner's (forty-first round): an organization's is refused as held, before any card.
+    if (
+      owner &&
+      bound.length === 1 &&
+      bound[0] === owner &&
+      (await ownerAloneHolds(ctx.db, ctx, owner, tool.connectionId ? { mailbox: tool.connectionId } : {}))
+    )
+      return "owner";
+    // Allowed outright to its owner's run held to them alone in their DM (`ownerAloneAllows`, twenty-fifth round).
+    const alone = tool.ownerAloneAllows;
+    if (alone && bound.length === 1 && bound[0] === alone && (await ownerAloneHolds(ctx.db, ctx, alone))) return false;
+    return bounded === "refuse-when-bounded" || !(await heldReadersFit(tool, input, ctx, bound));
+  }
+
   async function runApproved(ctx: ToolContext, approval: Approval, toolUseId: string): Promise<ToolOutput> {
     if (approval.status !== "approved") return { content: "This action was not approved", isError: true };
     if (approval.executedAt || approval.result?.notRunReason === "chat_sources_unavailable") return ranBefore(approval);
@@ -1336,9 +1426,17 @@ export function createToolGateway(deps: {
         // Nothing is asked now: a person already answered.
         if (!lockAllows(tool, sealed.connectionIds, false)) return CONFIDENTIAL_REFUSAL;
       }
+      // A run held to an audience since it asked (ADR 0283 §13): the held policy decides now, as for a call made now,
+      // right before the action is claimed and run.
+      if ((await heldRefuses(ctx, tool, approval.params)) === true) return BOUNDED_TOOL_REFUSAL;
       // Rules about the arguments again: a repository or recipient may have been removed while waiting.
       const check = await checkToolCall(tool, approval.params, ctx);
-      return check.ok ? null : check.message;
+      if (!check.ok) return check.message;
+      // And the held policy after them, for a call that does more than read (twenty-third round): they may have read
+      // what holds the run.
+      return !tool.recheckExempt && (await heldRefuses(ctx, tool, approval.params)) === true
+        ? BOUNDED_TOOL_REFUSAL
+        : null;
     };
     let output: ToolOutput;
     let outside = false;
@@ -1370,7 +1468,12 @@ export function createToolGateway(deps: {
         return ranBefore(row ?? approval);
       }
       const approvedBy = approval.decidedByUserId ? { approvedBy: approval.decidedByUserId } : {};
-      output = await run(tool, approval.params, { ...ctx, toolUseId, approved: true, ...approvedBy }, 1);
+      output = await run(
+        tool,
+        approval.params,
+        { ...ctx, toolUseId, approved: true, approvedDetail: approval.detail, ...approvedBy },
+        1,
+      );
       if (output.confidential) {
         const sealed = ctx.runId ? await runConfidentiality(ctx.db, ctx.orgId, ctx.runId) : null;
         if (readsConfidential(ctx, sealed)) marks = tool.connectionId ?? null;
@@ -1443,6 +1546,20 @@ export function createToolGateway(deps: {
   return {
     list,
     granted,
+    /**
+     * Every tool each source lists for `ctx`, before scopes, policy and directories, by name: what a held run's guard
+     * test classifies (ADR 0283 §13, `personal-audience-tools.test.ts`).
+     */
+    every: async (ctx: ToolContext) => [...(await allTools(ctx)).values()],
+    /** Each source's tools for `ctx`, every definition as its source lists it (none merged by name). */
+    bySource: (ctx: ToolContext) =>
+      Promise.all(
+        sources.map(async (source) => {
+          const tools = await source.tools(ctx);
+          for (const tool of tools) registerToolSource(tool, source.name, !untrusted.has(source));
+          return { source: source.name, tools };
+        }),
+      ),
 
     async invoke(ctx: ToolContext, raw: ToolCall): Promise<InvokeResult> {
       // The model's arguments land in jsonb and text columns (steps, approvals, the audit): a NUL would fail them.
@@ -1502,17 +1619,26 @@ export function createToolGateway(deps: {
       const record: typeof addRunStep = (db, run, kind, data) =>
         ctx.runId ? addRunStep(db, run, kind, data) : Promise.resolve();
       let tool = unknownInDirectory ? undefined : (all.get(call.name) ?? directoryTool);
+      // The definition as its source listed it: the held-run policy judges that one (`registerToolSource`), whatever
+      // copies below change for this call.
+      const listedDefinition = tool;
       const alias = tool && !tool.connectionId ? INPUT_ALIASES.get(tool.name) : undefined;
       if (alias) call = { ...call, input: alias(call.input) };
       // What the live chip shows (the short label of a built-in tool, never a connector's input; the app and its
       // service): the chat's line of this call says the same after the run. A permission check also keeps its
       // command, masked, to open.
-      const detail = toolDetail(call.name, call.input);
-      const command = toolCommand(call.name, call.input);
+      // A run held to an audience (ADR 0283 §13): decided before anything of the call is written, so a call refused
+      // for it leaves its step its name alone (`heldRefuses`).
+      const heldVerdict = tool ? await heldRefuses(ctx, listedDefinition ?? tool, call.input) : false;
+      const heldRefused = heldVerdict === true;
+      /** A send its owner alone may approve (`ownerApprovesWhenHeld`): it always asks them, whatever else would let it go. */
+      let ownerOnly = heldVerdict === "owner";
+      const detail = heldRefused ? undefined : toolDetail(call.name, call.input);
+      const command = heldRefused ? undefined : toolCommand(call.name, call.input);
       await record(ctx.db, step, "tool_call", {
         toolUseId: call.toolUseId,
         name: call.name,
-        input: call.input,
+        input: heldRefused ? {} : call.input,
         ...(detail ? { detail } : {}),
         ...(command ? { command } : {}),
         // What the name was resolved to, kept with the call: the same name may be a connected server's another day.
@@ -1660,6 +1786,14 @@ export function createToolGateway(deps: {
       if (sealed?.connectionIds && !lockAllows(tool, sealed.connectionIds, asksOut)) {
         return finish(confidentialRefusal(), "refused");
       }
+      // A run held to an audience (ADR 0283 §13): a tool that would write its words where that audience isn't kept is
+      // refused before anything runs or asks a person (`heldRefuses`, decided before its step was written).
+      if (heldRefused) {
+        return finish(
+          { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
+          "refused",
+        );
+      }
       // What a run of such a thread types on a card (a question, a poll, an approval's reason and detail) is shown
       // as formatted text: no address in it may be a link, since a click on one could carry the words out.
       const onCard = (text: string) => (sealed?.connectionIds ? inertLinks(text) : text);
@@ -1753,6 +1887,19 @@ export function createToolGateway(deps: {
       // The call's arguments (GitHub repositories, mail folders and recipients…), before running or asking anyone.
       const check = await checkToolCall(tool, call.input, ctx);
       if (!check.ok) return finish({ content: check.message, isError: true, data: check.data ?? {} }, "refused");
+      // Decided again after the call's own checks (ADR 0283 R3, twenty-third round): they may have read what holds the
+      // run (a forward reads its original), so the held policy judges a call that does more than read (a send, a write)
+      // for the audience it holds now. A read's own answer is what holds it, as the gateway takes it in after.
+      const recheck = (listedDefinition ?? tool).recheckExempt
+        ? false
+        : await heldRefuses(ctx, listedDefinition ?? tool, call.input);
+      if (recheck === "owner") ownerOnly = true;
+      if (recheck === true) {
+        return finish(
+          { content: BOUNDED_TOOL_REFUSAL, isError: true, data: { code: "personal_agent.tool_refused" } },
+          "refused",
+        );
+      }
       // "Aprovar sempre": a call of a kind someone approved for good runs like an allowed one, why or not.
       const ruled = tool;
       /** The first saved rule that covers the call, kept for its line in the chat and the audit. */
@@ -1772,7 +1919,7 @@ export function createToolGateway(deps: {
       };
       const kinds = approves ? await rememberKinds(tool, call.input, authority, level) : [];
       const remember = kinds[0] ?? null;
-      if (await coveredBy(kinds)) approves = false;
+      if (!ownerOnly && (await coveredBy(kinds))) approves = false;
       // The routine's own job: an action its creator allowed when they set it up runs like an allowed one, every run,
       // unless its agent always asks. The run its report woke does that job too, and so does a run the job's own work
       // came back to (`onOwnJob`, ADR 0053, addenda 2026-11-13 and 2026-12-10): anything else that woke or joined it
@@ -1789,7 +1936,7 @@ export function createToolGateway(deps: {
                 (await onOwnJob(ctx, authority.brief.routineId, fedByWebhook(authority)))
               ? authority.brief
               : null;
-      const ownJob = ownJobBrief ? await ownJobCovers(ctx, ownJobBrief, tool, call.input) : false;
+      const ownJob = ownJobBrief && !ownerOnly ? await ownJobCovers(ctx, ownJobBrief, tool, call.input) : false;
       if (ownJob) approves = false;
       // A routine's own run puts Vault keys in a command only where its creator allowed them, or its agent never asks
       // (ADR 0144 §2): else a person says yes first, and "Sempre nesta rotina" keeps those keys as the routine's own.
@@ -1816,10 +1963,15 @@ export function createToolGateway(deps: {
             ? mergeOfCall(tool, call.input)
             : null;
       if (mergeAlone) approves = false;
+      // A send its owner alone may approve always asks them (twenty-fourth round): no saved rule, no "never asks".
+      if (ownerOnly) {
+        approves = true;
+        unasked = false;
+      }
       // Approved ahead: the exact call a person approved for this routine run's slot runs like an allowed one, why
       // or not; the one they refused never runs, whatever the agent's level, a write its creator's run does unasked too.
       const ahead =
-        (approves || unasked || decides) && authority?.kind === "routine" && authority.brief
+        !ownerOnly && (approves || unasked || decides) && authority?.kind === "routine" && authority.brief
           ? await aheadFor(
               ctx,
               authority.brief,
@@ -1949,7 +2101,18 @@ export function createToolGateway(deps: {
             )
           : null;
         if (asked && !asked.ok) return finish({ content: asked.message, isError: true }, "refused");
-        const described = tool.describe?.(call.input) ?? { title: `${tool.name}`, detail: canonicalJson(call.input) };
+        const described = tool.describe?.(call.input, ctx) ?? {
+          title: `${tool.name}`,
+          detail: canonicalJson(call.input),
+        };
+        // A card that can't show exactly what would go (thirty-first round): none is made.
+        if (described.refused) return finish({ content: described.refused, isError: true }, "refused");
+        // Never cut (R8, twenty-seventh round): one too long to show whole is refused before any card.
+        if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS)
+          return finish(
+            { content: TOO_LONG_FOR_A_CARD, isError: true, data: { code: "approval.too_long" } },
+            "refused",
+          );
         const connectionId = tool.connectionId ?? null;
         const [approval] = await ctx.db
           .insert(approvals)
@@ -1967,7 +2130,7 @@ export function createToolGateway(deps: {
             params: call.input,
             actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: call.input }),
             title: cutMarked(onCard(described.title), 300),
-            detail: cutMarked(onCard(described.detail ?? ""), APPROVAL_DETAIL_CHARS),
+            detail: cutMarked(onCard(described.detail ?? ""), detailCap(tool)),
             why,
             origin: authority ? approvalOrigin(authority) : null,
             ownerUserId: owner.ownerUserId,
@@ -2012,7 +2175,7 @@ export function createToolGateway(deps: {
       const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId };
       // Our own tools only (`schedule_action`), never a connected server's.
       if (!tool.connectionId) runCtx.prepareAhead = (request) => prepareAhead(runCtx, authority, request);
-      let output = withRepo(await run(tool, call.input, runCtx));
+      let output = withRepo(await run(tool, call.input, runCtx, 0, listedDefinition ?? tool));
       // The computer held a command for a person (a merge, a deploy): the card goes out now, so it never rests on
       // the agent calling again. Approved, it runs the approved way.
       const held = tool.whyAsks && ctx.runId && !ctx.approved ? heldCommandReason(output) : null;
@@ -2024,7 +2187,7 @@ export function createToolGateway(deps: {
         // our git proxy refuses) comes back refused again.
         const heldKinds = never ? [] : await rememberKinds(tool, call.input, authority, level);
         if (never || (await coveredBy(heldKinds))) {
-          output = withRepo(await run(tool, call.input, { ...runCtx, approved: true }));
+          output = withRepo(await run(tool, call.input, { ...runCtx, approved: true }, 0, listedDefinition ?? tool));
           unasked = never;
         } else if (held || stillAsks) {
           return askPerson(why || (held ?? ""), heldKinds[0] ?? null);

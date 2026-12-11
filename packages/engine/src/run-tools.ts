@@ -20,6 +20,7 @@ import { queueLiveActivityRun } from "./live-activity-queue";
 import { insertMessage, type Message, messageView } from "./messages";
 import { notifyMissionApproval } from "./mission-tools";
 import { notifyQuestion } from "./notification-producers";
+import { audienceFirst } from "./personal-agents/gate";
 import {
   type AgentQuestionRow,
   ASK_USER_TOOL,
@@ -1212,6 +1213,8 @@ export async function suspendRunForTool(
   const questionId = gated.type === "question" ? Bun.randomUUIDv7() : null;
 
   const posted = await db.transaction(async (tx) => {
+    // The audience lock before the run's row (R9, twenty-ninth round): its cards are its words, gated as they are posted.
+    await audienceFirst(tx, run.id);
     // Lock and decide first: the card is posted only when the pending call is kept too.
     const [locked] = await tx
       .select({ status: agentRuns.status, transcript: agentRuns.transcript })

@@ -574,7 +574,11 @@ export function startWorkers(deps: WorkerDeps) {
   });
 
   every("browserHandoffs", WORKER_INTERVALS_MS.approvals, async () => {
-    const expired = await expireBrowserHandoffs(deps.browserLive?.handoffDeps ?? { db, pubsub: deps.pubsub });
+    const expired = await expireBrowserHandoffs(
+      deps.browserLive?.handoffDeps ?? { db, pubsub: deps.pubsub },
+      new Date(),
+      (handoffId, error) => log.warn("browser handoff could not expire", { handoffId, error }),
+    );
     if (expired > 0) log.info("browser handoffs expired", { expired });
     // A page or a desktop a person was asked to work in stays open past the runner's idle shutdown.
     await deps.browserLive?.keepAlive();

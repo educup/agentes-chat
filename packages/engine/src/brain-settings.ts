@@ -465,6 +465,18 @@ const makerOfModel = (v: string): string | null =>
   MAKER_NAMES.find(([names]) => names.test(v))?.[1] ?? MODEL_CATALOG[catalogModelOf(v) ?? ""]?.provider ?? null;
 
 /**
+ * Whether a model name is one the server knows (its catalog, Claude Code's aliases, "Automático"): anything else a
+ * CLI brain takes is free text someone typed (ADR 0283 §13, thirty-fifth round, H3), standing context's words.
+ */
+export const isKnownModelName = (v: unknown) =>
+  typeof v === "string" &&
+  (v.toLowerCase() === AUTO_MODEL ||
+    CLAUDE_CODE_MODELS.some((o) => o.value === v || o.modelId === v) ||
+    // Only the exact catalog id (thirty-seventh round, H4): a dated build (`gpt-6-sol-20261210`) or a bracketed
+    // variant the catalog maps to it carries words of its own, so it is text.
+    catalogModelOf(v) === v);
+
+/**
  * A model for a brain, as stored: null = the brain's default. Claude Code
  * takes its aliases, a full Claude id or a coding plan's model; Codex any
  * model name (a new one may come out before our catalog knows it) but another
@@ -1727,7 +1739,10 @@ export async function setAgentBrain(
     return { row, released };
   });
   caches.agents.delete(`${orgId}:${agentId}`);
-  if (audience) caches.agents.delete(`${orgId}:team`);
+  if (audience) {
+    caches.agents.delete(`${orgId}:team`);
+    caches.agents.delete(`${orgId}:personal`);
+  }
   forgetAgents(orgId, released);
   await wakeAgentsBrainWaits(deps, orgId, released);
   // Another model chosen: the note that its model left its plan's list is done.

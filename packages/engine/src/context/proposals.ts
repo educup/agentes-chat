@@ -48,6 +48,7 @@ import {
   speakerFor,
 } from "../audience";
 import { recordAudit } from "../audit";
+import { isKnownModelName } from "../brain-settings";
 import { caches, invalidateOrg } from "../cache";
 import { sha256 } from "../crypto";
 import { publishDelivery } from "../delivery";
@@ -57,11 +58,12 @@ import { cutText } from "../format";
 import type { Judge } from "../judge";
 import { ownTypedSql } from "../message-origin";
 import { notify, resolveNotifications } from "../notifications";
-import { can, type Membership, requirePermission } from "../organizations";
+import { can, getMembership, type Membership, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
 import { maySql } from "../permissions";
+import { sealedItemSql } from "../personal-agents/reach";
 import { isRightHand } from "../right-hand";
-import { deliverNoticeToRun } from "../run-resume";
+import { deliverNoticeIfHeard } from "../run-resume";
 import { userVisibleChannels } from "../search";
 import {
   applySettings,
@@ -92,10 +94,10 @@ import {
   itemWords,
   REFUSED_CHANGE,
 } from "./items";
+import { NotEveryonesWords, standingAllowed, standingWriteGate } from "./standing";
 
 const {
   agentRuns,
-  channels,
   contextProposals,
   contextItems,
   agents,
@@ -209,6 +211,9 @@ export const SERVER_REASONS: Record<string, "asked" | "budget" | "no_channel" | 
   [IDLE_REASON]: "idle",
   [LIGHT_WORK_REASON]: "light_work",
 };
+/** Whether `text` is a reason the server wrote: its own key, never one an object inherits ("toString", "__proto__"). */
+export const isServerReason = (text: string | null | undefined): text is string =>
+  typeof text === "string" && Object.hasOwn(SERVER_REASONS, text);
 /** Reasons added after the first app builds: those builds have no words for the code, so they get the sentence too. */
 export const LATER_REASONS: ReadonlySet<string> = new Set(["idle", "light_work"]);
 
@@ -275,6 +280,26 @@ export function withLearnedBullet(text: string, bullet: string, heading = true) 
 }
 
 /**
+ * Whether every source of `item` is the whole workspace's, for a promotion (ADR 0283 §13, sixteenth round; twenty-ninth
+ * round, R10): not made of a sealed message (a confidential thread's), and where it came from resolved centrally
+ * (`provenanceOf`: its messages, runs, outcomes and the places they answer in) structurally public, none held nor of a
+ * reached run. A run among its sources is resolved, not refused: what an unreached run learned in #general promotes.
+ */
+export async function everyoneReadsItem(db: Executor, item: Pick<ContextItem, "id" | "orgId">) {
+  const [row] = await db
+    .select({
+      sourceIds: contextItems.sourceIds,
+      channelIds: contextItems.channelIds,
+      sealed: sql<boolean | string>`${sealedItemSql('"context_items"')}`,
+    })
+    .from(contextItems)
+    .where(and(eq(contextItems.id, item.id), eq(contextItems.orgId, item.orgId)));
+  if (!row || row.sealed === true || row.sealed === "t") return false;
+  const { provenanceOf } = await import("./standing");
+  return (await provenanceOf(db, item.orgId, { sourceIds: row.sourceIds, channelIds: row.channelIds })).public;
+}
+
+/**
  * Turns a strong item into a proposal: the agent's lesson → its instructions;
  * a shared lesson or org-wide fact → the org context. Never applied here.
  * Notifies who can decide. Returns null when the item isn't promotable.
@@ -287,14 +312,10 @@ export async function proposeFromItem(
   const { db } = deps;
   // What came from a DM stays there: a proposal shows it to who decides, and once accepted every run reads it.
   if (item.scopeType === "person") return null;
-  if (item.channelIds.length > 0) {
-    const [dm] = await db
-      .select({ id: channels.id })
-      .from(channels)
-      .where(and(inArray(channels.id, item.channelIds), eq(channels.kind, "dm")))
-      .limit(1);
-    if (dm) return null;
-  }
+  // Its readers would be everyone (ADR 0283 §13, sixteenth round, R2): who reviews a proposal, and once accepted every
+  // run of the agent or of the workspace, whatever conversation it answers. So only an item whose every source is the
+  // workspace's: no held words, no channel and no source message in a conversation not every member reads.
+  if (!(await everyoneReadsItem(db, item))) return null;
   let target: Proposal["target"];
   let current: string;
   let agentId: string | null = null;
@@ -321,26 +342,47 @@ export async function proposeFromItem(
     await db.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, item.id));
     return null;
   }
-  const evidence = item.evidence.map((e) => e.type).join(", ");
   const [proposal] = await db.transaction(async (tx) => {
-    const claimed = await tx
-      .update(contextItems)
-      .set({ proposedAt: new Date() })
+    // Serialized with every write that widens who reads a conversation (visibility, members, roles: the audience lock
+    // their triggers take, twentieth round, R6), so its sources' check holds until the proposal is in.
+    // The standing-context gate first (R10 a, twenty-ninth round), which takes that lock.
+    const allowed = await standingWriteGate(
+      tx,
+      item.orgId,
+      { sourceIds: item.sourceIds, channelIds: item.channelIds, agentId: item.agentId },
+      { shared: true },
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof NotEveryonesWords) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return [];
+    // The item as it stands now, locked with its claim (ADR 0283 §13, eighteenth round, R6): its sources checked
+    // again and its words taken from this row, not from the one read before.
+    const [locked] = await tx
+      .select()
+      .from(contextItems)
       .where(and(eq(contextItems.id, item.id), eq(contextItems.status, "active")))
-      .returning({ id: contextItems.id });
-    if (claimed.length === 0) return [];
+      .for("update");
+    if (!locked || !isPromotable(locked) || !(await everyoneReadsItem(tx, locked))) return [];
+    const text = withLearnedBullet(current, itemWords(locked).text, target === "org_context");
+    if (text === current) return [];
+    await tx.update(contextItems).set({ proposedAt: new Date() }).where(eq(contextItems.id, locked.id));
+    const evidence = locked.evidence.map((e) => e.type).join(", ");
     return tx
       .insert(contextProposals)
       .values({
-        orgId: item.orgId,
+        orgId: locked.orgId,
         target,
         agentId,
         proposedByAgentId: agentId,
         baseHash,
-        proposedText,
-        diff,
-        rationale: `Seen ${item.recurrence}× (confidence ${item.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
-        itemIds: [item.id],
+        proposedText: text,
+        diff: lineDiff(current, text),
+        rationale: `Seen ${locked.recurrence}× (confidence ${locked.confidence.toFixed(2)}, evidence: ${evidence || "none"}).`,
+        itemIds: [locked.id],
       })
       .returning();
   });
@@ -381,15 +423,38 @@ export async function offerTextChange(
   };
   const same = await sameChange(db, row, ["pending", "rejected"]);
   if (same) return same.status === "pending" ? same : null;
-  const [p] = await db
-    .insert(contextProposals)
-    .values({
-      ...row,
-      proposedByAgentId: input.proposedByAgentId,
-      rationale: input.rationale,
-      itemIds: input.itemIds ?? [],
-    })
-    .returning();
+  const [p] = await db.transaction(async (tx) => {
+    // Its text comes from the items it names: the standing-context gate on what they were made of (R10 a).
+    const items = input.itemIds?.length
+      ? await getContextItems(tx as unknown as Database, input.orgId, input.itemIds)
+      : [];
+    const allowed = await standingWriteGate(
+      tx,
+      input.orgId,
+      {
+        sourceIds: items.flatMap((i) => i.sourceIds),
+        channelIds: items.flatMap((i) => i.channelIds),
+        agentId: input.proposedByAgentId,
+      },
+      { shared: true },
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof NotEveryonesWords) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return [];
+    return tx
+      .insert(contextProposals)
+      .values({
+        ...row,
+        proposedByAgentId: input.proposedByAgentId,
+        rationale: input.rationale,
+        itemIds: input.itemIds ?? [],
+      })
+      .returning();
+  });
   return p ?? null;
 }
 
@@ -466,6 +531,71 @@ export const editorDecides = (p: Pick<Proposal, "target" | "settings">) =>
  * it (`agentKeeperIds`) while someone does (ADR 0085, addendum of 2026-11-24).
  */
 async function deciders(db: Database, p: Proposal) {
+  // Only who may read it hears of it (ADR 0283 §13, twenty-fifth round): its line, why and who asked are its text.
+  const readers: string[] = [];
+  for (const id of await decidersOf(db, p)) if (await mayReadProposal(db, id, p)) readers.push(id);
+  return readers;
+}
+
+/**
+ * Who may read proposal `p` (ADR 0283 §13, twenty-fifth round): the rule its list reads by (`listProposals`), the one
+ * rule who hears of it (`deciders`) and who decides it (`mayDecide`) are held to as well. None about a personal agent
+ * but its owner's, nor one a personal agent proposed but for the team's context (`proposalReachableSql`); only who sees
+ * its agent (`proposalsShown`), and, but for who reviews memory, every item behind it (`proposalsVisible`).
+ */
+async function mayReadProposal(db: Database, userId: string, p: Proposal, known?: Membership) {
+  const membership = known ?? (await getMembership(db, userId, p.orgId));
+  if (!membership) return false;
+  if (p.status === "pending" && !(await proposalStands(db, p))) return false;
+  const [reachable] = await db
+    .select({ id: contextProposals.id })
+    .from(contextProposals)
+    .where(and(eq(contextProposals.id, p.id), proposalReachableSql(p.orgId, userId)));
+  if (!reachable || (await proposalsShown(db, userId, membership, [p])).length === 0) return false;
+  return can(membership, "review_memory") || (await proposalsVisible(db, userId, p.orgId, [p])).length > 0;
+}
+
+/**
+ * Whether a pending proposal a personal agent made still passes the standing-context gate (ADR 0283 §13, twenty-ninth
+ * round, M3): checked again where it is listed, heard of or decided, from the run it came from (`source_run_id`) or
+ * the memory items it names. One that carries no words (access, a setting that isn't a name, a group or a look) needs
+ * none; one with neither run nor items (made before runs were kept) is withheld.
+ */
+export async function proposalStands(db: Database, p: Proposal) {
+  // Its words: its text or a setting's, and a reason the server didn't write (thirty-seventh round, M8: a budget or any
+  // other ordinary setting's free-text reason is rechecked too).
+  const words =
+    !isServerReason(p.rationale) ||
+    (p.target !== "agent_access" && (p.target !== "agent_settings" || (p.settings ?? []).some(textBearing)));
+  if (!words) return true;
+  const { isPersonalAgentId } = await import("../personal-agents/reach");
+  const personal = p.proposedByAgentId ? await isPersonalAgentId(db, p.orgId, p.proposedByAgentId) : false;
+  // Any proposal that carries where it came from is checked again, whoever proposed it (thirty-first round, M3): a
+  // promotion with no proposing agent included. One that carries nothing: a personal agent's is withheld.
+  if (!p.sourceRunId && p.itemIds.length === 0) return !personal;
+  const sink = { shared: true as const };
+  if (
+    p.sourceRunId &&
+    !(await standingAllowed(db, p.orgId, { runId: p.sourceRunId, agentId: p.proposedByAgentId }, sink))
+  )
+    return false;
+  if (p.itemIds.length === 0) return true;
+  // Every item it names resolves, or it can't be placed (fail closed).
+  const items = await getContextItems(db, p.orgId, p.itemIds);
+  if (items.length !== new Set(p.itemIds).size) return false;
+  return standingAllowed(
+    db,
+    p.orgId,
+    {
+      sourceIds: items.flatMap((i) => i.sourceIds),
+      channelIds: items.flatMap((i) => i.channelIds),
+      agentId: p.proposedByAgentId ?? items.find((i) => i.agentId)?.agentId ?? null,
+    },
+    sink,
+  );
+}
+
+async function decidersOf(db: Database, p: Proposal) {
   if (p.target === "agent_settings") return settingsDeciders(db, p);
   if (p.target === "agent_instructions" && p.agentId) {
     const keepers = await agentKeeperIds(db, p.orgId, p.agentId);
@@ -519,7 +649,9 @@ async function proposalsShown<T extends Proposal>(db: Database, actorId: string,
   const out: T[] = [];
   for (const r of rows) {
     if (r.target === "org_context") {
-      if (can(membership, "configure")) out.push(r);
+      // Who configures the workspace, and who asked for it (ADR 0283 §13, twenty-seventh round): its card is theirs to
+      // see and send on; deciding it stays who configures (`mayDecide`).
+      if (can(membership, "configure") || r.requestedByUserId === actorId) out.push(r);
       continue;
     }
     if (!r.agentId) {
@@ -557,6 +689,8 @@ export const leftOutByReview = (p: Pick<Proposal, "status" | "decidedByUserId" |
 
 async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Membership, byReview = false) {
   const membership = known ?? (await requirePermission(db, actorId, p.orgId, "read"));
+  // Who decides it reads it first (twenty-fifth round): the same rule as its list and its notices.
+  if (!(await mayReadProposal(db, actorId, p, membership))) return false;
   // The review applies a row as someone who may make it, whether or not the person who asked sent it on (ADR 0219).
   if (p.target === "agent_settings")
     return (byReview || !(await unsentHidden(db, actorId, p))) && maySettle(db, actorId, p);
@@ -593,6 +727,56 @@ async function mayDecide(db: Database, actorId: string, p: Proposal, known?: Mem
   return false;
 }
 
+/**
+ * The proposals a person reaches: none about a personal agent but its owner's, nor any it proposed, but for the
+ * team's context (ADR 0283 §13, twenty-fourth round). That one carries only what everyone reads (its run checked
+ * unreached as it was written, `stillUnreached`), and who decides the team's context lists and decides it
+ * (`configure`); its run stays its owner's: whoever else reads it sees no proposing agent (`withoutPersonalProposer`).
+ */
+const proposalReachableSql = (orgId: string, actorId: string) =>
+  and(
+    personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
+    or(
+      and(eq(contextProposals.target, "org_context"), isNull(contextProposals.agentId)),
+      // Another agent's instructions or role a personal agent proposed (twenty-ninth round, R4): written only from what
+      // is structurally the whole workspace's (the standing-context gate), so who edits that agent opens and decides
+      // it, the proposing agent left unnamed (`withoutPersonalProposer`). Its target is never a personal agent here.
+      and(
+        inArray(contextProposals.target, ["agent_instructions", "agent_role", "agent_settings"]),
+        sql`${contextProposals.agentId} is distinct from ${contextProposals.proposedByAgentId}`,
+        sql`${contextProposals.agentId} is not null`,
+      ),
+      personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+    ),
+  );
+
+/** Rows as `actorId` reads them: a personal agent that proposed one is its owner's to know of. */
+async function withoutPersonalProposer<T extends Proposal>(db: Database, actorId: string, rows: T[]): Promise<T[]> {
+  // The agent that decided it too (thirty-third round, M6): another person's personal agent is theirs to know of.
+  const ids = [
+    ...new Set(rows.flatMap((r) => [r.proposedByAgentId, r.decidedByAgentId].filter((id): id is string => !!id))),
+  ];
+  if (ids.length === 0) return rows;
+  const hidden = new Set(
+    (
+      await db
+        .select({ id: agents.id, ownerUserId: agents.ownerUserId })
+        .from(agents)
+        .where(and(inArray(agents.id, ids), eq(agents.scope, "personal")))
+    )
+      .filter((a) => a.ownerUserId !== actorId)
+      .map((a) => a.id),
+  );
+  const shown = (id: string | null) => (id && hidden.has(id) ? null : id);
+  return rows.map((r) =>
+    r.proposedByAgentId && hidden.has(r.proposedByAgentId)
+      ? { ...r, proposedByAgentId: null, decidedByAgentId: shown(r.decidedByAgentId) }
+      : r.decidedByAgentId && hidden.has(r.decidedByAgentId)
+        ? { ...r, decidedByAgentId: null }
+        : r,
+  );
+}
+
 export async function listProposals(
   db: Database,
   actorId: string,
@@ -606,8 +790,7 @@ export async function listProposals(
     .where(
       and(
         eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
+        proposalReachableSql(orgId, actorId),
         options.status ? eq(contextProposals.status, options.status) : undefined,
         options.agentId ? eq(contextProposals.agentId, options.agentId) : undefined,
         options.ids ? inArray(contextProposals.id, options.ids) : undefined,
@@ -635,6 +818,8 @@ export async function listProposals(
         ].join("|");
   for (const r of rows) {
     if (r.status === "pending" && (await unsentHidden(db, actorId, r))) continue;
+    // A personal agent's pending proposal that no longer passes the standing gate is withheld (twenty-ninth round, M3).
+    if (r.status === "pending" && !(await proposalStands(db, r))) continue;
     // What was applied may be put back by whoever may make it (ADR 0219); a deleted agent can't come back.
     // Also what the review left out: whoever may make it applies it themselves.
     let undoable = false;
@@ -656,14 +841,116 @@ export async function listProposals(
       r.settings && !seesSettingValues(r.settings, actorId)
         ? { ...r, settings: settingsSeenBy(r.settings, actorId), rationale: "", review: null, reviewLocale: null }
         : r;
+    // A decided one whose provenance no longer stands shows its outcome, never its lesson, evidence or reason
+    // (thirty-third round, H2): what was refused or left out never became what everyone reads.
+    const shown =
+      r.status === "pending" || (await proposalStands(db, r))
+        ? seen
+        : historyOnly(seen, await readsTarget(db, actorId, membership, r));
     if (outdated.has(r.id))
-      out.push({ ...seen, status: "stale", canDecide: false, undoable: false, applicable: false });
+      out.push({ ...shown, status: "stale", canDecide: false, undoable: false, applicable: false });
     else {
       const canDecide = r.status === "pending" && (await mayDecide(db, actorId, r, membership));
       // No review decides these: a delete (nothing undoes it), and what was sent to someone who may make it.
-      out.push({ ...seen, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
+      out.push({ ...shown, canDecide, undoable, applicable: applicable || (canDecide && (deletes(r) || !!r.askedAt)) });
     }
   }
+  return withoutPersonalProposer(
+    db,
+    actorId,
+    can(membership, "configure") ? out : out.map((r) => (r.target === "org_context" ? requesterView(r) : r)),
+  );
+}
+
+/** What the restricted history view keeps of a proposal (thirty-fifth round, M4): ids, kind, who and when, its outcome. */
+const HISTORY_FIELDS = new Set<string>([
+  "id",
+  "orgId",
+  "target",
+  "agentId",
+  "proposedByAgentId",
+  "sourceRunId",
+  "requestedByUserId",
+  "askedAt",
+  "status",
+  "decidedByUserId",
+  "decidedByAgentId",
+  "reviewLocale",
+  "decidedAt",
+  "undoneByUserId",
+  "undoneAt",
+  "createdAt",
+]);
+
+/**
+ * A decided proposal whose provenance no longer stands (thirty-third round H2, thirty-fifth round M4): an explicit
+ * allowlist (`HISTORY_FIELDS`); everything else blank (its text, diff, settings, access, reason, items, review). The
+ * wording an applied change left in its target only to who may read that target (`readsTarget`).
+ */
+function historyOnly<T extends Proposal>(r: T, readsTarget: boolean): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(r))
+    out[key] = HISTORY_FIELDS.has(key) ? value : typeof value === "string" ? "" : Array.isArray(value) ? [] : null;
+  if ((r.status === "accepted" || r.status === "undone") && readsTarget) out.proposedText = r.proposedText;
+  return out as T;
+}
+
+/** Whether `actorId` reads what a proposal's target says: the team's context, or the agent's details. */
+async function readsTarget(db: Database, actorId: string, membership: Membership, r: Proposal) {
+  if (r.target === "org_context") return can(membership, "configure");
+  if (!r.agentId) return false;
+  const agent = await getAgent(db, r.orgId, r.agentId);
+  return !!agent && seesAgentDetails(agent, actorId, membership);
+}
+
+/**
+ * The team's context as who asked for a change of it reads it without configuring the workspace (ADR 0283 §13,
+ * twenty-ninth round): their change (the lines it adds) and its status, never the rest of the context before or after.
+ */
+function requesterView<T extends Proposal>(r: T): T {
+  const edits = requestedEdits(r.diff);
+  return { ...r, proposedText: edits.join("\n"), diff: edits.map((l) => `+${l}`).join("\n"), baseHash: "" };
+}
+
+/**
+ * The edit itself, from a line diff (thirty-first round, M4): each added line alone, and for lines it replaced only
+ * what changed in them (their common start and end with the old lines taken off), so none of the text around it
+ * shows. A removal shows as nothing.
+ */
+export function requestedEdits(diff: string): string[] {
+  const out: string[] = [];
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    if (added.length > 0) {
+      const before = removed.join("\n");
+      const after = added.join("\n");
+      if (removed.length === 0) out.push(...added);
+      else {
+        let start = 0;
+        while (start < before.length && start < after.length && before[start] === after[start]) start++;
+        let end = 0;
+        while (
+          end < before.length - start &&
+          end < after.length - start &&
+          before[before.length - 1 - end] === after[after.length - 1 - end]
+        )
+          end++;
+        const edit = after.slice(start, after.length - end).trim();
+        if (edit) out.push(edit);
+      }
+    }
+    removed = [];
+    added = [];
+  };
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("-")) {
+      if (added.length > 0) flush();
+      removed.push(line.slice(1));
+    } else if (line.startsWith("+")) added.push(line.slice(1));
+    else flush();
+  }
+  flush();
   return out;
 }
 
@@ -759,12 +1046,7 @@ export async function decideProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   const review = options.review;
@@ -791,6 +1073,14 @@ export async function decideProposal(
   const events = holdEvents(options.pubsub);
   const decided = await db.transaction(async (tx) => {
     const as = tx as unknown as Database;
+    // Accepting: where it came from checked last, under the audience lock taken first in this transaction (M3, R9,
+    // R13): a conversation that changed since it was listed can't apply it.
+    if (decision === "accept") {
+      const { lockAudience } = await import("../personal-agents/reach");
+      await lockAudience(tx, orgId);
+      if (!(await proposalStands(as, p)))
+        throw new ForbiddenError("This change comes from a conversation not everyone reads: it can't be applied");
+    }
     let status: Proposal["status"] = decision === "accept" ? "accepted" : "rejected";
     if (decision === "accept" && p.target === "skill") {
       if (!(await appliedToSkill({ db: as, blobs }, p))) status = "stale";
@@ -828,7 +1118,18 @@ export async function decideProposal(
           const card = await cardOf(tx, p);
           if (card) await recordSettingsReceipt(tx, p, actorId, card, agent.name, UNDO_WINDOW_MS);
         }
-      } else if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      } else {
+        // A personal agent's change to its own instructions or role (twenty-seventh round, R7): its owner applies it,
+        // reading the whole text; never the review, nor anyone else.
+        if (
+          (p.target === "agent_instructions" || p.target === "agent_role") &&
+          agent.scope === "personal" &&
+          p.proposedByAgentId === agent.id &&
+          (review || agent.ownerUserId !== actorId)
+        )
+          throw new ForbiddenError("Only its owner applies what their agent proposed for itself, reading it whole");
+        if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      }
     }
     const [row] = await tx
       .update(contextProposals)
@@ -1002,12 +1303,7 @@ export async function askProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   await requirePermission(db, actorId, orgId, "read");
@@ -1016,6 +1312,10 @@ export async function askProposal(
   if (p.status !== "pending") throw new ConflictError("This proposal was already decided", "proposal.decided");
   if (p.askedAt) throw new ConflictError("It was already sent", "proposal.asked");
   if (await mayDecide(db, actorId, p)) throw new ConflictError("You can decide this yourself", "proposal.yours");
+  // Sent only to who may read it (twenty-fifth round): when nobody who decides it may, it goes to nobody.
+  const readers = await deciders(db, p);
+  if (readers.length === 0)
+    throw new ConflictError("Nobody who may decide this can read it: it stays yours", "proposal.no_reader");
   const [row] = await db
     .update(contextProposals)
     .set({ askedAt: new Date() })
@@ -1026,7 +1326,7 @@ export async function askProposal(
   const [card, target] = await Promise.all([cardOf(db, row), row.agentId ? getAgent(db, orgId, row.agentId) : null]);
   await notify(deps, {
     orgId,
-    userIds: await deciders(db, row),
+    userIds: readers,
     kind: "change_request",
     groupKey: askGroup(row.id),
     waiting: true,
@@ -1036,7 +1336,7 @@ export async function askProposal(
       ...(card ? { messageId: card.messageId, channelId: card.channelId } : {}),
       ...(target ? { agentId: target.id, label: target.name } : {}),
     },
-    latest: SERVER_REASONS[row.rationale] ? {} : { text: cutText(row.rationale, 280) },
+    latest: isServerReason(row.rationale) ? {} : { text: cutText(row.rationale, 280) },
   }).catch(() => {});
   return row;
 }
@@ -1063,6 +1363,8 @@ export async function proposeSkillChange(
     origin?: SettleOrigin;
     /** What the person who asked wrote (`askedWords`). */
     words?: string | null;
+    /** The run proposing it: a skill's text others read is standing context (R10 a). */
+    runId?: string;
   },
 ): Promise<Proposal | null> {
   checkContent(input.body);
@@ -1086,17 +1388,23 @@ export async function proposeSkillChange(
   };
   const waiting = await sameChange(deps.db, row, ["pending"]);
   if (waiting) return waiting;
-  const [proposal] = await deps.db
-    .insert(contextProposals)
-    .values({
-      ...row,
-      proposedByAgentId: input.agentId,
-      requestedByUserId: input.requesterId ?? null,
-      rationale: input.file
-        ? `A change to ${input.file.path} of the skill ${input.skill.name} from using it.`
-        : `A fix to the skill ${input.skill.name} from using it.`,
-    })
-    .returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const [proposal] = await deps.db.transaction(async (tx) => {
+    // The standing-context gate (R10 a, twenty-ninth round): the text the team's skill would carry, from this run.
+    if (runId) await standingWriteGate(tx, input.orgId, { runId, agentId: input.agentId }, { shared: true });
+    return tx
+      .insert(contextProposals)
+      .values({
+        ...row,
+        proposedByAgentId: input.agentId,
+        sourceRunId: runId,
+        requestedByUserId: input.requesterId ?? null,
+        rationale: input.file
+          ? `A change to ${input.file.path} of the skill ${input.skill.name} from using it.`
+          : `A fix to the skill ${input.skill.name} from using it.`,
+      })
+      .returning();
+  });
   if (!proposal) return null;
   await queueSettle(deps.db, input.orgId, [proposal.id], input.origin ?? "agent", input.words);
   return proposal;
@@ -1376,7 +1684,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       )
       .limit(1);
     if (sent) return null;
-    return deliverNoticeToRun(tx, run, {
+    return deliverNoticeIfHeard(tx, run, {
       kind: "proposal_result",
       from: "Your proposed change",
       text: await cardResult(tx, run.agentId, rows, via),
@@ -1501,6 +1809,11 @@ export async function proposeChange(
     access?: { agentId: string; lines: AccessLine[] }[];
     rationale: string;
     requesterId: string;
+    /**
+     * The run proposing (twenty-first round, R6): its rows are inserted only while it is unreached, checked under its
+     * row lock in the insert's own transaction.
+     */
+    runId?: string;
   },
 ): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; skipped: string[] }> {
   const { db } = deps;
@@ -1515,11 +1828,18 @@ export async function proposeChange(
   };
   const rows: (typeof contextProposals.$inferInsert)[] = [];
   const skipped: string[] = [];
-  const textChange = (current: string, what: string, max: number, heading: boolean) => {
+  // The current text goes back only to an agent whose requester may read it (thirty-first round, M4): the team's
+  // context to who configures the workspace, an agent's instructions to who sees its details.
+  const membership = await getMembership(db, input.requesterId, orgId);
+  const textChange = (current: string, what: string, max: number, heading: boolean, readable = false) => {
     const next = input.whole ?? changedText(current, change, replaces, heading);
     if (next === null) {
       const where = current.includes(replaces ?? "") ? "appears more than once in" : "isn't in";
-      skipped.push(`The text to swap ${where} ${what}. It reads: """${cutText(current, CURRENT_CHARS)}"""`);
+      skipped.push(
+        readable
+          ? `The text to swap ${where} ${what}. It reads: """${cutText(current, CURRENT_CHARS)}"""`
+          : `The text to swap ${where} ${what}. Ask the person for the exact words to change.`,
+      );
     } else if (next === current) skipped.push(`${what} already says this.`);
     else if (next.length > max) skipped.push(`${what} would pass ${max} characters: shorten them first.`);
     else return { baseHash: sha256(current), proposedText: next, diff: lineDiff(current, next) };
@@ -1528,7 +1848,7 @@ export async function proposeChange(
   if (input.target === "org_context") {
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId));
     if (!org) throw new NotFoundError("Organization not found");
-    const text = textChange(org.context, "the org context", TEXT_MAX.context, true);
+    const text = textChange(org.context, "the org context", TEXT_MAX.context, true, can(membership, "configure"));
     if (text) rows.push({ ...base, target: "org_context", agentId: null, ...text });
   } else {
     const instructed = input.agentIds ?? [input.agentId];
@@ -1538,7 +1858,13 @@ export async function proposeChange(
       const agent = team.get(id) as Agent;
       const who = `@${agent.handle}`;
       if (instructed.includes(id)) {
-        const text = textChange(agent.instructions, `${who}'s instructions`, TEXT_MAX.instructions, false);
+        const text = textChange(
+          agent.instructions,
+          `${who}'s instructions`,
+          TEXT_MAX.instructions,
+          false,
+          seesAgentDetails(agent, input.requesterId, membership),
+        );
         if (text) rows.push({ ...base, target: "agent_instructions", agentId: id, ...text });
       }
       const role = roles
@@ -1609,11 +1935,31 @@ export async function proposeChange(
     undefined,
     await permissionSourceForProposal(db, orgId, input.agentId, ...fresh.map((row) => row.agentId)),
   );
-  const proposals = await db.insert(contextProposals).values(fresh).returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const proposals = await db.transaction(async (tx) => {
+    // The standing-context gate (R10 a): the audience lock, then the run's row (R6, R9), then where the words came from
+    // (R7). Its own agent's instructions or role also from what only its owner reads.
+    // Every proposal, a run's or not (thirty-first round, per branch): the proposing agent's words placed by the run,
+    // or by nothing (a personal agent's without a run is never public).
+    const own = fresh.every((r) => r.target !== "org_context" && r.agentId === input.agentId);
+    await standingWriteGate(
+      tx,
+      orgId,
+      { runId, agentId: input.agentId },
+      own ? { own: input.agentId } : { shared: true },
+    );
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(fresh.map((r) => ({ ...r, sourceRunId: runId })))
+      .returning();
+  });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
 }
+
+export { NotEveryonesWords };
 
 /** `meta.actionCard` of the right hand's settings card (ADR 0137): its rows, read live (`GET …/proposals?ids=`). */
 export interface SettingsProposalCard {
@@ -1642,6 +1988,8 @@ export async function proposeSettings(
     targets: { agentId: string; lines: WantedLine[] }[];
     rationale: string;
     requesterId: string;
+    /** The run asking: text-bearing fields (a name, a group, a look) are standing context (R10 a). */
+    runId?: string;
   },
 ): Promise<{ proposals: (Proposal & { canDecide: boolean })[]; skipped: string[] }> {
   const { db } = deps;
@@ -1675,11 +2023,45 @@ export async function proposeSettings(
       });
   }
   if (rows.length === 0) return { proposals: [], skipped };
-  const proposals = await db.insert(contextProposals).values(rows).returning();
+  const runId = input.runId && /^[0-9a-f-]{36}$/i.test(input.runId) ? input.runId : null;
+  const texts = rows.some((r) => (r.settings ?? []).some(textBearing));
+  const proposals = await db.transaction(async (tx) => {
+    // A name, a group or a look others read is standing context (ADR 0283 §13, twenty-ninth round, R10 a): the gate,
+    // its own personal agent's also from what only its owner reads.
+    const own = rows.every((r) => r.agentId === input.agentId);
+    const { lockAudience } = await import("../personal-agents/reach");
+    await lockAudience(tx, input.orgId);
+    if (texts)
+      await standingWriteGate(
+        tx,
+        input.orgId,
+        { runId, agentId: input.agentId },
+        own ? { own: input.agentId } : { shared: true },
+      );
+    // Its reason is the asker's words too (thirty-third round, H1), stored on every row and sent to who decides: gated
+    // on its own, kept only where the run's words may become standing context, else the server's neutral reason.
+    const free = rows.some((r) => !isServerReason(r.rationale));
+    const said = !free || (await standingAllowed(tx, input.orgId, { runId, agentId: input.agentId }, { shared: true }));
+    // The run it came from, so its gate is checked again where it is listed or decided (twenty-ninth round, M3).
+    return tx
+      .insert(contextProposals)
+      .values(rows.map((r) => ({ ...r, sourceRunId: runId, rationale: said ? r.rationale : ASKED_IN_CONVERSATION })))
+      .returning();
+  });
   const out: (Proposal & { canDecide: boolean })[] = [];
   for (const p of proposals) out.push({ ...p, canDecide: await mayDecide(db, input.requesterId, p) });
   return { proposals: out, skipped };
 }
+
+/** Settings whose value is words someone may have said (R10 a): what others read as the agent's name, group, look. */
+const TEXT_SETTINGS = new Set<string>(["name", "group", "look"]);
+
+/**
+ * A setting line that carries words (R10 a): a name, a group, a look, and a model name the server doesn't know (a CLI
+ * brain takes any, thirty-fifth round, H3), gated where it is written, read and applied.
+ */
+const textBearing = (l: Pick<SettingLine, "field" | "to">) =>
+  TEXT_SETTINGS.has(l.field) || (l.field === "model" && l.to !== null && l.to !== undefined && !isKnownModelName(l.to));
 
 // ── Applied by the agents (ADR 0219) ─────────────────────────────────────────
 
@@ -1804,12 +2186,7 @@ export async function undoProposal(
     .select()
     .from(contextProposals)
     .where(
-      and(
-        eq(contextProposals.id, proposalId),
-        eq(contextProposals.orgId, orgId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.agentId}`, actorId),
-        personalActivityVisibleSql(orgId, sql`${contextProposals.proposedByAgentId}`, actorId),
-      ),
+      and(eq(contextProposals.id, proposalId), eq(contextProposals.orgId, orgId), proposalReachableSql(orgId, actorId)),
     );
   if (!p) throw new NotFoundError("Proposal not found");
   if (!(await mayDecide(db, actorId, p, undefined, true)))

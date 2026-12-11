@@ -15,8 +15,9 @@ import {
   wakeAgentRefusal,
 } from "./admission";
 import { webhookKeyOf, webhookSecretsOf } from "./manage";
+import { personalOwnerActive } from "./principal";
 import { renderWakeBody, WAKE_INSTRUCTIONS, WakeBodyError } from "./templates";
-import { AGENT_WAKE_EVENT, type WakeView, wakeById } from "./wakes";
+import { AGENT_WAKE_EVENT, idsOnlyWake, type WakeView, wakeById } from "./wakes";
 
 const { agents, externalAgents, organizations } = schema;
 
@@ -47,26 +48,30 @@ export async function webhookRequest(
   row: Row,
   agent: { id: string; handle: string; name: string },
   wake: SentWake,
+  options: { personal?: boolean } = {},
 ): Promise<{ url: string; init: RequestInit } | null> {
   if (!row.webhookUrl) return null;
   // A header mode without its name never falls back to another way of sending the secret.
   if (row.webhookAuth === "header" && !row.webhookHeaderName) return null;
   // The body first: one that can't be filled sends nothing, and no secret is opened for it.
   const mcpUrl = appsUrls(deps.publicUrl).resource;
+  // A personal one's webhook carries ids only (ADR 0283 §10): no words, names or snippet of its owner's conversations
+  // leave by POST, nor its own handle; the agent reads them through `/mcp`, which checks again. Dedupe by `wake_id`.
+  const personal = options.personal === true;
   const body = row.webhookBody
     ? renderWakeBody(row.webhookBody, {
-        agent: agent.handle,
+        agent: personal ? "" : agent.handle,
         wake_id: wake.wake_id,
         message_id: wake.message_id,
-        snippet: wake.untrusted_snippet,
+        snippet: personal ? "" : wake.untrusted_snippet,
         mcp_url: mcpUrl,
         instructions: WAKE_INSTRUCTIONS,
       })
     : JSON.stringify({
         type: AGENT_WAKE_EVENT,
         id: wake.wake_id,
-        agent,
-        wake,
+        agent: personal ? { id: agent.id } : agent,
+        wake: personal ? { ...idsOnlyWake(wake), ...(wake.test ? { test: true } : {}) } : wake,
         mcp_url: mcpUrl,
         // What to do with it, for an agent reading this body as its whole prompt (a routine's trigger).
         instructions: WAKE_INSTRUCTIONS,
@@ -132,6 +137,8 @@ export async function sendWebhookRequest(
   deps: Pick<ExternalWebhookDeps, "db" | "fetch">,
   row: Row,
   request: { url: string; init: RequestInit },
+  /** Read again in the admission's transaction, right before the send: a reason not to send, or null. */
+  recheck?: (tx: Executor) => Promise<"changed" | "revoked" | null>,
 ): Promise<WebhookOutcome> {
   let dispatched = false;
   try {
@@ -148,6 +155,11 @@ export async function sendWebhookRequest(
           .for("share", { of: externalAgents });
         const refusal = current ? wakeAgentRefusal(current) : "changed";
         if (refusal || !current?.matches) throw new WakeDispatchRefused(refusal ?? "changed");
+        // A personal one's webhook only while its owner is a member that no admin holds (ADR 0283 §10), read now.
+        const [agent] = await tx.select().from(agents).where(eq(agents.id, row.agentId));
+        if (!agent || !(await personalOwnerActive(tx as Database, agent))) throw new WakeDispatchRefused("revoked");
+        const again = recheck ? await recheck(tx) : null;
+        if (again) throw new WakeDispatchRefused(again);
         start();
         dispatched = true;
       }),
@@ -180,6 +192,7 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
       archivedAt: agents.archivedAt,
       handle: agents.handle,
       name: agents.name,
+      scope: agents.scope,
     })
     .from(externalAgents)
     .innerJoin(agents, eq(agents.id, externalAgents.agentId))
@@ -196,7 +209,9 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
   const recordUnsent = (error: string) => recordUnsentWakeFailure(deps.db, orgId, agentId, (tx) => record(error, tx));
   let request: Awaited<ReturnType<typeof webhookRequest>>;
   try {
-    request = await webhookRequest(deps, row.external, { id: agentId, handle: row.handle, name: row.name }, wake.view);
+    request = await webhookRequest(deps, row.external, { id: agentId, handle: row.handle, name: row.name }, wake.view, {
+      personal: row.scope === "personal",
+    });
   } catch (error) {
     // A body that can't be filled never will be: shown on its settings, not tried again.
     if (!(error instanceof WakeBodyError)) throw error;
@@ -204,9 +219,25 @@ export async function deliverExternalWebhook(deps: ExternalWebhookDeps, agentId:
     throw new PermanentJobError(`webhook ${error.reason}`);
   }
   if (!request || (await standingRefusal(deps.db, orgId, agentId, { fresh: true }))) return;
-  const out = await sendWebhookRequest(deps, row.external, request);
+  // Read again right before the send: the wake unchanged (sealed or moved meanwhile, the next try rebuilds it, ADR 0283
+  // §13).
+  const out = await sendWebhookRequest(deps, row.external, request, async (tx) => {
+    const again = await wakeById(tx, wakeId);
+    if (!again || again.agentId !== agentId) return "revoked";
+    if (JSON.stringify(again.view) !== JSON.stringify(wake.view)) return "changed";
+    return null;
+  });
   if (out.status === null) {
-    if (out.cause instanceof WakeDispatchRefused) return;
+    if (out.cause instanceof WakeDispatchRefused) {
+      // Moved, re-keyed or its wake changed meanwhile: the next try sends it as it is now. Removed: nothing to send.
+      if (out.cause.reason !== "changed") return;
+      const [still] = await deps.db
+        .select({ url: externalAgents.webhookUrl })
+        .from(externalAgents)
+        .where(eq(externalAgents.agentId, agentId));
+      if (still?.url) throw new Error("webhook changed while delivering");
+      return;
+    }
     if (isLockTimeout(out.cause)) throw out.cause;
     if (out.dispatched) await record(out.error);
     else if (!(await recordUnsent(out.error))) return;

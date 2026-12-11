@@ -36,6 +36,7 @@ import type { ModelGateway } from "../gateway";
 import type { MachineStatus } from "../machine-hub";
 import { lentOfflineText, maintenanceWords, pausedMessage } from "../machines";
 import { missionTurnFor } from "../missions-engine";
+import { bindSession, sessionAdmitted } from "../personal-agents/session-admit";
 import {
   isRightHand,
   type RightHandStandIn,
@@ -809,7 +810,7 @@ async function sessionUsed(db: Executor, run: AgentRun, kind: BrainKind, session
  * (each firing is its own task; resuming made one routine re-read 700k tokens), and its
  * session is never carried to a conversation run.
  */
-async function sessionFor(
+export async function sessionFor(
   db: Executor,
   agent: Agent,
   run: AgentRun,
@@ -904,7 +905,14 @@ async function sessionFor(
     // A live session keeps the system prompt it started with: after an edit to the instructions (or anything
     // else `promptKey` covers) a new one starts, with the conversation so far in its first prompt.
     const samePrompt = options.promptKey === undefined || last?.promptKey === options.promptKey;
-    if (recent && last.input < SESSION_MAX_INPUT_TOKENS && samePrompt) {
+    // Every run that thought in it, as it ended, admitted for this one (ADR 0283, fifteenth round): else a fresh one.
+    const admitted =
+      recent &&
+      last.input < SESSION_MAX_INPUT_TOKENS &&
+      samePrompt &&
+      (await sessionAdmitted(db, run.orgId, run.id, last.sessionId as string, { peek: options.peek }));
+    if (recent && !admitted && last.input < SESSION_MAX_INPUT_TOKENS && samePrompt) notPickedUp = ["audience"];
+    else if (recent && admitted) {
       id = last.sessionId;
       partsRead = last.partsRead;
       refreshRead = last.refreshRead;
@@ -918,8 +926,7 @@ async function sessionFor(
     }
   }
   const sessionId = id ?? brainSessionId(agent.id, `${conversation}:${run.id}`, kind);
-  if (!options.peek)
-    await db.update(schema.agentRuns).set({ brainSessionId: sessionId }).where(eq(schema.agentRuns.id, run.id));
+  if (!options.peek) await bindSession(db, run, sessionId);
   return id
     ? { id: sessionId, resume: await sessionUsed(db, run, kind, sessionId), partsRead, refreshRead }
     : { id: sessionId, resume: false, ...(notPickedUp ? { notPickedUp } : {}) };

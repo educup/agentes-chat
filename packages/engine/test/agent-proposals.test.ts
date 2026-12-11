@@ -999,8 +999,14 @@ describe("the right hand's agent cards (ADR 0137)", () => {
     if (!lodi) throw new Error("no right hand");
     const dm = await openPersonAgentDm(fx.db, fx.org.id, userId, lodi.id);
     const ctx = await runFor(fx, userId, "preciso de alguém pro design", dm.id);
-    await fx.db.update(schema.agentRuns).set({ agentId: lodi.id }).where(eq(schema.agentRuns.id, ctx.runId));
-    return { ...ctx, agentId: lodi.id };
+    // A run keeps its agent (ADR 0283): Lodi's own run on the same message.
+    const [row] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+    if (!row) throw new Error("no run");
+    const [lodis] = await fx.db
+      .insert(schema.agentRuns)
+      .values({ ...row, id: crypto.randomUUID(), agentId: lodi.id })
+      .returning();
+    return { ...ctx, agentId: lodi.id, runId: lodis?.id ?? "" };
   }
 
   test("Criar e testar opens the clicker's DM with it and sends nothing for them", async () => {

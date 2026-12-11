@@ -60,6 +60,12 @@ export const oauthAppRequests = pgTable(
     codeHash: text().unique(),
     codeExpiresAt: timestamp({ withTimezone: true }),
     codeUsedAt: timestamp({ withTimezone: true }),
+    /**
+     * The generation of the connection this decision wrote (`app_grants.generation`, ADR 0281): its code redeems only
+     * while the connection is still that one, so a code from before a disconnect, or a rollback's parking (ADR 0283
+     * §11), never mints on the connection made since. Null on decisions before the column.
+     */
+    grantGeneration: integer(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

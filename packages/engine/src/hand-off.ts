@@ -6,7 +6,7 @@ import { sameSentence } from "./context/items";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { cutText, stringsOf } from "./format";
 import type { Judge } from "./judge";
-import type { GifMedia } from "./media";
+import { type GifMedia, HELD_GIF_SEARCH } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import {
   insertMessage,
@@ -17,6 +17,8 @@ import {
   unreachedPeople,
 } from "./messages";
 import { runReadOutsideById } from "./outside";
+import { asEditingRun, audienceFirst, gateMessage } from "./personal-agents/gate";
+import { storedAudience } from "./personal-agents/reach";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
@@ -132,9 +134,12 @@ export async function deliverRoutineReport(
   const { run, brief } = input;
   // Its final text delivered for it (`auto_report`) never went through the Tool Gateway: no credential in it.
   const text = maskCredentials(input.text);
+  // A run held to an audience (ADR 0283 §5, §13): its report, first or added, and the notice that wakes it later all
+  // carry that bound, and the routine's record keeps none of its words.
+  const held = await storedAudience(tx, run.orgId, run.id);
   const [open] = await tx
     .update(routineRuns)
-    .set({ status: "reported", summary: text.slice(0, 4000), code: input.code ?? null })
+    .set({ status: "reported", summary: held ? "" : text.slice(0, 4000), code: input.code ?? null })
     .where(
       and(
         eq(routineRuns.id, brief.routineRunId),
@@ -168,19 +173,44 @@ export async function deliverRoutineReport(
     if (today) {
       const before = Array.isArray(today.meta.artifacts) ? (today.meta.artifacts as { id: string }[]) : [];
       const artifacts = [...before, ...files.filter((f) => !before.some((b) => b.id === f.id))];
-      const [message] = await tx
-        .update(messages)
-        .set({
-          body: `${today.body}\n\n${text.trim()}`,
-          meta: {
-            ...today.meta,
-            ...(artifacts.length > 0 ? { artifacts } : {}),
-            ...(relays ? { readOutside: true } : {}),
-          },
-          editedAt: new Date(),
-        })
-        .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
-        .returning();
+      // Its words join a post no run of today's names (ADR 0283 §5): checked like a new message, the post keeps who it
+      // was checked for, and the database verifies the edit as this run's (`asEditingRun`).
+      const checked = await gateMessage(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, runId: run.id });
+      // A post already holding words (ADR 0283 §5) keeps them out of its row: the new words are appended to its held
+      // body by the same write that checks its audience and its size (`heldAppend`); past the size, a post of its own.
+      const heldPost = Boolean(today.audience);
+      const addToToday = () =>
+        asEditingRun(tx, run.id, () =>
+          tx
+            .update(messages)
+            .set({
+              ...(heldPost ? {} : { body: `${today.body}\n\n${text.trim()}` }),
+              meta: {
+                ...today.meta,
+                // This run's words join it (R19, forty-third round): who reads it carries its reach too.
+                producerRunIds: [...new Set([...producersOf(today.meta), run.id])],
+                ...(artifacts.length > 0 ? { artifacts } : {}),
+                ...(relays ? { readOutside: true } : {}),
+                ...(heldPost ? { heldAppend: text.trim(), heldAppendMax: ROUTINE_POST_MAX } : {}),
+              },
+              ...(checked
+                ? { audience: sql`personal_audience_both(${messages.audience}, ${`{${checked.join(",")}}`}::text[])` }
+                : {}),
+              editedAt: new Date(),
+            })
+            .where(
+              and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)),
+            )
+            .returning(),
+        );
+      const [message] = heldPost
+        ? await tx
+            .transaction(() => addToToday())
+            .catch((error: unknown) => {
+              if (String((error as { cause?: Error })?.cause?.message ?? error).includes("held_too_long")) return [];
+              throw error;
+            })
+        : await addToToday();
       if (message) {
         await enqueueIndex(tx, { orgId: run.orgId, kind: "message", sourceId: message.id });
         await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
@@ -204,6 +234,8 @@ export async function deliverRoutineReport(
       body: text,
       meta: {
         routine: { id: brief.routineId, name: brief.name, runId: brief.routineRunId },
+        // The run whose words it is (R19, forty-third round): who reads it carries that run's reach.
+        producerRunIds: [run.id],
         // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
         ...(input.gif ? { media: input.gif } : {}),
         ...(files.length > 0 ? { artifacts: files } : {}),
@@ -211,6 +243,7 @@ export async function deliverRoutineReport(
         ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
         ...(relays ? { readOutside: true } : {}),
       },
+      ...(held ? { audience: held } : {}),
     });
     await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
     return { message, runs: [] };
@@ -224,12 +257,15 @@ export async function deliverRoutineReport(
     hop: 0,
     stretchId: null,
     readOutside: relays,
+    ...(held ? { audience: held } : {}),
     notice: {
       kind: "routine_handoff",
       text,
       from: brief.name ? `Routine «${brief.name}»` : "Routine",
       refs: {
         runId: run.id,
+        // The run's own words: they carry its reach (`run_provenance_of`, forty-first round).
+        heldFrom: run.id,
         routineId: brief.routineId,
         routineRunId: brief.routineRunId,
         routineName: brief.name,
@@ -307,6 +343,8 @@ async function handOffGif(
       return { error: 'Say what the GIF shows in a few English words, e.g. "good morning".' };
     case "down":
       return { error: "GIF search isn't answering right now: try again, or hand off without `gif`." };
+    case "held":
+      return { error: `${HELD_GIF_SEARCH} Or hand off the message alone, without \`gif\`.` };
     case "not_found":
       return { error: `No GIF found for "${found.query}". Try other words in English, or hand off without \`gif\`.` };
   }
@@ -395,6 +433,8 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
     .from(agentRuns)
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   if (!run?.background || run.status !== "running") return null;
+  // A held run's report reaches no shared judge (ADR 0283 §13): it goes as written.
+  if (run.personalAudience) return null;
   const t = (run.transcript ?? {}) as RunTranscript;
   const used = Math.max(t.continuation?.count ?? 0, await handOffHolds(ctx.db, run));
   if (used >= CONTINUE.routineMaxPerRun) return null;
@@ -644,6 +684,8 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
         gif = found.gif;
       }
       const handed = await ctx.db.transaction(async (tx) => {
+        // A held run's report: the audience lock before the run's row (ADR 0283 §5).
+        await audienceFirst(tx, ctx.runId);
         // Locked: two calls in one turn hand off once.
         const [run] = await tx
           .select()
@@ -703,4 +745,10 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
       return [gif ? withGif : tool];
     },
   };
+}
+
+/** The runs a message names as producing its words (`meta.producerRunIds`, R19). */
+export function producersOf(meta: Record<string, unknown> | null | undefined): string[] {
+  const ids = meta?.producerRunIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }

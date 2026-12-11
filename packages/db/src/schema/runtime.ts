@@ -161,6 +161,14 @@ export const agentRuns = pgTable(
      * go on. Null on older rows: their stretch is their trigger.
      */
     stretchId: uuid(),
+    /**
+     * Where the words handed to this run came from (ADR 0283 §13): every question or note another agent's run sent it
+     * adds its sources (`meta.consultation.origins`), in the transaction that hands it over (`startOrJoinRun`), one
+     * absorbed into a run already at work included. What this run then asks or hands to an external agent carries them
+     * all, with its own conversation (`runOrigins`). A note without sources adds `{ unknown: true }` (fail closed). Null:
+     * none handed over. The run-level set phase 2's audience bound composes with.
+     */
+    absorbedOrigins: jsonb().$type<{ channelId?: string; messageId?: string | null; unknown?: true }[]>(),
     status: agentRunStatusEnum().notNull().default("queued"),
     error: text(),
     replyMessageId: uuid(),
@@ -177,6 +185,17 @@ export const agentRuns = pgTable(
     contextMessageIds: uuid().array().default(sql`'{}'::uuid[]`),
     /** Conversations read after exceeding the exact source limit. Empty means the whole workspace. */
     contextOverflowChannels: uuid().array(),
+    /**
+     * A personal agent's run (ADR 0283 §5): every person who could read where its answer goes, taken once before its
+     * context is read and never widened. What it reads is narrowed for exactly them, and every delivery is refused once
+     * someone outside this list could read it (`personalPostRefusal`). Null for any other run.
+     */
+    personalAudience: text().array(),
+    /**
+     * A personal agent's run that read something private from outside its own conversation (ADR 0283 §13, fourteenth
+     * round): every refusal applies to it (`heldReached`).
+     */
+    personalReached: boolean().notNull().default(false),
     /**
      * The transcript's small keys that say where the run stands, copied by the `agent_runs_state` trigger on every write
      * of the transcript (`RUN_STATE_KEYS` in the engine), so status reads never decompress it. Null on a run whose
@@ -1112,6 +1131,11 @@ export const agentConsultations = pgTable(
     /** The question or the note as posted there (the other agent's run's trigger). */
     messageId: uuid().notNull(),
     targetRunId: uuid(),
+    /**
+     * Whether the asking run had reached something private when it asked (ADR 0283 §13, nineteenth round): every
+     * message or notice that quotes the question carries it, whatever the asker reached since.
+     */
+    askerReached: boolean().notNull().default(false),
     waitId: text().notNull(),
     question: text().notNull(),
     /** Agents already in this chain of consultations (no cycles). */

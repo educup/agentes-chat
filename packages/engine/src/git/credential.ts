@@ -15,6 +15,11 @@ export interface GitTokenClaims {
   gen: number;
   /** `machine`: issued to a connected machine (ADR 0024 addendum); the proxy refuses any other token. */
   kind?: "machine";
+  /**
+   * The run whose turn it was issued for (ADR 0283, fifteenth round): a personal agent's push is judged for that run's
+   * audience at the proxy, and only while the run is live. A token without one pushes nothing for a personal agent.
+   */
+  runId?: string;
   /** Unix seconds. */
   exp: number;
 }
@@ -37,6 +42,7 @@ export function issueGitToken(masterSecret: string, claims: GitTokenClaims): str
       g: claims.gen,
       e: claims.exp,
       ...(claims.kind === "machine" ? { k: "m" } : {}),
+      ...(claims.runId ? { r: claims.runId } : {}),
     }),
   ).toString("base64url");
   const mac = createHmac("sha256", key(masterSecret)).update(`${PREFIX}.${body}`).digest("base64url");
@@ -60,6 +66,7 @@ export function verifyGitToken(masterSecret: string, token: string, now = new Da
       gen: Number(c.g),
       exp: Number(c.e),
       ...(c.k === "m" ? { kind: "machine" as const } : {}),
+      ...(typeof c.r === "string" ? { runId: c.r } : {}),
     };
     if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= now.getTime()) return null;
     return claims;

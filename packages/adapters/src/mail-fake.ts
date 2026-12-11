@@ -70,6 +70,8 @@ export function createFakeMailConnector(
     inboxLookups: 0,
     /** Thrown by every call while set (e.g. a `MailAuthError`). */
     failWith: null as Error | null,
+    /** Whether it sends a resolved payload exactly (an IMAP mailbox), or builds replies itself (`exactSend`). */
+    exactSend: true,
     closed: 0,
   };
 
@@ -164,6 +166,9 @@ export function createFakeMailConnector(
       guard();
       state.drafts.push(mail);
       return { id: `draft-${state.drafts.length}` };
+    },
+    get exactSend() {
+      return state.exactSend;
     },
     async send(mail) {
       guard();

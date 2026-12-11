@@ -7,6 +7,7 @@ import { getOrMake } from "./format";
 import { jobOf, selectJobs } from "./operator-jobs";
 import { codeOf, ms, olderThan, orgExists, type PageQuery, pageOf, UuidCursor, wordOf } from "./operator-paging";
 import { can, getMembership, type Membership } from "./organizations";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalNotificationVisibleSql } from "./personal-agents/operator";
 import { MAX_PUSH_DEVICES } from "./push";
 import { readRefusal } from "./standing";
@@ -321,10 +322,15 @@ const fileAccess: Explain = async (db, orgId, userId, fileId, member) => {
       channelKind: sql<string | null>`(select fc.kind::text from ${channels} fc where fc.id = ${where})`,
       readsChannel: sql<boolean>`${channelReaderSql(where, user)}`,
       sees: sql<boolean>`${fileSeenSql(user)}`,
+      // A reached personal run wrote into it and its audience leaves them out (ADR 0283 §13, fifteenth round).
+      held: sql<boolean>`${fileHeldFromSql(artifactCol("id"), null)}`,
     })
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), eq(artifacts.id, fileId)));
   if (!f) return null;
+  // A file a reached personal run wrote into (ADR 0283 §13, seventeenth round): an operator, in no audience, learns
+  // nothing of it, not even that it exists; it reads as not found.
+  if (f.held) return null;
   const listed = f.share === "people";
   // An administrator reads every channel's files, never a direct conversation's, every file shared by a list, and
   // every file of the Drive itself, which lives with its maker (ADR 0157, amendment 2026-11-17).

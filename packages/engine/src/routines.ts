@@ -68,11 +68,13 @@ import {
 import { releaseRoutineEmails } from "./mail/inbound";
 import {
   checkWatchable,
+  checkWatchFolder,
   type MailFilter,
   type MailWatchRow,
   normalizeMailFilter,
   resetMailWatchState,
   syncMailWatch,
+  syncMailWatchKept,
   watchesOf,
 } from "./mail/watches";
 import { getOrgSettings } from "./management";
@@ -1488,11 +1490,18 @@ async function checkTarget(
   creatorId: string | null,
 ) {
   if (target.type !== "channel" && target.type !== "conversation") return;
-  const [row] = await db
-    .select({ id: channelMembers.id })
-    .from(channelMembers)
-    .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-    .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
+  // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it (eighteenth round, R4).
+  const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+  const reaches =
+    (await isPersonalAgentId(db, orgId, agentId)) &&
+    (await personalReach(db, { id: agentId, orgId }, [target.channelId])).includes(target.channelId);
+  const [row] = reaches
+    ? [{ id: target.channelId }]
+    : await db
+        .select({ id: channelMembers.id })
+        .from(channelMembers)
+        .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+        .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
   if (!row)
     throw new ValidationError(
       "Add the agent to the channel before creating the routine",
@@ -1632,7 +1641,11 @@ export async function createRoutine(
   const trigger = await resolveTrigger(deps, actorId, orgId, input.trigger);
   checkFrequency(trigger, input.target);
   if (!input.paused && startsRuns(trigger.triggerType, input.target)) await checkRoutineCap(db, orgId, agent.id);
-  if (input.trigger.type === "email") await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
+  if (input.trigger.type === "email") {
+    await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
+    // Its folder too, before the routine is written (thirty-seventh round, M7): never a routine without its watch.
+    await checkWatchFolder(db, orgId, agent.id, input.trigger.accountId, emailWatch(input.trigger).folder);
+  }
   if (input.trigger.type === "connector") await checkConnectorTrigger(db, orgId, agent.id, input.trigger, actorId);
   if (trigger.eventFilter && isGitHubPrEvent(trigger.event))
     await checkGitHubFilter(db, orgId, agent.id, githubFilterOf(trigger.eventFilter));
@@ -1801,13 +1814,21 @@ export async function routineSeer(
       .filter((a) => canTalkTo(a, viewerId, talks) || managesRoutinesOf(a, viewerId, membership))
       .map((a) => a.id),
   );
-  return (r) => r.createdByUserId === viewerId || listed.has(r.agentId);
+  // A personal agent's routines (ADR 0283) are its owner's alone: no admin, editor or creator besides sees them.
+  const personalOwner = new Map(
+    agentRows.flatMap((a) => (a.scope === "personal" ? [[a.id, a.ownerUserId] as const] : [])),
+  );
+  return (r) =>
+    personalOwner.has(r.agentId)
+      ? personalOwner.get(r.agentId) === viewerId
+      : r.createdByUserId === viewerId || listed.has(r.agentId);
 }
 
 const seerRows = (db: Database, orgId: string) =>
   db
     .select({
       id: agents.id,
+      scope: agents.scope,
       ownerUserId: agents.ownerUserId,
       ownerRoleId: agents.ownerRoleId,
       audienceMode: agents.audienceMode,
@@ -2037,9 +2058,12 @@ export async function updateRoutine(
       : patch.trigger === undefined && watched.get(current.id)
         ? (({ accountId, folder, filter }) => ({ accountId, folder, filter }))(watched.get(current.id) as MailWatchRow)
         : null;
-  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId)) {
+  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId))
     await checkWatchable(db, orgId, agentId, mailTrigger.accountId, current.createdByUserId);
-  }
+  // Its folder too, before the change is written (thirty-seventh round, M7), and before it is turned on again
+  // (thirty-ninth round): a watch that only stays is kept as its error instead (`syncMailWatchKept`).
+  if (mailTrigger && (patch.trigger?.type === "email" || set.agentId || (patch.active === true && !current.active)))
+    await checkWatchFolder(db, orgId, agentId, mailTrigger.accountId, mailTrigger.folder);
   // A connector routine's agent must be able to read the connection it waits on (ADR 0130).
   const hadConnector = await connectorOf(db, current.id);
   const connectorTrigger =
@@ -2131,7 +2155,8 @@ export async function updateRoutine(
   }
   if (mailTrigger || watched.has(current.id)) {
     if (mailTrigger && patch.active === true && !current.active) await resetMailWatchState(db, row.id);
-    await syncMailWatch(deps, row, mailTrigger);
+    if (mailTrigger) await syncMailWatchKept(deps, row, mailTrigger);
+    else await syncMailWatch(deps, row, null);
   }
   if (hooks)
     await ensureRoutineHook(
@@ -2161,7 +2186,8 @@ export async function updateRoutine(
     actor: { type: "person", id: actorId },
     action: "routine.updated",
     target: { type: "routine", id: row.id },
-    details: { before, after },
+    // Both agents it belonged to (ADR 0283): a personal agent's routine's row stays its owner's, moved or not.
+    details: { before, after, agentIds: [...new Set([current.agentId, row.agentId])] },
   });
   await publishListChanged(deps.pubsub, orgId, "routines");
   const [view] = await views(db, [row], actorId, deps.hooks);
@@ -2249,6 +2275,10 @@ export async function duplicateRoutine(
   // An in-chat trigger's copy hears only what its new creator reads, and takes places of its own (ADR 0284).
   const chat = chatTriggerOf(current);
   if (chat) rejectAppOnlyChatFilter(chat.filter);
+  // A mail routine's copy watches the same mailbox: a folder its agent may no longer read is refused before the copy is
+  // written (thirty-ninth round).
+  const watch = (await watchesOf(db, [current.id])).get(current.id);
+  if (watch) await checkWatchFolder(db, orgId, agent.id, watch.accountId, watch.folder);
   const { id: _id, createdAt: _c, updatedAt: _u, lastRunAt: _l, deletedAt: _d, ...copy } = current;
   const row = await db.transaction(async (tx) => {
     if (chat) {
@@ -2272,10 +2302,8 @@ export async function duplicateRoutine(
   });
   if (!row) throw new Error("routine insert returned nothing");
   // A mail routine's copy watches the same mailbox (paused: no Composio trigger until it's turned on).
-  const watch = (await watchesOf(db, [current.id])).get(current.id);
-  if (watch) {
-    await syncMailWatch(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
-  }
+  if (watch)
+    await syncMailWatchKept(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
   // A webhook routine's copy gets an address of its own, without a signing secret: never the original's.
   if (row.event === WEBHOOK_EVENT && deps.hooks) await ensureRoutineHook(db, deps.hooks, row);
   // A connector routine's copy waits on the same event (paused: no webhook at the provider until it's turned on).
@@ -2310,6 +2338,9 @@ export async function setRoutineActive(
   const waitsOn = active ? await connectorOf(deps.db, current.id) : null;
   const refusal = waitsOn ? await connectorRefusal(deps.db, current, waitsOn.connectionId) : null;
   if (refusal) throw refusal;
+  // Turned on again, its mail watch's folder is checked before it is written (thirty-ninth round).
+  const watching = active && !current.active ? (await watchesOf(deps.db, [current.id])).get(current.id) : undefined;
+  if (watching) await checkWatchFolder(deps.db, orgId, current.agentId, watching.accountId, watching.folder);
   const nextRunAt = active && current.triggerType === "schedule" ? nextRoutineTime(current, new Date()) : null;
   const [row] = await deps.db
     .update(routines)
@@ -2326,7 +2357,7 @@ export async function setRoutineActive(
   const watch = row ? (await watchesOf(deps.db, [row.id])).get(row.id) : undefined;
   if (row && watch) {
     if (active && !current.active) await resetMailWatchState(deps.db, row.id);
-    await syncMailWatch(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
+    await syncMailWatchKept(deps, row, { accountId: watch.accountId, folder: watch.folder, filter: watch.filter });
   }
   const connector = row ? await connectorOf(deps.db, row.id) : null;
   if (row && connector) await syncConnector(deps, row, connector);
@@ -2805,10 +2836,18 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       .from(agents)
       .where(eq(agents.id, agent.id));
     if (!talks?.ok) return paused("audience");
-    const [member] = await db
-      .select({ id: channelMembers.id })
-      .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
+    // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it, the rule its target
+    // was checked by (`checkTarget`, nineteenth round).
+    const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
+    const reaches =
+      (await isPersonalAgentId(db, routine.orgId, agent.id)) &&
+      (await personalReach(db, { id: agent.id, orgId: routine.orgId }, [target.channelId])).includes(target.channelId);
+    const [member] = reaches
+      ? [{ id: target.channelId }]
+      : await db
+          .select({ id: channelMembers.id })
+          .from(channelMembers)
+          .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
     if (!member) return paused("agent_not_in_channel");
     deliverTo = { channelId: target.channelId, threadId: target.type === "conversation" ? target.threadId : null };
   } else {

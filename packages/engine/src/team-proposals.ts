@@ -38,6 +38,7 @@ import {
 } from "./channels";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
 import { askedFor } from "./context/asked";
+import { requireCardWords } from "./context/standing";
 import type { ContextDeps } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm, personAgentDmKey } from "./dms";
@@ -45,14 +46,15 @@ import { queuePlanWaiting } from "./email";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent, publishMessageCreated } from "./events";
 import { agentNamed } from "./format";
-import { getMessage, insertMessage, type Message, messageView } from "./messages";
+import { setAgentComputerTarget } from "./machines";
+import { getMessageFor, insertMessage, type Message, messageView, setActionCardIf } from "./messages";
 import type { Notice } from "./notices";
 import { can, getMembership, requirePermission } from "./organizations";
 import { firstIn, productEvent } from "./product-events";
 import { personBehindCall } from "./requester";
 import { RIGHT_HAND } from "./right-hand";
 import { createRoutine, deleteRoutine } from "./routines";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { bodyCode } from "./run-tools";
 import { SKILL_NAME } from "./skills";
 import { billingHold } from "./standing";
@@ -423,17 +425,13 @@ async function writeCard(
   card: TeamProposalCard,
   from: TeamProposalState,
 ) {
-  const [row] = await deps.db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
-    .where(
-      and(
-        eq(messages.id, message.id),
-        eq(messages.orgId, message.orgId),
-        sql`${messages.meta}->'actionCard'->>'state' = ${from}`,
-      ),
-    )
-    .returning({ id: messages.id });
+  // A held card's state is read out of band (thirty-third round, M5).
+  const row = await setActionCardIf(
+    deps.db,
+    { id: message.id, orgId: message.orgId },
+    card as unknown as Record<string, unknown>,
+    from,
+  );
   if (row) {
     await publishChannelEvent(deps.pubsub, {
       type: "team.proposal.updated",
@@ -448,7 +446,8 @@ async function writeCard(
 
 /** The card behind a message the viewer can read, or 404. */
 async function teamMessage(db: Database, userId: string, orgId: string, messageId: string) {
-  const message = await getMessage(db, orgId, messageId);
+  // Its card as this viewer reads it (thirty-third round, M5): an unreached personal run's card is held out of band.
+  const message = await getMessageFor(db, orgId, messageId, userId);
   const card = message && !message.deletedAt && message.authorType === "agent" ? teamProposalOf(message.meta) : null;
   if (!message || !card || !message.authorAgentId) throw new NotFoundError("Team not found", "team_proposal.not_found");
   await requireChannelAccess(db, userId, orgId, message.channelId);
@@ -472,8 +471,8 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, message: Me
     text,
     refs: { messageId: message.id, runId: run.id },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface TeamDeps {
@@ -536,6 +535,8 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   const membership = await requirePermission(deps.db, userId, orgId, "create_agents");
   const { message, card } = found;
   if (card.state !== "pending") throw decided();
+  // The card's words are its run's (thirty-first round, R7, R10 a).
+  await requireCardWords(deps.db, orgId, message);
   if (Date.parse(card.expiresAt) <= Date.now()) {
     throw new ConflictError("This team card expired", "team_proposal.expired");
   }
@@ -549,6 +550,10 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   try {
     made = await deps.db.transaction(async (raw) => {
       const tx = raw as unknown as Database;
+      // Under the audience lock, its card's words checked again before anything is made (thirty-third round, M5, R6).
+      const { lockAudience } = await import("./personal-agents/reach");
+      await lockAudience(tx, orgId);
+      await requireCardWords(tx, orgId, message);
       const out = {
         agentIds: [] as string[],
         channelIds: [] as string[],

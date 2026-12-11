@@ -3,6 +3,7 @@ import type { ReleasedAsks } from "./catch-up-triage";
 import { ago } from "./context";
 import { andList, cutText, possessive } from "./format";
 import { landedAfterSql } from "./message-place";
+import { heldMessageSql } from "./personal-agents/admit";
 import { stripSentinel } from "./reply-policy";
 import { type AgentRun, replyThreadOf } from "./runs";
 
@@ -82,6 +83,8 @@ export async function catchUpText(
           sql`not (${messages.id} = any(${`{${skip.join(",")}}`}::uuid[]))`,
           isNull(messages.deletedAt),
           sql`${messages.meta}->'usageWait' is null and ${messages.meta}->'notice' is null`,
+          // Held words (ADR 0283 §13) aren't caught up this way: the run reads them, if they fit, in its history.
+          sql`not ${heldMessageSql(sql`${messages}`)}`,
         ),
       )
       .orderBy(desc(messages.createdAt))

@@ -8253,6 +8253,7 @@ export const en = {
       hidden: "Only admins and {{owner}} see the runs.",
       errors: {
         budget_exceeded: "The monthly budget ran out.",
+        personal_audience_changed: "Someone joined where it answers while it worked, so it stopped. Ask it again.",
         too_many_tool_calls: "Went over the tool limit for one run.",
         stuck: "Stopped because it got stuck.",
         brain_interrupted: "The AI stopped before finishing.",
@@ -18797,6 +18798,8 @@ export const en = {
     teamProposal: {
       undoExpired:
         "It is more than a day since this team was created, so it can't be undone here. Archive its agents on their pages.",
+      /** A personal agent's proposal from what only you read: nobody who decides it may see it (ADR 0283). */
+      noReader: "Nobody who can decide this proposal can read what it came from, so it stays with you.",
     },
     /** The first agents a person's own AI proposed (ADR 0264). */
     firstAgents: {
@@ -18830,6 +18833,8 @@ export const en = {
       fromNotMailbox: "“Send as” must be one of this mailbox's addresses. Pick another one.",
       ownerOnly: "Only {{ownerName}} can give an agent access to {{address}}: they connected it.",
       ownerOnlyUnknown: "Only the person who connected {{address}} can give an agent access to it.",
+      /** A routine watching a folder its agent's mail rules don't let it read (ADR 0283). */
+      folderNotAllowed: "This agent may only read mail in some of this mailbox's folders: watch one of those.",
     },
     join: {
       linkClosed: "This link no longer works. Ask whoever sent it for a new one.",
@@ -19153,6 +19158,20 @@ export const en = {
       ownerOnly: "A personal agent talks only to its owner, and only they change it.",
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */
       workspaceKey: "A personal agent can't use one of the workspace's API keys.",
+      /** `personal_agent.external_limit`: a person has as many external personal agents as allowed. */
+      externalLimit: "You already have {{limit}} external personal agents.",
+      /** `personal_agent.reach_invalid`: its reach settings don't parse ({{max}}: the most conversations a list holds). */
+      reachInvalid: "Choose where it reads: only where you call it, all, or up to {{max}} conversations.",
+      /** `personal_agent.reach_conversation`: a listed conversation isn't one its owner reads, or is in the wrong list. */
+      reachConversation: "Pick only conversations you're in: channels under channels, direct messages under messages.",
+      /** `personal_agent.no_membership`: a personal agent can't be added to a channel; it reads what its owner reads. */
+      noMembership: "A personal agent isn't added to channels: it reads what you read, where you let it.",
+      /** `personal_agent.posts_where_called`: it answers only where its owner called it and may post. */
+      postsWhereCalled: "A personal agent answers only where its owner called it and can post.",
+      /** `personal_agent.audience_changed`: more people read where it answers than when it started; it stopped. */
+      audienceChanged: "Someone joined this conversation while it worked, so it stopped. Ask it again.",
+      /** `personal_agent.file_audience`: a file it would save or move reaches people its answer isn't for. */
+      fileAudience: "A personal agent can't save or move a file where more people see it than where you asked.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",
@@ -20535,6 +20554,12 @@ export const en = {
     serverCopied: "Address copied",
     add: "Add an external agent",
     emptyTitle: "No external agents yet",
+    /** Who a new external agent is for (ADR 0283): the person's own, or the workspace's. */
+    forMe: "For me",
+    forMeHelp: "Only you talk to it and see its token.",
+    forWorkspace: "For the workspace",
+    /** The tag on a person's own personal external agent in the list. */
+    personal: "Personal",
     empty: "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to.",
     help: "How to connect ChatGPT or Grok",
     name: "Name",
@@ -20935,6 +20960,9 @@ export const en = {
       asMe: "Me ({{name}})",
       asAgent: "{{name}} (@{{handle}})",
       asAgentNote: "The app reads and posts as {{name}}. People mention it, write to it and get its answers.",
+      /** Makes a personal external agent named after the app and connects as it. */
+      asNewPersonal: "+ New personal agent",
+      asNewPersonalNote: "A personal agent named {{app}} is made for you.",
       signedInAs: "Signed in as {{name}} ({{email}})",
       switchAccount: "Switch account",
       workspace: "Workspace",
@@ -22245,6 +22273,8 @@ export const en = {
       waitingProvider: "The AI isn't answering · retries by itself",
       waitingAgents: "Handed part of it on, waiting to hear back",
       queued: "In line",
+      /** An external agent: its answer comes from outside. */
+      waitingExternal: "Answers from outside",
       /** Whoever asked writes now, under its own name: what the other agent did. */
       answered: "Writing, {{name}} answered",
       done: "Writing, {{name}} is done",
@@ -22326,6 +22356,8 @@ export const en = {
       /** Its part done, the agent waits on what it handed to other agents. */
       waitingAgents: "{{name}} handed part of it on and is waiting to hear back",
       queued: "{{name}} is in line",
+      /** The consulted agent is external (ADR 0283): its answer comes from outside, whenever it posts it. */
+      waitingExternal: "{{name}} answers from outside",
     },
     /**
      * The slim row before a reply whose agent asked others first ("Theo ⇄ Atlas · 2 min"): the short word after the

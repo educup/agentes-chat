@@ -41,6 +41,7 @@ import {
 import { hostAt } from "./hosts/reach";
 import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
+import { type PersonalPush, personalPushRun } from "./personal-push";
 import { agentBranchNamespace, agentRepositoryList } from "./repos";
 
 const { machines, agents, connectorConnections } = schema;
@@ -358,6 +359,34 @@ async function proxyGit(
   if (service === "git-receive-pack" && !canWrite) {
     return text(403, `agentes: ${agent.handle} can't push (scope ${scopes.write})`);
   }
+  // A personal agent's push is judged for the run its credential names (ADR 0283, fifteenth round), before any ref goes
+  // to the host or into the audit: refused, it is audited with that run and no ref.
+  const pushRefused = async (code: string, runId: string | null, why: string) => {
+    await recordAudit(deps.db, {
+      orgId: claims.orgId,
+      actor: { type: "agent", id: claims.agentId },
+      action: "git.push_refused",
+      target: { type: "git_repo", id: repoName },
+      // Its reason under `refusal`, which a held run's row keeps (`recordAudit`); never a ref.
+      details: { refusal: code },
+      ...(runId ? { runId } : {}),
+    }).catch(() => undefined);
+    return text(403, `agentes: ${why}`);
+  };
+  /** A personal agent's push refused (`personalPushRun`), in words that say why. */
+  const refusedPush = (now: Extract<PersonalPush, { ok: false }>) =>
+    pushRefused(
+      now.code,
+      now.runId,
+      now.code === "reached"
+        ? `${agent.handle} is a personal agent whose run read something private: it pushes nothing (no host can prove who reads a repository). Ask again where only workspace-visible content is read.`
+        : `${agent.handle} is a personal agent: it pushes only in a turn of a run that is still going on`,
+    );
+  const personalPush =
+    service === "git-receive-pack" && agent.scope === "personal"
+      ? await personalPushRun(deps.db, { ...claims, machineId: machine.id })
+      : null;
+  if (personalPush && !personalPush.ok) return refusedPush(personalPush);
 
   // 3. The host's credential, added here only.
   const at: HostAt =
@@ -383,6 +412,20 @@ async function proxyGit(
       ? text(403, `agentes: ${appMissMessage(repoName, "not_installed")}`)
       : text(502, `agentes: the organization's ${host.label} connection has no usable token`);
   }
+  /**
+   * A personal agent's push judged now (ADR 0283, sixteenth and eighteenth rounds): its credential's run still going on,
+   * and no run of it working on this computer reached anything (`personalPushRun`). Before the advertisement; the last
+   * decision is taken with the forwarding itself (`forwardJudged`). Null: it may.
+   */
+  const judgePersonalPush = async (): Promise<Response | null> => {
+    if (!personalPush) return null;
+    const now = await personalPushRun(deps.db, { ...claims, machineId: machine.id });
+    return now.ok ? null : refusedPush(now);
+  };
+  const judged = await judgePersonalPush();
+  if (judged) return judged;
+  /** A personal agent's run, named at the top of its push's audit rows: a held run's keep no ref (`recordAudit`). */
+  const pushRun = personalPush?.ok ? { runId: personalPush.runId } : {};
   /** What the computer's own guard says of GitHub's tools, in this host's names. */
   const onHost = (told: string) =>
     host.id === "github"
@@ -551,6 +594,7 @@ async function proxyGit(
       action: "git.push_refused",
       target: { type: "git_repo", id: repoName },
       details: { refs: request.commands.map((c) => c.ref), reasons: Object.fromEntries(reasons) },
+      ...pushRun,
     }).catch(() => undefined);
     return refusal(request.commands, reasons, told, request.capabilities);
   }
@@ -565,10 +609,34 @@ async function proxyGit(
   }).catch(() => null);
   const personToken =
     person?.host === host.id ? await hostConnectionToken(deps.connectors, person.connection).catch(() => null) : null;
-  let res = personToken ? await forward(body, basic(host.gitLogin(personToken))) : null;
+  /**
+   * One forwarding of the pack, decided with it (R6, eighteenth round): a personal agent's runs are read `for share` in
+   * the transaction that forwards it, so none becomes reached, nor ends, between the decision and the send. Every
+   * attempt is decided again.
+   */
+  const forwardJudged = async (authorization?: string): Promise<Response | { refused: Response }> => {
+    if (!personalPush) return authorization ? forward(body, authorization) : forward(body);
+    let refused: Extract<PersonalPush, { ok: false }> | null = null;
+    const sent = await deps.db.transaction(async (tx) => {
+      const now = await personalPushRun(tx, { ...claims, machineId: machine.id, lock: true });
+      if (!now.ok) {
+        refused = now;
+        return null;
+      }
+      return authorization ? forward(body, authorization) : forward(body);
+    });
+    return refused ? { refused: await refusedPush(refused) } : (sent as Response);
+  };
+  const first = personToken ? await forwardJudged(basic(host.gitLogin(personToken))) : null;
+  if (first && "refused" in first) return first.refused;
+  let res = first;
   const asPerson = res !== null && res.status !== 401 && res.status !== 403 && res.status !== 404;
   if (res && !asPerson) await res.body?.cancel().catch(() => undefined);
-  if (!res || !asPerson) res = await forward(body);
+  if (!res || !asPerson) {
+    const again = await forwardJudged();
+    if ("refused" in again) return again.refused;
+    res = again;
+  }
   if (res.ok) {
     await recordAudit(deps.db, {
       orgId: claims.orgId,
@@ -583,6 +651,7 @@ async function proxyGit(
         commits,
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
       },
+      ...pushRun,
     }).catch(() => undefined);
     // A code session's branch: its failing checks go to the conversation that pushed it (ADR 0215 §16).
     await recordCodeSessionPush(deps.db, {

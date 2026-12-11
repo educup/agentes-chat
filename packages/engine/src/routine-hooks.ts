@@ -631,7 +631,31 @@ async function acceptIn(
     }
     // Its log row's id goes with it, so a call given back to the queue still points to its run.
     const id = Bun.randomUUIDv7();
-    const kept = { ...callOf(call), id };
+    const source = sourceOf(hook.source);
+    // Who may read it, as it comes (ADR 0283 §13, twenty-seventh round): a person's own connection's call is theirs
+    // alone for good, whoever the connection belongs to later; the workspace's, who may use it. Read live too.
+    const [connection] = source
+      ? await tx
+          .select({ ownerUserId: schema.connectorConnections.ownerUserId })
+          .from(schema.connectorConnections)
+          .where(
+            and(
+              eq(schema.connectorConnections.id, source.connectionId),
+              eq(schema.connectorConnections.orgId, hook.orgId),
+            ),
+          )
+      : [];
+    const audience: HookCall["audience"] = connection
+      ? connection.ownerUserId
+        ? [connection.ownerUserId]
+        : "workspace"
+      : [];
+    // Where it came from, named on the call itself (twentieth round): a connected app's, or the routine's own address.
+    const kept = {
+      ...callOf(call),
+      id,
+      ...(source ? { connectionId: source.connectionId, audience } : { origin: "raw" as const }),
+    };
     const { outcome, runId } = await queueEventRun(
       { db: tx },
       { id: hook.routineId, orgId: hook.orgId },
@@ -673,6 +697,18 @@ interface HookCall {
   method?: string;
   /** Its `routine_hook_calls` row (absent on calls kept before calls were given back). */
   id?: string;
+  /**
+   * The connected app that sent it (a connector's event, ADR 0130): checked again, live, wherever the call is read
+   * (ADR 0283 §13, nineteenth round).
+   */
+  connectionId?: string;
+  /**
+   * Who may read a connected app's call, taken as it came (twenty-seventh round): its owner for a person's own
+   * connection, `workspace` for the workspace's. Absent on calls kept before: nobody reads their content.
+   */
+  audience?: string[] | "workspace";
+  /** A call to the routine's own address (no connected app): named so a call that lost its source is told apart. */
+  origin?: "raw";
   /** Runs it was in that ended without finishing it. */
   tries?: number;
 }
@@ -889,18 +925,52 @@ export async function pruneRoutineHookCalls(db: Database, now = new Date()) {
 export const READ_CALL_TOOL = "read_webhook_call";
 
 /** The calls of the webhook routine run behind this background run; null for any other run. */
-async function callsOfRun(ctx: Pick<ToolContext, "db" | "orgId" | "runId">): Promise<HookCall[] | null> {
+async function callsOfRun(
+  ctx: Pick<ToolContext, "db" | "orgId" | "runId">,
+  /** Only the call it returns is taken in (twentieth round, R5): its number; none, nothing (a listing). */
+  returning: number | null = null,
+): Promise<{ calls: HookCall[]; returned: HookCall | null } | null> {
   const [run] = await ctx.db
-    .select({ orgId: agentRuns.orgId, triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
+    .select({
+      orgId: agentRuns.orgId,
+      triggerMessageId: agentRuns.triggerMessageId,
+      background: agentRuns.background,
+      agentId: agentRuns.agentId,
+    })
     .from(agentRuns)
     .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
   const brief = run?.background ? await routineBriefOfRun(ctx.db, run) : null;
-  if (!brief) return null;
+  if (!run || !brief) return null;
   const [routineRun] = await ctx.db
     .select({ event: routineRuns.event })
     .from(routineRuns)
     .where(and(eq(routineRuns.id, brief.routineRunId), eq(routineRuns.orgId, ctx.orgId)));
-  return routineRun?.event?.type === WEBHOOK_EVENT ? callsOf(routineRun.event) : null;
+  if (routineRun?.event?.type !== WEBHOOK_EVENT) return null;
+  // The calls as this run may read them, the same gate its prompt passed (ADR 0283 §13, nineteenth round): a connected
+  // app's call only while it is connected and granted, and where its audience fits.
+  const { routineEventAsRun } = await import("./personal-agents/routine-events");
+  const [agent] = await ctx.db
+    .select({ scope: schema.agents.scope })
+    .from(schema.agents)
+    .where(eq(schema.agents.id, run.agentId));
+  const gate = (event: Record<string, unknown>, take: boolean) =>
+    routineEventAsRun(
+      ctx.db,
+      { orgId: ctx.orgId, id: ctx.runId },
+      { scope: agent?.scope ?? "workspace" },
+      { id: brief.routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
+      event,
+      { take },
+    );
+  const gated = await gate(routineRun.event, false);
+  const calls = gated.withheld === true ? [] : callsOf(gated);
+  // The one call returned, taken in and marked alone, as the final gate gives it (twenty-first round): withheld there,
+  // nothing of it is returned.
+  const call = returning !== null ? calls[returning - 1] : undefined;
+  if (!call) return { calls, returned: null };
+  const final = await gate({ ...gated, calls: [call] }, true);
+  const [shown] = final.withheld === true ? [] : callsOf(final);
+  return { calls, returned: shown ?? null };
 }
 
 /** `read_webhook_call`, listed only in a webhook routine's runs: one call's kept headers and body, inside the envelope. */
@@ -917,10 +987,12 @@ export function createWebhookCallToolSource(): ToolSource {
     },
     describe: (input) => ({ title: "Read a webhook call", detail: `Call ${String(input.call ?? "")}` }),
     async execute(input, ctx) {
-      const calls = await callsOfRun(ctx);
-      if (!calls) return { content: "Only a webhook routine's run has calls to read.", isError: true };
       const n = Number(input.call);
-      const call = Number.isInteger(n) ? calls[n - 1] : undefined;
+      const read = await callsOfRun(ctx, Number.isInteger(n) ? n : null);
+      if (!read) return { content: "Only a webhook routine's run has calls to read.", isError: true };
+      const { calls, returned: call } = read;
+      const listed = Number.isInteger(n) ? calls[n - 1] : undefined;
+      if (listed && !call) return { content: `Call ${n} can't be read in this run.`, isError: true };
       if (!call) {
         return {
           content: `This run has ${calls.length} call${calls.length === 1 ? "" : "s"}: give a number from 1 to ${calls.length}.`,
@@ -957,6 +1029,46 @@ export interface RoutineRunCallView {
   /** Not text: nothing of its body was kept. */
   binary: boolean;
   test: boolean;
+  /**
+   * Its content isn't shown to this viewer (ADR 0283 §13, twenty-third round): it names no source, or its connected app
+   * is one the viewer may not use (a person's own connection is theirs alone).
+   */
+  withheld?: true;
+}
+
+/**
+ * Whether `viewerId` reads a kept call's content, by its own source (ADR 0283 §13, twenty-third round): a raw call's
+ * anyone who reads the routine; a connected app's who may use that connection; a call that names no source nobody.
+ * `null`, a reader with no source authorization (the operator, twenty-fourth round): only raw calls.
+ */
+export function callReader(db: Executor, orgId: string, viewerId: string | null) {
+  const usable = new Map<string, boolean>();
+  return async (c: { connectionId?: unknown; origin?: unknown; audience?: unknown }) => {
+    if (typeof c.connectionId !== "string" || !c.connectionId) return c.origin === "raw" && !c.connectionId;
+    if (viewerId === null) return false;
+    // Who it was for when it came (twenty-seventh round): a connection moved to the workspace since doesn't widen it,
+    // and a call kept before its audience was can't be placed.
+    const audience = c.audience;
+    if (!(audience === "workspace" || (Array.isArray(audience) && audience.includes(viewerId)))) return false;
+    if (!usable.has(c.connectionId)) {
+      const { connectorNotYours } = await import("./connector-triggers");
+      const [connection] = await db
+        .select({
+          ownerUserId: schema.connectorConnections.ownerUserId,
+          revokedAt: schema.connectorConnections.revokedAt,
+        })
+        .from(schema.connectorConnections)
+        .where(and(eq(schema.connectorConnections.id, c.connectionId), eq(schema.connectorConnections.orgId, orgId)));
+      // And who may use it now: a disconnected one (`revokedAt`) is nobody's.
+      usable.set(
+        c.connectionId,
+        Boolean(connection) &&
+          !connection?.revokedAt &&
+          !(await connectorNotYours(db as never, orgId, connection as { ownerUserId: string | null }, viewerId)),
+      );
+    }
+    return usable.get(c.connectionId) === true;
+  };
 }
 
 /** The calls one run of this routine carried, oldest first (none for a run that wasn't a webhook's). */
@@ -964,25 +1076,25 @@ export async function routineRunCalls(
   db: Executor,
   routine: { id: string; orgId: string },
   runId: string,
+  /** Who reads them: each call by its own source, whatever the routine's hook is now. */
+  viewerId: string,
 ): Promise<RoutineRunCallView[]> {
   const [run] = await db
     .select({ event: routineRuns.event })
     .from(routineRuns)
     .where(and(eq(routineRuns.id, runId), eq(routineRuns.routineId, routine.id), eq(routineRuns.orgId, routine.orgId)));
   if (!run) throw new NotFoundError("Run not found", "routine.run_not_found");
-  return run.event?.type === WEBHOOK_EVENT
-    ? callsOf(run.event).map((c, i) => ({
-        n: i + 1,
-        at: c.at,
-        method: c.method ?? "POST",
-        headers: c.headers,
-        bytes: c.bytes,
-        body: c.body,
-        cut: c.cut === true,
-        binary: c.binary === true,
-        test: c.test === true,
-      }))
-    : [];
+  if (run.event?.type !== WEBHOOK_EVENT) return [];
+  const calls = callsOf(run.event);
+  const mayRead = callReader(db, routine.orgId, viewerId);
+  return Promise.all(
+    calls.map(async (c, i) => {
+      const base = { n: i + 1, at: c.at, method: c.method ?? "POST", bytes: c.bytes, test: c.test === true };
+      return (await mayRead(c))
+        ? { ...base, headers: c.headers, body: c.body, cut: c.cut === true, binary: c.binary === true }
+        : { ...base, headers: {}, body: "", cut: false, binary: false, withheld: true as const };
+    }),
+  );
 }
 
 /** How many calls a run carried; null for a run that wasn't a webhook's. */

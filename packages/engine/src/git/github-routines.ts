@@ -447,6 +447,8 @@ export async function handleGitHubRoutineEvent(deps: GitHubRoutineDeps, orgId: s
     type: e.event,
     kind: e.event,
     summary,
+    // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round).
+    source: { kind: "github", repo: e.repo },
     repo: e.repo,
     number: e.number,
     url: facts.url ?? `https://github.com/${e.repo}/pull/${e.number}`,

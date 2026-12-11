@@ -55,7 +55,9 @@ import {
   ValidationError,
   waitIfPersonInControl,
 } from "../src";
-import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { boundedPolicyOf, classifiedName } from "../src/personal-agents/tool-policy";
+import { createToolGateway } from "../src/tools/gateway";
+import { addMember, addUser, type Fixture, makePersonal, setup } from "./fixtures";
 import { until } from "./live-fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -1869,5 +1871,80 @@ describe("live view", () => {
     await markPageRead(f.db, ctx);
     expect(await requirePageRead(f.db, ctx)).toBeNull();
     live.close();
+  });
+});
+
+describe("a held run's view of the hand-over tools (ADR 0283, sixteenth round)", () => {
+  test("listed on a ready computer, browser_ask_person and desktop_ask_person are classified audience-aware, naming their readers", async () => {
+    await start();
+    // The desktop ready too: both screens' tools are listed, as a live placement lists them.
+    const both: MachineCaller = {
+      ...readyHub,
+      async status(id) {
+        const s = await readyHub.status(id);
+        return s
+          ? ({
+              ...s,
+              protocol: 999,
+              executors: { ...s.executors, desktop: { available: true } },
+              access: { ...s.access, tools: { ...s.access?.tools, desktop: true } },
+            } as MachineStatus)
+          : null;
+      },
+    };
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "desktop:use" }]);
+    const run = await runFor(f.owner.id);
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.runId,
+      channelId: f.general.id,
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+    };
+    // As the gateway lists them: from a source it trusts.
+    const listed = (
+      await createToolGateway({ sources: [createBrowserHandoffToolSource({ machines: { hub: both } })] }).list(ctx)
+    ).filter((t) => t.name.endsWith("_ask_person"));
+    expect(listed.map((t) => t.name).sort()).toEqual(["browser_ask_person", "desktop_ask_person"]);
+    for (const t of listed) {
+      expect([t.name, classifiedName(t.name), boundedPolicyOf(t, {}), typeof t.heldReaders]).toEqual([
+        t.name,
+        true,
+        "audience-aware",
+        "function",
+      ]);
+    }
+  });
+});
+
+describe("a held run's hand-over (ADR 0283, seventeenth round)", () => {
+  test("goes to no one outside its audience: the recipients the code computes, checked in the tool itself", async () => {
+    await start();
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const run = await runFor(f.owner.id);
+    // It reached something kept from its owner: the owner, who drives this computer, is outside its audience.
+    const other = (await f.db.select().from(schema.users)).find((u) => u.id !== f.owner.id)?.id ?? "someone-else";
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: [other], personalReached: true })
+      .where(eq(schema.agentRuns.id, run.runId));
+    const [row] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.runId));
+    if (!row) throw new Error("no run");
+    const ctx = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.runId,
+      channelId: row.channelId,
+      threadRootId: row.threadRootId,
+      triggerMessageId: row.triggerMessageId,
+    };
+    const tool = (await askSource().tools(ctx)).find((t) => t.name === "browser_ask_person");
+    if (!tool) throw new Error("no hand-over tool");
+    const out = await tool.execute({ instructions: "Sign in to Stripe" }, ctx);
+    expect(out.isError).toBe(true);
+    expect(await handoffs()).toEqual([]);
   });
 });

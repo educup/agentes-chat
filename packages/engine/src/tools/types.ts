@@ -61,6 +61,8 @@ export interface ToolContext {
    * when its command policy would hold it. Never set from a call's input.
    */
   approved?: boolean;
+  /** The approved card's detail, with `approved` (twenty-fifth round): what the person saw, which the call must match. */
+  approvedDetail?: string;
   /**
    * Who approved this call on its card (`runApproved`), when a person did: a key personal to them goes with this one
    * call (`releaseVaultKeys`). Unset for a call a rule or an agent that never asks let through.
@@ -101,6 +103,11 @@ export interface ToolOutput {
   images?: ToolImage[];
   /** Structured result kept in the run steps, not sent to the model. */
   data?: Record<string, unknown>;
+  /**
+   * Answered here, before or instead of a connected app (a check, a refusal, a read rolled back): nothing of the app's in
+   * it, so the gateway marks nothing for it (ADR 0283 R5, seventeenth round).
+   */
+  local?: boolean;
   /** What the vendor bills this server for the call (X), in nano-US$: the gateway adds it to the connector's day. */
   costNanoUsd?: number;
   /** Ground truth this call produced (tests passed, PR merged…), recorded by the gateway. */
@@ -183,6 +190,13 @@ export interface ToolDefinition {
    */
   opensPullRequest?: boolean;
   /**
+   * For a run held to an audience (ADR 0283 §13), a tool that writes its words outside messages and files to people
+   * it can name (a reminder, a status line, an approval's card): everyone who will read what this call writes there.
+   * The call runs only when each of them is in the run's audience; null (unknown, or wider than anyone can bound)
+   * refuses it. Read only for a tool `boundedPolicyOf` names `audience-aware`.
+   */
+  heldReaders?: (input: Record<string, unknown>, ctx: ToolContext) => Promise<readonly string[] | null>;
+  /**
    * A call with this input only looks (a search before the change): an agent that always asks doesn't ask for it.
    */
   looksOnly?(input: Record<string, unknown>): boolean;
@@ -209,6 +223,21 @@ export interface ToolDefinition {
    * posts next carries `meta.readOutside` (ADR 0117). It changes nothing about the call itself.
    */
   readsOutside?: true;
+  /**
+   * Safe to go on once its own checks (`checkCall`) held the run (ADR 0283, twenty-fourth round): it only reads, and its
+   * answer is what the gateway takes in after. Every other call is judged by the held policy again after its checks.
+   */
+  recheckExempt?: true;
+  /**
+   * A send from this person's own mailbox (ADR 0283, twenty-fourth round): a run of their personal agent held to them
+   * alone, answering where only they read, may still send it, always on a card they approve (`ownerAloneHolds`).
+   */
+  ownerApprovesWhenHeld?: string;
+  /**
+   * Allowed, with no card, to this person's personal agent's run held to them alone in their DM with it (twenty-fifth
+   * round, `ownerAloneHolds`): what it writes is held to them (a mail attachment saved to the Drive).
+   */
+  ownerAloneAllows?: string;
   /**
    * A person's own connection's tool: that person, the only run it serves (the gateway refuses it to any other) and
    * the only one who reads its calls in the audit log.
@@ -264,7 +293,17 @@ export interface ToolDefinition {
    */
   ahead?: boolean;
   /** Human summary of a call, for approval cards. */
-  describe?(input: Record<string, unknown>): { title: string; detail?: string };
+  /** `ctx`: the call's own (twenty-fifth round), so a card shows only what its run took in. */
+  /**
+   * `refused`: no card can show exactly what it would do now (its resolved payload is no longer at hand, thirty-first
+   * round): nothing is asked, and the model is told this instead.
+   */
+  describe?(input: Record<string, unknown>, ctx?: ToolContext): { title: string; detail?: string; refused?: string };
+  /**
+   * Its card's detail is the whole of what it does (an email: every recipient and word, twenty-fifth round): kept up
+   * to `FULL_DETAIL_CHARS`, not cut to a card's usual length.
+   */
+  fullDetail?: true;
   /**
    * Our own tools only (`request_approval`, ADR 0126; a person's own mailbox, ADR 0038, or connection): who decides
    * this call's approval instead of the agent's owner and admins; `requestedBy` is the person behind the run. A message
@@ -299,3 +338,10 @@ export interface ToolSource {
   readonly name: string;
   tools(ctx: ToolContext): Promise<ToolDefinition[]>;
 }
+
+/** A card whose detail is the whole of what it does (`fullDetail`: an email): longer is refused, never cut (R8). */
+export const FULL_DETAIL_CHARS = 250_000;
+
+/** What a call is told when what a person would approve is too long to show whole on a card (R8). */
+export const TOO_LONG_FOR_A_CARD =
+  "This is too long to show whole on an approval card (its recipients and text), so nothing was asked or sent: make it shorter.";

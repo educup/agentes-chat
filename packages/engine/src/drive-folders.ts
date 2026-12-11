@@ -5,6 +5,7 @@ import { UUID } from "./authority";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishListChanged } from "./events";
 import { can, requireActiveMembership } from "./organizations";
+import { runReachedLocked } from "./personal-agents/files";
 
 const { driveFolders, artifacts } = schema;
 
@@ -88,6 +89,14 @@ export async function createFolder(
   }
   const author = authorOf(actor);
   const row = await db.transaction(async (tx) => {
+    // A folder's name is the workspace's to read (ADR 0283 §13, seventeenth round): a run that reached something
+    // private names none, and uses the folders there are. Decided under its row's lock, with the insert (R6).
+    if (actor.type === "agent" && (await runReachedLocked(tx, orgId, actor.runId))) {
+      throw new ForbiddenError(
+        "After reading restricted content you can't create Drive folders: put the file in an existing folder, or leave it where it is",
+        "personal_agent.file_audience",
+      );
+    }
     const [f] = await tx
       .insert(driveFolders)
       .values({ orgId, parentId, name, createdByType: author.type, createdById: author.id })

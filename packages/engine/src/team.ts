@@ -258,7 +258,11 @@ export function loadTeam(db: Database, orgId: string): Promise<Teammate[]> {
   ) as Promise<Teammate[]>;
 }
 
-export const forgetTeam = (orgId: string) => caches.agents.delete(`${orgId}:team`);
+export const forgetTeam = (orgId: string) => {
+  caches.agents.delete(`${orgId}:team`);
+  // The person's own agents a run's prompt names (`ownersAgentsPrompt`, ADR 0283 §13).
+  caches.agents.delete(`${orgId}:personal`);
+};
 
 /** Handles of the org's archived agents (per-process cache; archiving drops it). */
 function loadArchived(db: Database, orgId: string): Promise<string[]> {

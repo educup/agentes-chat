@@ -673,3 +673,30 @@ describe("templates, the manual option, webhook authentication and the test wake
     expect(outside.hits.length).toBe(before);
   });
 });
+
+describe("held words (ADR 0283 §13)", () => {
+  test("an external agent, as itself, reads none of them: the message is there, its words are not", async () => {
+    const { orgId, channelId, made } = await setup();
+    const { rowsOf, sql } = await import("@agenteschat/db");
+    const readers = rowsOf<{ r: string }>(
+      await t.db.execute(sql`select r from personal_channel_readers(${orgId}::uuid, ${channelId}::uuid) r`),
+    ).map((x) => x.r);
+    const [agent] = await t.db
+      .select()
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.external, false)))
+      .limit(1);
+    if (!agent) throw new Error("no agent");
+    const held = await insertMessage(t.db, {
+      orgId,
+      channelId,
+      author: { type: "agent", agentId: agent.id, runId: null, hop: 1, stretchId: null },
+      body: "o segredo-77 do mês",
+      audience: readers,
+    });
+    const read = await call(made.token, "read_conversation", { conversation_id: channelId });
+    expect(read.isError).toBeFalsy();
+    expect(JSON.stringify(read)).toContain(held.id);
+    expect(JSON.stringify(read)).not.toContain("segredo-77");
+  });
+});

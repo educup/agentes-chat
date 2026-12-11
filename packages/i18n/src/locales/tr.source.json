@@ -18220,6 +18220,9 @@
   "agentPage.activity.errors.budget_exceeded": {
     "value": "The monthly budget ran out."
   },
+  "agentPage.activity.errors.personal_audience_changed": {
+    "value": "Someone joined where it answers while it worked, so it stopped. Ask it again."
+  },
   "agentPage.activity.errors.too_many_tool_calls": {
     "value": "Went over the tool limit for one run."
   },
@@ -43574,6 +43577,9 @@
   "errors.teamProposal.undoExpired": {
     "value": "It is more than a day since this team was created, so it can't be undone here. Archive its agents on their pages."
   },
+  "errors.teamProposal.noReader": {
+    "value": "Nobody who can decide this proposal can read what it came from, so it stays with you."
+  },
   "errors.firstAgents.needsAdmin": {
     "value": "Creating agents in this workspace needs an admin. Ask one to create it for you."
   },
@@ -43633,6 +43639,9 @@
   },
   "errors.mail.ownerOnlyUnknown": {
     "value": "Only the person who connected {{address}} can give an agent access to it."
+  },
+  "errors.mail.folderNotAllowed": {
+    "value": "This agent may only read mail in some of this mailbox's folders: watch one of those."
   },
   "errors.join.linkClosed": {
     "value": "This link no longer works. Ask whoever sent it for a new one."
@@ -44311,6 +44320,27 @@
   },
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
+  },
+  "errors.personalAgent.externalLimit": {
+    "value": "You already have {{limit}} external personal agents."
+  },
+  "errors.personalAgent.reachInvalid": {
+    "value": "Choose where it reads: only where you call it, all, or up to {{max}} conversations."
+  },
+  "errors.personalAgent.reachConversation": {
+    "value": "Pick only conversations you're in: channels under channels, direct messages under messages."
+  },
+  "errors.personalAgent.noMembership": {
+    "value": "A personal agent isn't added to channels: it reads what you read, where you let it."
+  },
+  "errors.personalAgent.postsWhereCalled": {
+    "value": "A personal agent answers only where its owner called it and can post."
+  },
+  "errors.personalAgent.audienceChanged": {
+    "value": "Someone joined this conversation while it worked, so it stopped. Ask it again."
+  },
+  "errors.personalAgent.fileAudience": {
+    "value": "A personal agent can't save or move a file where more people see it than where you asked."
   },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
@@ -47383,6 +47413,18 @@
   "externalAgents.emptyTitle": {
     "value": "No external agents yet"
   },
+  "externalAgents.forMe": {
+    "value": "For me"
+  },
+  "externalAgents.forMeHelp": {
+    "value": "Only you talk to it and see its token."
+  },
+  "externalAgents.forWorkspace": {
+    "value": "For the workspace"
+  },
+  "externalAgents.personal": {
+    "value": "Personal"
+  },
   "externalAgents.empty": {
     "value": "Bring a ChatGPT dot, a Grok Bot or any MCP client in as a teammate people mention and write to."
   },
@@ -48330,6 +48372,12 @@
   },
   "apps.consent.asAgentNote": {
     "value": "The app reads and posts as {{name}}. People mention it, write to it and get its answers."
+  },
+  "apps.consent.asNewPersonal": {
+    "value": "+ New personal agent"
+  },
+  "apps.consent.asNewPersonalNote": {
+    "value": "A personal agent named {{app}} is made for you."
   },
   "apps.consent.signedInAs": {
     "value": "Signed in as {{name}} ({{email}})"
@@ -51298,6 +51346,9 @@
   "chat.consultLine.queued": {
     "value": "In line"
   },
+  "chat.consultLine.waitingExternal": {
+    "value": "Answers from outside"
+  },
   "chat.consultLine.answered": {
     "value": "Writing, {{name}} answered"
   },
@@ -51444,6 +51495,9 @@
   },
   "chat.consultGroup.queued": {
     "value": "{{name}} is in line"
+  },
+  "chat.consultGroup.waitingExternal": {
+    "value": "{{name}} answers from outside"
   },
   "chat.consultPair.took": {
     "value": "took {{time}}"

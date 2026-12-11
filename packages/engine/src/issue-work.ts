@@ -1,4 +1,5 @@
 import { and, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { admitFiles } from "./personal-agents/admit";
 
 const { issues, artifacts } = schema;
 
@@ -42,7 +43,7 @@ export async function issueWorkBrief(
   orgId: string,
   issueId: string,
   /** `personal`: a personal workspace's words (ADR 0159). */
-  options: { asked?: boolean; inConversation?: boolean; personal?: boolean } = {},
+  options: { asked?: boolean; inConversation?: boolean; personal?: boolean; runId?: string | null } = {},
 ): Promise<string | null> {
   const asked = options.asked ?? true;
   const [issue] = await db
@@ -51,12 +52,21 @@ export async function issueWorkBrief(
     .where(and(eq(issues.id, issueId), eq(issues.orgId, orgId)));
   if (!issue) return null;
   // Files attached when it was created, on comments or linked later: the agent opens them with `read_artifact`.
-  const files = issue.artifactIds.length
+  const found = issue.artifactIds.length
     ? await db
         .select({ id: artifacts.id, title: artifacts.title })
         .from(artifacts)
         .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, issue.artifactIds), isNull(artifacts.deletedAt)))
     : [];
+  // A file a reached personal run wrote into is named only as `admitFiles` lets the reading run see it (ADR 0283 §13,
+  // fifteenth round, R1): a reader with no run names none of them.
+  const seen = await admitFiles(
+    db,
+    orgId,
+    options.runId ?? null,
+    found.map((f) => f.id),
+  );
+  const files = found.filter((f) => seen.has(f.id));
   const criteria = issue.criteria.map((c, i) => `${i + 1}. [${c.done ? "x" : " "}] ${c.text}`).join("\n");
   const prs = issue.pullRequests.map((p) => `- #${p.number} ${p.url}`).join("\n");
   const here = options.inConversation ?? true;

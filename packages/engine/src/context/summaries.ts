@@ -17,7 +17,7 @@ import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader
 import type { ToolLabelWriter } from "../tool-label-words";
 import { neutralizeUntrusted } from "../untrusted";
 import { isPersonalWorkspace } from "../workspace-mode";
-import { type ContextItem, insertContextItem, type MemoryJudging, supersede } from "./items";
+import { type ContextItem, insertContextItem, type MemoryJudging, sharedWriteGuard, supersede } from "./items";
 
 const { messages, users, agents, contextItems, organizationSettings } = schema;
 
@@ -49,7 +49,14 @@ export interface ContextDeps {
 
 /** How memory writes are judged: by meaning, in every organization (ADR 0028). */
 export function memoryJudging(deps: ContextDeps, source?: MemoryJudging["source"]): MemoryJudging {
-  return { judge: judgeOf(deps), semantic: true, source };
+  // A run's writes others read are checked again under its row lock right before they are written (R6).
+  const runId = source?.runId && /^[0-9a-f-]{36}$/i.test(source.runId) ? source.runId : null;
+  return {
+    judge: judgeOf(deps),
+    semantic: true,
+    source,
+    ...(runId && source ? { beforeWrite: sharedWriteGuard(runId, source.agentId) } : {}),
+  };
 }
 
 /** The judge of these deps: the configured one (Jev with fallback), else the org's cheap model. */
@@ -307,7 +314,13 @@ export function ensureThreadSummary(
   deps: ContextDeps,
   orgId: string,
   threadRootId: string,
-  options: { minMessages?: number; force?: boolean; text?: string } = {},
+  options: {
+    minMessages?: number;
+    force?: boolean;
+    text?: string;
+    /** What else the summary was made of (reflection's outcomes): their ids and where they happened (R2). */
+    also?: { sourceIds: string[]; channelIds: string[] };
+  } = {},
 ): Promise<ContextItem | null> {
   if (options.text) return summarizeThread(deps, orgId, threadRootId, options);
   // One summary of a thread written at a time per process: the one a turn starts beside it and its own `get_summary`.
@@ -325,7 +338,12 @@ async function summarizeThread(
   deps: ContextDeps,
   orgId: string,
   threadRootId: string,
-  options: { minMessages?: number; force?: boolean; text?: string },
+  options: {
+    minMessages?: number;
+    force?: boolean;
+    text?: string;
+    also?: { sourceIds: string[]; channelIds: string[] };
+  },
 ): Promise<ContextItem | null> {
   const thread = await loadThread(deps.db, orgId, threadRootId);
   if (!thread) return null;
@@ -370,8 +388,10 @@ async function summarizeThread(
     subject: `thread ${threadRootId}`,
     title: thread.root.body.slice(0, 80),
     content,
-    sourceIds: thread.messages.map((m) => m.id),
-    channelIds: [thread.root.channelId],
+    // Its lineage whole (ADR 0283 §13, nineteenth round, R2): every message (a deleted one redacts it), and what else
+    // it was made of.
+    sourceIds: [...new Set([...thread.messages.map((m) => m.id), ...(options.also?.sourceIds ?? [])])],
+    channelIds: [...new Set([thread.root.channelId, ...(options.also?.channelIds ?? [])])],
     trust: thread.messages.every(isTrustedMessage) ? ("high" as const) : ("low" as const),
     coversUntil: last.createdAt,
   };

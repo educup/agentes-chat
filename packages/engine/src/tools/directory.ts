@@ -3,6 +3,7 @@ import { cutText } from "../format";
 import { oneLine } from "../mail/text";
 import { place } from "../places";
 import { PASS_TOOL } from "../reply-policy";
+import { type DirectoryRole, directoryRole, registerDirectoryRole } from "./directory-roles";
 import type { JsonSchema } from "./json-schema";
 import type { ToolDefinition } from "./types";
 
@@ -31,23 +32,7 @@ const SCHEMA_CHARS = 1_500;
 /** Listed tools whose input an `EVERY_TOOL` search shows: the best matches only, so an answer stays small. */
 const EVERY_INPUTS = 3;
 
-/** The directory a listed tool stands for (only on the two directory tools). */
-export interface DirectoryRole {
-  kind: "find" | "use";
-  /** The connector's real tools (already filtered by the agent's grants). */
-  tools: ToolDefinition[];
-  prefix: string;
-  label: string;
-  /** The prefix its names had before they followed the connector's own (`vega` for `vega_crm`): those still work. */
-  legacy?: string;
-  /** The on-demand directory of a run that lists every tool (`EVERY_TOOL`): it only searches them. */
-  every?: boolean;
-}
-
-const roles = new WeakMap<ToolDefinition, DirectoryRole>();
-
-/** The directory behind a listed tool, if it is `find_tools` or `use_tool`. */
-export const directoryRole = (tool: ToolDefinition | undefined) => (tool ? roles.get(tool) : undefined);
+export { type DirectoryRole, directoryRole } from "./directory-roles";
 
 /** A tool the agent may not use, as `find_tools` names it: its name and what it does, never its input. */
 export interface BlockedTool {
@@ -117,7 +102,7 @@ export function listedTool(shown: readonly ToolDefinition[], name: string) {
   const exact = shown.find((t) => t.name === n);
   if (exact) return exact;
   const before = shown.filter((t) => {
-    const role = roles.get(t);
+    const role = directoryRole(t);
     return role?.legacy !== undefined && directoryName(role.legacy, role.kind) === n;
   });
   return before.length === 1 ? before[0] : undefined;
@@ -157,10 +142,12 @@ function unknownTool(
   within: DirectoryRole | null,
 ) {
   const head = within ? `No ${within.label} tool named "${name}".` : `Unknown tool ${name}`;
-  const near = nearNames(name, [...all.keys(), ...shown.filter((t) => roles.has(t)).map((t) => t.name)]);
+  const near = nearNames(name, [...all.keys(), ...shown.filter((t) => Boolean(directoryRole(t))).map((t) => t.name)]);
   const via = (exact: string) => {
     if (shown.some((t) => t.name === exact)) return "";
-    const runs = shown.find((t) => roles.get(t)?.kind === "use" && roles.get(t)?.tools.some((r) => r.name === exact));
+    const runs = shown.find(
+      (t) => directoryRole(t)?.kind === "use" && directoryRole(t)?.tools.some((r) => r.name === exact),
+    );
     return runs ? ` (run it with ${runs.name})` : "";
   };
   const end = within ? "" : ".";
@@ -284,8 +271,8 @@ function directoryTools(
   // Named after the first word of the tools' names before: a conversation that learned those names keeps them.
   const before = sharedFirstWord(tools);
   const legacy = before && before !== prefix ? { legacy: before } : {};
-  roles.set(find, { kind: "find", tools, prefix, label, ...legacy });
-  roles.set(use, { kind: "use", tools, prefix, label, ...legacy });
+  registerDirectoryRole(find, { kind: "find", tools, prefix, label, ...legacy });
+  registerDirectoryRole(use, { kind: "use", tools, prefix, label, ...legacy });
   return [find, use];
 }
 
@@ -612,8 +599,8 @@ function onDemandTools(
     execute: async () => ({ content: "Unknown tool", isError: true }),
   };
   const all = every ? { every: true } : {};
-  roles.set(find, { kind: "find", tools, prefix: "", label, ...all });
-  roles.set(use, { kind: "use", tools, prefix: "", label, ...all });
+  registerDirectoryRole(find, { kind: "find", tools, prefix: "", label, ...all });
+  registerDirectoryRole(use, { kind: "use", tools, prefix: "", label, ...all });
   return [find, use];
 }
 

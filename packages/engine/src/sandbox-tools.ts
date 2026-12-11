@@ -113,6 +113,15 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import {
+  COMPUTER_HELD_REFUSAL,
+  computerWriteReaders,
+  computerWriteRefusal,
+  fencedHostWrite,
+  markComputerRead,
+} from "./personal-agents/computer";
+import { refuseHeldFileOnComputer } from "./personal-agents/files";
+import { PRIVATE_AUDIO_NOTE, speechEnginesFor } from "./personal-agents/speech";
 import { place } from "./places";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
@@ -129,6 +138,7 @@ import {
   SANDBOX_LIMITS,
   SANDBOX_SCOPE,
   type SandboxDeps,
+  SandboxUnavailableError,
   truncateOutput,
   withSandbox,
 } from "./sandbox";
@@ -996,6 +1006,8 @@ export function createSandboxToolSource(
       actor: { type: "agent", id: ctx.agentId },
       action: "machine.exec",
       target: { type: "machine", id: computer.machineId },
+      // Named at the top, so a held run's row keeps no command (`recordAudit`, ADR 0283 fifteenth round).
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
       details: {
         command: maskSecrets(cutText(command, 200)),
         exitCode: r.exitCode,
@@ -1145,8 +1157,12 @@ export function createSandboxToolSource(
       async execute(input, ctx) {
         try {
           const others = devices ? await devicesForRequester(ctx, str(input.computer)) : null;
-          if (others?.only) return others.only;
           const target = await agentComputerInfo(deps, ctx.orgId, ctx.agentId, null, ctx);
+          // It marks a personal agent's run only for a computer or a device it actually tells of (ADR 0283, fifteenth
+          // round): with none, nothing was read.
+          if ((others?.only || others?.text || target.kind === "machine") && !(await markComputerRead(ctx)))
+            return { content: COMPUTER_HELD_REFUSAL, isError: true, data: { code: "personal_agent.computer_held" } };
+          if (others?.only) return others.only;
           const more = others?.text ? `\n\n${others.text}` : "";
           if (target.kind !== "none") {
             if (target.kind === "removed") return { content: `${computerSentence(target)}${more}`, isError: !more };
@@ -1189,6 +1205,8 @@ export function createSandboxToolSource(
       description:
         "Write a text file in your computer's workspace (creates folders; overwrites). Checks the syntax of JavaScript, TypeScript, JSON, YAML and TOML files. Write a long file in parts with append.",
       scope: SANDBOX_FILES_SCOPE,
+      // A personal agent's run writes only on its owner's private computer (ADR 0283 §13, fourteenth round).
+      heldReaders: computerWriteReaders,
       inputSchema: {
         type: "object",
         properties: {
@@ -1210,15 +1228,21 @@ export function createSandboxToolSource(
               const at = sessionFolder(ctx, c);
               const path = toolPath(str(input.path), computerInfo, at);
               if (!path || path === at) throw new Error("path is required");
-              const before = input.append === true ? await c.provider.readFile(c.id, path) : null;
-              // The runner reads a saved key's value back as its placeholder: writing that back would lose the key.
-              if (before && textOfBytes(before)?.includes("[secret:"))
-                throw new Error(
-                  `${shownPath(path, at)} holds a saved key, which reads back hidden, so adding to it this way would lose the key. Add to it with a command instead.`,
-                );
-              const whole = before ? Buffer.concat([before, data]) : data;
-              await c.provider.writeFile(c.id, path, whole);
-              return { shown: shownPath(path, at), whole };
+              // Checked on the computer it is written to, inside the widening fence through the write, the bytes it
+              // adds to read there too (ADR 0283 R6, seventeenth and eighteenth rounds).
+              const fenced = await fencedHostWrite(ctx.db, ctx, c.machineId, async () => {
+                const before = input.append === true ? await c.provider.readFile(c.id, path) : null;
+                // The runner reads a saved key's value back as its placeholder: writing that back would lose the key.
+                if (before && textOfBytes(before)?.includes("[secret:"))
+                  throw new Error(
+                    `${shownPath(path, at)} holds a saved key, which reads back hidden, so adding to it this way would lose the key. Add to it with a command instead.`,
+                  );
+                const whole = before ? Buffer.concat([before, data]) : data;
+                await c.provider.writeFile(c.id, path, whole);
+                return whole;
+              });
+              if ("refused" in fenced) throw new SandboxUnavailableError(fenced.refused);
+              return { shown: shownPath(path, at), whole: fenced.value };
             },
             input,
           );
@@ -1289,6 +1313,9 @@ export function createSandboxToolSource(
     },
     {
       name: "review_media",
+      // A Drive file is copied to the computer to take it apart: a held run only to its owner's private computer
+      // (ADR 0283, fifteenth round). A file already on the computer stays there.
+      heldReaders: async (input, ctx) => (str(input.artifact_id) ? computerWriteReaders(input, ctx) : []),
       description: `Watch a video or listen to a recording, on your computer (\`path\`) or in the Drive (\`artifact_id\`): frames spread across all of it are shown to you in order with their times, and what is said comes as a transcript in timed stretches. Use it before judging, approving or describing any video or audio, instead of a few screenshots. For a closer look, call it again on a stretch (\`from_seconds\`, \`to_seconds\`) with more frames. Up to ${REVIEW_FRAMES_MAX} frames and ${REVIEW_AUDIO_SECONDS / 60} minutes of speech per call.`,
       scope: SANDBOX_FILES_SCOPE,
       readsOutside: true,
@@ -1326,6 +1353,10 @@ export function createSandboxToolSource(
           return await run(
             ctx,
             async (c) => {
+              // Its frames and audio are written there, a Drive file too (ADR 0283, sixteenth round): checked on the
+              // computer they go to, right before.
+              const kept = await computerWriteRefusal(ctx.db, ctx, c.machineId);
+              if (kept) throw new SandboxUnavailableError(kept);
               const dir = `.agentes/media-review/${crypto.randomUUID().slice(0, 8)}`;
               const sh = async (script: string, args: string[], timeoutSeconds: number) => {
                 const command = `sh -c ${quote(script)} sh ${args.map(quote).join(" ")}`;
@@ -1340,6 +1371,7 @@ export function createSandboxToolSource(
                 let label: string;
                 if (artifactId) {
                   const raw = await storedFileOfArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, artifactId);
+                  await refuseHeldFileOnComputer(ctx.db, artifactId);
                   file = `${dir}/${cleanFileName(raw.name)}`;
                   label = raw.name;
                   await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, file, raw);
@@ -1407,7 +1439,13 @@ export function createSandboxToolSource(
                     shown.push(t);
                   }
                 }
-                const engines = deps.artifacts.speech?.() ?? [];
+                // Its sound goes only to a speech engine on this server once the run reached something private (it
+                // just read the computer) or the Drive file is held (ADR 0283, twentieth round).
+                const { engines, withheld } = await speechEnginesFor(ctx.db, deps.artifacts.speech?.() ?? [], {
+                  orgId: ctx.orgId,
+                  runId: ctx.runId,
+                  fileId: artifactId || null,
+                });
                 const lines =
                   stretches.length === 0 || engines.length === 0
                     ? []
@@ -1428,9 +1466,11 @@ export function createSandboxToolSource(
                     : "",
                   !probe.audio
                     ? "It has no sound."
-                    : engines.length === 0
-                      ? "This server has no speech-to-text set up, so its sound can't be transcribed here. Tell the person exactly that."
-                      : `What is said${heard < to ? ` up to ${clockOf(heard)} (call again with from_seconds ${Math.floor(heard)} for the rest)` : ""}:\n${untrustedBlock(`sound of ${label}`, lines.join("\n"), MAX_RESULT_CHARS)}`,
+                    : engines.length === 0 && withheld > 0
+                      ? PRIVATE_AUDIO_NOTE
+                      : engines.length === 0
+                        ? "This server has no speech-to-text set up, so its sound can't be transcribed here. Tell the person exactly that."
+                        : `What is said${heard < to ? ` up to ${clockOf(heard)} (call again with from_seconds ${Math.floor(heard)} for the rest)` : ""}:\n${untrustedBlock(`sound of ${label}`, lines.join("\n"), MAX_RESULT_CHARS)}`,
                 ];
                 return { content: parts.filter(Boolean).join("\n"), ...(images.length > 0 ? { images } : {}) };
               } finally {
@@ -1628,6 +1668,8 @@ export function createSandboxToolSource(
       description:
         "Copy a Drive file you can see into your computer's workspace (documents as .md, tables as .csv, diffs as .patch, diagrams as .mmd, pages as .html; uploaded files as they are, under their original name).",
       scope: SANDBOX_SCOPE,
+      // A personal agent's run writes only on its owner's private computer (ADR 0283 §13, fourteenth round).
+      heldReaders: computerWriteReaders,
       needs: { name: "read_artifact", scope: "drive:read" },
       inputSchema: {
         type: "object",
@@ -1644,6 +1686,7 @@ export function createSandboxToolSource(
           const a = await getArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, str(input.artifact_id));
           const file = fileOfArtifact(a);
           const raw = file ? null : await storedFileOfArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, a.id);
+          await refuseHeldFileOnComputer(ctx.db, a.id);
           const name = raw ? cleanFileName(raw.name) : `${slug(a.title)}.${file?.ext}`;
           const copied = await run(
             ctx,
@@ -1655,8 +1698,12 @@ export function createSandboxToolSource(
                 computerInfo,
                 at,
               );
-              if (raw) await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, path, raw);
-              else await c.provider.writeFile(c.id, path, new TextEncoder().encode(file?.text ?? ""));
+              // Checked on the computer it is written to, inside the widening fence (ADR 0283 R6, eighteenth round).
+              const fenced = await fencedHostWrite(ctx.db, ctx, c.machineId, async () => {
+                if (raw) await copyToComputer({ ...deps.artifacts, publicUrl: deps.publicUrl }, ctx, c, path, raw);
+                else await c.provider.writeFile(c.id, path, new TextEncoder().encode(file?.text ?? ""));
+              });
+              if ("refused" in fenced) throw new SandboxUnavailableError(fenced.refused);
               return shownPath(path, at);
             },
             input,

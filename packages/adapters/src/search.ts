@@ -75,6 +75,16 @@ export interface SearchQuery {
    * document that passes the filters when there is no text (no text and `relevance` lists the newest).
    */
   sort?: "relevance" | "newest" | "oldest";
+  /**
+   * Files' documents the reader may not get, as a condition on the document's `sourceId` (the file's id): left out
+   * before ranking and the limit, so none takes a place (ADR 0283 §13, fifteenth round).
+   */
+  fileExcluded?: (fileId: SQL) => SQL;
+  /**
+   * Memory items' documents the reader may not get, as a condition on the document's `sourceId` (the item's id): left
+   * out before ranking and the limit (ADR 0283 §13, thirty-first round, R12: the standing-context read predicate).
+   */
+  itemExcluded?: (itemId: SQL) => SQL;
 }
 
 /** What a message has (ADR 0123): a link in its text, a file, an image (an image file, a GIF or a sticker), a card. */
@@ -323,6 +333,12 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
             eq(t.orgId, orgId),
             visible,
             kinds,
+            q.fileExcluded
+              ? sql`not (${t.kind} = 'file' and ${q.fileExcluded(sql.raw(`"search_documents"."source_id"`))})`
+              : undefined,
+            q.itemExcluded
+              ? sql`not (${t.kind} = 'context_item' and ${q.itemExcluded(sql.raw(`"search_documents"."source_id"`))})`
+              : undefined,
             q.after ? gte(t.sourceCreatedAt, q.after) : undefined,
             q.before ? lt(t.sourceCreatedAt, q.before) : undefined,
             // `messages` is partitioned on `created_at` (ADR 0009): bounding it prunes the probe to one partition.

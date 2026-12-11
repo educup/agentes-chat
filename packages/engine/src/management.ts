@@ -4,7 +4,14 @@ import { MODEL_TIERS, type ModelTier, nanoUsdToUsd, parseCustomModel } from "@ag
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
-import { listsAgentSql, managesAgent, ownsAgent, personalActivityVisibleSql, seesAgentActivity } from "./audience";
+import {
+  isPersonalAgent,
+  listsAgentSql,
+  managesAgent,
+  ownsAgent,
+  personalActivityVisibleSql,
+  seesAgentActivity,
+} from "./audience";
 import { recordAudit } from "./audit";
 import type { AutoModels } from "./auto-model";
 import { resolveDefaultBudgetPaused } from "./budget-paused-rows";
@@ -35,7 +42,9 @@ import {
   mediaSettingsFrom,
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
+import { heldFailure, heldStepsFor } from "./personal-agents/held-steps";
 import { PLAN_WAIT_BODY, publicPercent } from "./personal-agents/plan-quotas";
+import { noPersonalMembership } from "./personal-agents/reach";
 import { isRightHand, rightHandPermanent } from "./right-hand";
 import { checkedEndpointModel } from "./router";
 import type { AccountSwitch } from "./spill";
@@ -538,6 +547,8 @@ export async function setAgentChannels(
     throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
   }
   if (input.length > 0 && isRightHand(agent)) throw rightHandPermanent("added to a channel");
+  // A personal agent reads its owner's reach, never its own memberships (ADR 0283 §5).
+  if (input.length > 0 && isPersonalAgent(agent)) throw noPersonalMembership();
   const wanted = new Map(input.map((c) => [c.channelId, c.autoReply]));
   const ids = [...wanted.keys()];
   const columns = {
@@ -866,6 +877,8 @@ export async function listRuns(
       trigger: agentRuns.trigger,
       status: agentRuns.status,
       error: agentRuns.error,
+      // Read with the run (ADR 0283 §13): a held run's failure shows its words only inside its audience.
+      audience: agentRuns.personalAudience,
       turns: agentRuns.turns,
       createdAt: agentRuns.createdAt,
       finishedAt: agentRuns.finishedAt,
@@ -940,7 +953,7 @@ export async function listRuns(
       threadId: r.threadRootId,
       trigger: r.trigger,
       status: r.status,
-      error: r.error,
+      error: r.audience && !r.audience.includes(actorId) ? heldFailure(r.error) : r.error,
       what: hidden ? "" : (bodies.get(r.triggerMessageId) ?? "").slice(0, 200),
       private: hidden,
       routine: routineTriggers.has(r.triggerMessageId),
@@ -974,7 +987,7 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
   const [summary] = await listRuns(db, actorId, orgId, { agentId: run.agentId, runId });
   if (!summary) throw new NotFoundError("Run not found");
   if (summary.private) return { run: summary, steps: [] };
-  const steps = await db
+  const stored = await db
     .select({
       seq: agentRunSteps.seq,
       kind: agentRunSteps.kind,
@@ -984,6 +997,8 @@ export async function getRun(db: Database, actorId: string, orgId: string, runId
     .from(agentRunSteps)
     .where(eq(agentRunSteps.runId, runId))
     .orderBy(asc(agentRunSteps.seq));
+  // A run held to an audience (ADR 0283 §13): its words only for that audience's people.
+  const steps = heldStepsFor(stored, run.personalAudience, actorId);
   const hidden = await othersPersonalTools(db, orgId, runId, actorId);
   // A call still running has no audit row yet: its step says whose connection it goes through.
   const running = new Set(

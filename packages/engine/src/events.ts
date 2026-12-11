@@ -652,7 +652,17 @@ export type ChannelEvent =
       messageIds?: string[];
     }
   /** Someone reacted or took a reaction back: the message's reactions now (replace, don't merge). */
-  | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
+  | {
+      type: "message.reactions";
+      channelId: string;
+      messageId: string;
+      reactions: ReactionCount[];
+      /**
+       * Reactions counted in `reactions` that a reached run gave (ADR 0283, twentieth round), with the readers each was
+       * checked for: a viewer outside them is told the list without them (`channelActivityForViewers`).
+       */
+      withheld?: { reaction: string; agentId: string | null; audience: string[] }[];
+    }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: PollView }
   /** Someone changed what a live block shows, for everyone (ADR 0113): the newest `rev` wins. */

@@ -52,6 +52,7 @@ import {
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
 import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
+import { until } from "./stream-fixtures";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "./tool-fixtures";
 
 let f: Fixture;
@@ -163,7 +164,14 @@ describe("ask_agent", () => {
     expect(refs?.answer).toBeTruthy();
     const reply = timeline.at(-1);
     expect(reply?.body).toBe("Relaying: Staging deploys with deploy.sh");
-    await Bun.sleep(5);
+    // Live events go out after their commits: wait for them rather than for a fixed time (deterministic under load).
+    const published = (type: string) =>
+      events.some(
+        (e) =>
+          (e as { type?: string; consultedAgentId?: string }).type === type &&
+          (e as { consultedAgentId?: string }).consultedAgentId === infra.id,
+      );
+    await until(() => published("agent.consulting") && published("agent.consulted"), "the consultation's live events");
     expect(events).toContainEqual(
       expect.objectContaining({ type: "agent.consulting", agentId: f.agent.id, consultedAgentId: infra.id }),
     );
@@ -273,7 +281,7 @@ describe("ask_agent", () => {
     await drainOutbox(f.db, f.handlers);
     const [approval] = await f.db.select().from(schema.approvals);
     const [row] = await consultations();
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]?.waiting).toBe("approval");
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]?.waiting).toBe("approval");
     await Bun.sleep(5);
     const mark = events.length;
 
@@ -327,7 +335,7 @@ describe("ask_agent", () => {
     expect(card?.author).toMatchObject({ type: "agent", id: infra.id });
     const target = (await runs()).find((r) => r.agentId === infra.id);
     expect(target?.status).toBe("waiting_input");
-    const [held] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [held] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(held).toMatchObject({ status: "open", waiting: "input" });
     await Bun.sleep(5);
     expect(events).toContainEqual(
@@ -386,7 +394,10 @@ describe("ask_agent", () => {
     await drainOutbox(f.db, f.handlers);
     const [q] = await f.db.select().from(schema.agentQuestions);
     expect(q).toMatchObject({ agentId: infra.id, channelId: f.general.id, threadId: null, status: "open" });
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]).toMatchObject({ kind: "note", waiting: "input" });
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]).toMatchObject({
+      kind: "note",
+      waiting: "input",
+    });
 
     await answerQuestion({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, q?.id ?? "", { choice: "staging" });
     await drainOutbox(f.db, f.handlers);
@@ -446,7 +457,7 @@ describe("ask_agent", () => {
     const timeline = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
     const card = timeline.find((m) => m.meta.secretRequestId === request.id);
     expect(card?.author).toMatchObject({ type: "agent", id: infra.id });
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]?.waiting).toBe("input");
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]?.waiting).toBe("input");
     await Bun.sleep(5);
     const mark = events.length;
 
@@ -494,7 +505,7 @@ describe("ask_agent", () => {
     await drainOutbox(f.db, f.handlers);
 
     const [row] = await consultations();
-    const list = await consultationsIn(f.db, f.org.id, f.general.id);
+    const list = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({
       id: row?.id,
@@ -519,7 +530,7 @@ describe("ask_agent", () => {
       .select()
       .from(schema.channels)
       .where(eq(schema.channels.id, row?.channelId ?? ""));
-    expect(await consultationsIn(f.db, f.org.id, other[0]?.id ?? "")).toEqual([]);
+    expect(await consultationsIn(f.db, f.org.id, other[0]?.id ?? "", f.owner.id)).toEqual([]);
 
     // What the consulted run posts in the agents' DM meanwhile shows here as its progress (ADR 0097).
     const [target] = await f.db
@@ -535,7 +546,7 @@ describe("ask_agent", () => {
         author: { type: "agent", agentId: infra.id, runId: target.id, hop: target.hop },
         body,
       });
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]?.progress).toEqual({
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]?.progress).toEqual({
       posts: before + 2,
       latest: "Gerei a imagem 2.",
       at: expect.any(Date),
@@ -547,7 +558,7 @@ describe("ask_agent", () => {
     await addInfra();
     await post("@dev how do we deploy to staging?");
     await drainOutbox(f.db, f.handlers);
-    const [answered] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [answered] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(answered).toMatchObject({
       status: "answered",
       waiting: null,
@@ -559,7 +570,7 @@ describe("ask_agent", () => {
       .update(schema.agentConsultations)
       .set({ status: "expired", answer: "leftover" })
       .where(eq(schema.agentConsultations.id, answered?.id ?? ""));
-    const [expired] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [expired] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(expired).toMatchObject({ status: "expired", answer: null });
   });
 
@@ -593,7 +604,7 @@ describe("ask_agent", () => {
     const [row] = await consultations();
     if (!row?.targetRunId) throw new Error("the consulted run didn't start");
     const dm = row.channelId;
-    const opened = () => consultationConversation(f.db, f.org.id, f.general.id, row.id);
+    const opened = () => consultationConversation(f.db, f.org.id, f.general.id, row.id, { viewerId: f.owner.id });
     // The same DM also holds what the two say for other people: never part of this question.
     await insertMessage(f.db, {
       orgId: f.org.id,
@@ -626,7 +637,7 @@ describe("ask_agent", () => {
     expect(list.slice(1).every((m) => m.agentRunId === row.targetRunId)).toBe(true);
     expect(list.some((m) => m.body.startsWith("Another question"))).toBe(false);
     // Opened only from the conversation that asked it.
-    expect(await consultationConversation(f.db, f.org.id, dm, row.id)).toBeNull();
+    expect(await consultationConversation(f.db, f.org.id, dm, row.id, { viewerId: f.owner.id })).toBeNull();
 
     // The run, still at work, takes a question the same person asked from another conversation: its words in the
     // DM may be about that one, so they leave this panel; the question and its card here stay.
@@ -674,7 +685,7 @@ describe("ask_agent", () => {
     // An asker that ended before the answer hears it as a notice where it was woken: opened from there too.
     const shop = await createChannel(f.db, f.owner.id, f.org.id, { name: "shop" });
     const notice = consultationNotice(row, "infra");
-    const fromShop = () => consultationConversation(f.db, f.org.id, shop.id, row.id);
+    const fromShop = () => consultationConversation(f.db, f.org.id, shop.id, row.id, { viewerId: f.owner.id });
     // Another kind of notice naming the question opens nothing.
     await insertMessage(f.db, {
       orgId: f.org.id,
@@ -693,7 +704,7 @@ describe("ask_agent", () => {
     });
     expect((await fromShop())?.messages[0]?.body).toBe("How is staging deployed?");
     // Never a question whose reply landed somewhere else.
-    expect(await consultationConversation(f.db, f.org.id, shop.id, otherId)).toBeNull();
+    expect(await consultationConversation(f.db, f.org.id, shop.id, otherId, { viewerId: f.owner.id })).toBeNull();
   });
 
   test("each question opens its own exchange, also when a run at work took the next one; whole adds the rest", async () => {
@@ -726,7 +737,7 @@ describe("ask_agent", () => {
       return { id, messageId: asked.id };
     };
     const opened = async (id: string, whole = false) => {
-      const talk = await consultationConversation(f.db, f.org.id, f.general.id, id, { whole });
+      const talk = await consultationConversation(f.db, f.org.id, f.general.id, id, { whole, viewerId: f.owner.id });
       return { others: talk?.others, said: talk?.messages.map((m) => m.body) ?? [] };
     };
     const first = (await opened(row.id)).said;
@@ -1016,7 +1027,7 @@ describe("ask_agent", () => {
         },
       })
       .where(eq(schema.agentRuns.id, target.id));
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]).toMatchObject({
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]).toMatchObject({
       status: "open",
       waiting: "computer",
     });
@@ -1026,7 +1037,7 @@ describe("ask_agent", () => {
     const [stopped] = await consultations();
     expect(stopped?.status).toBe("failed");
     expect(stopped?.answer).toContain("stopped it on purpose");
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]).toMatchObject({
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]).toMatchObject({
       status: "failed",
       waiting: null,
     });
@@ -1756,7 +1767,7 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     await tell(dev, "@ops", "Para saber: os ids do lote de ontem são 21 e 22.", { heads_up: true });
     await answered(await runFor((await consultations())[0]), "Anotado.");
 
-    const list = await consultationsIn(f.db, f.org.id, f.general.id);
+    const list = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(list.find((c) => c.consultedAgentId === infra.id)).toMatchObject({
       status: "answered",
       answer: "Anotado.",
@@ -1789,7 +1800,7 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect(more).toEqual([]);
     expect(refsOf(back as { meta: Record<string, unknown> })).toMatchObject({ status: "failed", wake: "1" });
     expect(await runsOf(f.agent.id)).toHaveLength(2);
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]).toMatchObject({
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]).toMatchObject({
       consultedAgentId: infra.id,
       status: "failed",
       closeReason: "no_reply",
@@ -1824,7 +1835,7 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
       .where(eq(schema.agentRuns.id, rioRun.id));
     await endHook(rioRun, "canceled", "agent_archived");
 
-    const list = await consultationsIn(f.db, f.org.id, f.general.id);
+    const list = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(list.find((c) => c.consultedAgentId === infra.id)).toMatchObject({
       status: "failed",
       closeReason: "run_failed",
@@ -2091,9 +2102,9 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect((await runsOf(infra.id))[0]?.status).toBe("done");
     // Its reply joins as it closes: nothing came back yet.
     expect(parent).toMatchObject({ status: "open", answer: null });
-    expect((await consultationsIn(f.db, f.org.id, f.general.id)).find((c) => c.id === parent?.id)?.waiting).toBe(
-      "agents",
-    );
+    expect(
+      (await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id)).find((c) => c.id === parent?.id)?.waiting,
+    ).toBe("agents");
     expect(await notesBack()).toEqual([]);
 
     await release(ops.id);
@@ -2107,6 +2118,48 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect(await runsOf(ops.id)).toHaveLength(1);
     // Infra and Ops each reported to the person themselves: Dev is not woken to relay it.
     expect(await runsOf(f.agent.id)).toHaveLength(1);
+  });
+
+  test("K7: the judge never reads a question it owes when that question's asker kept an audience", async () => {
+    f = await setup({
+      askAgent: true,
+      judge: (kind) => (kind === "note_reply" || kind === "handed_back_next" ? 0.9 : undefined),
+      reply: handing([{ agent: "@infra", message: "Cuida do deploy de staging segredo-201." }], {
+        Infra: (req) => {
+          if (!lastText(req).includes("this came back"))
+            return lastText(req).includes("tool_result")
+              ? answer("Deploy feito; pedi ao Ops para checar a fila.")
+              : {
+                  chunks: [],
+                  toolUses: [{ name: "tell_agent", input: { agent: "@ops", message: "Checa a fila de staging." } }],
+                };
+          return answer("Destravei os 3 jobs; staging no ar.");
+        },
+        Ops: () => answer("3 jobs travados na fila."),
+      }),
+    });
+    const infra = await addInfra();
+    const ops = await addAgent("Ops");
+    const { handlers, release } = holding(ops.id);
+    await post("@dev pede ao infra para cuidar do deploy");
+    await drainOutbox(f.db, handlers);
+    const parent = (await consultations()).find((c) => c.targetAgentId === infra.id);
+    if (!parent) throw new Error("no consultation");
+    // Its asker kept an audience (a row from before personal agents asked only personal agents).
+    await f.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(schema.agentRuns)
+        .set({ personalAudience: [f.owner.id] })
+        .where(eq(schema.agentRuns.id, parent.askerRunId));
+    });
+    const judged = (f.context.judge as unknown as { calls: { kind: string }[] }).calls;
+    const before = judged.length;
+    await release(ops.id);
+    const after = judged.slice(before);
+    expect(after.map((c) => c.kind)).not.toContain("handed_back_next");
+    // The go-on judge got none of the owed question's words: it was not asked at all.
+    expect(JSON.stringify(after.filter((c) => c.kind === "handed_back_next"))).toBe("[]");
   });
 
   test("an agent that handed part on goes on once when what came back needs a step from it, and that run's reply goes back", async () => {
@@ -2407,7 +2460,7 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     await endHook(qaRun, "failed", "model_error");
 
     const shown = "Deploy feito.\n\nops: Fila limpa.";
-    const listed = (await consultationsIn(f.db, f.org.id, f.general.id)).find((c) => c.id === toInfra?.id);
+    const listed = (await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id)).find((c) => c.id === toInfra?.id);
     expect(listed).toMatchObject({ status: "answered", answer: shown });
     const [back, ...more] = await notesBack();
     expect(more).toEqual([]);

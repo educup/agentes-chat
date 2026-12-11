@@ -1521,7 +1521,13 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
       body: notice.body,
       // The run that started it: the work it ends continues for whoever is behind that run (`authority.ts`). Its
       // result is command output, so the run it wakes counts as having read outside (ADR 0117).
-      meta: { ...notice.meta, machineTask, readOutside: true },
+      meta: {
+        ...notice.meta,
+        machineTask,
+        readOutside: true,
+        // The run that started it (R19, forty-third round): its title, and what its computer said, carry that run's reach.
+        ...(row.runId ? { producerRunIds: [row.runId] } : {}),
+      },
     });
     const runs =
       !blocked && eligible.length > 0 && !(await hopLimitReached(tx, message, options.maxHops))
@@ -1579,6 +1585,8 @@ async function claimMissionTaskEnd(deps: TaskDeps, row: MachineTaskRow) {
           author: { type: "agent", agentId: row.agentId, runId: null, hop: 0, stretchId: null },
           body: taskEndLine(locale, row, machine?.name ?? null),
           meta: {
+            // The run whose words it carries (R19, forty-third round).
+            ...(row.runId ? { producerRunIds: [row.runId] } : {}),
             machineTask: {
               id: row.id,
               title: row.title,

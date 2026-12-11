@@ -7345,6 +7345,7 @@
       "hidden": "Çalıştırmaları yalnızca yöneticiler ve {{owner}} görür.",
       "errors": {
         "budget_exceeded": "Aylık bütçe bitti.",
+        "personal_audience_changed": "Çalışırken yanıt verdiği yere biri katıldı, bu yüzden durdu. Tekrar iste.",
         "too_many_tool_calls": "Tek bir çalıştırmadaki araç sınırını aştı.",
         "stuck": "Takıldığı için durdu.",
         "brain_interrupted": "Yapay zeka bitirmeden durdu.",
@@ -17680,7 +17681,8 @@
       "outsideOwner": "Harici bir çalışan sahip olamaz."
     },
     "teamProposal": {
-      "undoExpired": "Bu ekip oluşturulalı bir günden fazla oldu, bu yüzden burada geri alınamaz. Ajanları kendi sayfalarından arşivle."
+      "undoExpired": "Bu ekip oluşturulalı bir günden fazla oldu, bu yüzden burada geri alınamaz. Ajanları kendi sayfalarından arşivle.",
+      "noReader": "Bu öneriye karar verebilecek kimse onun nereden geldiğini okuyamıyor, bu yüzden sende kalıyor."
     },
     "firstAgents": {
       "needsAdmin": "Bu çalışma alanında ajan oluşturmak için bir yönetici gerekir. Bir yöneticiden sizin için oluşturmasını isteyin.",
@@ -17710,7 +17712,8 @@
       "accountNotFound": "Bu posta kutusu artık bağlı değil. Bağlayıcılar bölümünden yeniden bağlayın.",
       "fromNotMailbox": "“Gönderen” bu posta kutusunun adreslerinden biri olmalı. Başka birini seçin.",
       "ownerOnly": "{{address}} adresine bir ajana erişim yalnızca {{ownerName}} verebilir: onu o bağladı.",
-      "ownerOnlyUnknown": "{{address}} adresine bir ajana erişimi yalnızca onu bağlayan kişi verebilir."
+      "ownerOnlyUnknown": "{{address}} adresine bir ajana erişimi yalnızca onu bağlayan kişi verebilir.",
+      "folderNotAllowed": "Bu ajan bu posta kutusunun yalnızca bazı klasörlerindeki e-postaları okuyabilir: bunlardan birini izle."
     },
     "join": {
       "linkClosed": "Bu bağlantı artık çalışmıyor. Gönderen kişiden yenisini isteyin.",
@@ -17982,7 +17985,14 @@
       "limit": "Zaten {{limit}} kişisel ajanın var. Yenisini oluşturmak için birini arşivle.",
       "dailyLimit": "Bugün {{limit}} kişisel ajan oluşturdun. Yarın tekrar dene.",
       "ownerOnly": "Kişisel ajan yalnızca sahibiyle konuşur ve onu yalnızca sahibi değiştirir.",
-      "workspaceKey": "Kişisel ajan çalışma alanının API anahtarını kullanamaz."
+      "workspaceKey": "Kişisel ajan çalışma alanının API anahtarını kullanamaz.",
+      "externalLimit": "Zaten {{limit}} harici kişisel ajanın var.",
+      "reachInvalid": "Nerede okuyacağını seç: yalnızca çağırdığın yerde, hepsinde veya en fazla {{max}} konuşmada.",
+      "reachConversation": "Yalnızca içinde olduğun konuşmaları seç: kanalları kanallara, doğrudan mesajları mesajlara.",
+      "noMembership": "Kişisel ajan kanallara eklenmez: senin okuduğunu, izin verdiğin yerde okur.",
+      "postsWhereCalled": "Kişisel ajan yalnızca sahibinin onu çağırdığı ve yazabildiği yerde yanıt verir.",
+      "audienceChanged": "Çalışırken biri bu konuşmaya katıldı, bu yüzden durdu. Tekrar iste.",
+      "fileAudience": "Kişisel ajan, bir dosyayı sorduğun yerden daha fazla kişinin gördüğü bir yere kaydedemez veya taşıyamaz."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",
@@ -19195,6 +19205,10 @@
     "serverCopied": "Adres kopyalandı",
     "add": "Harici ajan ekle",
     "emptyTitle": "Henüz harici ajan yok",
+    "forMe": "Benim için",
+    "forMeHelp": "Onunla yalnızca sen konuşur, token'ını yalnızca sen görürsün.",
+    "forWorkspace": "Çalışma alanı için",
+    "personal": "Kişisel",
     "empty": "Bir ChatGPT dot'unu, bir Grok Bot'u ya da herhangi bir MCP istemcisini, insanların andığı ve yazdığı bir takım arkadaşı olarak getir.",
     "help": "ChatGPT veya Grok nasıl bağlanır",
     "name": "Ad",
@@ -19576,6 +19590,8 @@
       "asMe": "Ben ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Uygulama {{name}} olarak okur ve gönderir. İnsanlar onu anar, ona yazar ve yanıtlarını alır.",
+      "asNewPersonal": "+ Yeni kişisel ajan",
+      "asNewPersonalNote": "Senin için {{app}} adlı kişisel bir ajan oluşturulur.",
       "signedInAs": "{{name}} ({{email}}) olarak giriş yapıldı",
       "switchAccount": "Hesap değiştir",
       "workspace": "Çalışma alanı",
@@ -20777,6 +20793,7 @@
       "waitingProvider": "Yapay zekâ yanıt vermiyor · kendisi yeniden deneyecek",
       "waitingAgents": "İşin bir kısmını devretti ve yanıt bekliyor",
       "queued": "Sırada",
+      "waitingExternal": "Dışarıdan yanıtlar",
       "answered": "Yazıyor, {{name}} yanıtladı",
       "done": "Yazıyor, {{name}} bitirdi",
       "notDone": "Yazıyor, {{name}} bitiremedi",
@@ -20835,7 +20852,8 @@
       "waitingComputer": "{{name}} bilgisayarı bekliyor",
       "waitingProvider": "{{name}}: yapay zeka yanıt vermiyor · kendiliğinden yeniden dener",
       "waitingAgents": "{{name}} işin bir kısmını devretti ve yanıt bekliyor",
-      "queued": "{{name}} sırada"
+      "queued": "{{name}} sırada",
+      "waitingExternal": "{{name}} dışarıdan yanıtlar"
     },
     "consultPair": {
       "took": "{{time}} sürdü",

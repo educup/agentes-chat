@@ -11,6 +11,7 @@ import { MAX_PAGE_TEXT } from "../browser/tools";
 import { DESKTOP_SCOPE } from "../browser/types";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
+import { fencedSend, HostRefusal } from "../personal-agents/computer";
 import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
 import { codeRunning, RUN_CODE_TOOL, SandboxUnavailableError } from "../sandbox";
 import type { JsonSchema } from "../tools/json-schema";
@@ -330,20 +331,26 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     const caller = hub;
     try {
       const agent = await machineScope(caller, ctx, status.machineId);
+      const send = () =>
+        caller.call<"apps.run">(
+          status.machineId,
+          { op: "apps.run", agent, command, args, ...(text !== undefined ? { text } : {}) },
+          { signal: ctx.signal, timeoutMs: RUN_MS },
+        );
+      // An app's name, what to find, a region's ref, what to type: the run's words go there as the program's arguments
+      // (ADR 0283, eighteenth and nineteenth rounds), so a personal agent's only to its owner's private computer,
+      // checked under the computer's lock at each send (`fencedSend`, a send again once it is back included). A list
+      // of the open apps carries none: it goes as a workspace agent's would.
+      const words = command !== "list-apps";
       const reply = await callWhenBack(
         caller,
         status.machineId,
-        () =>
-          caller.call<"apps.run">(
-            status.machineId,
-            { op: "apps.run", agent, command, args, ...(text !== undefined ? { text } : {}) },
-            { signal: ctx.signal, timeoutMs: RUN_MS },
-          ),
+        words ? () => fencedSend(ctx.db, ctx, status.machineId, send) : send,
         ctx.signal,
       );
       return { reply, machineName: status.machineName };
     } catch (error) {
-      if (error instanceof SandboxUnavailableError) return { refused: error.message };
+      if (error instanceof SandboxUnavailableError || error instanceof HostRefusal) return { refused: error.message };
       return { refused: explain(error, status.machineName) };
     }
   }

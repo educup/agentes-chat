@@ -1,5 +1,14 @@
 import type { ConnectionSecret } from "../connections";
-import { json, type NativeCall, NativeError, type NativeService, type NativeTool, pageSize, str } from "./types";
+import {
+  json,
+  localNative,
+  type NativeCall,
+  NativeError,
+  type NativeService,
+  type NativeTool,
+  pageSize,
+  str,
+} from "./types";
 
 /**
  * X (ADR 0170): posts on the account a person signed in with, through this server's X app (OAuth 2.0 with PKCE, the
@@ -19,7 +28,7 @@ const POST_FIELDS = "tweet.fields=created_at,public_metrics,author_id,conversati
 
 const tokenOf = (secret: ConnectionSecret) => {
   if (!secret.accessToken)
-    throw new NativeError("connector.needs_reconnect", "The X sign-in is missing: reconnect it.");
+    throw localNative(new NativeError("connector.needs_reconnect", "The X sign-in is missing: reconnect it."));
   return secret.accessToken;
 };
 
@@ -119,12 +128,13 @@ const xPage = (v: unknown, floor: number) => Math.max(pageSize(v), floor);
 async function uploadMedia(call: NativeCall, file: { name: string; contentType: string; bytes: Uint8Array }) {
   const video = file.contentType.startsWith("video/");
   if (!video && !file.contentType.startsWith("image/")) {
-    throw new NativeError("connector.refused", `${file.name} isn't a picture or a video: X takes only those.`);
+    throw localNative(
+      new NativeError("connector.refused", `${file.name} isn't a picture or a video: X takes only those.`),
+    );
   }
   if (file.bytes.byteLength > (video ? VIDEO_BYTES : PICTURE_BYTES)) {
-    throw new NativeError(
-      "connector.refused",
-      `${file.name} is over X's ${video ? "512" : "5"} MB: nothing was posted.`,
+    throw localNative(
+      new NativeError("connector.refused", `${file.name} is over X's ${video ? "512" : "5"} MB: nothing was posted.`),
     );
   }
   if (!video) {
@@ -275,7 +285,11 @@ const tools: Record<string, NativeTool> = {
       const ids = Array.isArray(input.media) ? input.media.map(str).filter(Boolean) : [];
       const files = await Promise.all(ids.map((id) => call.file(id)));
       if (files.some((f) => f.contentType.startsWith("video/")) && files.length > 1) {
-        return { content: "X takes one video alone, or up to 4 pictures: nothing was posted.", isError: true };
+        return {
+          content: "X takes one video alone, or up to 4 pictures: nothing was posted.",
+          isError: true,
+          local: true,
+        };
       }
       const media: string[] = [];
       for (const f of files) media.push(await uploadMedia(call, f));

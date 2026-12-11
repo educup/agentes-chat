@@ -1,6 +1,7 @@
 import { and, asc, type Executor, eq, gt, isNull, ne, schema, sql } from "@agenteschat/db";
 import { cutText } from "./format";
 import type { Message } from "./messages";
+import { heldMessageSql } from "./personal-agents/admit";
 import { runState } from "./run-state";
 import type { AgentRun } from "./runs";
 import type { ToolDefinition, ToolSource } from "./tools/types";
@@ -391,6 +392,8 @@ export async function repliesAfterTrigger(
         ne(messages.id, trigger.id),
         gt(messages.createdAt, trigger.createdAt),
         isNull(messages.deletedAt),
+        // Held words (ADR 0283 §13) aren't handed to another run this way.
+        sql`not ${heldMessageSql(sql`${messages}`)}`,
       ),
     )
     .orderBy(asc(messages.createdAt))

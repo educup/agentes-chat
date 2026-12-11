@@ -806,6 +806,58 @@ privacy("workspace audit only shows the owner removed personal approval rules", 
   for (const action of ["private-command", "private-connected-action"]) compare(mine, [other, rest], action);
 });
 
+test("its owner sets its reach; an admin reads the modes only, and nobody else sets it", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const general = (
+    (await (await w.bruno("/channels")).json()) as { channels: { id: string; name: string }[] }
+  ).channels.find((c) => c.name === "general");
+  if (!general) throw new Error("no #general");
+  const reach = { channels: { mode: "some", ids: [general.id] }, dms: { mode: "all" } };
+  expect((await w.owner(`/agents/${dot.id}/reach`, { method: "PUT", json: reach })).status).toBe(403);
+  expect((await w.carla(`/agents/${dot.id}/reach`, { method: "PUT", json: reach })).status).toBe(403);
+  const bad = await w.bruno(`/agents/${dot.id}/reach`, { method: "PUT", json: { channels: { mode: "x" }, dms: {} } });
+  expect(bad.status).toBe(400);
+  const saved = await w.bruno(`/agents/${dot.id}/reach`, { method: "PUT", json: reach });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual(reach);
+  const mine = (await agentsOf(await w.bruno("/agents"))).find((a) => a.id === dot.id);
+  expect(mine?.reach).toEqual(reach);
+  const seen = (await agentsOf(await w.owner("/agents?personal=1"))).find((a) => a.id === dot.id);
+  expect(seen?.reach).toEqual({ channels: { mode: "some", count: 1 }, dms: { mode: "all" } });
+  expect(JSON.stringify(seen)).not.toContain(general.id);
+  const stub = (await agentsOf(await w.carla("/agents?personal=1"))).find((a) => a.id === dot.id);
+  expect(stub?.reach).toBeUndefined();
+});
+
+test("its reach's 200-conversation limit counts each conversation once, after normalizing the list", async () => {
+  const w = await workspace();
+  const dot = (await (
+    await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })
+  ).json()) as Row;
+  const general = (
+    (await (await w.bruno("/channels")).json()) as { channels: { id: string; name: string }[] }
+  ).channels.find((c) => c.name === "general");
+  if (!general) throw new Error("no #general");
+  // 201 entries, one conversation: in upper and lower case, repeated.
+  const repeated = Array.from({ length: 201 }, (_, i) => (i % 2 ? general.id.toUpperCase() : general.id));
+  const once = await w.bruno(`/agents/${dot.id}/reach`, {
+    method: "PUT",
+    json: { channels: { mode: "some", ids: repeated }, dms: { mode: "mentioned" } },
+  });
+  expect(once.status).toBe(200);
+  expect(await once.json()).toEqual({ channels: { mode: "some", ids: [general.id] }, dms: { mode: "mentioned" } });
+  // 201 distinct conversations: over the limit.
+  const many = Array.from({ length: 201 }, () => crypto.randomUUID());
+  const over = await w.bruno(`/agents/${dot.id}/reach`, {
+    method: "PUT",
+    json: { channels: { mode: "some", ids: many }, dms: { mode: "mentioned" } },
+  });
+  expect(over.status).toBe(400);
+});
+
 test("an admin gets none of its computer, budget or work counters; its owner does", async () => {
   const w = await workspace();
   const dot = (await (

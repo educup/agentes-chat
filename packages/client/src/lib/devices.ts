@@ -1088,6 +1088,16 @@ export function deviceWaitEventOf(event: { type: string }): {
 }
 
 /**
+ * A card's meta once a `device_wait.updated` arrives (ADR 0283, twenty-third round): what it says merged into the card
+ * already shown, never in place of it (a card held to an audience is told only how it ended: its device and words stay).
+ */
+export function deviceWaitMerged(meta: Record<string, unknown>, update: Record<string, unknown>) {
+  const shown =
+    meta.deviceWait && typeof meta.deviceWait === "object" ? (meta.deviceWait as Record<string, unknown>) : {};
+  return { deviceWait: { ...shown, ...update } };
+}
+
+/**
  * The sentence under the waiting card: why it can't use the device now, and that it starts when it can. `owner`: the
  * device owner's name, for an access it asked for.
  */

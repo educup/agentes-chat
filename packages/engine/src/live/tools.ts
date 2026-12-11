@@ -33,7 +33,8 @@ import {
   requireLiveFile,
 } from "../artifacts";
 import { TtlCache } from "../cache";
-import { ValidationError } from "../errors";
+import { NotFoundError, ValidationError } from "../errors";
+import { admitLiveHead } from "../personal-agents/admit";
 import { lineLocale } from "../requester";
 import { providerFailureOf, replyThreadOf } from "../runs";
 import type { JsonSchema } from "../tools/json-schema";
@@ -105,6 +106,19 @@ import type { WebPictureDeps } from "./web-pictures";
  * the model only inside `untrustedBlock`, a read at most `MAX_OUT` characters, the rest a call away (`offset`).
  * Reads are under `drive:read`, writes under `drive:write`, in the tool group `files` (`LIVE_FILE_TOOLS`).
  */
+
+/**
+ * A live file's head as run `ctx` reads it (ADR 0283 §13, fifteenth round): read, then admitted for the producers of
+ * exactly that head (`admitLiveHead`). A head it may not read is refused as not found.
+ */
+export async function readHead(deps: Pick<LiveFileToolDeps, "live" | "artifacts">, ctx: ToolContext, fileId: string) {
+  const read = await deps.live.read(ctx.orgId, fileId);
+  if (!(await admitLiveHead(deps.artifacts.db, ctx.orgId, ctx.runId || null, fileId, read.seq))) {
+    read.doc.destroy();
+    throw new NotFoundError("File not found");
+  }
+  return read;
+}
 
 export interface LiveFileToolDeps {
   artifacts: ArtifactDeps;
@@ -1175,7 +1189,7 @@ async function htmlPlans(
   const plans = new Map<number, HtmlPlan>();
   const wanted = ops.map((op, index) => ({ op, index })).filter(({ op }) => op.op === "add_html");
   if (!wanted.length) return plans;
-  const { doc } = await deps.live.read(ctx.orgId, fileId);
+  const { doc } = await readHead(deps, ctx, fileId);
   try {
     // Icons take the text color around them; a slide's text inherits its theme's.
     const ink = live.themeOf(live.readDeck(doc).theme).colors.text;
@@ -1387,7 +1401,7 @@ async function lookAfterEdit(
   fileId: string,
   draw: (doc: Y.Doc) => Promise<ToolImage | null>,
 ): Promise<ToolImage | null> {
-  const { doc } = await deps.live.read(ctx.orgId, fileId);
+  const { doc } = await readHead(deps, ctx, fileId);
   try {
     return await draw(doc).catch(() => null);
   } finally {
@@ -2045,7 +2059,7 @@ async function screenPlans(
     ...(deps.screens ? { screens: deps.screens } : {}),
   };
   const latest = new Map<string, { html: string; source: string; w: number; h?: number; name?: string }>();
-  const { doc } = await deps.live.read(ctx.orgId, fileId);
+  const { doc } = await readHead(deps, ctx, fileId);
   try {
     for (const { op, index } of wanted) {
       try {
@@ -2847,7 +2861,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
           locale: names.code,
           init: sheets.length > 0 ? (doc) => fillSpreadsheet(doc, sheets, origin, names.name) : undefined,
         });
-        const { doc } = await deps.live.read(ctx.orgId, a.id);
+        const { doc } = await readHead(deps, ctx, a.id);
         let shape: string;
         try {
           shape = sheetsLine(doc);
@@ -2887,7 +2901,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
         if (range && !parsed) throw new ValidationError(`"${range}" isn't an A1 range like B2:C9 or Sheet 2!A1:F9`);
         const access = await openFile(deps, ctx, input.file, "spreadsheet", false);
         const a = access.artifact;
-        const { doc } = await deps.live.read(ctx.orgId, a.id);
+        const { doc } = await readHead(deps, ctx, a.id);
         const engine = new ss.SheetEngine(doc);
         try {
           const sheet = findSheet(doc, parsed?.sheet ?? (str(input.sheet) || undefined));
@@ -3135,7 +3149,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
       try {
         const access = await openFile(deps, ctx, input.file, "slides", false);
         const a = access.artifact;
-        const { doc } = await deps.live.read(ctx.orgId, a.id);
+        const { doc } = await readHead(deps, ctx, a.id);
         try {
           const deck = sl.readDeck(doc);
           const offset = typeof input.offset === "number" ? Math.max(0, input.offset) : 0;
@@ -3368,7 +3382,7 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
       try {
         const access = await openFile(deps, ctx, input.file, "canvas", false);
         const a = access.artifact;
-        const { doc } = await deps.live.read(ctx.orgId, a.id);
+        const { doc } = await readHead(deps, ctx, a.id);
         try {
           if (typeof input.screen === "string" && input.screen) {
             return await readScreen(ctx, a, doc, input.screen, typeof input.offset === "number" ? input.offset : 0);

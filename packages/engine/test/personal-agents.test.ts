@@ -1466,17 +1466,21 @@ test("personal proposal and correction text uses local checks and only the owner
       return {};
     },
   };
-  await proposeChange(
-    { db: f.db, judge },
-    {
-      orgId: f.org.id,
-      agentId: dot.id,
-      requesterId: owner.id,
-      target: "agent_instructions",
-      change: "Prefer a short header",
-      rationale: "Owner requested a private formatting rule",
-    },
-  );
+  // Checked locally, never by the shared judge; with no run behind it, a personal agent's proposal is never public, so
+  // the standing gate refuses it (ADR 0283 §13, thirty-first round, R7 amended).
+  await expect(
+    proposeChange(
+      { db: f.db, judge },
+      {
+        orgId: f.org.id,
+        agentId: dot.id,
+        requesterId: owner.id,
+        target: "agent_instructions",
+        change: "Prefer a short header",
+        rationale: "Owner requested a private formatting rule",
+      },
+    ),
+  ).rejects.toThrow("whole workspace's");
   const message = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: ctx.channelId,
@@ -1814,14 +1818,13 @@ test("personal model writes and dispatch reject named workspace credentials", as
   expect(f.provider.calls).toHaveLength(0);
 });
 
-test("personal runs are offered no timed follow-up tools", async () => {
+test("personal runs are offered timed follow-ups; one that reached something private sets none (ADR 0283, seventeenth round)", async () => {
   f = await setup();
   const { ctx } = await personalToolContext();
   const source = createFollowUpToolSource({ pubsub: f.pubsub });
-  expect(await source.tools(ctx)).toEqual([]);
-  const available = await source.tools({ ...ctx, agentId: f.agent.id });
-  const followUp = available.find((t) => t.name === "follow_up");
-  if (!followUp) throw new Error("Expected the workspace follow-up");
+  const followUp = (await source.tools(ctx)).find((t) => t.name === "follow_up");
+  if (!followUp) throw new Error("Expected the follow-up");
+  await f.db.update(schema.agentRuns).set({ personalReached: true }).where(eq(schema.agentRuns.id, ctx.runId));
   expect(await followUp.execute({ minutes: 5, note: "Return", about: "Check" }, ctx)).toMatchObject({ isError: true });
   expect(await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent.follow_up"))).toEqual([]);
 });

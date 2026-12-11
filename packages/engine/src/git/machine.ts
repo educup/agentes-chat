@@ -12,7 +12,7 @@ import {
   gitCheckoutDir,
   isGitRepoName,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, isNull, lte, or, schema } from "@agenteschat/db";
+import { and, type Database, eq, isNull, lte, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { recordAudit } from "../audit";
 import { activeConnections } from "../connectors/connections";
@@ -20,6 +20,7 @@ import { ago } from "../context";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";
+import { computerWriteRefusal, fencedHostWrite } from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { runnerUpdateWay } from "../runner-update";
@@ -119,6 +120,8 @@ export async function machineGitSetup(
   scope?: AgentScope,
   /** The git host whose proxy this is for (ADR 0227): each host's connection has its own address there. */
   host: GitHostId = "github",
+  /** The run the credential is for (a turn, a tool's call): a personal agent's push is judged for it (ADR 0283). */
+  runId?: string | null,
 ): Promise<(Pick<GitSyncRequest, "proxy" | "author"> & { agent: AgentScope; branchNamespace: string }) | null> {
   const connection = teamGitConnection(await activeConnections(deps.db, orgId), host);
   if (!connection) return null;
@@ -129,12 +132,18 @@ export async function machineGitSetup(
   // The right hand's checkout is a seat's, on any computer one of its seats sits on (ADR 0175).
   const placed = scope && isRightHand(agent) ? await rightHandPlaceOn(deps.db, orgId, machineId) : false;
   if (!agent || (!placed && agent.machineId !== machineId)) return null;
+  // A sync writes the repositories and the credential there (ADR 0283, seventeenth round): checked on that computer,
+  // whoever starts it (a turn's early sync, a tool, a clone).
+  if (await computerWriteRefusal(deps.db, { orgId, agentId }, machineId)) return null;
   const [machine] = await deps.db
     .select({ tokenHash: schema.machines.tokenHash })
     .from(schema.machines)
     .where(and(eq(schema.machines.id, machineId), eq(schema.machines.orgId, orgId), isNull(schema.machines.deletedAt)));
   if (!machine?.tokenHash) return null;
   const now = deps.now?.() ?? new Date();
+  // A personal agent's sync nobody's turn asked for refreshes the credential its turn uses on the computer: it names
+  // the agent's run working there now, if any, which the proxy judges with every other (ADR 0283, sixteenth round).
+  const forRun = runId ?? (agent.scope === "personal" ? await liveRunOn(deps.db, orgId, agentId, machineId) : null);
   const token = issueGitToken(deps.git.secret, {
     orgId,
     agentId,
@@ -142,6 +151,7 @@ export async function machineGitSetup(
     gen: machineGitGen(machine.tokenHash),
     exp: Math.floor(now.getTime() / 1000) + GIT_TOKEN_TTL_SECONDS,
     kind: "machine",
+    ...(forRun ? { runId: forRun } : {}),
   });
   const github = deps.github;
   const bot =
@@ -153,7 +163,13 @@ export async function machineGitSetup(
     author: bot
       ? { name: `${agent.name} (agentes.chat)`, email: bot.email }
       : { name: `${agent.name} (agentes)`, email: agentCommitEmail(deps.git.publicUrl, agent.handle) },
-    agent: scope ?? { id: agent.id, handle: agent.handle, name: agent.name },
+    // A personal agent's checkouts are logged quietly on the computer (`quiet`, ADR 0283 sixteenth round).
+    agent: scope ?? {
+      id: agent.id,
+      handle: agent.handle,
+      name: agent.name,
+      ...(agent.scope === "personal" ? { quiet: true } : {}),
+    },
     branchNamespace: agentBranchNamespace(agent),
   };
 }
@@ -234,7 +250,7 @@ async function checkoutsOnMachine(
 /** `git_clone` on a connected machine: clones (or, when it is there, updates) one repository in the agent's folder. */
 export async function cloneOnMachine(
   deps: MachineGitDeps,
-  target: { orgId: string; agentId: string; machineId: string; scope: AgentScope },
+  target: { orgId: string; agentId: string; machineId: string; scope: AgentScope; runId?: string | null },
   input: { repo: string; dir?: string; signal?: AbortSignal; onOutput?: MachineCallOptions["onOutput"] },
 ): Promise<GitSyncRepo> {
   const status = await deps.hub.status(target.machineId);
@@ -243,7 +259,15 @@ export async function cloneOnMachine(
   const ref = parseRepoRef(input.repo);
   if (!ref) throw new Error(`${input.repo} names no repository`);
   const host = GIT_HOSTS[ref.host];
-  const setup = await machineGitSetup(deps, target.orgId, target.agentId, target.machineId, target.scope, ref.host);
+  const setup = await machineGitSetup(
+    deps,
+    target.orgId,
+    target.agentId,
+    target.machineId,
+    target.scope,
+    ref.host,
+    target.runId,
+  );
   if (!setup) {
     throw new Error(
       `You have no git access to ${host.label} here (scope ${gitScopes(ref.host).read}), or ${host.label} isn't connected.`,
@@ -260,18 +284,20 @@ export async function cloneOnMachine(
     ref.host === "github"
       ? (await directFetchTokens(deps, target, status.protocol, [ref.path])).get(ref.path)
       : undefined;
-  const reply = await deps.hub.call(
-    target.machineId,
-    {
-      op: "git.sync",
-      agent,
-      proxy,
-      author,
-      repos: [{ repo: ref.path, dir: input.dir || checkoutDirOf(ref), clone: true, ...(github ? { github } : {}) }],
-      timeoutSeconds: status.protocol >= GIT_DIRECT_PROTOCOL ? MACHINE_CLONE_WAIT_SECONDS : MACHINE_CLONE_SECONDS,
-      stream: Boolean(input.onOutput),
-    },
-    { ...(input.signal ? { signal: input.signal } : {}), ...(input.onOutput ? { onOutput: input.onOutput } : {}) },
+  const reply = await fenced(deps, target, () =>
+    deps.hub.call(
+      target.machineId,
+      {
+        op: "git.sync",
+        agent,
+        proxy,
+        author,
+        repos: [{ repo: ref.path, dir: input.dir || checkoutDirOf(ref), clone: true, ...(github ? { github } : {}) }],
+        timeoutSeconds: status.protocol >= GIT_DIRECT_PROTOCOL ? MACHINE_CLONE_WAIT_SECONDS : MACHINE_CLONE_SECONDS,
+        stream: Boolean(input.onOutput),
+      },
+      { ...(input.signal ? { signal: input.signal } : {}), ...(input.onOutput ? { onOutput: input.onOutput } : {}) },
+    ),
   );
   const result = reply.repos[0];
   if (!result) throw new Error("The computer answered without the repository.");
@@ -465,7 +491,7 @@ const syncedElsewhere = (row: CheckoutRow | undefined, now: Date) =>
   );
 
 /** Where the agent's git runs on the computer, each git host's setup GitHub first; null when nothing can run there. */
-async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machineId: string) {
+async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machineId: string, runId?: string | null) {
   const status = await deps.hub.status(machineId);
   if (!status || machineGitUnavailable(status, orgId)) return null;
   // Every git host the workspace connected and this agent may read (ADR 0227), GitHub first: each one's checkouts
@@ -473,7 +499,7 @@ async function gitOn(deps: MachineGitDeps, orgId: string, agentId: string, machi
   const setups = (
     await Promise.all(
       GIT_HOST_IDS.map(async (host) => {
-        const setup = await machineGitSetup(deps, orgId, agentId, machineId, undefined, host);
+        const setup = await machineGitSetup(deps, orgId, agentId, machineId, undefined, host, runId);
         return setup ? [{ host, setup }] : [];
       }),
     )
@@ -519,27 +545,63 @@ async function checkoutList(deps: MachineGitDeps, orgId: string, agentId: string
 
 type CheckoutList = Awaited<ReturnType<typeof checkoutList>>;
 
-/** The computer's `git.sync` for one host's setup. */
-const syncOn = (
+/**
+ * The computer's `git.sync` for one host's setup, inside the widening fence (ADR 0283 R6, eighteenth round): the
+ * computer is checked again under its lock right before, the credentials minted since `machineGitSetup` included, and
+ * kept locked until it answers.
+ */
+const syncOn = async (
   deps: MachineGitDeps,
-  machineId: string,
+  at: { orgId: string; agentId: string; machineId: string },
   { agent, proxy, author }: GitOn["first"]["setup"],
   repos: GitSyncRequest["repos"],
   existing: boolean,
 ) =>
-  deps.hub.call(
-    machineId,
-    {
-      op: "git.sync",
-      agent,
-      proxy,
-      author,
-      repos,
-      ...(existing ? { existing } : {}),
-      timeoutSeconds: CHECKOUT_SYNC_SECONDS,
-    },
-    { timeoutMs: (CHECKOUT_SYNC_SECONDS + 15) * 1000 },
+  fenced(deps, at, () =>
+    deps.hub.call(
+      at.machineId,
+      {
+        op: "git.sync",
+        agent,
+        proxy,
+        author,
+        repos,
+        ...(existing ? { existing } : {}),
+        timeoutSeconds: CHECKOUT_SYNC_SECONDS,
+      },
+      { timeoutMs: (CHECKOUT_SYNC_SECONDS + 15) * 1000 },
+    ),
   );
+
+/** How long a clone the computer goes on with after it answered (`cloning`) is followed, at most. */
+export const CLONE_FOLLOW_MS = 30 * 60_000;
+
+/**
+ * `host` (a `git.sync`) inside the widening fence (`fencedHostWrite`); refused there, it throws and sends nothing. A
+ * repository it answers `cloning` is still being written there (the runner goes on apart from the request): the same
+ * request is asked again until no repository is (the runner joins its clone), up to `CLONE_FOLLOW_MS`, and the write
+ * stays admitted all along (nineteenth round, R6).
+ */
+async function fenced<T extends { repos: readonly GitSyncRepo[] }>(
+  deps: MachineGitDeps,
+  at: { orgId: string; agentId: string; machineId: string },
+  host: () => Promise<T>,
+): Promise<T> {
+  const cloning = (reply: T) => reply.repos.some((r) => r.status === "cloning");
+  const follow = async () => {
+    const until = Date.now() + CLONE_FOLLOW_MS;
+    while (Date.now() < until) {
+      const again = await host().catch(() => null);
+      if (again && !cloning(again)) return;
+      if (!again) await Bun.sleep(15_000);
+    }
+  };
+  const done = await fencedHostWrite(deps.db, at, at.machineId, host, {
+    goesOn: (reply) => (cloning(reply) ? follow() : null),
+  });
+  if ("refused" in done) throw new Error(done.refused);
+  return done.value;
+}
 
 /**
  * A sync (fetch + fast-forward of each default branch) of the agent's checkouts, started now in this process and
@@ -591,7 +653,7 @@ function startCheckoutSync(
         const token = tokens.get(repo);
         return { repo, dir: gitCheckoutDir(repo), clone: false, ...(token ? { github: token } : {}) };
       });
-      const reply = await syncOn(deps, machineId, github, request, waiting.size === 0).catch((e: unknown) =>
+      const reply = await syncOn(deps, at, github, request, waiting.size === 0).catch((e: unknown) =>
         failedAll(request, e),
       );
       answered.push(...reply.repos);
@@ -603,7 +665,7 @@ function startCheckoutSync(
       const request = refs
         .slice(0, GIT_SYNC_LIMITS.repos)
         .map((ref) => ({ repo: ref.path, dir: checkoutDirOf(ref), clone: false }));
-      const reply = await syncOn(deps, machineId, setup, request, false).catch((e: unknown) => failedAll(request, e));
+      const reply = await syncOn(deps, at, setup, request, false).catch((e: unknown) => failedAll(request, e));
       for (const r of reply.repos) answered.push({ ...r, repo: repoRefName({ host, path: r.repo }) });
     }
     const done = deps.now?.() ?? new Date();
@@ -664,7 +726,7 @@ export async function prepareAgentCode(deps: MachineGitDeps, turn: CodeTurn): Pr
   const machineId = turn.session?.machineId;
   if (!machineId) return null;
   try {
-    const git = await gitOn(deps, turn.orgId, turn.agentId, machineId);
+    const git = await gitOn(deps, turn.orgId, turn.agentId, machineId, turn.runId);
     if (!git) return null;
     const now = deps.now?.() ?? new Date();
     const at = { orgId: turn.orgId, agentId: turn.agentId, machineId };
@@ -682,7 +744,7 @@ export async function prepareAgentCode(deps: MachineGitDeps, turn: CodeTurn): Pr
       if (age < CHECKOUT_SYNC_EVERY_MS || syncing.has(credentialKey)) return null;
       // One credential serves every host's proxy address: refreshed once, beside the turn. Its first git command comes
       // after the CLI's start and the model's first answer, long after the computer has the new one.
-      const refresh = syncOn(deps, machineId, git.first.setup, [], false)
+      const refresh = syncOn(deps, at, git.first.setup, [], false)
         .then(() =>
           deps.db
             .insert(schema.agentCheckouts)
@@ -750,10 +812,10 @@ export interface CheckoutsWaited {
  */
 export async function waitForCheckouts(
   deps: MachineGitDeps,
-  at: { orgId: string; agentId: string; machineId: string },
+  at: { orgId: string; agentId: string; machineId: string; runId?: string | null },
   signal?: AbortSignal,
 ): Promise<CheckoutsWaited | null> {
-  const git = await gitOn(deps, at.orgId, at.agentId, at.machineId);
+  const git = await gitOn(deps, at.orgId, at.agentId, at.machineId, at.runId);
   if (!git) return null;
   const key = `${at.agentId}\0${at.machineId}`;
   const read = async () => (await deps.db.select().from(schema.agentCheckouts).where(checkoutKey(at)))[0];
@@ -846,4 +908,16 @@ function codeSetupOf(
   }));
   const prompt = codePrompt({ handle: input.handle, checkouts, notCloned, downloading });
   return { ...codeStart(pick, input.turn), prompt, pick };
+}
+
+/** The newest run of `agentId` still going on that works on `machineId` (a run tool token there); null: none. */
+async function liveRunOn(db: MachineGitDeps["db"], orgId: string, agentId: string, machineId: string) {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid and r.agent_id = ${agentId}::uuid
+      and r.status in ('queued', 'running', 'waiting_input', 'waiting_approval')
+      and exists (select 1 from run_tool_tokens t where t.run_id = r.id and t.machine_id = ${machineId}::uuid
+        and t.revoked_at is null)
+      order by r.created_at desc limit 1`),
+  );
+  return row?.id ?? null;
 }

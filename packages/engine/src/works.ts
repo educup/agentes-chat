@@ -1,5 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, type Executor, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  rowsOf,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { plainLines } from "@agenteschat/ui/markdown";
@@ -20,6 +33,8 @@ import { ownTyped } from "./message-origin";
 import { insertMessage, type Message, messageView, replyExcerpt } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { heldMessageSql, runMessage } from "./personal-agents/admit";
+import { audienceFirst } from "./personal-agents/gate";
 import { publicReset } from "./personal-agents/plan-quotas";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
@@ -510,6 +525,9 @@ export async function moveToBackground(
 ): Promise<{ work: WorkRow; anchor: Message; queued: boolean } | null> {
   const { db } = deps;
   const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId));
+  // A run held to an audience (ADR 0283 §13) never goes to the background: its work's title, plan, card and updates
+  // would reach people outside it. It keeps answering in the conversation. Checked again under the run's lock.
+  if (current?.personalReached) return null;
   const handedFrom = current && !current.workId ? await handedHome(db, current) : null;
   if (handedFrom) {
     // A run answering another agent: its work reports where the person asked, anchored on the hand-off.
@@ -526,8 +544,9 @@ export async function moveToBackground(
   const words = await workWords(deps, runId, input.title, input.how === "auto" && !input.say);
   const title = words.title;
   const moved = await db.transaction(async (tx) => {
+    await audienceFirst(tx, runId);
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
-    if (!run || run.workId || isTerminal(run.status)) return null;
+    if (!run || run.workId || isTerminal(run.status) || run.personalReached) return null;
     // A run of a confidential thread (ADR 0190) answers there and nowhere else: an anchor of its own would be a
     // second place for what it read.
     if (await threadIsConfidential(tx, run.orgId, run.threadRootId)) return null;
@@ -677,6 +696,16 @@ export async function handOverWork(
   const work = await db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, target.id)).for("update");
     if (!run || run.workId || isTerminal(run.status)) return null;
+    // Held to an audience (ADR 0283 §13), the run that answers or the one that asked: no work, no card with the
+    // question's words. The answer comes back in the agents' DM as any other.
+    if (run.personalReached) return null;
+    if (c.askerRunId) {
+      const [asker] = await tx
+        .select({ id: agentRuns.id })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.id, c.askerRunId), sql`${agentRuns.personalReached}`));
+      if (asker) return null;
+    }
     await lockWorkCaps(tx, run.orgId);
     const [live] = await tx
       .select({
@@ -747,6 +776,7 @@ export async function moveRun(
   const link = messageLink(run.orgId, to);
   const now = new Date();
   const line = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, run.id);
     await tx
       .update(agentRuns)
       .set({ channelId: to.channelId, threadRootId: run.triggerMessageId, replyInThread: false, updatedAt: now })
@@ -881,6 +911,7 @@ export async function postWorkUpdate(
   const title = plainText(input.title, WORK_LIMITS.titleMax);
   if (!text) return { ok: false, reason: "Write the update: one plain line." };
   const out = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, runId);
     const work = await workOfRun(tx, runId);
     if (!work || (work.status !== "live" && work.status !== "queued"))
       return {
@@ -1053,6 +1084,7 @@ async function postFallbackUpdate(
   const minutes = Math.max(1, Math.round((now.getTime() - work.startedAt.getTime()) / 60_000));
   const locale = await lineLocale(deps.db, work.orgId, work.requestedByUserId, run.id);
   const posted = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, run.id);
     const seq = work.updateSeq + 1;
     const [updated] = await tx
       .update(agentWorks)
@@ -1152,12 +1184,9 @@ export async function endWork(
   if (!run.workId) return null;
   const { db } = deps;
   const ended = await db.transaction(async (tx) => {
-    const [reply] = run.replyMessageId
-      ? await tx
-          .select({ id: messages.id, meta: messages.meta, body: messages.body, channelId: messages.channelId })
-          .from(messages)
-          .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.replyMessageId)))
-      : [];
+    await audienceFirst(tx, run.id);
+    // Its own report, with its words if they are held (ADR 0283 §13): a copy carries them, through the gate again.
+    const reply = run.replyMessageId ? await runMessage(tx, run.orgId, run.id, run.replyMessageId) : null;
     const posted = reply?.meta.workEnd as { id?: unknown; status?: unknown } | undefined;
     const report = posted?.id === run.workId ? reply : undefined;
     const status = report && runStatus === "done" && posted?.status === "failed" ? "failed" : runStatus;
@@ -1361,6 +1390,7 @@ export async function followUpWork(
 ): Promise<Message[]> {
   if (input.messageIds.length === 0) return [];
   const delivered = await deps.db.transaction(async (tx) => {
+    await audienceFirst(tx, input.runId);
     const [work] = await tx
       .select()
       .from(agentWorks)
@@ -1642,7 +1672,17 @@ export const WORK_BRIEF_HEADING = "# Your background work here";
  * answer a person about one at once (its title, plan, updates and latest steps) and to pass a change on.
  */
 export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "agentId" | "channelId" | "id">) {
-  const list = await liveWorksHere(db, run);
+  const live = await liveWorksHere(db, run);
+  if (live.length === 0) return null;
+  // A work a held run is part of (ADR 0283 §13): its title, plan, updates and steps are its words, handed to no other
+  // run this way.
+  const heldWorks = new Set(
+    rowsOf<{ work_id: string }>(
+      await db.execute(sql`select distinct r.work_id from agent_runs r
+        where r.work_id = any(${`{${live.map((w) => w.id).join(",")}}`}::uuid[]) and r.personal_audience is not null`),
+    ).map((r) => r.work_id),
+  );
+  const list = live.filter((w) => !heldWorks.has(w.id));
   if (list.length === 0) return null;
   const now = new Date();
   const lines = await Promise.all(
@@ -1661,6 +1701,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
               eq(messages.channelId, w.channelId),
               gte(messages.createdAt, w.startedAt),
               sql`${messages.meta}->'workUpdate'->>'id' = ${w.id}`,
+              // Handed to the agent's other runs: never held words (ADR 0283 §13).
+              sql`not ${heldMessageSql(sql`${messages}`)}`,
             ),
           )
           .orderBy(desc(messages.createdAt))
@@ -1673,6 +1715,8 @@ export async function workBrief(db: Executor, run: Pick<AgentRun, "orgId" | "age
             and(
               eq(agentRuns.workId, w.id),
               eq(agentRuns.orgId, w.orgId),
+              // A held run's steps stay with it (ADR 0283 §13).
+              isNull(agentRuns.personalAudience),
               // What a run of a confidential thread said between its calls may repeat what it read (ADR 0190), and
               // this is handed to the agent's other runs in the conversation.
               sql`not ${confidentialThreadSql(sql`${agentRuns.orgId}`, sql`${agentRuns.threadRootId}`)}`,

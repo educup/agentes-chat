@@ -30,6 +30,7 @@ import { agentIdsSeen, isPlaybook, personalActivityVisibleSql } from "./audience
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential, threadIsConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
+import { standingReadableSql } from "./context/standing";
 import { personAgentDmKey, personalDmSql } from "./dms";
 import { cutText, wordCount } from "./format";
 import type { ModelGateway } from "./gateway";
@@ -40,11 +41,14 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { personalAgentOwners, visibleMessageSql } from "./personal-agents/activity";
+import { fileHeldFromSql, heldItemSql } from "./personal-agents/admit";
+import { fileHeldLocked } from "./personal-agents/files";
 import { publicUsageBody } from "./personal-agents/plan-quotas";
+import { personalScopeOf } from "./personal-agents/reach";
 import { rightHandId } from "./right-hand";
 import { isRoutineRoomKey, routineInstructionSql } from "./routine-brief";
 import { openOrg } from "./standing";
-import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
+import { adminChannelSql, artifactCol, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
 
 const { messages, channelMembers, channels, contextItems, organizationMembers, routines, teamActions } = schema;
@@ -101,7 +105,17 @@ registerDocumentBuilder("context_item", async (db, orgId, id) => {
   const [c] = await db
     .select()
     .from(contextItems)
-    .where(and(eq(contextItems.id, id), eq(contextItems.orgId, orgId)));
+    .where(
+      and(
+        eq(contextItems.id, id),
+        eq(contextItems.orgId, orgId),
+        // An item made of held words (ADR 0283 §13, fifteenth round): no title, body or key in the shared index nor an
+        // embedding. Its agent's runs read it through `admitHeldItems`, its owner on its memory page.
+        sql`not ${heldItemSql('"context_items"')}`,
+        // Nor a shared item the standing-context read predicate keeps out (R10 b, twenty-ninth round).
+        standingReadableSql(),
+      ),
+    );
   // Archived and superseded items leave the index; `expand` still reaches them by id.
   if (c?.status !== "active" || c.supersededBy) return null;
   return {
@@ -265,6 +279,9 @@ async function sourceStillCurrent(tx: Executor, doc: IndexDocument | undefined) 
     where org_id = ${doc.orgId}::uuid and id = ${doc.sourceId}::uuid for share`),
   );
   if (!locked.length) return false;
+  // A file's producers too (ADR 0283 §13, seventeenth round, R6): the change that marks one reached updates its row and
+  // purges the file's document, so it waits for this upsert or this sees it, and the builder below decides on that.
+  if (doc.kind === "file") await fileHeldLocked(tx, doc.sourceId);
   const current = await builders.get(doc.kind)?.(tx, doc.orgId, doc.sourceId);
   return !!current && JSON.stringify(current) === JSON.stringify(doc);
 }
@@ -415,8 +432,21 @@ export async function agentSearchChannels(
   orgId: string,
   agentId: string,
   currentChannelId: string,
-  { files = false }: { files?: boolean } = {},
+  {
+    files = false,
+    runId,
+  }: {
+    files?: boolean;
+    /**
+     * The run reading: a personal agent consulted in the agents' DM reads for where its chain began
+     * (`personalScopeOf`). Without it, there it reads that DM alone.
+     */
+    runId?: string | null;
+  } = {},
 ) {
+  // A personal agent reads its owner's reach, never its own memberships (ADR 0283 §5), resolved at every call.
+  const personal = await personalScopeOf(db, { orgId, agentId, channelId: currentChannelId, runId });
+  if (personal) return personal.channels;
   const rows = (await caches.scopes.getOrLoad(`${orgId}:${agentId}:visible-kind`, async () =>
     db
       .select({
@@ -712,7 +742,18 @@ export async function searchVisible(
             .catch(() => null))
       : null;
   const index = await deps.search.forOrg(input.orgId);
+  // A held file is in no shared index (ADR 0283 §13): a stale document of one (indexed before a producer reached
+  // something private, or before a reached run added a picture) never ranks, for anyone, in its audience or not
+  // (fifteenth and sixteenth rounds, F8, L). Who may read it opens it where it lives.
+  const wantsFiles = !input.messages && (!input.kinds || input.kinds.includes("file"));
   const hits = await index.query({
+    fileExcluded: wantsFiles ? (fileId) => fileHeldFromSql(fileId, null) : undefined,
+    // A shared memory item the standing-context read predicate keeps out, at query time before ranking (R12): a row
+    // indexed before the gate, or since its lineage changed, never ranks.
+    itemExcluded: (itemId) =>
+      // No readable row behind it (thirty-third round, files L2): one whose row is gone stays out too.
+      sql`not exists (select 1 from context_items sx_ci where sx_ci.id = ${itemId}
+        and ${standingReadableSql("sx_ci")})`,
     text: input.text,
     embedding: embedded?.vectors[0] ?? null,
     embeddingModel: embedded?.model,
@@ -917,7 +958,14 @@ export async function searchForUser(
     const shown = await deps.db
       .select({ id: schema.artifacts.id })
       .from(schema.artifacts)
-      .where(and(inArray(schema.artifacts.id, files), fileSeenSql(sql`${userId}::text`)));
+      .where(
+        and(
+          inArray(schema.artifacts.id, files),
+          fileSeenSql(sql`${userId}::text`),
+          // A file a held run wrote into (ADR 0283 §13): only inside its audience. Kept out of the index besides.
+          sql`not ${fileHeldFromSql(artifactCol("id"), [userId])}`,
+        ),
+      );
     const seen = new Set(shown.map((f) => f.id));
     hits = hits.filter((h) => h.kind !== "file" || seen.has(h.sourceId));
   }
@@ -950,6 +998,8 @@ export async function searchForUser(
             eq(contextItems.orgId, orgId),
             inArray(contextItems.id, items),
             personalActivityVisibleSql(orgId, sql`${contextItems.agentId}`, userId),
+            // Held words (ADR 0283 §13): never a person's search hit, even from a document indexed before they were.
+            sql`not ${heldItemSql('"context_items"')}`,
           ),
         ),
       agentIdsSeen(deps.db, userId, orgId),

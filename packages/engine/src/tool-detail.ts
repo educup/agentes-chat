@@ -11,8 +11,9 @@ import {
   replaceShapes,
   SIGNED_SHAPES,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, isNull, schema } from "@agenteschat/db";
+import { and, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
 import { clipText } from "@agenteschat/ui/widgets/spec";
+import { fileHeldFromSql } from "./personal-agents/admit";
 
 const MAX = 80;
 
@@ -289,7 +290,16 @@ export async function artifactToolDetail(
   const [a] = await db
     .select({ title: schema.artifacts.title, channelId: schema.artifacts.channelId })
     .from(schema.artifacts)
-    .where(and(eq(schema.artifacts.id, id), eq(schema.artifacts.orgId, orgId), isNull(schema.artifacts.deletedAt)));
+    .where(
+      and(
+        eq(schema.artifacts.id, id),
+        eq(schema.artifacts.orgId, orgId),
+        isNull(schema.artifacts.deletedAt),
+        // A tool's label goes live to everyone watching the conversation, before the tool decides anything (ADR 0283
+        // §13, seventeenth round, H6): a held file's title never is one.
+        sql`not ${fileHeldFromSql(sql.raw(`"artifacts"."id"`), null)}`,
+      ),
+    );
   return a && a.channelId === channelId ? short(a.title) : undefined;
 }
 

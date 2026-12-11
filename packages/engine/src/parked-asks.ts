@@ -35,7 +35,9 @@ import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { notifyCatchUpClosed, notifyCatchUpClosedAsker } from "./notification-producers";
 import { openRequestsOf } from "./open-requests";
+import { audienceFirst } from "./personal-agents/gate";
 import { publicReset } from "./personal-agents/plan-quotas";
+import { heldReached } from "./personal-agents/reach";
 import { withdrawQuestion } from "./questions";
 import { releaseInbox } from "./run-inbox";
 import { resumeRunWithResult } from "./run-resume";
@@ -376,6 +378,8 @@ async function closeAside(deps: ParkedDeps, run: AgentRun, r: Release): Promise<
   const id = Bun.randomUUIDv7();
   const made = await db
     .transaction(async (tx) => {
+      // What it posts is the run's words, gated as they are written: the audience lock before the run's row (R9).
+      await audienceFirst(tx, run.id);
       const [held] = await tx
         .select({ status: agentRuns.status, pending: agentRuns.pendingMessageIds })
         .from(agentRuns)
@@ -772,9 +776,10 @@ export function createReleaseAsksToolSource(deps: { pubsub?: PubSub } = {}): Too
         };
       const caller = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
       const who = { name: caller?.name ?? "Another agent", agentId: ctx.agentId };
-      // From a confidential thread (ADR 0190) no reason goes with it: the step it is written in is the other
-      // agent's run's, which may belong to another thread.
-      const reason = ctx.confidential ? "" : cutText(String(input.reason ?? "").trim(), 300);
+      // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), no reason goes with it: the
+      // step it is written in is the other agent's run's, which may belong to another thread and other readers.
+      const held = Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
+      const reason = ctx.confidential || held ? "" : cutText(String(input.reason ?? "").trim(), 300);
       let released = 0;
       for (const p of found) {
         const held = [p.run.triggerMessageId, ...p.run.pendingMessageIds].filter((id) => handled.includes(id));

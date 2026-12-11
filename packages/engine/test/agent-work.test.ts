@@ -189,7 +189,7 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
     expect(Date.now() - Date.parse(theirs?.since ?? "")).toBeGreaterThanOrEqual(170_000);
 
     // The divider reads the same wait, with its clock.
-    const [c] = await consultationsIn(f.db, f.org.id, f.general.id);
+    const [c] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
     expect(c).toMatchObject({ kind: "note", waiting: "approval" });
     expect(Date.now() - (c?.waitingSince?.getTime() ?? 0)).toBeGreaterThanOrEqual(170_000);
 
@@ -228,7 +228,7 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
     });
     const waited = async () => {
       const work = await workOf(f.owner.id, infra.id);
-      const [c] = await consultationsIn(f.db, f.org.id, f.general.id);
+      const [c] = await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id);
       return [work?.since, c?.waitingSince?.toISOString()].map((at) =>
         Math.round((Date.now() - Date.parse(at ?? "")) / 60_000),
       );
@@ -253,7 +253,7 @@ describe("work one agent handed another (ADR 0084 addendum)", () => {
     const { infra, helper } = await delegated();
     await f.db.update(schema.agentRuns).set({ status: "queued" }).where(eq(schema.agentRuns.id, helper.id));
     expect(await workOf(f.owner.id, infra.id)).toMatchObject({ state: "queued", forAgentId: f.agent.id });
-    expect((await consultationsIn(f.db, f.org.id, f.general.id))[0]).toMatchObject({ waiting: "queued" });
+    expect((await consultationsIn(f.db, f.org.id, f.general.id, f.owner.id))[0]).toMatchObject({ waiting: "queued" });
   });
 
   test("the right hand is each person's own: someone else's talk with it shows nobody else", async () => {

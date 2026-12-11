@@ -7408,6 +7408,7 @@
       "hidden": "Alleen beheerders en {{owner}} zien de runs.",
       "errors": {
         "budget_exceeded": "Het maandbudget is op.",
+        "personal_audience_changed": "Iemand kwam erbij waar hij antwoordt terwijl hij werkte, dus hij is gestopt. Vraag het opnieuw.",
         "too_many_tool_calls": "Over de toollimiet voor één run gegaan.",
         "stuck": "Gestopt omdat hij vastliep.",
         "brain_interrupted": "De AI stopte voordat hij klaar was.",
@@ -17825,7 +17826,8 @@
       "outsideOwner": "Een externe medewerker kan geen eigenaar zijn."
     },
     "teamProposal": {
-      "undoExpired": "Er is meer dan een dag verstreken sinds dit team is gemaakt, dus het kan hier niet ongedaan worden gemaakt. Archiveer de agents op hun pagina's."
+      "undoExpired": "Er is meer dan een dag verstreken sinds dit team is gemaakt, dus het kan hier niet ongedaan worden gemaakt. Archiveer de agents op hun pagina's.",
+      "noReader": "Niemand die over dit voorstel kan beslissen, mag lezen waar het vandaan komt, dus het blijft bij jou."
     },
     "firstAgents": {
       "needsAdmin": "Voor agents maken in deze werkruimte is een beheerder nodig. Vraag een beheerder om hem voor je te maken.",
@@ -17855,7 +17857,8 @@
       "accountNotFound": "Deze mailbox is niet meer gekoppeld. Koppel hem opnieuw bij Connectors.",
       "fromNotMailbox": "“Versturen als” moet een van de adressen van deze mailbox zijn. Kies een ander.",
       "ownerOnly": "Alleen {{ownerName}} kan een agent toegang geven tot {{address}}: die heeft het gekoppeld.",
-      "ownerOnlyUnknown": "Alleen de persoon die {{address}} heeft gekoppeld, kan een agent er toegang toe geven."
+      "ownerOnlyUnknown": "Alleen de persoon die {{address}} heeft gekoppeld, kan een agent er toegang toe geven.",
+      "folderNotAllowed": "Deze agent mag alleen mail in sommige mappen van deze mailbox lezen: volg er een van."
     },
     "join": {
       "linkClosed": "Deze link werkt niet meer. Vraag wie hem stuurde om een nieuwe.",
@@ -18127,7 +18130,14 @@
       "limit": "Je hebt al {{limit}} persoonlijke agents. Archiveer er een om een nieuwe te maken.",
       "dailyLimit": "Je hebt vandaag {{limit}} persoonlijke agents gemaakt. Probeer het morgen opnieuw.",
       "ownerOnly": "Een persoonlijke agent praat alleen met zijn eigenaar, en alleen die past hem aan.",
-      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken."
+      "workspaceKey": "Een persoonlijke agent kan geen API-sleutel van de workspace gebruiken.",
+      "externalLimit": "Je hebt al {{limit}} externe persoonlijke agents.",
+      "reachInvalid": "Kies waar hij leest: alleen waar je hem roept, overal, of tot {{max}} gesprekken.",
+      "reachConversation": "Kies alleen gesprekken waarin je zit: kanalen onder kanalen, directe berichten onder berichten.",
+      "noMembership": "Een persoonlijke agent wordt niet aan kanalen toegevoegd: hij leest wat jij leest, waar je het toestaat.",
+      "postsWhereCalled": "Een persoonlijke agent antwoordt alleen waar zijn eigenaar hem riep en mag schrijven.",
+      "audienceChanged": "Iemand kwam bij dit gesprek terwijl hij werkte, dus hij is gestopt. Vraag het hem opnieuw.",
+      "fileAudience": "Een persoonlijke agent kan een bestand niet opslaan of verplaatsen waar meer mensen het zien dan waar je het vroeg."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",
@@ -19340,6 +19350,10 @@
     "serverCopied": "Adres gekopieerd",
     "add": "Externe agent toevoegen",
     "emptyTitle": "Nog geen externe agents",
+    "forMe": "Voor mij",
+    "forMeHelp": "Alleen jij praat ermee en ziet zijn token.",
+    "forWorkspace": "Voor de workspace",
+    "personal": "Persoonlijk",
     "empty": "Haal een ChatGPT-dot, een Grok Bot of een MCP-client binnen als teamgenoot die mensen noemen en schrijven.",
     "help": "Zo verbind je ChatGPT of Grok",
     "name": "Naam",
@@ -19721,6 +19735,8 @@
       "asMe": "Ik ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "De app leest en post als {{name}}. Mensen noemen hem, schrijven hem en krijgen zijn antwoorden.",
+      "asNewPersonal": "+ Nieuwe persoonlijke agent",
+      "asNewPersonalNote": "Er wordt een persoonlijke agent met de naam {{app}} voor je gemaakt.",
       "signedInAs": "Ingelogd als {{name}} ({{email}})",
       "switchAccount": "Ander account",
       "workspace": "Werkruimte",
@@ -20923,6 +20939,7 @@
       "waitingProvider": "De AI antwoordt niet · probeert het zelf opnieuw",
       "waitingAgents": "Heeft een deel doorgegeven en wacht op antwoord",
       "queued": "Staat in de rij",
+      "waitingExternal": "Antwoordt van buitenaf",
       "answered": "Schrijft, {{name}} heeft geantwoord",
       "done": "Schrijft, {{name}} is klaar",
       "notDone": "Schrijft, {{name}} is niet klaar gekomen",
@@ -20989,7 +21006,8 @@
       "waitingProvider": "{{name}}: de AI antwoordt niet · probeert het vanzelf opnieuw",
       "waitingAgents": "{{name}} heeft een deel doorgegeven en wacht op antwoord",
       "waitingAgents_female": "{{name}} heeft een deel doorgegeven en wacht op antwoord",
-      "queued": "{{name}} staat in de rij"
+      "queued": "{{name}} staat in de rij",
+      "waitingExternal": "{{name}} antwoordt van buitenaf"
     },
     "consultPair": {
       "took": "duurde {{time}}",

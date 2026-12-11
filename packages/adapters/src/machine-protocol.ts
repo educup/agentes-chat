@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 110;
+export const MACHINE_PROTOCOL_VERSION = 111;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -1030,6 +1030,12 @@ export const BROWSER_PICTURE_PROTOCOL = 109;
 export const EXEC_BACKGROUND_PROTOCOL = 109;
 /** `browser.picture`: its width, its JPEG quality, and the most bytes it takes (a larger one isn't sent). */
 export const BROWSER_PICTURE = { width: 640, quality: 50, maxBytes: 64 * 1024 } as const;
+/**
+ * From this protocol on, a request whose `agent.quiet` is set leaves the runner's own log its op alone, none of what
+ * the run chose (a path, a command, an app): a personal agent's run (ADR 0283, fifteenth round), whose words reach no
+ * one outside its audience, the computer's people included. EducUp fork: 111, after upstream's 109 and 110.
+ */
+export const QUIET_LOG_PROTOCOL = 111;
 /** Most servers a computer reports, most Vault keys one server takes, and most tools reported or hidden per server. */
 export const LOCAL_MCP_LIMITS = { servers: 40, keys: 10, needs: 20, tools: 200 } as const;
 /** A server's name as `claude mcp add` takes it, and a variable's name. */
@@ -3887,6 +3893,8 @@ export interface AgentScope {
    * leaving the rest of those folders where they are: the shared seat's, once, when the only person takes the folder.
    */
   mergeNotes?: string[];
+  /** Protocol 111 (`QUIET_LOG_PROTOCOL`): the runner's own log keeps this request's op alone, none of its arguments. */
+  quiet?: boolean;
 }
 
 /** Who a commit is authored as: a name and an address, each one line. */

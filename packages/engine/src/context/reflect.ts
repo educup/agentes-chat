@@ -1,5 +1,6 @@
-import { and, type Database, desc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
 import { currentHandles } from "../agents";
+import { confidentialThreadSql } from "../confidential";
 import { cutText } from "../format";
 import { announceMessageMemories } from "../message-memories";
 import { isRightHand } from "../right-hand";
@@ -18,6 +19,7 @@ import {
 import { overlap } from "./judgments";
 import { type Outcome, outcomesForThread } from "./outcomes";
 import { proposeFromItem } from "./proposals";
+import { standingWriteGate } from "./standing";
 import {
   authorOf,
   type ContextDeps,
@@ -148,6 +150,88 @@ export interface ReflectResult {
  * agent is an outcome. Bounded per thread; it reads messages and outcomes
  * only (never its own outputs) and posts nothing, so it can't start chains.
  */
+/**
+ * Where each outcome happened, resolved (ADR 0283 §13, eighteenth round, R2): its place (its channel, else its run's,
+ * else its thread's), whether every reference it carries resolves (its run, its thread), whether its effective thread
+ * (its own, else its run's) is confidential, and whether its producer is a personal agent's run or one held to an
+ * audience. One statement.
+ */
+async function resolveOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
+  const ids = rows.map((o) => o.id);
+  const resolved = ids.length
+    ? rowsOf<{
+        id: string;
+        place: string | null;
+        dangling: boolean | string;
+        confidential: boolean | string;
+        private_producer: boolean | string;
+      }>(
+        await db.execute(sql`select o.id, coalesce(o.channel_id, r.channel_id, m.channel_id) as place,
+            ((o.run_id is not null and r.id is null) or (o.thread_root_id is not null and m.id is null)) as dangling,
+            coalesce(${confidentialThreadSql(sql`o.org_id`, sql`coalesce(o.thread_root_id, r.thread_root_id)`)}, false)
+              as confidential,
+            coalesce(r.personal_audience is not null or a.scope = 'personal', false) as private_producer
+          from outcomes o
+          left join agent_runs r on r.org_id = o.org_id and r.id = o.run_id
+          left join agents a on a.id = r.agent_id
+          left join messages m on m.org_id = o.org_id and m.id = o.thread_root_id
+          where o.org_id = ${orgId}::uuid and o.id = any(${`{${ids.join(",")}}`}::uuid[])`),
+      )
+    : [];
+  const yes = (v: boolean | string) => v === true || v === "t";
+  return new Map(
+    resolved.map((r) => [
+      r.id,
+      {
+        place: r.place,
+        dangling: yes(r.dangling),
+        confidential: yes(r.confidential),
+        private: yes(r.private_producer),
+      },
+    ]),
+  );
+}
+
+/** Where outcomes happened (their place), by outcome id: none for one placed nowhere. */
+async function placesOfOutcomes(db: Database, orgId: string, rows: readonly Outcome[]) {
+  const resolved = await resolveOutcomes(db, orgId, rows);
+  return new Map(rows.map((o) => [o.id, resolved.get(o.id)?.place ? [resolved.get(o.id)?.place as string] : []]));
+}
+
+/**
+ * Of `rows`, the outcomes reflection in `channelId` may read: every reference resolved, no confidential thread, no
+ * personal or held producer, and placed here, in a channel every member reads, or genuinely nowhere (a webhook's).
+ */
+async function outcomesReadHere(db: Database, orgId: string, channelId: string, rows: Outcome[]) {
+  const resolved = await resolveOutcomes(db, orgId, rows);
+  const named = [...new Set([...resolved.values()].flatMap((r) => (r.place ? [r.place] : [])))].filter(
+    (c) => c !== channelId,
+  );
+  const everyones = named.length
+    ? new Set(
+        (
+          await db
+            .select({ id: schema.channels.id })
+            .from(schema.channels)
+            .where(
+              and(
+                eq(schema.channels.orgId, orgId),
+                inArray(schema.channels.id, named),
+                eq(schema.channels.kind, "channel"),
+                eq(schema.channels.visibility, "public"),
+                sql`cardinality(${schema.channels.audienceRoleIds}) = 0`,
+              ),
+            )
+        ).map((c) => c.id),
+      )
+    : new Set<string>();
+  return rows.filter((o) => {
+    const r = resolved.get(o.id);
+    if (!r || r.dangling || r.confidential || r.private) return false;
+    return !r.place || r.place === channelId || everyones.has(r.place);
+  });
+}
+
 export async function reflectThread(
   deps: ContextDeps,
   input: { orgId: string; threadRootId: string },
@@ -167,11 +251,19 @@ export async function reflectThread(
   if (state?.coveredUntil && state.coveredUntil >= last.createdAt) return { ...out, skipped: "nothing_new" };
 
   const agentIds = [...new Set(thread.messages.flatMap((m) => (m.authorAgentId ? [m.authorAgentId] : [])))];
-  const outcomeRows = await outcomesForThread(db, input.orgId, {
-    threadRootId: input.threadRootId,
-    agentIds,
-    since: new Date(thread.root.createdAt.getTime() - 7 * 86_400_000),
-  });
+  // Reflection writes for this conversation and the team (ADR 0283 §13, seventeenth round, R2): an outcome comes in only
+  // when it happened here, where every member reads, or nowhere in particular (a webhook's); never one of a
+  // conversation fewer people read.
+  const outcomeRows = await outcomesReadHere(
+    db,
+    input.orgId,
+    thread.root.channelId,
+    await outcomesForThread(db, input.orgId, {
+      threadRootId: input.threadRootId,
+      agentIds,
+      since: new Date(thread.root.createdAt.getTime() - 7 * 86_400_000),
+    }),
+  );
   const reactions = await db
     .select()
     .from(messageReactions)
@@ -233,6 +325,8 @@ export async function reflectThread(
   });
   const parsed = parseReflectOutput(result.text);
   const channelIds = [thread.root.channelId];
+  // Where each outcome happened: an item made of one holds there too (R2).
+  const outcomePlaces = await placesOfOutcomes(db, input.orgId, outcomeRows);
   const now = new Date().toISOString();
   // A lesson about an agent the thread names by a handle it had before a rename is about that agent.
   const about = await currentHandles(
@@ -301,13 +395,30 @@ export async function reflectThread(
           subject: item.subject,
           content: item.content,
           sourceIds,
-          channelIds,
+          channelIds: [
+            ...new Set([
+              ...channelIds,
+              ...sources.flatMap((s) => (s.outcome ? (outcomePlaces.get(s.outcome.id) ?? []) : [])),
+            ]),
+          ],
           trust: trusted ? "high" : "low",
           evidence,
           confidence: item.confidence,
           createdByKind: "job",
         },
-        memoryJudging(deps),
+        {
+          ...memoryJudging(deps),
+          // A shared item (no agent) is standing context: the gate (R10 a, twenty-ninth round) on what it was made of.
+          beforeWrite: async (tx, written) => {
+            if (!written.agentId)
+              await standingWriteGate(
+                tx,
+                input.orgId,
+                { sourceIds: written.sourceIds ?? [], channelIds: written.channelIds ?? [] },
+                { shared: true },
+              );
+          },
+        },
       );
       out.results.push(res);
       await announceMessageMemories(deps, input.orgId, res.item).catch(() => {});
@@ -326,13 +437,18 @@ export async function reflectThread(
       name: entity.name,
       type: entity.type,
       note: entity.note,
-      channelIds,
+      // Made of what the thread and its outcomes said: it holds where they happened too (R2).
+      channelIds: [...new Set([...channelIds, ...[...outcomePlaces.values()].flat()])],
       trusted: thread.messages.every(isTrustedMessage),
     });
   }
 
   if (parsed.summary.trim()) {
-    await ensureThreadSummary(deps, input.orgId, input.threadRootId, { text: parsed.summary.trim() }).catch(() => null);
+    await ensureThreadSummary(deps, input.orgId, input.threadRootId, {
+      text: parsed.summary.trim(),
+      // Written from the thread and its outcomes: it names them and where they happened (R2).
+      also: { sourceIds: outcomeRows.map((o) => o.id), channelIds: [...outcomePlaces.values()].flat() },
+    }).catch(() => null);
   }
   await db
     .insert(threadReflections)

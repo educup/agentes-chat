@@ -37,6 +37,7 @@ import { prefixService, toolPrefixOf, toolPrefixOfConnection } from "./connector
 import { isCustom } from "./connectors/custom";
 import { MCP_PRESETS } from "./connectors/presets";
 import { normalizeNote } from "./consultations";
+import { requireCardWords } from "./context/standing";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
@@ -46,7 +47,7 @@ import { agentNamed } from "./format";
 import { setAgentComputerTarget } from "./machines";
 import { DEFAULT_MAIL_POLICY, setAgentMail } from "./mail/policies";
 import { setAgentChannels } from "./management";
-import { getMessage, type Message } from "./messages";
+import { getMessage, getMessageFor, type Message, setActionCardIf } from "./messages";
 import type { Notice } from "./notices";
 import { notify, resolveNotifications } from "./notifications";
 import { can, getMembership, requirePermission } from "./organizations";
@@ -54,7 +55,7 @@ import { maySql, type RolePermission } from "./permissions";
 import { type RoutineAccess, type RoutineReport, routineAccessOf, routineReportOf } from "./routine-brief";
 import { checkFrequency, createRoutine, routineTimezone } from "./routines";
 import type { ScheduleRule } from "./rrule";
-import { deliverNoticeToRun } from "./run-resume";
+import { deliverNoticeIfHeard, deliverNoticeToRun } from "./run-resume";
 import { parseSchedule } from "./schedule";
 import { setValue, type WantedLine } from "./settings-proposals";
 import { SETUP_HELLO_MAX } from "./setup-checklist";
@@ -742,7 +743,8 @@ export async function deciderCanOpen(
 
 /** The proposal behind a card message the viewer can read, or 404. */
 async function proposalMessage(db: Database, userId: string, orgId: string, messageId: string) {
-  const message = await getMessage(db, orgId, messageId);
+  // Its card as this viewer reads it (thirty-third round, M5): an unreached personal run's card is held out of band.
+  const message = await getMessageFor(db, orgId, messageId, userId);
   const card = message && !message.deletedAt && message.authorType === "agent" ? agentProposalOf(message.meta) : null;
   if (!message || !card || !message.authorAgentId) {
     throw new NotFoundError("Proposal not found", "agent_proposal.not_found");
@@ -792,18 +794,8 @@ export async function getAgentProposal(
 
 /** Writes the card if it is still in state `from`: two people deciding at once, only one gets it. */
 async function setCard(db: Database, message: Message, card: AgentProposalCard, from: AgentProposalState) {
-  const [row] = await db
-    .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta}, '{actionCard}', ${JSON.stringify(card)}::jsonb)` })
-    .where(
-      and(
-        eq(messages.id, message.id),
-        eq(messages.orgId, message.orgId),
-        sql`${messages.meta}->'actionCard'->>'state' = ${from}`,
-      ),
-    )
-    .returning({ id: messages.id });
-  return row !== undefined;
+  // A held card's state is read out of band (thirty-third round, M5).
+  return setActionCardIf(db, message, card as unknown as Record<string, unknown>, from);
 }
 
 /** Only who may create agents decides (the create-agent rule), only while it is open. */
@@ -878,8 +870,8 @@ async function settle(
     // `runId`: the run that proposed it, so what comes next is that run's work, for whoever is behind it.
     refs: { messageId: message.id, runId: run.id, ...(agent ? { agentId: agent.id } : {}) },
   };
-  const delivered = await deps.db.transaction((tx) => deliverNoticeToRun(tx, run, notice));
-  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  const delivered = await deps.db.transaction((tx) => deliverNoticeIfHeard(tx, run, notice));
+  if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 /**
@@ -947,6 +939,12 @@ export async function createProposedAgent(
     delegated?: { by: string; budgetNanoUsd: number };
   } = {},
 ) {
+  // The card's words are its run's (thirty-first round, R7, R10 a): checked before anything is claimed or made.
+  const [posted] = await deps.db
+    .select({ agentRunId: schema.messages.agentRunId })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.orgId, orgId), eq(schema.messages.id, messageId)));
+  if (posted) await requireCardWords(deps.db, orgId, posted);
   const found = await claim(deps, userId, orgId, messageId, "creating");
   const { draft } = found.card.params;
   const { delegated } = options;
@@ -955,25 +953,32 @@ export async function createProposedAgent(
   const approvals = draft.approvals && can(found.membership, "manage_agents") ? draft.approvals : null;
   let agent: Agent;
   try {
-    agent = await createAgent(
-      deps.db,
-      userId,
-      orgId,
-      {
-        name: draft.name,
-        handle: draft.handle,
-        role: draft.role,
-        instructions: draft.instructions,
-        ...(delegated ? { monthlyBudgetNanoUsd: delegated.budgetNanoUsd } : {}),
-        // Who talks to it is set in the same insert: it never answers more people than proposed, not for a moment.
-        ...(audience ? { audience } : {}),
-        ...(approvals ? { approvalsLevel: approvals } : {}),
-        // Its chat says back how it introduced itself and asks to connect the apps it still needs (ADR 0164).
-        setup: { role: null, hello: draft.hello ?? null, apps: laterApps(draft) },
-      },
-      NEW_AGENT_DEFAULTS,
-      { via: found.proposedBy, pubsub: deps.pubsub },
-    );
+    // Made under the audience lock, its card's words checked again there (thirty-third round, M5, R6).
+    agent = await deps.db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      const { lockAudience } = await import("./personal-agents/reach");
+      await lockAudience(tx, orgId);
+      await requireCardWords(tx, orgId, found.message);
+      return createAgent(
+        tx,
+        userId,
+        orgId,
+        {
+          name: draft.name,
+          handle: draft.handle,
+          role: draft.role,
+          instructions: draft.instructions,
+          ...(delegated ? { monthlyBudgetNanoUsd: delegated.budgetNanoUsd } : {}),
+          // Who talks to it is set in the same insert: it never answers more people than proposed, not for a moment.
+          ...(audience ? { audience } : {}),
+          ...(approvals ? { approvalsLevel: approvals } : {}),
+          // Its chat says back how it introduced itself and asks to connect the apps it still needs (ADR 0164).
+          setup: { role: null, hello: draft.hello ?? null, apps: laterApps(draft) },
+        },
+        NEW_AGENT_DEFAULTS,
+        { via: found.proposedBy, pubsub: deps.pubsub },
+      );
+    });
     if (draft.appearance) agent = await setAgentAppearance(deps.db, userId, orgId, agent.id, draft.appearance, deps);
   } catch (error) {
     await setCard(deps.db, found.message, found.before, "creating");

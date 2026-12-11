@@ -146,6 +146,8 @@ export const RESET_ERASES = [
   "external_agent_wakes",
   "mcp_event_subscriptions",
   "external_agents",
+  // A personal external agent's credentials the deploy parked (ADR 0283 §11) go with it.
+  "personal_agent_parked_credentials",
   "agent_actions",
   "agent_budget_periods",
   "agent_checkouts",
@@ -218,12 +220,17 @@ export const RESET_ERASES = [
   "machine_file_pulls",
   "machine_holds",
   "machine_mcp_calls",
+  // The computers a personal agent wrote its owner's content on (ADR 0283, fifteenth round): privacy state of this
+  // workspace about the agents a reset erases, not about the computer, so it starts over with them; a personal agent
+  // made after the reset that writes there records it again.
+  "machine_personal_workspaces",
   "machine_tasks",
   "mail_agent_policies",
   "mail_seen",
   "mail_sends",
   "mail_watches",
   "message_client_ids",
+  "message_held_text",
   "message_pins",
   "message_reactions",
   "mission_decisions",

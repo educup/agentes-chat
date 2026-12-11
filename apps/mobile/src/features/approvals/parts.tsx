@@ -11,6 +11,7 @@ import {
   useRunApprovalNow,
 } from "@agenteschat/client";
 import { approveAllByAgent } from "@agenteschat/client/lib/approval-card";
+import { approvalEmailExtras } from "@agenteschat/client/lib/approval-email";
 import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
 import { approvalOriginShort, approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
 import {
@@ -432,16 +433,21 @@ export function ApprovalEmailLetter({
   full?: boolean;
   flat?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const long = email.body.length > 180 || email.body.split("\n").length > 4;
+  const extras = approvalEmailExtras(email, i18n.language, !!full);
   const rows: { label: string; value: string; note?: string }[] = [
     { label: t("approval.email.from"), value: email.from || email.mailbox, note: email.provider ?? undefined },
     ...(email.to.length > 0 ? [{ label: t("approval.email.to"), value: email.to.join(", ") }] : []),
     ...(email.cc.length > 0 ? [{ label: t("approval.email.cc"), value: email.cc.join(", ") }] : []),
     ...(email.bcc.length > 0 ? [{ label: t("approval.email.bcc"), value: email.bcc.join(", ") }] : []),
+    // A forward's attachments as they will be sent (ADR 0283 R8): each with its size; in the full view its type and
+    // SHA-256 too, and a reply's threading headers (twenty-ninth round).
+    ...(extras.attachments.length ? [{ label: t("issues.files.title"), value: extras.attachments.join("\n") }] : []),
+    ...extras.headers,
   ];
   const answers = email.original
     ? t(

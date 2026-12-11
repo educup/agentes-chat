@@ -31,7 +31,7 @@ import { caches } from "./cache";
 import { summarizeGrants } from "./capabilities";
 import { isConfidential } from "./confidential";
 import { quotedLine, quotesLine } from "./context";
-import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { addAgentReaction, isOneEmojiReaction, normalizeReaction } from "./context/feedback";
 import { usableCredentialRow } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
 import { type EndpointSources, endpointSourcesAllowed } from "./endpoint-sources";
@@ -46,6 +46,7 @@ import type { MachineCaller } from "./machine-hub";
 import { wakeForRuns } from "./machine-wake";
 import { AGENT_CHIME_IN_MAX_HOP, getMessage, type Message, type ReplyRef } from "./messages";
 import { agentOnlyNoticeSql } from "./notices";
+import { heldMessageSql } from "./personal-agents/admit";
 import { LEAD } from "./reply-policy";
 import { isRightHand, RIGHT_HAND_AUTO, RIGHT_HAND_ROUTING_ABOUT, rightHandReaches } from "./right-hand";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
@@ -1104,7 +1105,8 @@ export async function routeMessage(
     db
       .select({
         id: messages.id,
-        body: messages.body,
+        // The router's model keeps no audience: held words reach it as nothing (ADR 0283 §13).
+        body: sql<string>`case when ${heldMessageSql(sql`${messages}`)} then '' else ${messages.body} end`,
         userName: users.name,
         agentHandle: agents.handle,
         authorAgentId: messages.authorAgentId,
@@ -1491,7 +1493,7 @@ export async function routeMessage(
   ): Promise<RouteResult["reacted"]> => {
     if (byAgent || toPerson || peopleTalking) return undefined;
     const reaction = socialOf(decided);
-    if (!isValidReaction(reaction)) return undefined;
+    if (!isOneEmojiReaction(reaction)) return undefined;
     const named = address.filter((n) => n.agent && candidateIds.has(n.id));
     const toRoom = !FOR_SOMEONE.has(reaction) && !GREETINGS.has(bareEmoji(reaction));
     const forOne =

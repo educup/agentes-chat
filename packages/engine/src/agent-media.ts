@@ -21,6 +21,7 @@ import {
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { missionOfThread } from "./missions";
 import { enqueue } from "./outbox";
+import { heldMessageSql } from "./personal-agents/admit";
 import { routineBriefOf } from "./routine-brief";
 import { inChannelRun } from "./run-scope";
 import { standingRefusal } from "./standing";
@@ -539,7 +540,8 @@ async function conversationBefore(db: Executor, reply: Message, at: Date): Promi
   const rows = await db
     .select({
       id: messages.id,
-      body: messages.body,
+      // A model that keeps no audience reads none of the held words around it (ADR 0283 §13).
+      body: sql<string>`case when ${heldMessageSql(sql`${messages}`)} then '' else ${messages.body} end`,
       meta: messages.meta,
       authorType: messages.authorType,
       name: sql<string | null>`coalesce(${users.name}, ${agents.name})`,

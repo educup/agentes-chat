@@ -629,10 +629,33 @@ export async function machineScope(
   hub: Pick<MachineCaller, "status" | "agentsChanged">,
   ctx: ScopeContext,
   machineId: string,
+  /** False: a request that reads nothing of the computer (a canvas screen's layout): it holds no run to its owner. */
+  reads = true,
 ): Promise<AgentScope> {
+  // The computer this request goes to, whatever chose it (ADR 0283, fifteenth round): a personal agent's run is held to
+  // its owner as it reads it; any other agent is kept out of one holding a personal workspace.
+  const { computerUseRefusal } = await import("./personal-agents/computer");
+  const refusal = await computerUseRefusal(ctx.db, ctx, machineId, reads);
+  if (refusal) throw new (await sandbox()).SandboxUnavailableError(refusal);
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
   if (!isRightHand(agent)) {
-    return { id: ctx.agentId, handle: agent?.handle ?? "agent", ...(agent?.name ? { name: agent.name } : {}) };
+    // A personal agent's requests keep what its run chose out of the host's own log (`hostLog`).
+    const log =
+      agent?.scope === "personal"
+        ? await (await import("./personal-agents/computer")).hostLog(
+            ctx.db,
+            ctx,
+            machineId,
+            (await hub.status(machineId))?.protocol,
+          )
+        : { quiet: false };
+    if (log.refusal) throw new (await sandbox()).SandboxUnavailableError(log.refusal);
+    return {
+      id: ctx.agentId,
+      handle: agent?.handle ?? "agent",
+      ...(agent?.name ? { name: agent.name } : {}),
+      ...(log.quiet ? { quiet: true } : {}),
+    };
   }
   const owner =
     agent && ctx.channelId

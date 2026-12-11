@@ -21,6 +21,7 @@ import {
   type ArtifactDeps,
   type ArtifactFileFormat,
   type ArtifactView,
+  admitReadAs,
   getArtifact,
   type LiveArtifactKind,
   type LiveExport,
@@ -245,6 +246,8 @@ export async function openAsLive(
     channelId: source.detail.channelId,
     threadId: source.detail.threadId,
     sharing: source.detail.channelId ? undefined : source.detail.sharing,
+    // What reached personal runs wrote into the upload comes along (R2, ADR 0283 §13, fifteenth round).
+    carryFrom: [fileId],
   };
   let made: ArtifactView;
   try {
@@ -394,10 +397,11 @@ export async function exportLive(
   const access = await requireLiveFile(deps, actor, orgId, fileId);
   const a = access.artifact;
   let doc: Y.Doc;
-  if (deps.live) doc = (await deps.live.read(orgId, fileId)).doc;
+  let seq = Number.MAX_SAFE_INTEGER;
+  if (deps.live) ({ doc, seq } = await deps.live.read(orgId, fileId));
   else {
     const head = await loadHeadDoc(deps.db, orgId, fileId);
-    if (head) doc = head.doc;
+    if (head) ({ doc, seq } = head);
     else {
       // No live document (never one made here): its latest version.
       doc = new Y.Doc();
@@ -405,6 +409,8 @@ export async function exportLive(
     }
   }
   try {
+    // What was read, admitted before it is exported (ADR 0283 §13, seventeenth round, H3).
+    await admitReadAs(deps.db, actor, orgId, fileId, seq);
     const made = await writeLiveExport(deps, a, access.kind, doc, format);
     return { body: made.body, contentType: made.contentType, filename: exportName(a.title, made.ext) };
   } finally {

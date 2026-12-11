@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { and, type Database, type Executor, eq, gt, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
-import { managesAgent } from "../audience";
+import { HANDLE_PATTERN } from "../agents";
 import { recordAudit } from "../audit";
 import { emailLocale, modeStamp, queueEmail } from "../email";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { createExternalAgent, managesExternalAgent } from "../external-agents/manage";
 import { getMembership, listMemberships } from "../organizations";
+import { nextFreeHandle, personalTakenHandles } from "../personal-agents/handles";
+import { personalAgentSettings } from "../personal-agents/manage";
 import { accountClosed, workRefusalBeforePlan } from "../standing";
 import {
   type AppIdentity,
@@ -133,10 +136,15 @@ export interface ConsentView {
     createdAt?: string;
     deletion?: { dueAt: string };
     /**
-     * The external agents here the person manages (ADR 0281): the app may connect as one of them instead of as the
-     * person. Absent when there are none.
+     * The external agents here the person may connect an app as (ADR 0281), instead of as the person: their own
+     * personal ones first (`personal`, ADR 0283 §10), then the workspace's they manage. Absent when there are none.
      */
-    externalAgents?: { id: string; name: string; handle: string }[];
+    externalAgents?: { id: string; name: string; handle: string; personal?: true }[];
+    /**
+     * The person may make a personal external agent here and connect as it in one step ("+ new personal agent", ADR
+     * 0283 §10): the workspace allows personal agents. Absent otherwise.
+     */
+    newPersonalAgent?: true;
   }[];
 }
 
@@ -150,10 +158,10 @@ export async function consentView(deps: OauthDeps, userId: string, requestId: st
   if (!account) throw new ForbiddenError("Sign in to continue");
   const { cursor: _cursor, ...identity } = appIdentity(client, request.redirectUri, new URL(deps.publicUrl).hostname);
   const memberships = await listMemberships(deps.db, userId);
-  const external = await managedExternalAgents(
-    deps.db,
-    userId,
-    memberships.map((m) => m.orgId),
+  const orgIds = memberships.map((m) => m.orgId);
+  const external = await managedExternalAgents(deps.db, userId, orgIds);
+  const allowsPersonal = new Map(
+    await Promise.all(orgIds.map(async (id) => [id, (await personalAgentSettings(deps.db, id)).enabled] as const)),
   );
   return {
     request: {
@@ -173,13 +181,17 @@ export async function consentView(deps: OauthDeps, userId: string, requestId: st
       createdAt: m.orgCreatedAt?.toISOString(),
       ...(m.standing?.deletionDueAt ? { deletion: { dueAt: m.standing.deletionDueAt.toISOString() } } : {}),
       ...(external.get(m.orgId)?.length ? { externalAgents: external.get(m.orgId) } : {}),
+      ...(allowsPersonal.get(m.orgId) ? { newPersonalAgent: true as const } : {}),
     })),
   };
 }
 
-/** The external agents (ADR 0281) each of these workspaces has that the person manages, by workspace. */
+/**
+ * The external agents (ADR 0281) each of these workspaces has that the person may connect as, by workspace: their own
+ * personal ones first (ADR 0283 §10), then the workspace's they manage. Never someone else's personal one.
+ */
 async function managedExternalAgents(db: Database, userId: string, orgIds: string[]) {
-  const out = new Map<string, { id: string; name: string; handle: string }[]>();
+  const out = new Map<string, { id: string; name: string; handle: string; personal?: true }[]>();
   if (orgIds.length === 0) return out;
   const rows = await db
     .select()
@@ -198,14 +210,29 @@ async function managedExternalAgents(db: Database, userId: string, orgIds: strin
     out.set(
       orgId,
       rows
-        .filter((r) => r.orgId === orgId && managesAgent(r, userId, membership))
-        .map((r) => ({ id: r.id, name: r.name, handle: r.handle })),
+        // A personal one an admin holds can't be connected (`connectableAgent`): not offered either.
+        .filter(
+          (r) =>
+            r.orgId === orgId &&
+            managesExternalAgent(r, userId, membership) &&
+            !(r.scope === "personal" && r.adminHoldAt),
+        )
+        .sort((a, b) => Number(b.scope === "personal") - Number(a.scope === "personal"))
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          handle: r.handle,
+          ...(r.scope === "personal" ? { personal: true as const } : {}),
+        })),
     );
   }
   return out;
 }
 
-/** An external agent the person may connect an app as: here, not archived, and theirs to manage. */
+/**
+ * An external agent the person may connect an app as: here, not archived, and theirs to manage (`managesExternalAgent`:
+ * a personal one, its owner, while no admin holds it, ADR 0283 §10).
+ */
 async function connectableAgent(db: Executor, userId: string, orgId: string, agentId: string) {
   const [agent] = await db
     .select()
@@ -220,8 +247,49 @@ async function connectableAgent(db: Executor, userId: string, orgId: string, age
       ),
     );
   const membership = agent ? await getMembership(db, userId, orgId) : null;
-  if (!agent || !membership || !managesAgent(agent, userId, membership))
+  if (
+    !agent ||
+    !membership ||
+    !managesExternalAgent(agent, userId, membership) ||
+    (agent.scope === "personal" && agent.adminHoldAt)
+  )
     throw new ForbiddenError("You can't connect an app as this agent", "external_agent.not_managed");
+  return agent;
+}
+
+/** A handle from an app's name, as the apps make one from a name: lower case, letters, digits, `-` and `_`. */
+const handleFromAppName = (name: string) => {
+  const base = name
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 32)
+    .replace(/[-_]+$/, "");
+  return HANDLE_PATTERN.test(base) ? base : "assistant";
+};
+
+/**
+ * "+ new personal agent" on the consent page (ADR 0283 §10): the person's own external agent, named after the app
+ * connecting (ChatGPT, Grok…), its handle the next free one in their namespace, with no token of its own (the app
+ * connects by OAuth now). Every rule of making one applies (`createExternalAgent`: the workspace's switch, their
+ * limits).
+ */
+async function newPersonalAgentFor(deps: OauthDeps, userId: string, orgId: string, app: AppIdentity) {
+  const name = (app.name || app.host || "Assistant").slice(0, 60);
+  const base = handleFromAppName(name);
+  const taken = await personalTakenHandles(deps.db, orgId, userId);
+  const handle = taken.has(base) ? nextFreeHandle(base, taken) : base;
+  const made = await createExternalAgent(
+    { db: deps.db, keyWrappers: [], publicUrl: deps.publicUrl },
+    userId,
+    orgId,
+    { name, handle, scope: "personal" },
+    { token: false },
+  );
+  const [agent] = await deps.db.select().from(agents).where(eq(agents.id, made.externalAgent.agent.id));
+  if (!agent) throw new Error("personal agent not stored");
   return agent;
 }
 
@@ -243,6 +311,11 @@ export async function decideConsent(
     access?: AppAccess;
     /** Connect as this external agent (ADR 0281), not as the person: its tools and events, at most `write`. */
     agentId?: string;
+    /**
+     * Make a personal external agent named after the app and connect as it, in one step (ADR 0283 §10): the
+     * consent page's "+ new personal agent". Not with `agentId`.
+     */
+    newPersonalAgent?: boolean;
   },
 ): Promise<{ redirectTo: string; grantId?: string; created?: boolean }> {
   const { db, publicUrl } = deps;
@@ -264,13 +337,16 @@ export async function decideConsent(
   if (!membership) throw new ForbiddenError("You are not a member of this workspace", "not_member");
   if (workRefusalBeforePlan(membership.standing))
     throw new ConflictError("This workspace is paused", "workspace_paused");
-  const agent = input.agentId ? await connectableAgent(db, userId, input.orgId, input.agentId) : null;
-  // An agent's connection reads and posts as it: never `manage`.
-  const allowed = appScopesFor(agent && input.access === "manage" ? "write" : (input.access ?? "write"));
-  const scopes = (request.scopes as AppScope[]).filter((s) => allowed.includes(s) && (!agent || s !== "manage"));
   const identity = appIdentity(client, request.redirectUri, new URL(publicUrl).hostname);
+  if (input.agentId && input.newPersonalAgent)
+    throw new ForbiddenError("Connect as one agent", "external_agent.not_managed");
+  const named = input.agentId ? await connectableAgent(db, userId, input.orgId, input.agentId) : null;
+  const asAgent = Boolean(named) || input.newPersonalAgent === true;
+  // An agent's connection reads and posts as it: never `manage`.
+  const allowed = appScopesFor(asAgent && input.access === "manage" ? "write" : (input.access ?? "write"));
+  const scopes = (request.scopes as AppScope[]).filter((s) => allowed.includes(s) && (!asAgent || s !== "manage"));
   // A code for a connection as an agent has its own prefix and hash: a server without external agents can't redeem it.
-  const code = `${agent ? AGENT_CODE_PREFIX : ""}${randomBase62(43)}`;
+  const code = `${asAgent ? AGENT_CODE_PREFIX : ""}${randomBase62(43)}`;
   const result = await db.transaction(async (tx) => {
     const [used] = await tx
       .update(oauthAppRequests)
@@ -278,7 +354,7 @@ export async function decideConsent(
         decidedAt: new Date(),
         userId,
         orgId: input.orgId,
-        agentId: agent?.id ?? null,
+        agentId: named?.id ?? null,
         scopes,
         codeHash: codeOrTokenHash(code),
         codeExpiresAt: new Date(Date.now() + APP_LIMITS.codeMs),
@@ -286,6 +362,15 @@ export async function decideConsent(
       .where(and(eq(oauthAppRequests.id, requestId), isNull(oauthAppRequests.decidedAt)))
       .returning({ id: oauthAppRequests.id });
     if (!used) throw new ConflictError("This request was already used", "request_used");
+    // "+ New personal agent" (ADR 0283 §10): made in this transaction, so the request is used, the agent made and the
+    // connection written together, or none of them (a refused cap leaves no agent and the request unused).
+    const agent =
+      named ??
+      (input.newPersonalAgent
+        ? await newPersonalAgentFor({ ...deps, db: tx as unknown as Database }, userId, input.orgId as string, identity)
+        : null);
+    if (agent && !named)
+      await tx.update(oauthAppRequests).set({ agentId: agent.id }).where(eq(oauthAppRequests.id, requestId));
     const [before] = await tx
       .select({ id: appGrants.id, revokedAt: appGrants.revokedAt, scopes: appGrants.scopes })
       .from(appGrants)
@@ -357,6 +442,11 @@ export async function decideConsent(
         `app-connected:${grant.id}:${Date.now()}`,
       );
     }
+    // The code redeems only on this generation of the connection (`exchangeCode`).
+    await tx
+      .update(oauthAppRequests)
+      .set({ grantGeneration: grant.generation })
+      .where(eq(oauthAppRequests.id, requestId));
     return { grantId: grant.id, created };
   });
   return { redirectTo: back({ code }), ...result };
@@ -399,7 +489,7 @@ export type TokenResult =
       ok: true;
       body: { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string; scope: string };
     }
-  | { ok: false; status: 400 | 401 | 429; error: string; description?: string; grantId?: string };
+  | { ok: false; status: 400 | 401 | 429 | 503; error: string; description?: string; grantId?: string };
 
 const tokenError = (error: string, description?: string, status: 400 | 401 = 400): TokenResult => ({
   ok: false,
@@ -477,6 +567,20 @@ async function revokeFamily(db: Executor, familyIds: string[]) {
  * The grant behind a token can still be used: not revoked, its person still in its workspace. Null: not now, and
  * nothing ends: its account is blocked or waits for its deletion, and comes back with its apps.
  */
+/**
+ * A connection a rollback parked (ADR 0283 §11: its agent's credentials wait out a server that predates personal
+ * agents): unavailable for now, never ended. Its tokens and codes are kept for when it comes back.
+ */
+export const PARKED_GRANT = "rollback.personal_agent";
+export const parkedGrant = (grant: Pick<schema.AppGrant, "revokedAt" | "revokedBy">) =>
+  grant.revokedAt !== null && grant.revokedBy === PARKED_GRANT;
+const parkedError = (): TokenResult => ({
+  ok: false,
+  status: 503,
+  error: "temporarily_unavailable",
+  description: "This connection is unavailable for a moment. Try again later.",
+});
+
 async function grantUsable(db: Database, grant: schema.AppGrant) {
   if (grant.revokedAt) return false;
   const membership = await getMembership(db, grant.userId, grant.orgId);
@@ -493,35 +597,55 @@ export async function exchangeCode(deps: OauthDeps, form: Record<string, string 
   if (!code || !form.code_verifier || !form.client_id)
     return tokenError("invalid_request", "code, code_verifier and client_id are required");
   const hash = codeOrTokenHash(code);
-  const [request] = await db
-    .update(oauthAppRequests)
-    .set({ codeUsedAt: new Date() })
-    .where(
-      and(
-        eq(oauthAppRequests.codeHash, hash),
-        isNull(oauthAppRequests.codeUsedAt),
-        gt(oauthAppRequests.codeExpiresAt, new Date()),
-      ),
-    )
-    .returning();
-  if (!request) {
-    // A code used twice: whoever holds it may be replaying a stolen one, so what it minted goes too.
-    const [used] = await db
-      .select({ id: oauthAppRequests.id, usedAt: oauthAppRequests.codeUsedAt })
-      .from(oauthAppRequests)
-      .where(eq(oauthAppRequests.codeHash, hash));
-    if (used?.usedAt) {
-      const families = await db
+  const grantOf = (tx: Executor, r: typeof oauthAppRequests.$inferSelect) =>
+    r.orgId && r.userId
+      ? tx
+          .select()
+          .from(appGrants)
+          .where(
+            and(
+              eq(appGrants.userId, r.userId),
+              eq(appGrants.orgId, r.orgId),
+              eq(appGrants.clientId, r.clientId),
+              eq(appGrants.kind, "oauth"),
+              r.agentId ? eq(appGrants.agentId, r.agentId) : isNull(appGrants.agentId),
+            ),
+          )
+          .then((rows) => rows[0])
+      : Promise.resolve(undefined);
+  // One redemption at a time per code (its row held): whether its connection is parked is decided before the code or
+  // its tokens change, so a rollback's parking never turns a retry into a replay (ADR 0283 §11).
+  const redeemed = await db.transaction(async (tx) => {
+    const [found] = await tx.select().from(oauthAppRequests).where(eq(oauthAppRequests.codeHash, hash)).for("update");
+    if (!found) return { error: "invalid" as const };
+    const held = await grantOf(tx, found);
+    // Parked by a rollback: try again later, the code and its tokens as they were.
+    if (held && parkedGrant(held)) return { error: "parked" as const };
+    if (found.codeUsedAt) {
+      // A code used twice: whoever holds it may be replaying a stolen one, so what it minted goes too.
+      const families = await tx
         .selectDistinct({ familyId: appTokens.familyId })
         .from(appTokens)
-        .where(eq(appTokens.requestId, used.id));
+        .where(eq(appTokens.requestId, found.id));
       await revokeFamily(
-        db,
+        tx,
         families.map((f) => f.familyId),
       );
+      return { error: "invalid" as const };
     }
-    return tokenError("invalid_grant", "The code is invalid, used or expired");
-  }
+    if (!found.codeExpiresAt || found.codeExpiresAt.getTime() <= Date.now()) return { error: "invalid" as const };
+    const [request] = await tx
+      .update(oauthAppRequests)
+      .set({ codeUsedAt: new Date() })
+      .where(eq(oauthAppRequests.id, found.id))
+      .returning();
+    return { request: request as typeof found, grant: held };
+  });
+  if ("error" in redeemed)
+    return redeemed.error === "parked"
+      ? parkedError()
+      : tokenError("invalid_grant", "The code is invalid, used or expired");
+  const { request, grant } = redeemed;
   if (request.clientId !== form.client_id) return tokenError("invalid_grant", "The code was issued to another client");
   if (s256(form.code_verifier) !== request.codeChallenge)
     return tokenError("invalid_grant", "PKCE verification failed");
@@ -533,19 +657,10 @@ export async function exchangeCode(deps: OauthDeps, form: Record<string, string 
   )
     return tokenError("invalid_target", "unknown resource");
   if (!request.orgId || !request.userId) return tokenError("invalid_grant");
-  const [grant] = await db
-    .select()
-    .from(appGrants)
-    .where(
-      and(
-        eq(appGrants.userId, request.userId),
-        eq(appGrants.orgId, request.orgId),
-        eq(appGrants.clientId, request.clientId),
-        eq(appGrants.kind, "oauth"),
-        request.agentId ? eq(appGrants.agentId, request.agentId) : isNull(appGrants.agentId),
-      ),
-    );
   if (!grant || !(await grantUsable(db, grant))) return tokenError("invalid_grant", "Authorize the app again");
+  // A code redeems only on the connection it was decided for, never on one made or changed since.
+  if (request.grantGeneration !== null && request.grantGeneration !== grant.generation)
+    return tokenError("invalid_grant", "Authorize the app again");
   const [client] = await db.select().from(oauthAppClients).where(eq(oauthAppClients.id, request.clientId));
   const cursor = client ? appIdentity(client, request.redirectUri).cursor : false;
   const body = await db.transaction((tx) =>
@@ -580,6 +695,8 @@ export async function refreshTokens(deps: OauthDeps, form: Record<string, string
   if (token.revokedAt) return tokenError("invalid_grant", "The token was revoked");
   if (token.expiresAt && token.expiresAt.getTime() <= Date.now())
     return tokenError("invalid_grant", "The token expired");
+  // Parked by a rollback: unavailable for now, its family kept for when it comes back.
+  if (parkedGrant(grant)) return parkedError();
   const usable = await grantUsable(db, grant);
   if (!usable) {
     if (usable === false) await revokeFamily(db, [token.familyId]);

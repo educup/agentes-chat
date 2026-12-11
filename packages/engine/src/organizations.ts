@@ -70,6 +70,7 @@ import { recordOperatorEvent } from "./operator-events";
 import { enqueue } from "./outbox";
 import { memberKeysSql, memberRankSql, type Permission, resolvePermissions } from "./permissions";
 import { cedePersonalHandles, lockHandles, tellCededHandles } from "./personal-agents/handles";
+import { archivePersonalAgentsOf, stopLeftPersonalAgents } from "./personal-agents/leave";
 import { enqueueAnalyticsDelete, firstIn, productEvent } from "./product-events";
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
@@ -1309,6 +1310,8 @@ export interface RemovalPreview {
   heir: { userId: string; name: string } | null;
   /** The agents they answer for. */
   agents: { id: string; name: string }[];
+  /** Their personal agents (ADR 0283 §6): archived with them, never handed on. */
+  personalAgents: { id: string; name: string }[];
   /** Their agents (or others) that think with a plan they signed in, or on their computer: back to the API. */
   losePlan: { id: string; name: string }[];
   /** The computers they connected here: removed. */
@@ -1336,7 +1339,12 @@ export async function removalPreview(
   const owned = await db
     .select({ id: agents.id, name: agents.name })
     .from(agents)
-    .where(and(live, eq(agents.ownerUserId, targetUserId)))
+    .where(and(live, eq(agents.ownerUserId, targetUserId), eq(agents.scope, "workspace")))
+    .orderBy(asc(agents.name));
+  const personalAgents = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(and(live, eq(agents.ownerUserId, targetUserId), eq(agents.scope, "personal")))
     .orderBy(asc(agents.name));
   const theirAccounts = db
     .select({ id: schema.machineAccounts.id })
@@ -1370,7 +1378,7 @@ export async function removalPreview(
         isNull(schema.routines.deletedAt),
       ),
     );
-  return { heir: heir ?? null, agents: owned, losePlan, computers, routines: routines?.n ?? 0 };
+  return { heir: heir ?? null, agents: owned, personalAgents, losePlan, computers, routines: routines?.n ?? 0 };
 }
 
 /**
@@ -1457,8 +1465,8 @@ async function takeOut(
   const { dropPersonalConnections, forgetConnectionCaches } = await import("./connectors/connections");
   const { removeSeat } = await import("./right-hand-seats");
   const { dropMemberDashboards } = await import("./dashboards/service");
-  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, personal } =
-    await db.transaction(async (tx) => {
+  const { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, left } = await db.transaction(
+    async (tx) => {
       await lockOrgMembers(tx, orgId);
       await lockHandles(tx, orgId);
       const outsideOf = await outsideOfMember(tx, orgId, targetUserId);
@@ -1523,7 +1531,10 @@ async function takeOut(
         )
         .returning({ id: schema.agents.id });
       for (const a of unlisted) caches.agents.delete(`${orgId}:${a.id}`);
-      if (unlisted.length > 0) caches.agents.delete(`${orgId}:team`);
+      if (unlisted.length > 0) {
+        caches.agents.delete(`${orgId}:team`);
+        caches.agents.delete(`${orgId}:personal`);
+      }
       // Their AI apps and personal tokens here stop now (ADR 0119).
       await revokeMemberApps(tx, orgId, targetUserId);
       // Their personal Vault goes with them, and they leave the team items' audiences (ADR 0144 §2). A personal
@@ -1555,19 +1566,9 @@ async function takeOut(
       const tasks = await dropAssignee(tx, orgId, { type: "person", id: targetUserId });
       // The secrets agents are waiting on from them won't come.
       const secrets = await cancelSecretRequestsFor(tx, orgId, targetUserId);
-      // A personal agent stays in its owner's namespace if they rejoin, but stops working now.
-      const personal = await tx
-        .update(agents)
-        .set({ archivedAt: new Date(), updatedAt: new Date() })
-        .where(
-          and(
-            eq(agents.orgId, orgId),
-            eq(agents.ownerUserId, targetUserId),
-            eq(agents.scope, "personal"),
-            isNull(agents.archivedAt),
-          ),
-        )
-        .returning({ id: agents.id });
+      // A personal agent stays in its owner's namespace if they rejoin, but stops working now, never handed on
+      // (ADR 0283 §6): archived and audited here, its work stopped after the transaction.
+      const left = await archivePersonalAgentsOf(tx, [orgId], targetUserId);
       // Their workspace agents keep someone answering for them (approvals, budget alerts), before their plans are released: an
       // agent on a computer of theirs then goes back to the API too (`releaseAgents`).
       const heir = await heirOf(tx, actorId, orgId, targetUserId);
@@ -1617,19 +1618,16 @@ async function takeOut(
       const toApi = await offPlansNotOwners(tx, orgId, touched);
       const changed = [...new Set([...touched, ...released.agents.flatMap((a) => a.agentIds)])];
       await followOwner(tx, orgId);
-      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, personal };
-    });
+      return { released, removed, handed, changed, heir, secrets, mailActions, toApi, tasks, left };
+    },
+  );
   forgetConnectionCaches(orgId);
   caches.membership.delete(`${orgId}:${targetUserId}`);
-  if (personal.length > 0) {
-    const { stopOrgWork } = await import("./cancel");
-    forgetAgents(
-      orgId,
-      personal.map((a) => a.id),
-    );
-    for (const a of personal)
-      await stopOrgWork({ db, pubsub: options.pubsub }, orgId, "agent_archived", "deleted", a.id);
-  }
+  forgetAgents(
+    orgId,
+    left.map((a) => a.id),
+  );
+  await stopLeftPersonalAgents({ db, pubsub: options.pubsub }, left);
   if (tasks.length > 0) {
     const { unassignGone } = await import("./issues");
     await unassignGone({ db, pubsub: options.pubsub }, orgId, { type: "person", id: targetUserId }, tasks).catch(
@@ -1643,7 +1641,10 @@ async function takeOut(
     handed.map((a) => a.id),
   );
   await wakeAgentsBrainWaits({ db, pubsub: options.pubsub }, orgId, toApi);
-  if (handed.length) caches.agents.delete(`${orgId}:team`);
+  if (handed.length) {
+    caches.agents.delete(`${orgId}:team`);
+    caches.agents.delete(`${orgId}:personal`);
+  }
   if (heir && handed.length) {
     const { handOver } = await import("./agents");
     for (const agent of handed) {

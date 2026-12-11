@@ -5,6 +5,7 @@ import { andList, cutText, possessive } from "./format";
 import type { Judge, JudgeAnswer, JudgeQuestion } from "./judge";
 import { landedAfterSql } from "./message-place";
 import { visibleMessageSql } from "./personal-agents/activity";
+import { heldMessageSql } from "./personal-agents/admit";
 import { stripSentinel } from "./reply-policy";
 import { inChannelRun } from "./run-scope";
 import { runState } from "./run-state";
@@ -210,6 +211,8 @@ export async function triageSnapshot(
     // A promise ("I'll answer when it resets") is no answer, nor is a notice.
     sql`${messages.meta}->'usageWait' is null and ${messages.meta}->'notice' is null`,
     landedAfterSql(messages, trigger.createdAt),
+    // A shared judge never reads held words (ADR 0283 §13).
+    sql`not ${heldMessageSql(sql`${messages}`)}`,
   );
   const author = {
     id: messages.id,
@@ -243,6 +246,7 @@ export async function triageSnapshot(
           inArray(messages.id, askIds),
           isNull(messages.deletedAt),
           visibleMessageSql(null),
+          sql`not ${heldMessageSql(sql`${messages}`)}`,
         ),
       ),
     postedWhere(conversation(run)),

@@ -459,14 +459,127 @@ install_files() {
   files=$4
 }
 
+# Personal agents (ADR 0283 §11): an image that predates them reads one as an ordinary agent and a person's key as the
+# workspace's: before such an image serves the database they are held and those keys parked; an image that has them
+# restores both. Phase 4's personal external agents have their own capability (`_personal_external_agents`): before an
+# image without it serves the database, their credentials and connections are parked; one with it restores them, before
+# the holds lift. The blocks are ADR 0283's, checked against it by packages/engine/test/personal-external-agents.test.ts.
+hold_personal_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'agents' AND column_name = 'scope') THEN
+    UPDATE agents
+       SET operator_hold_at = now(), operator_hold_reason = 'rollback.personal_agent'
+     WHERE scope = 'personal' AND operator_hold_at IS NULL;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+               AND column_name = 'owner_user_id') THEN
+    UPDATE provider_credentials
+       SET revoked_at = now(), options = options || '{"rollback":"personal_key"}'::jsonb
+     WHERE owner_user_id IS NOT NULL AND revoked_at IS NULL;
+  END IF;
+END $$;
+SQL
+}
+release_personal_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'provider_credentials'
+               AND column_name = 'owner_user_id') THEN
+    UPDATE provider_credentials
+       SET revoked_at = NULL, options = options - 'rollback'
+     WHERE owner_user_id IS NOT NULL AND options->>'rollback' = 'personal_key';
+  END IF;
+END $$;
+UPDATE agents SET operator_hold_at = NULL, operator_hold_reason = NULL
+ WHERE scope = 'personal' AND operator_hold_reason = 'rollback.personal_agent';
+SQL
+}
+park_personal_external_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
+    INSERT INTO personal_agent_parked_credentials (agent_id, org_id, external, grants)
+    SELECT e.agent_id, e.org_id, to_jsonb(e),
+           coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'generation', g.generation, 'scopes', g.scopes))
+                       FROM app_grants g WHERE g.agent_id = e.agent_id AND g.revoked_at IS NULL), '[]'::jsonb)
+      FROM external_agents e JOIN agents a ON a.id = e.agent_id
+     WHERE a.scope = 'personal'
+    ON CONFLICT (agent_id) DO NOTHING;
+    DELETE FROM external_agents e USING agents a
+     WHERE a.id = e.agent_id AND a.scope = 'personal';
+    UPDATE app_grants g SET revoked_at = now(), revoked_by = 'rollback.personal_agent'
+      FROM personal_agent_parked_credentials p
+     WHERE g.agent_id = p.agent_id AND g.revoked_at IS NULL;
+  END IF;
+END $$;
+SQL
+}
+restore_personal_external_agents() {
+  psql_tx <<'SQL'
+DO $$
+BEGIN
+  IF to_regclass('public.personal_agent_parked_credentials') IS NOT NULL THEN
+    UPDATE app_grants g SET revoked_at = now(), revoked_by = NULL, generation = g.generation + 1
+      FROM personal_agent_parked_credentials p
+     WHERE g.agent_id = p.agent_id
+       AND (g.revoked_at IS NULL OR g.revoked_by = 'rollback.personal_agent')
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p.grants) k
+                        WHERE (k->>'id')::uuid = g.id AND (k->>'generation')::int = g.generation);
+    UPDATE app_grants g
+       SET revoked_at = NULL, revoked_by = NULL,
+           scopes = ARRAY(SELECT jsonb_array_elements_text(k->'scopes'))
+      FROM personal_agent_parked_credentials p, jsonb_array_elements(p.grants) k
+     WHERE g.agent_id = p.agent_id AND (k->>'id')::uuid = g.id AND (k->>'generation')::int = g.generation
+       AND g.revoked_by = 'rollback.personal_agent';
+    UPDATE app_tokens t SET revoked_at = now()
+      FROM app_grants g, personal_agent_parked_credentials p
+     WHERE t.grant_id = g.id AND g.agent_id = p.agent_id AND t.revoked_at IS NULL
+       AND (g.revoked_at IS NOT NULL OR t.created_at > p.parked_at);
+    DELETE FROM mcp_event_subscriptions s USING app_grants g, personal_agent_parked_credentials p
+     WHERE s.grant_id = g.id AND g.agent_id = p.agent_id AND g.revoked_at IS NOT NULL;
+    UPDATE oauth_app_requests r SET code_expires_at = now()
+      FROM personal_agent_parked_credentials p
+     WHERE r.agent_id = p.agent_id AND r.decided_at > p.parked_at
+       AND (r.code_expires_at IS NULL OR r.code_expires_at > now());
+    DELETE FROM external_agents e USING personal_agent_parked_credentials p WHERE e.agent_id = p.agent_id;
+    INSERT INTO external_agents
+    SELECT (jsonb_populate_record(NULL::external_agents, p.external ||
+             CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.id = p.external->>'created_by_user_id')
+                  THEN '{}'::jsonb ELSE '{"created_by_user_id": null}'::jsonb END)).*
+      FROM personal_agent_parked_credentials p JOIN agents a ON a.id = p.agent_id;
+    DELETE FROM personal_agent_parked_credentials;
+  END IF;
+END $$;
+SQL
+}
+
 release_if_supported() {
   if grep -Eq ' [0-9]+_external_agents$' "$1"; then
-    release_external_agents
+    release_external_agents || return 1
+  fi
+  if grep -Eq ' [0-9]+_personal_external_agents$' "$1"; then
+    restore_personal_external_agents || return 1
+  fi
+  if grep -Eq ' [0-9]+_personal_agents$' "$1"; then
+    release_personal_agents || return 1
   fi
 }
 hold_if_unsupported() {
   if ! grep -Eq ' [0-9]+_external_agents$' "$1"; then
-    hold_external_agents
+    hold_external_agents || return 1
+  fi
+  if ! grep -Eq ' [0-9]+_personal_external_agents$' "$1"; then
+    park_personal_external_agents || return 1
+  fi
+  if ! grep -Eq ' [0-9]+_personal_agents$' "$1"; then
+    hold_personal_agents || return 1
   fi
 }
 

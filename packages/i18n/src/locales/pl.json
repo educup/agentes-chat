@@ -7936,6 +7936,7 @@
       "hidden": "Uruchomienia widzą tylko administratorzy i {{owner}}.",
       "errors": {
         "budget_exceeded": "Skończył się miesięczny budżet.",
+        "personal_audience_changed": "Ktoś dołączył tam, gdzie odpowiada, gdy pracował, więc się zatrzymał. Poproś ponownie.",
         "too_many_tool_calls": "Przekroczono limit narzędzi w jednym uruchomieniu.",
         "stuck": "Zatrzymano, bo się zawiesiło.",
         "brain_interrupted": "AI przerwało przed zakończeniem.",
@@ -18965,7 +18966,8 @@
       "outsideOwner": "Współpracownik zewnętrzny nie może być właścicielem."
     },
     "teamProposal": {
-      "undoExpired": "Od utworzenia tego zespołu minął ponad dzień, więc nie da się go tu cofnąć. Zarchiwizuj agentów na ich stronach."
+      "undoExpired": "Od utworzenia tego zespołu minął ponad dzień, więc nie da się go tu cofnąć. Zarchiwizuj agentów na ich stronach.",
+      "noReader": "Nikt, kto może zdecydować o tej propozycji, nie może przeczytać, skąd pochodzi, więc zostaje u ciebie."
     },
     "firstAgents": {
       "needsAdmin": "Tworzenie agentów w tej przestrzeni roboczej wymaga administratora. Poproś administratora, żeby go utworzył.",
@@ -18995,7 +18997,8 @@
       "accountNotFound": "Ta skrzynka pocztowa nie jest już połączona. Połącz ją ponownie w Konektorach.",
       "fromNotMailbox": "„Wyślij jako” musi być jednym z adresów tej skrzynki. Wybierz inny.",
       "ownerOnly": "Tylko {{ownerName}} może dać agentowi dostęp do {{address}}, bo to ta osoba ją połączyła.",
-      "ownerOnlyUnknown": "Tylko osoba, która połączyła {{address}}, może dać agentowi do niej dostęp."
+      "ownerOnlyUnknown": "Tylko osoba, która połączyła {{address}}, może dać agentowi do niej dostęp.",
+      "folderNotAllowed": "Ten agent może czytać pocztę tylko w niektórych folderach tej skrzynki: obserwuj jeden z nich."
     },
     "join": {
       "linkClosed": "Ten link już nie działa. Poproś osobę, która go wysłała, o nowy.",
@@ -19269,7 +19272,14 @@
       "limit": "Masz już {{limit}} agentów osobistych. Zarchiwizuj jednego, by utworzyć nowego.",
       "dailyLimit": "Dziś utworzono już {{limit}} agentów osobistych. Spróbuj jutro.",
       "ownerOnly": "Agent osobisty rozmawia tylko ze swoim właścicielem i tylko on go zmienia.",
-      "workspaceKey": "Agent osobisty nie może używać klucza API workspace."
+      "workspaceKey": "Agent osobisty nie może używać klucza API workspace.",
+      "externalLimit": "Masz już {{limit}} zewnętrznych agentów osobistych.",
+      "reachInvalid": "Wybierz, gdzie czyta: tylko tam, gdzie go wołasz, wszędzie lub do {{max}} rozmów.",
+      "reachConversation": "Wybieraj tylko rozmowy, w których jesteś: kanały w kanałach, wiadomości prywatne w wiadomościach.",
+      "noMembership": "Osobistego agenta nie dodaje się do kanałów: czyta to, co ty, tam, gdzie pozwolisz.",
+      "postsWhereCalled": "Osobisty agent odpowiada tylko tam, gdzie wezwał go właściciel i może pisać.",
+      "audienceChanged": "Ktoś dołączył do tej rozmowy, gdy pracował, więc się zatrzymał. Poproś go ponownie.",
+      "fileAudience": "Osobisty agent nie może zapisać ani przenieść pliku tam, gdzie widzi go więcej osób niż tam, gdzie pytałeś."
     },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",
@@ -20516,6 +20526,10 @@
     "serverCopied": "Skopiowano adres",
     "add": "Dodaj agenta zewnętrznego",
     "emptyTitle": "Nie ma jeszcze agentów zewnętrznych",
+    "forMe": "Dla mnie",
+    "forMeHelp": "Tylko ty z nim rozmawiasz i widzisz jego token.",
+    "forWorkspace": "Dla workspace’u",
+    "personal": "Osobisty",
     "empty": "Dodaj kropkę ChatGPT, Grok Bota lub dowolnego klienta MCP jako członka zespołu, którego można wspomnieć i do którego można pisać.",
     "help": "Jak połączyć ChatGPT lub Groka",
     "name": "Nazwa",
@@ -20910,6 +20924,8 @@
       "asMe": "Ja ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Aplikacja czyta i publikuje jako {{name}}. Można go wspomnieć, napisać do niego i dostać jego odpowiedzi.",
+      "asNewPersonal": "+ Nowy agent osobisty",
+      "asNewPersonalNote": "Powstaje dla ciebie agent osobisty o nazwie {{app}}.",
       "signedInAs": "Zalogowano jako {{name}} ({{email}})",
       "switchAccount": "Zmień konto",
       "workspace": "Przestrzeń robocza",
@@ -22160,6 +22176,7 @@
       "waitingProvider": "AI nie odpowiada · ponowi próbę automatycznie",
       "waitingAgents": "Przekazał część dalej i czeka na odpowiedź",
       "queued": "W kolejce",
+      "waitingExternal": "Odpowiada z zewnątrz",
       "answered": "Pisze, jest odpowiedź od: {{name}}",
       "done": "Pisze, {{name}}: gotowe",
       "notDone": "Pisze, {{name}}: nie skończono",
@@ -22227,7 +22244,9 @@
       "waitingProvider": "{{name}}: AI nie odpowiada · ponowi próbę sama",
       "waitingAgents": "{{name}} przekazał część dalej i czeka na odpowiedź",
       "waitingAgents_female": "{{name}} przekazała część dalej i czeka na odpowiedź",
-      "queued": "{{name}} jest w kolejce"
+      "queued": "{{name}} jest w kolejce",
+      "waitingExternal": "{{name}} odpowiada z zewnątrz",
+      "waitingExternal_female": "{{name}} odpowiada z zewnątrz"
     },
     "consultPair": {
       "took": "zajęło {{time}}",

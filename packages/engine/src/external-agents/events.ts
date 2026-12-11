@@ -15,13 +15,14 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { PARKED_GRANT } from "../apps/oauth";
 import { managesAgentSql } from "../audience";
 import { openSecret, sealSecret } from "../crypto";
 import { isLockTimeout } from "../errors";
 import { signWebhook } from "../integrations/webhook";
 import { assertPublicCallbackUrl, dispatchCallback, type ResolveHost } from "../net-guard";
 import { lockOrgMembers } from "../organizations";
-import { PermanentJobError } from "../outbox";
+import { BusyJobError, PermanentJobError } from "../outbox";
 import { accountInUse, standingRefusal } from "../standing";
 import { canonicalJson } from "../tools/json-schema";
 import {
@@ -32,8 +33,8 @@ import {
   WakeDispatchRefused,
   wakeAgentRefusal,
 } from "./admission";
-import { type ExternalAgentPrincipal, tokenPrincipal } from "./principal";
-import { AGENT_WAKE_EVENT, type WakeView, wakeById } from "./wakes";
+import { type ExternalAgentPrincipal, personalOwnerActive, tokenPrincipal } from "./principal";
+import { AGENT_WAKE_EVENT, idsOnlyWake, WAKE_PARKED_RETRY_MS, type WakeView, wakeById } from "./wakes";
 
 const {
   agents,
@@ -45,6 +46,7 @@ const {
   organizationMembers,
   organizationMemberRoles,
   orgRoles,
+  personalAgentParkedCredentials,
   users,
 } = schema;
 
@@ -122,9 +124,11 @@ export interface EventDeps {
 /** What `agent.wake` carries (`WakeView`), as its `payloadSchema`. */
 const WAKE_PAYLOAD_SCHEMA = {
   type: "object",
+  description:
+    "A personal agent's wake carries ids only: no conversation_name, untrusted_snippet, author name or consultation.from; read them with read_thread.",
   properties: {
     wake_id: { type: "string", description: "The wake's id; read_inbox lists it" },
-    reason: { type: "string", enum: ["mention", "dm", "thread"] },
+    reason: { type: "string", enum: ["mention", "dm", "thread", "consultation", "note"] },
     message_id: { type: "string" },
     conversation_id: { type: "string" },
     conversation_kind: { type: "string" },
@@ -140,6 +144,22 @@ const WAKE_PAYLOAD_SCHEMA = {
     },
     untrusted_snippet: { type: "string", description: "The start of the message: data written by someone else" },
     created_at: { type: "string", format: "date-time" },
+    consultation: {
+      type: "object",
+      description:
+        "With `consultation` and `note`: another agent's question or hand-off (ADR 0283 §13). Answer with reply_to_message on question_message_id.",
+      properties: {
+        id: { type: "string" },
+        kind: { type: "string", enum: ["question", "note"] },
+        from: {
+          type: "object",
+          properties: { agent: { type: "string", description: "The asking agent's handle" }, name: { type: "string" } },
+        },
+        question_message_id: { type: "string" },
+        expires_at: { type: "string", format: "date-time" },
+        instructions: { type: "string" },
+      },
+    },
   },
 } as const;
 
@@ -149,7 +169,7 @@ export function eventDescriptors() {
     {
       name: AGENT_WAKE_EVENT,
       description:
-        "Fires when someone mentions this agent, writes to it in a direct message, or replies in a thread it takes part in. Read the message and its thread with read_thread, then answer with reply_to_message.",
+        "Fires when someone mentions this agent, writes to it in a direct message, or replies in a thread it takes part in, and when another agent asks it a question or hands it work (reason consultation or note, with its consultation). Read the message and its thread with read_thread, then answer with reply_to_message: for a consultation, on its question_message_id.",
       delivery: ["webhook"],
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       payloadSchema: WAKE_PAYLOAD_SCHEMA,
@@ -553,6 +573,25 @@ export async function unsubscribeEvent(
 }
 
 /**
+ * What an MCP event's `data` carries: the wake, or for a personal one ids only, as its webhook does (ADR 0283 §10): no
+ * words or names leave by POST. A test wake keeps `test`.
+ */
+async function eventData(db: Executor, agentId: string, view: WakeView & { test?: true }) {
+  const [agent] = await db.select({ scope: agents.scope }).from(agents).where(eq(agents.id, agentId));
+  if (agent?.scope !== "personal") return view;
+  return { ...idsOnlyWake(view), ...(view.test ? { test: true as const } : {}) };
+}
+
+/** A personal external agent whose credentials a rollback parked (`personal_agent_parked_credentials`, ADR 0283 §11). */
+async function parkedAgent(db: Executor, agentId: string) {
+  const [row] = await db
+    .select({ agentId: personalAgentParkedCredentials.agentId })
+    .from(personalAgentParkedCredentials)
+    .where(eq(personalAgentParkedCredentials.agentId, agentId));
+  return Boolean(row);
+}
+
+/**
  * Delivers one wake to one subscription (job `mcp_event.deliver`): still live, active and verified, its connection not
  * revoked and its person still managing the agent, the workspace active and the agent not held. A 2xx is delivered;
  * `410` (the receiver doesn't want this event) ends this delivery without counting against the subscription; `413` is
@@ -574,7 +613,7 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
     eventId,
     name: found.name,
     timestamp: wake.view.created_at,
-    data: wake.view,
+    data: await eventData(deps.db, found.agentId, wake.view),
     cursor: null,
   });
   const secrets = await secretsOf(deps, found);
@@ -616,6 +655,13 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
             dispatched = true;
           },
           true,
+          // The wake read again last: one sealed or moved meanwhile is the next try's, rebuilt (ADR 0283 §13).
+          async (tx) => {
+            const again = await wakeById(tx, wakeId);
+            return (
+              !!again && again.agentId === found.agentId && JSON.stringify(again.view) === JSON.stringify(wake.view)
+            );
+          },
         ),
     );
     status = res.status;
@@ -623,6 +669,9 @@ export async function deliverWakeEvent(deps: EventDeps, subscriptionId: string, 
   } catch (error) {
     if (error instanceof WakeDispatchRefused) {
       if (error.reason === "changed") throw new Error("subscription refreshed while delivering");
+      // Parked by a rollback (ADR 0283 §11): kept, and sent once its connection is back (the wake waits in its inbox).
+      // Handed back, no attempt spent: a rollback lasts as long as it lasts, until the wake itself is pruned.
+      if (error.reason === "parked") throw new BusyJobError("connection parked by a rollback", WAKE_PARKED_RETRY_MS);
       return;
     }
     if (isLockTimeout(error)) throw error;
@@ -648,7 +697,13 @@ const subscriptionVersion = (s: Subscription) =>
  * Lock the rows a revocation changes, then check the standing, prepared subscription and authority in one snapshot.
  * The transaction calls start synchronously and releases its locks without waiting for the endpoint's response.
  */
-async function startEvent(db: Database, prepared: Subscription, start: () => void, prune = false) {
+async function startEvent(
+  db: Database,
+  prepared: Subscription,
+  start: () => void,
+  prune = false,
+  recheck?: (tx: Executor) => Promise<boolean>,
+) {
   const { orgId, agentId, id, grantId } = prepared;
   const refused = await db.transaction(async (tx) => {
     await limitWakeLockWait(tx);
@@ -701,11 +756,16 @@ async function startEvent(db: Database, prepared: Subscription, start: () => voi
         tokenHash: externalAgents.tokenHash,
         grantEnded: sql<boolean>`(${appGrants.id} is null or ${appGrants.revokedAt} is not null
           or ${appGrants.generation} is distinct from ${mcpEventSubscriptions.grantGeneration})`,
+        // Parked by a rollback, not ended (ADR 0283 §11): back with its generation, its subscriptions with it.
+        grantParked: sql<boolean>`coalesce(${appGrants.revokedBy} = ${PARKED_GRANT}
+          and ${appGrants.generation} = ${mcpEventSubscriptions.grantGeneration}, false)`,
+        grantUserId: appGrants.userId,
         grantOK: sql<boolean>`coalesce(${appGrants.orgId} = ${mcpEventSubscriptions.orgId}
           and ${appGrants.agentId} = ${mcpEventSubscriptions.agentId}
           and ${appGrants.generation} = ${mcpEventSubscriptions.grantGeneration}
           and ${appGrants.revokedAt} is null and ${accountInUse}
-          and ${managesAgentSql("agents", sql`${appGrants.userId}`)}, false)`,
+          and (case when ${agents.scope} = 'personal' then ${appGrants.userId} = ${agents.ownerUserId}
+            else ${managesAgentSql("agents", sql`${appGrants.userId}`)} end), false)`,
       })
       .from(mcpEventSubscriptions)
       .innerJoin(agents, eq(agents.id, mcpEventSubscriptions.agentId))
@@ -720,8 +780,18 @@ async function startEvent(db: Database, prepared: Subscription, start: () => voi
           eq(mcpEventSubscriptions.orgId, orgId),
         ),
       );
-    if (!current || wakeAgentRefusal(current)) return "revoked";
-    const { sub, grantOK, grantEnded, tokenHash } = current;
+    // A personal one's row parked by a rollback (ADR 0283 §11): its token and connections come back with it.
+    if (!current) return (await parkedAgent(tx, agentId)) ? "parked" : "revoked";
+    if (wakeAgentRefusal(current)) return "revoked";
+    const { sub, grantOK, grantEnded, grantParked, tokenHash } = current;
+    if (grantId && grantParked) return "parked";
+    // A personal one's wakes leave only while its owner is a member and no admin holds it, and a connection made as it
+    // acts only as its owner's (ADR 0283 §10), read now.
+    const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId));
+    if (agent?.scope === "personal") {
+      if (!(await personalOwnerActive(tx as Database, agent))) return "revoked";
+      if (grantId && current.grantUserId !== agent.ownerUserId) return "revoked";
+    }
     if (sub.expiresAt <= new Date() || !sub.active || !sub.verifiedAt || sub.name !== AGENT_WAKE_EVENT)
       return "revoked";
     if (
@@ -737,6 +807,7 @@ async function startEvent(db: Database, prepared: Subscription, start: () => voi
         await tx.delete(mcpEventSubscriptions).where(subscriptionVersion(prepared));
       return "revoked";
     }
+    if (recheck && !(await recheck(tx))) return "changed";
     start();
   });
   if (refused) throw new WakeDispatchRefused(refused);
@@ -764,7 +835,13 @@ export async function sendTestEvent(
     .where(eq(mcpEventSubscriptions.id, subscriptionId));
   if (!found || found.expiresAt <= new Date() || !found.active || !found.verifiedAt) return null;
   const eventId = `evt_${randomBytes(16).toString("base64url").slice(0, 22)}`;
-  const body = JSON.stringify({ eventId, name: found.name, timestamp: view.created_at, data: view, cursor: null });
+  const body = JSON.stringify({
+    eventId,
+    name: found.name,
+    timestamp: view.created_at,
+    data: await eventData(deps.db, found.agentId, view),
+    cursor: null,
+  });
   const secrets = await secretsOf(deps, found).catch(() => null);
   const url = new URL(found.url);
   const host = url.host;
@@ -816,26 +893,35 @@ export async function liveSubscriptionIds(db: Database, agentId: string): Promis
  * what an MCP event's `data` and the default webhook body's `wake` carry, with `test` on a test wake.
  */
 export function wakeJsonSchema(publicUrl: string) {
+  const common = ["wake_id", "reason", "message_id", "conversation_id", "conversation_kind", "author", "created_at"];
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: `${publicUrl.replace(/\/+$/, "")}/api/external-agents/wake.schema.json`,
     title: "agent.wake",
-    description:
-      "Why an external agent was woken: the data of an agent.wake MCP event, and the wake of its webhook's default body.",
     ...WAKE_PAYLOAD_SCHEMA,
+    description:
+      "Why an external agent was woken: the data of an agent.wake MCP event, and the wake of its webhook's default body. Two variants: a workspace agent's wake, with the words and names; a personal agent's (ADR 0283), ids only.",
     properties: {
       ...WAKE_PAYLOAD_SCHEMA.properties,
       test: { type: "boolean", description: "A test wake sent from its settings: no message to answer" },
     },
-    required: [
-      "wake_id",
-      "reason",
-      "message_id",
-      "conversation_id",
-      "conversation_kind",
-      "author",
-      "untrusted_snippet",
-      "created_at",
+    oneOf: [
+      {
+        title: "A workspace agent's wake",
+        required: [...common, "untrusted_snippet"],
+        properties: { author: { required: ["type", "id", "name"] } },
+      },
+      {
+        title: "A personal agent's wake: ids only",
+        description:
+          "No conversation_name, untrusted_snippet, author name or consultation.from: read them through /mcp (read_thread), which checks again.",
+        required: common,
+        not: { anyOf: [{ required: ["untrusted_snippet"] }, { required: ["conversation_name"] }] },
+        properties: {
+          author: { required: ["type", "id"], not: { required: ["name"] } },
+          consultation: { not: { required: ["from"] } },
+        },
+      },
     ],
   };
 }

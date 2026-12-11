@@ -5,11 +5,11 @@ import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
 import { answersAgentsOnly, askerSpeaksIn } from "./consultations";
-import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { addAgentReaction, isOneEmojiReaction, normalizeReaction } from "./context/feedback";
 import { openPersonAgentDm } from "./dms";
 import { publishMessageCreated } from "./events";
 import { cutText, firstName, looseName } from "./format";
-import type { GifMedia } from "./media";
+import { type GifMedia, HELD_GIF_SEARCH } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import { messageLink } from "./message-links";
 import { insertMessage, messageView, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
@@ -174,6 +174,8 @@ async function gifToPost(
       return { error: 'Say what the GIF shows in a few English words, e.g. "good night".' };
     case "down":
       return { error: "GIF search isn't answering right now: try again, or send it without `gif`." };
+    case "held":
+      return { error: `${HELD_GIF_SEARCH} Or send the text alone, without \`gif\`.` };
     case "not_found":
       return { error: `No GIF found for "${found.query}". Try other words in English, or send it without \`gif\`.` };
   }
@@ -248,6 +250,14 @@ export async function findMember(
   if (sounds.length > 0 || q.length < 4) return sounds;
   return people.filter((p) => first(p).startsWith(q));
 }
+
+/** A personal agent's post anywhere but where its owner called it, or a DM to anyone but its owner (ADR 0283 §7). */
+const postsWhereCalled = (): ToolOutput => ({
+  content:
+    "You are your owner's personal agent: you answer only as a reply where they called you, or in your DM with them. Say it here instead.",
+  isError: true,
+  data: { code: "personal_agent.posts_where_called" },
+});
 
 /** What `send_dm` does, as the model reads it. */
 const SEND_DM_DESCRIPTION =
@@ -334,12 +344,7 @@ export function createChatToolSource(deps: {
           const channel = found && !isRoutineRoomKey(found.dmKey) ? found : undefined;
           const agent = await getAgent(ctx.db, ctx.orgId, ctx.agentId);
           // This tool posts to a channel's main timeline. The run's reply is how a personal agent posts here.
-          if (agent?.scope === "personal") {
-            return {
-              content: "A personal agent posts only as a reply where it was called, or in its owner's DM.",
-              isError: true,
-            };
-          }
+          if (agent?.scope === "personal") return postsWhereCalled();
           const members = channel
             ? await ctx.db
                 .select({ userId: channelMembers.userId, agentId: channelMembers.agentId })
@@ -540,10 +545,9 @@ export function createChatToolSource(deps: {
             return { content: `Several people match: ${names}. Ask which one.`, isError: true };
           }
           const to = matches[0] as (typeof matches)[number];
+          // A personal agent writes to its owner alone (ADR 0283 §7), though other agents open a DM with anyone.
           const agent = await getAgent(ctx.db, ctx.orgId, ctx.agentId);
-          if (agent?.scope === "personal" && to.userId !== agent.ownerUserId) {
-            return { content: "A personal agent can send a direct message only to its owner.", isError: true };
-          }
+          if (agent?.scope === "personal" && to.userId !== agent.ownerUserId) return postsWhereCalled();
           if (creator && to.userId !== creator) {
             return {
               content:
@@ -841,7 +845,7 @@ export function createReactToolSource(deps: { pubsub?: PubSub }): ToolSource {
     async execute(input, ctx) {
       try {
         const reaction = normalizeReaction(str(input.emoji));
-        if (!isValidReaction(reaction)) return { content: "Give exactly one emoji, e.g. 🙌.", isError: true };
+        if (!isOneEmojiReaction(reaction)) return { content: "Give exactly one emoji, e.g. 🙌.", isError: true };
         const to = str(input.to).trim();
         const quote = plainName(str(input.quote)).replace(/\s+/g, " ");
         const byId = str(input.message_id);

@@ -34,6 +34,9 @@ import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
+import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
+import { FILE_CHANGED_REFUSAL, sendFilesGuarded } from "../personal-agents/files";
+import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../personal-agents/tool-policy";
 import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
@@ -885,10 +888,12 @@ export function createConnectorToolSource(
             } catch (error) {
               return composioFailure(deps, connection, error);
             }
+            // Refused here, before Composio (a file it may not send, an id that is none): nothing of the app's.
             if (typeof prepared === "string")
               return {
                 content: prepared,
                 isError: true,
+                local: true,
                 data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: true },
               };
             args = prepared;
@@ -913,7 +918,12 @@ export function createConnectorToolSource(
                     : null;
                 if (composio && deps.composio && !result.isError) {
                   const kept = await keepComposioFiles(
-                    { client: deps.composio.client, artifacts: deps.artifacts, resolveHost: deps.resolveHost },
+                    {
+                      client: deps.composio.client,
+                      artifacts: deps.artifacts,
+                      resolveHost: deps.resolveHost,
+                      owner: connection.ownerUserId ?? null,
+                    },
                     responseCtx,
                     result,
                     named,
@@ -922,7 +932,14 @@ export function createConnectorToolSource(
                   );
                   result = { ...result, content: kept };
                 } else if (!composio && !result.isError) {
-                  result = await keepServerFiles(deps.artifacts, responseCtx, result, named, privateResult);
+                  result = await keepServerFiles(
+                    deps.artifacts,
+                    responseCtx,
+                    result,
+                    named,
+                    privateResult,
+                    connection.ownerUserId ?? null,
+                  );
                 }
                 return {
                   content: result.content,
@@ -1046,6 +1063,7 @@ export function createConnectorToolSource(
                     answered,
                     named,
                     connection.ownerUserId ? "personal connection" : null,
+                    connection.ownerUserId ?? null,
                   );
               return {
                 content: result.content,
@@ -1111,27 +1129,58 @@ export async function uploadComposioFiles(
     threadId: replyThreadOf(ctx),
     runId: ctx.runId,
   };
-  const out = { ...input };
+  // The whole batch is checked before anything is uploaded (twenty-first round): every argument a Drive file's id, each
+  // file read so that it holds the run only if it is uploaded (ADR 0283 R3/R5).
+  const files: { name: string; id: string; file: Awaited<ReturnType<typeof fileBytesOf>> }[] = [];
   for (const name of names) {
     const given = String(input[name]).trim();
-    const id = DRIVE_ID.exec(given)?.[0];
+    // The same file however its id is cased (twenty-third round): read once, its snapshot for every argument.
+    const id = DRIVE_ID.exec(given)?.[0]?.toLowerCase();
     if (!id)
       return `${name} takes a file of the workspace's Drive by its id, and "${cutText(given, 80)}" isn't one. A file on your computer goes to the Drive first with upload_file, which answers with its id. Nothing was uploaded.`;
-    let file: Awaited<ReturnType<typeof fileBytesOf>>;
+    // A file named twice is read once, and that one read goes up for both (twenty-second round): the version the guard
+    // checks is the one whose bytes go.
+    const seen = files.find((f) => f.id === id);
+    if (seen) {
+      files.push({ name, id, file: seen.file });
+      continue;
+    }
     try {
-      file = await fileBytesOf({ ...deps.artifacts, db: ctx.db }, actor, ctx.orgId, id);
+      const artifacts = deps.artifacts;
+      const read = await readUnlessReached(ctx, (db) =>
+        fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
+      );
+      if (!read.ok) return `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
+      files.push({ name, id, file: read.value });
     } catch (error) {
       return `File ${id} can't be uploaded: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was uploaded.`;
     }
-    out[name] = await deps.client.uploadFile({
-      toolkit: way.toolkit,
-      slug,
-      name: file.name,
-      mimetype: file.contentType || "application/octet-stream",
-      data: file.bytes,
-    });
   }
-  return out;
+  // The uploads inside one dispatch guard (ADR 0283 R3/R6, twentieth round): under every file's and the run's locks
+  // until Composio answers the last, each file still as read and the run reached nothing since.
+  const out = { ...input };
+  const done: string[] = [];
+  const uploaded = await sendFilesGuarded(ctx.db, ctx, new Map(files.map((f) => [f.id, f.file.version])), async () => {
+    for (const { name, file } of files) {
+      try {
+        out[name] = await deps.client.uploadFile({
+          toolkit: way.toolkit,
+          slug,
+          name: file.name,
+          mimetype: file.contentType || "application/octet-stream",
+          data: file.bytes,
+        });
+        done.push(file.name);
+      } catch (error) {
+        // What went up before it is said (twenty-first round): the app's tool isn't called with part of its files.
+        return `${file.name} couldn't be uploaded (${error instanceof Error ? error.message : "it failed"})${done.length > 0 ? `, after ${done.join(", ")} went up` : ""}. The app's tool was not called: try again.`;
+      }
+    }
+    return null;
+  });
+  if (!uploaded.ok)
+    return uploaded.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was uploaded.`;
+  return uploaded.value ?? out;
 }
 
 /** What marks a file in a Composio answer: a short-lived download link, or the file's bytes inline. */
@@ -1232,6 +1281,8 @@ async function keepFile(
   from: string,
   privateResult: PrivateFileResult,
   budget: FileBudget,
+  /** The connection's owner: whose audience a run that keeps one of its files holds (`admitAppResult`). */
+  owner: string | null = null,
 ): Promise<KeptFile> {
   ctx.signal?.throwIfAborted();
   const sniffed = file.contentType ? null : sniffFileType(file.bytes);
@@ -1266,6 +1317,9 @@ async function keepFile(
   if (restricted)
     return { file: name, error: `Attachments from this ${restricted} aren't automatically saved to Drive.` };
   if (!artifacts) return { file: name, error: "Files can't be kept on this server." };
+  // The app's answer is taken in before its file is saved (ADR 0283 R3, twenty-first round): saved by a run already
+  // holding the connection owner's audience; one that can't hold it keeps nothing.
+  if (!(await admitAppResult(ctx.db, ctx, owner))) return { file: name, error: APP_RESULT_WITHHELD };
   ctx.signal?.throwIfAborted();
   const timeout = AbortSignal.timeout(ATTACHMENT_SAVE_MS);
   const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
@@ -1333,7 +1387,13 @@ async function replaceFiles(
  * `keepFile` says. Returns the result as JSON with any saved IDs listed first.
  */
 export async function keepComposioFiles(
-  deps: { client: Pick<ComposioClient, "fetchFile">; artifacts?: ArtifactDeps; resolveHost?: ResolveHost },
+  deps: {
+    client: Pick<ComposioClient, "fetchFile">;
+    artifacts?: ArtifactDeps;
+    resolveHost?: ResolveHost;
+    /** The connection's owner: whose audience a run that keeps one of its files holds (`admitAppResult`). */
+    owner?: string | null;
+  },
   ctx: ToolContext,
   result: McpCallResult,
   from: string,
@@ -1380,6 +1440,7 @@ export async function keepComposioFiles(
         from,
         privateResult,
         budget,
+        deps.owner ?? null,
       );
     } finally {
       download.close();
@@ -1398,6 +1459,7 @@ async function keepEncodedFile(
   from: string,
   privateResult: PrivateFileResult,
   budget: FileBudget,
+  owner: string | null = null,
 ): Promise<KeptFile> {
   ctx.signal?.throwIfAborted();
   if (budget.count-- <= 0) return { file: safeFileName(file.name), error: TOO_MANY_FILES };
@@ -1419,6 +1481,7 @@ async function keepEncodedFile(
     from,
     privateResult,
     budget,
+    owner,
   );
 }
 
@@ -1441,12 +1504,14 @@ export async function keepServerFiles(
   result: McpCallResult,
   from: string,
   privateResult: PrivateFileResult = null,
+  /** The connection's owner (`admitAppResult`). */
+  owner: string | null = null,
 ): Promise<McpCallResult> {
   let content = result.content;
   const budget = fileBudget();
   ctx.signal?.throwIfAborted();
   const keep = (file: McpFile) =>
-    withPreview(budget, () => keepEncodedFile(artifacts, ctx, file, from, privateResult, budget));
+    withPreview(budget, () => keepEncodedFile(artifacts, ctx, file, from, privateResult, budget, owner));
   if (/^\s*[[{]/.test(content)) {
     let parsed: unknown;
     try {

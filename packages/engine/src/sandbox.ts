@@ -36,6 +36,7 @@ import {
 } from "./machines";
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
+import { fencedSend, quietAgent, workspaceRefusal } from "./personal-agents/computer";
 import { place, placeName } from "./places";
 import { isRightHand } from "./right-hand";
 import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
@@ -194,6 +195,7 @@ export async function withSandbox<T>(
 ): Promise<T> {
   const [agent, mission] = await Promise.all([getAgentCached(deps.db, ctx.orgId, ctx.agentId), missionOfRun(ctx)]);
   const asked = options.computer?.trim();
+  // Which machine it acts on is `sandboxTargetMachine`'s answer, the one the held policy checked a write against.
   if (asked) {
     if (mission) {
       const own = mission.machineId ? await deps.machines?.hub.status(mission.machineId) : null;
@@ -219,13 +221,47 @@ export async function withSandbox<T>(
   // In a code session (ADR 0215) the work runs on the session's computer, where its worktree is; with no worktree
   // there for its own agent, nothing runs in the agent's own folder instead.
   if (ctx.codeSession?.unavailable) throw new SandboxUnavailableError(ctx.codeSession.unavailable);
-  const machineId = ctx.codeSession?.place?.machineId ?? (await toolMachineId(deps.db, agent, ctx));
+  const machineId = await ownTargetMachine(deps.db, agent, ctx);
   if (agent && machineId) {
     return withMachine(deps, ctx, { machineId, handle: agent.handle, name: agent.name }, fn, options);
   }
   if (isRightHand(agent)) throw new SandboxUnavailableError(NO_HOME_MESSAGE);
   const preparing = await computerPreparing(deps, ctx.orgId);
   throw new SandboxUnavailableError(preparing ? PREPARING_COMPUTER_MESSAGE : NO_COMPUTER_MESSAGE);
+}
+
+/** The agent's own machine for a call outside a mission: a code session's, else its home (the right hand's seat). */
+const ownTargetMachine = (
+  db: Database,
+  agent: Parameters<typeof toolMachineId>[1],
+  ctx: Pick<ToolContext, "orgId" | "channelId" | "runId" | "triggerMessageId" | "codeSession">,
+) =>
+  ctx.codeSession?.place?.machineId ? Promise.resolve(ctx.codeSession.place.machineId) : toolMachineId(db, agent, ctx);
+
+/**
+ * The machine a sandbox call of `ctx` acts on (`withSandbox` dispatches there): a mission's, a device named by id,
+ * name or prefix (`pickDevice`), a code session's, else the agent's own. Null: none, or one it can't use.
+ */
+export async function sandboxTargetMachine(
+  db: Database,
+  ctx: Pick<
+    ToolContext,
+    "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId" | "threadRootId" | "codeSession"
+  >,
+  computer?: string,
+): Promise<string | null> {
+  const [agent, mission] = await Promise.all([
+    getAgentCached(db, ctx.orgId, ctx.agentId),
+    missionOfRun({ ...ctx, db }),
+  ]);
+  if (mission) return mission.machineId ?? null;
+  const asked = computer?.trim();
+  if (asked) {
+    const picked = pickDevice((await workspaceDevices(db, ctx.orgId)).computers, asked, "computer");
+    return picked.ok ? picked.item.id : null;
+  }
+  if (ctx.codeSession?.unavailable) return null;
+  return ownTargetMachine(db, agent, ctx);
 }
 
 /**
@@ -250,6 +286,10 @@ async function withTargetComputer<T>(
   if (!picked.ok) throw new SandboxUnavailableError(picked.message);
   const computer = picked.item;
   const target = { kind: "computer" as const, computer };
+  // Whose workspace first (seventeenth round, twenty-ninth round here): a computer holding someone else's personal
+  // workspace refuses before any access request goes to its owner (`checkDeviceUse`).
+  const kept = await workspaceRefusal(ctx.db, ctx, computer.id);
+  if (kept) throw new SandboxUnavailableError(kept);
   const check = await checkDeviceUse(deps, ctx, target, options.label);
   if (!check.ok) throw new SandboxUnavailableError(check.message);
   let entered = false;
@@ -339,7 +379,15 @@ export async function withConnectedMachine<T>(
   // In a code session the commands' commits are authored as the person who asked, by their own GitHub account
   // (ADR 0215 §13).
   const author = await codeCommitAuthor(ctx.db, ctx.orgId, ctx.runId).catch(() => null);
-  const provider = createMachineSandboxProvider(hub, author ? { ...scope, author } : scope, device);
+  // A personal agent's run: the paths it chooses go there only where its owner alone reads (`fencedSend`, ADR 0283
+  // twentieth round), checked at each send.
+  const personal = Boolean(ctx.runId) && (await quietAgent(ctx.db, ctx.orgId, ctx.agentId));
+  const provider = createMachineSandboxProvider(
+    hub,
+    author ? { ...scope, author } : scope,
+    device,
+    personal ? { words: (id, send) => fencedSend(ctx.db, ctx, id, send) } : {},
+  );
   return fn({ id: machineId, provider, ref: `machine:${machineId}`, machineId });
 }
 

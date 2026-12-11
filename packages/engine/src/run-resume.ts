@@ -3,6 +3,7 @@ import { and, type Database, type Executor, eq, or, schema, sql } from "@agentes
 import { routineBriefOfRun } from "./background";
 import type { ToolResult } from "./brains/types";
 import { threadIsConfidential } from "./confidential";
+import { type ConsultationOrigin, mergeOrigins, originsOfRuns } from "./consultation-origins";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { pgSafeJson } from "./format";
 import type { Message } from "./messages";
@@ -78,6 +79,9 @@ export async function resumeRunWithResult(
   },
 ): Promise<{ runId: string; notice?: Message } | null> {
   const resumed = await db.transaction(async (tx) => {
+    // What it posts for the run is held to its audience: that lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, input.runId);
     const [row] = await tx.select().from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
     if (!row) return null;
     const t = row.transcript as StoredTranscript | null;
@@ -162,37 +166,19 @@ async function workHome(tx: Executor, run: Pick<AgentRun, "id" | "orgId">) {
 }
 
 /**
- * A notice for one run (another agent's answer, a late result): while the
- * run is still active it reads it at its next step (queued on that run, in
- * its conversation); once it ended (or while it is held by a decision), the notice goes to its conversation and
- * joins the agent's run there or starts one (a self-report about the run, `SELF_REPORT_NOTICES`, only waits for its next turn), in the run's stretch: past its limits the run is held for the pause
- * card (ADR 0089), and the notice is still read by the agent's next run there. A routine's run that ended hears
- * it where the routine reports, like its approval cards: nobody reads its room; a run whose background work ended
- * hears it where that work reported (`workHome`), so what it answers shows in the conversation, not in the work's
- * thread. `wake: false`: only written there,
- * for a notice that wakes the agent right after it (`reportHandOffs`) or that no run should read. `joinRun: false`:
- * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
- * transaction; publish with `publishDelivery` after the commit.
+ * Where a notice for `run` lands (`deliverNoticeToRun`), resolved once and the same way for whoever must check it
+ * first (a personal agent's relayed answer, ADR 0283 §13): into the run when it is at work and takes messages
+ * (`active`), else where its work reports (a routine's brief, a long work's home, `report`), else its conversation.
+ * Locks the run's row when it may join it.
  */
-export async function deliverNoticeToRun(
+export async function noticeDestination(
   tx: Executor,
   run: Pick<
     AgentRun,
-    | "id"
-    | "orgId"
-    | "agentId"
-    | "channelId"
-    | "threadRootId"
-    | "triggerMessageId"
-    | "replyInThread"
-    | "hop"
-    | "trigger"
-    | "stretchId"
-    | "background"
+    "id" | "orgId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "background"
   >,
-  notice: Notice,
   options: { wake?: boolean; joinRun?: boolean } = {},
-): Promise<{ message: Message; runs: AgentRun[] }> {
+) {
   const wake = options.wake !== false;
   let active = false;
   if (wake && options.joinRun !== false) {
@@ -212,6 +198,79 @@ export async function deliverNoticeToRun(
       : await workHome(tx, run);
   // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
   const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
+  return { active, report, channelId: report?.channelId ?? run.channelId };
+}
+
+/**
+ * A notice for one run (another agent's answer, a late result): while the
+ * run is still active it reads it at its next step (queued on that run, in
+ * its conversation); once it ended (or while it is held by a decision), the notice goes to its conversation and
+ * joins the agent's run there or starts one (a self-report about the run, `SELF_REPORT_NOTICES`, only waits for its next turn), in the run's stretch: past its limits the run is held for the pause
+ * card (ADR 0089), and the notice is still read by the agent's next run there. A routine's run that ended hears
+ * it where the routine reports, like its approval cards: nobody reads its room; a run whose background work ended
+ * hears it where that work reported (`workHome`), so what it answers shows in the conversation, not in the work's
+ * thread. `wake: false`: only written there,
+ * for a notice that wakes the agent right after it (`reportHandOffs`) or that no run should read. `joinRun: false`:
+ * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
+ * transaction; publish with `publishDelivery` after the commit.
+ */
+/**
+ * `deliverNoticeToRun` for what a person decided (a card's result, a wait's end): when the gate refuses it because the
+ * run's audience grew since it read (`personal_agent.audience_changed`, ADR 0283 §5), the person's decision still
+ * stands and the notice is not delivered (thirty-third round): null. The gate refuses before writing, so the
+ * transaction goes on.
+ */
+export async function deliverNoticeIfHeard(
+  tx: Executor,
+  run: Parameters<typeof deliverNoticeToRun>[1],
+  notice: Notice,
+  options: Parameters<typeof deliverNoticeToRun>[3] = {},
+): Promise<{ message: Message; runs: AgentRun[] } | null> {
+  const { PersonalAudienceChangedError } = await import("./personal-agents/posting");
+  try {
+    return await deliverNoticeToRun(tx, run, notice, options);
+  } catch (error) {
+    if (error instanceof PersonalAudienceChangedError) return null;
+    throw error;
+  }
+}
+
+export async function deliverNoticeToRun(
+  tx: Executor,
+  run: Pick<
+    AgentRun,
+    | "id"
+    | "orgId"
+    | "agentId"
+    | "channelId"
+    | "threadRootId"
+    | "triggerMessageId"
+    | "replyInThread"
+    | "hop"
+    | "trigger"
+    | "stretchId"
+    | "background"
+  >,
+  notice: Notice,
+  /**
+   * `audience`: the words it carries are held to it (ADR 0283 §13); the run that reads them keeps it. `origins`: where
+   * they may come from (the answering run's), which that run keeps too.
+   */
+  options: {
+    wake?: boolean;
+    joinRun?: boolean;
+    audience?: readonly string[] | null;
+    origins?: readonly ConsultationOrigin[] | null;
+  } = {},
+): Promise<{ message: Message; runs: AgentRun[] }> {
+  // Written for the run (`forRunId`), so held to its audience by the gate: the audience lock before its row (R9).
+  const { audienceFirst } = await import("./personal-agents/gate");
+  await audienceFirst(tx, run.id);
+  const { active, report } = await noticeDestination(tx, run, options);
+  const wake = options.wake !== false;
+  // What the run it is for carried goes with it (ADR 0283 §13): a run it starts or joins goes on with that run's work,
+  // and keeps where its words came from, as well as the sources of what it relays (`options.origins`).
+  const origins = mergeOrigins(options.origins, await originsOfRuns(tx, run.orgId, [run.id]));
   const into = {
     orgId: run.orgId,
     agentId: run.agentId,
@@ -219,12 +278,16 @@ export async function deliverNoticeToRun(
     threadId: report ? report.threadId : replyThreadOf(run),
     hop: run.hop,
     stretchId: runStretchOf(run),
-    notice,
     body: forPeople(notice),
     trigger: run.trigger === "dm" ? ("dm" as const) : ("mention" as const),
     forRunId: run.id,
+    // Written for the run, with what it said or did: it carries that run's reach (`heldFrom`, forty-first round). A
+    // consultation's notice keeps its own rule (`run_provenance_of`: what the asker had reached when it asked, L1).
+    notice: notice.refs?.consultationId ? notice : { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: run }),
+    ...(options.audience ? { audience: options.audience } : {}),
+    ...(origins.length ? { origins } : {}),
   };
   if (!wake) return deliverNotice(tx, { ...into, wake: false });
   const delivered = await deliverNotice(tx, { ...into, wake: !active });
@@ -233,6 +296,8 @@ export async function deliverNoticeToRun(
       .update(agentRuns)
       .set({ pendingMessageIds: sql`array_append(${agentRuns.pendingMessageIds}, ${delivered.message.id}::uuid)` })
       .where(eq(agentRuns.id, run.id));
+    // The run at work reads it next: it absorbs what it carries as it joins its inbox (the `personal_run_taint`
+    // trigger, ADR 0283 §13).
   }
   return delivered;
 }

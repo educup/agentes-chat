@@ -28,7 +28,7 @@ import {
 import { PLAN_OPENED_JOB } from "./audience";
 import { routinePostRun, runAuthorityById } from "./authority";
 import { AUTONOMY_REPORT_JOB, queueAutonomyEmail } from "./autonomy-report";
-import { closePoll, POLL_CLOSE_JOB } from "./blocks";
+import { closePoll, POLL_CLOSE_JOB, pollRetryAt } from "./blocks";
 import { PLAN_LENT_JOB } from "./brain-settings";
 import { type BrakeReport, brakeWakes, callableAgents, LATER_JOB, notCallableWhy } from "./brakes";
 import { HANDOFF_REMIND_JOB, remindBrowserHandoff } from "./browser/handoff";
@@ -40,7 +40,7 @@ import { COMPUTER_BACK_JOB, COMPUTER_DOWN_JOB, deliverComputerBack, noticeComput
 import { crowdedAgents, publishQueueChanged } from "./computer-queue";
 import { forgetComposioAccount } from "./connectors/composio";
 import { CONNECTOR_FORGET_JOB, type ConnectorDeps } from "./connectors/connections";
-import { startNoteRun } from "./consultations";
+import { EXTERNAL_ANSWER_JOB, settleExternalAnswer, startNoteRun } from "./consultations";
 import { getChannelCached } from "./context";
 import { ASKED_JOB, settleAskedLater } from "./context/asked";
 import { consolidateOrg } from "./context/consolidate";
@@ -133,6 +133,7 @@ import { enqueue, type JobHandlers, type OutboxJob, PermanentJobError } from "./
 import { checkParkedRun, EARLY_CHECK_JOB, scheduleParkedChecks } from "./parked-asks";
 import { PARTNER_WAITLIST_CONTACT_JOB, savePartnerWaitlistContact } from "./partner-waitlist";
 import { notifyPersonLimit, PERSON_LIMIT_JOB } from "./person-usage";
+import { heldMessageSql } from "./personal-agents/admit";
 import {
   PRODUCT_DELETE_JOB,
   PRODUCT_EVENT_JOB,
@@ -637,7 +638,14 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         ),
       )
       .leftJoin(schema.agents, eq(schema.agents.id, schema.messages.authorAgentId))
-      .where(and(eq(schema.agentRuns.orgId, message.orgId), eq(schema.agentRuns.id, message.agentRunId)));
+      .where(
+        and(
+          eq(schema.agentRuns.orgId, message.orgId),
+          eq(schema.agentRuns.id, message.agentRunId),
+          // For the judge: never held words (ADR 0283 §13).
+          sql`not ${heldMessageSql(sql`${schema.messages}`)}`,
+        ),
+      );
     if (!row) return null;
     return {
       from: row.authorType === "person" ? "a person" : row.handle ? `@${row.handle}` : "an agent",
@@ -937,6 +945,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       const except = typeof job.payload.agentId === "string" ? [job.payload.agentId] : [];
       await routePersonMessage(message, await getChannelCached(deps.db, message.orgId, message.channelId), { except });
     },
+    // An external agent's post that answers another agent's question or note (ADR 0283 §13), queued with the post.
+    [EXTERNAL_ANSWER_JOB]: async (job) => {
+      await settleExternalAnswer(
+        { db: deps.db, pubsub: deps.pubsub, judge: deps.context?.judge ?? null },
+        {
+          orgId: orgOf(job),
+          consultationId: String(job.payload.consultationId),
+          messageId: String(job.payload.messageId),
+        },
+      );
+    },
     "agent_run.execute": async (job, ctx) => {
       // An external agent (ADR 0281) thinks outside: its run hands off to a wake at once, no model call.
       if (await handOffExternalRun({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.runId))) return;
@@ -982,7 +1001,22 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A vote's time came: it closes and the agent hears the result (ADR 0113).
     [POLL_CLOSE_JOB]: async (job) => {
       if (!deps.artifacts) throw new Error("Files are unavailable");
-      await closePoll(deps.artifacts, orgOf(job), String(job.payload.artifactId));
+      const artifactId = String(job.payload.artifactId);
+      try {
+        await closePoll(deps.artifacts, orgOf(job), artifactId);
+      } catch (error) {
+        // Within its window its job is queued again, whatever its attempts (forty-first round); past it, the close
+        // stands heard by nobody, so a failure here is the job's own.
+        const next = await pollRetryAt(deps.db, orgOf(job), artifactId);
+        if (!next) throw error;
+        await enqueue(deps.db, {
+          orgId: orgOf(job),
+          kind: POLL_CLOSE_JOB,
+          payload: { artifactId },
+          dedupeKey: `${POLL_CLOSE_JOB}:${artifactId}:${next.getTime()}`,
+          runAt: next,
+        });
+      }
     },
     // Something landed where a waiting run would read it: its asks, or its own requests, are checked now.
     [EARLY_CHECK_JOB]: async (job) => {

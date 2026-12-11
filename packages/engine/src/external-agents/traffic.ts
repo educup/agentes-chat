@@ -1,15 +1,20 @@
 import type { PubSub, RateLimiter } from "@agenteschat/adapters";
 import { retryInSeconds } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, eq, gt, inArray, isNull, lt, ne, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, desc, eq, gt, inArray, isNull, lt, ne, type SQL, schema, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "../confidential";
+import { lockAudience } from "../consultation-origins";
+import { EXTERNAL_ANSWER_JOB, pendingConsultationFor } from "../consultations";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishMessageCreated } from "../events";
 import { appAuthorOf } from "../integrations/author";
 import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
+import { enqueue } from "../outbox";
 import { visibleMessageSql } from "../personal-agents/activity";
+import { admitHeld } from "../personal-agents/admit";
 import { standingRefusal } from "../standing";
 import type { ExternalAgentPrincipal } from "./principal";
+import { consultationMessageReadableSql, externalReadsSql } from "./reach";
 
 const { agents, channelMembers, channels, externalAgentPosts, externalAgentWakes, messages, users } = schema;
 
@@ -54,26 +59,55 @@ export interface AgentReadMessage {
  * at once: a message's own `meta.confidential` comes with its seal, which a message written while the mark committed
  * or moved into the thread since gets only at the daily pass (`sealStragglers`). The flag is checked too.
  */
-const readable = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
+const readableAlways = sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
   and ${visibleMessageSql(null)}
   and coalesce(${messages.meta} ->> 'confidential', '') <> 'true'
   and not ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}`;
 
-/** A conversation it is a member of (channel, DM, task…), not archived; 404 otherwise. */
+/**
+ * What it may read, for this agent: `readableAlways`, and a question or a note another agent sent it only while the
+ * conversation it came from still allows it (ADR 0283 §13, `consultationMessageReadableSql`).
+ */
+const externalReadable = (agentId: string) =>
+  and(
+    readableAlways,
+    consultationMessageReadableSql(sql`${agentId}::uuid`, {
+      orgId: sql`${messages.orgId}`,
+      meta: sql`${messages.meta}`,
+    }),
+  ) as SQL;
+
+/** A conversation it reads (`externalReadsSql`: today, one it is a member of), not archived; 404 otherwise. */
 async function memberChannel(db: Database, p: ExternalAgentPrincipal, channelId: string) {
   if (!UUID.test(channelId)) throw new NotFoundError("Conversation not found", "external_agent.channel");
   const [row] = await db
     .select({ id: channels.id, kind: channels.kind, name: channels.name })
     .from(channels)
-    .innerJoin(channelMembers, and(eq(channelMembers.channelId, channels.id), eq(channelMembers.agentId, p.agentId)))
-    .where(and(eq(channels.orgId, p.orgId), eq(channels.id, channelId), isNull(channels.archivedAt)));
+    .where(
+      and(
+        eq(channels.orgId, p.orgId),
+        eq(channels.id, channelId),
+        isNull(channels.archivedAt),
+        externalReadsSql(sql`${p.agentId}::uuid`, sql`${channels.id}`),
+      ),
+    );
   if (!row) throw new NotFoundError("Conversation not found", "external_agent.channel");
   return row;
 }
 
 type Stored = Pick<
   typeof messages.$inferSelect,
-  "id" | "channelId" | "threadId" | "authorType" | "authorUserId" | "authorAgentId" | "body" | "meta" | "createdAt"
+  | "id"
+  | "channelId"
+  | "threadId"
+  | "authorType"
+  | "authorUserId"
+  | "authorAgentId"
+  | "body"
+  | "meta"
+  | "createdAt"
+  | "audience"
+  | "agentRunId"
 >;
 
 async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): Promise<AgentReadMessage[]> {
@@ -87,6 +121,15 @@ async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): 
   ]);
   const agentName = new Map(agentRows.map((r) => [r.id, r.name]));
   const userName = new Map(userRows.map((r) => [r.id, r.name]));
+  // An external agent keeps no audience (ADR 0283 §13): held words reach it as the message's place and author only. A
+  // message is held by the audience stored with it, as a run reads it (`readAsRun`): a held run's unheld question to a
+  // workspace agent (phase 2's fifteenth round) is read whole.
+  const admitted = await admitHeld(
+    db,
+    p.orgId,
+    null,
+    list.map((m) => ({ id: m.id, messageId: m.id, audience: m.audience, producerRunId: m.agentRunId })),
+  );
   return list.map((m) => {
     const app = appAuthorOf(m.meta);
     const type = m.authorType;
@@ -102,7 +145,7 @@ async function toRead(db: Database, p: ExternalAgentPrincipal, list: Stored[]): 
       conversation_id: m.channelId,
       thread_root_id: m.threadId,
       author: { type, id, name, is_you: type === "agent" && m.authorAgentId === p.agentId },
-      untrusted_text: m.body,
+      untrusted_text: admitted.has(m.id) ? m.body : "",
       created_at: m.createdAt.toISOString(),
     };
   });
@@ -113,8 +156,13 @@ export async function externalChannels(db: Database, p: ExternalAgentPrincipal) 
   const rows = await db
     .select({ id: channels.id, kind: channels.kind, name: channels.name, topic: channels.topic })
     .from(channels)
-    .innerJoin(channelMembers, and(eq(channelMembers.channelId, channels.id), eq(channelMembers.agentId, p.agentId)))
-    .where(and(eq(channels.orgId, p.orgId), isNull(channels.archivedAt)))
+    .where(
+      and(
+        eq(channels.orgId, p.orgId),
+        isNull(channels.archivedAt),
+        externalReadsSql(sql`${p.agentId}::uuid`, sql`${channels.id}`),
+      ),
+    )
     .orderBy(asc(channels.kind), asc(channels.name))
     .limit(200);
   const dms = rows.filter((r) => r.kind === "dm").map((r) => r.id);
@@ -149,7 +197,7 @@ export async function readExternalThread(
   const [message] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.messageId), readable));
+    .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.messageId), externalReadable(p.agentId)));
   if (!message) throw new NotFoundError("Message not found", "external_agent.message");
   const channel = await memberChannel(db, p, message.channelId);
   const limit = Math.min(Math.max(input.limit ?? 30, 1), 100);
@@ -157,13 +205,25 @@ export async function readExternalThread(
   const [root] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, p.orgId), eq(messages.id, rootId), eq(messages.channelId, channel.id), readable));
+    .where(
+      and(
+        eq(messages.orgId, p.orgId),
+        eq(messages.id, rootId),
+        eq(messages.channelId, channel.id),
+        externalReadable(p.agentId),
+      ),
+    );
   const replies = (
     await db
       .select()
       .from(messages)
       .where(
-        and(eq(messages.orgId, p.orgId), eq(messages.channelId, channel.id), eq(messages.threadId, rootId), readable),
+        and(
+          eq(messages.orgId, p.orgId),
+          eq(messages.channelId, channel.id),
+          eq(messages.threadId, rootId),
+          externalReadable(p.agentId),
+        ),
       )
       .orderBy(desc(messages.id))
       .limit(limit)
@@ -180,7 +240,7 @@ export async function readExternalThread(
               eq(messages.channelId, channel.id),
               isNull(messages.threadId),
               lt(messages.id, message.id),
-              readable,
+              externalReadable(p.agentId),
             ),
           )
           .orderBy(desc(messages.id))
@@ -215,7 +275,7 @@ export async function readExternalConversation(
           eq(messages.channelId, channel.id),
           isNull(messages.threadId),
           input.before ? lt(messages.id, input.before) : undefined,
-          readable,
+          externalReadable(p.agentId),
         ),
       )
       .orderBy(desc(messages.id))
@@ -226,7 +286,7 @@ export async function readExternalConversation(
     ? await db
         .select({ threadId: messages.threadId, count: sql<number>`count(*)::int` })
         .from(messages)
-        .where(and(eq(messages.orgId, p.orgId), inArray(messages.threadId, ids), readable))
+        .where(and(eq(messages.orgId, p.orgId), inArray(messages.threadId, ids), externalReadable(p.agentId)))
         .groupBy(messages.threadId)
     : [];
   const count = new Map(counts.map((c) => [c.threadId, c.count]));
@@ -289,7 +349,7 @@ export async function postAsExternalAgent(
     const [target] = await deps.db
       .select({ id: messages.id, channelId: messages.channelId, threadId: messages.threadId })
       .from(messages)
-      .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.replyTo), readable));
+      .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.replyTo), externalReadable(p.agentId)));
     if (!target) throw new NotFoundError("Message not found", "external_agent.message");
     const channel = await memberChannel(deps.db, p, target.channelId);
     channelId = target.channelId;
@@ -314,11 +374,27 @@ export async function postAsExternalAgent(
               eq(messages.channelId, channelId),
               eq(messages.id, threadId),
               isNull(messages.threadId),
-              readable,
+              externalReadable(p.agentId),
             ),
           )
       : [];
     if (!root) throw new NotFoundError("Message not found", "external_agent.message");
+  }
+  // The question or note of another agent this post answers, by the one rule (`pendingConsultationFor`): exactly the one
+  // `reply_to_message` names, or the only one still open in this agents' DM. A plain post carries its wake (ADR 0283
+  // §13), as a reply to it would.
+  const answering = await pendingConsultationFor(deps.db, {
+    orgId: p.orgId,
+    agentId: p.agentId,
+    channelId,
+    replyTo: input.replyTo ?? null,
+  });
+  if (!wake && answering) {
+    const [woke] = await deps.db
+      .select({ hop: externalAgentWakes.hop, stretchId: externalAgentWakes.stretchId })
+      .from(externalAgentWakes)
+      .where(and(eq(externalAgentWakes.agentId, p.agentId), eq(externalAgentWakes.messageId, answering.messageId)));
+    wake = woke ?? null;
   }
   const key = input.idempotencyKey?.trim().slice(0, 64) || null;
   const target = targetOf({ channelId, threadId });
@@ -330,6 +406,16 @@ export async function postAsExternalAgent(
   await consumePost(deps.rateLimiter, p.agentId);
   const conversationId = channelId;
   const posted = await deps.db.transaction(async (tx) => {
+    // The question it answers is held from here to the commit, as the expiry sweep holds it (ADR 0283 §13): a post that
+    // is being written is never expired under it, and one written after an expiry is late. The workspace's audience
+    // lock comes first (ADR 0283 §5), the order the sweep and every close keep: never a row, then the audience.
+    if (answering) await lockAudience(tx, p.orgId);
+    if (answering)
+      await tx
+        .select({ id: schema.agentConsultations.id })
+        .from(schema.agentConsultations)
+        .where(eq(schema.agentConsultations.id, answering.id))
+        .for("update");
     if (key) {
       // The key is claimed with the message, in one transaction: a call racing this one waits on the claim and, once
       // this commits, finds it taken and answers with this message. A claim past a day is taken again.
@@ -358,7 +444,13 @@ export async function postAsExternalAgent(
           stretchId: wake?.stretchId ?? null,
         },
         body: text,
-        meta: { external: { ...(key ? { key } : {}) } },
+        meta: {
+          external: { ...(key ? { key } : {}) },
+          // An answer to a question names the run here that handed it over (ADR 0283 §13, R19): a personal external
+          // agent's answer that goes on marks that run reached (`takeExternalReach`), and whoever reads this post
+          // carries it then (`run_provenance_of`).
+          ...(answering?.targetRunId ? { producerRunIds: [answering.targetRunId] } : {}),
+        },
       },
       { startRuns: true },
     );
@@ -367,6 +459,14 @@ export async function postAsExternalAgent(
         .update(externalAgentPosts)
         .set({ messageId: out.message.id })
         .where(and(eq(externalAgentPosts.agentId, p.agentId), eq(externalAgentPosts.key, key)));
+    // Its settlement as an answer commits with the post (ADR 0283 §13): a worker closes the question or note, once.
+    if (answering)
+      await enqueue(tx, {
+        orgId: p.orgId,
+        kind: EXTERNAL_ANSWER_JOB,
+        payload: { consultationId: answering.id, messageId: out.message.id },
+        dedupeKey: `${EXTERNAL_ANSWER_JOB}:${out.message.id}`,
+      });
     return out;
   });
   if (!posted) {
@@ -432,10 +532,10 @@ async function duplicateOf(
         eq(messages.id, claim.messageId),
         eq(messages.channelId, where.channelId),
         where.threadId ? eq(messages.threadId, where.threadId) : isNull(messages.threadId),
-        readable,
-        sql`exists (select 1 from ${channelMembers} cm join ${channels} c on c.id = cm.channel_id
-          where cm.channel_id = ${messages.channelId} and cm.agent_id = ${p.agentId}::uuid
+        externalReadable(p.agentId),
+        sql`exists (select 1 from ${channels} c where c.id = ${messages.channelId}
             and c.org_id = ${p.orgId}::uuid and c.archived_at is null)`,
+        externalReadsSql(sql`${p.agentId}::uuid`, sql`${messages.channelId}`),
       ),
     );
   if (!message) throw new NotFoundError("Message not found", "external_agent.message");

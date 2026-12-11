@@ -1,10 +1,9 @@
 import type { RateLimiter } from "@agenteschat/adapters";
 import { ConflictError, NotFoundError, TooManyError } from "../errors";
 import { callbackHostKey, type ResolveHost } from "../net-guard";
-import { requireChangePermission } from "../organizations";
 import { standingRefusal } from "../standing";
 import { liveSubscriptionIds, sendTestEvent, type TestEventCharge } from "./events";
-import { type ExternalDeps, managedExternalAgent } from "./manage";
+import { type ExternalDeps, managedExternalAgent, requireChange } from "./manage";
 import { WakeBodyError } from "./templates";
 import type { WakeView } from "./wakes";
 import { sendWebhookRequest, webhookRequest } from "./webhook";
@@ -90,7 +89,8 @@ export async function sendTestWake(
   orgId: string,
   agentId: string,
 ): Promise<{ results: TestWakeResult[] }> {
-  await requireChangePermission(deps.db, actorId, orgId, "manage_agents");
+  // Who manages it: for a personal one, its owner (ADR 0283 §10).
+  await requireChange(deps.db, actorId, orgId, agentId);
   const { agent, row } = await managedExternalAgent(deps.db, actorId, orgId, agentId);
   if (agent.archivedAt) throw new NotFoundError("External agent not found", "external_agent.not_found");
   const subscriptions = await liveSubscriptionIds(deps.db, agentId);
@@ -126,7 +126,10 @@ export async function sendTestWake(
         results.push({ via: "webhook", host, status, error });
       let request: Awaited<ReturnType<typeof webhookRequest>>;
       try {
-        request = await webhookRequest(deps, row, { id: agent.id, handle: agent.handle, name: agent.name }, wake);
+        // As a real wake is sent: a personal one's ids only, its name and handle too (ADR 0283 §10).
+        request = await webhookRequest(deps, row, { id: agent.id, handle: agent.handle, name: agent.name }, wake, {
+          personal: agent.scope === "personal",
+        });
       } catch (error) {
         // A body that can't be filled says why; a secret that doesn't open (sealed for another origin, mode or
         // header) sends nothing.

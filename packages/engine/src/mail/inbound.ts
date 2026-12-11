@@ -22,9 +22,9 @@ import {
   markNeedsReconnect,
   orgMailAccounts,
 } from "./accounts";
-import { agentMailPolicy, type MailPolicy } from "./policies";
+import { agentMailPolicy, type MailPolicy, mailPolicyRefusal } from "./policies";
 import { formatAddress, inFolder, matchesAddressRules, oneLine, reportedFolders } from "./text";
-import { type MailFilter, upgradeMailTriggers, watchesFor } from "./watches";
+import { checkWatchFolder, type MailFilter, upgradeMailTriggers, watchesFor } from "./watches";
 
 const { mailWatches, mailSeen, mailAccounts, routines, routineRuns } = schema;
 
@@ -42,8 +42,52 @@ export function matchesMailFilter(filter: MailFilter, m: MailSummary) {
   return true;
 }
 
+/** What a watch's filter reads of a message, kept apart from what the prompt shows (thirty-third round, low). */
+interface MailMatch {
+  /** The sender's address as it came, lower-cased: never reparsed from the display line. */
+  address: string | null;
+  subject: string;
+  snippet: string;
+}
+
+const MATCH_CHARS = { subject: 1000, snippet: 2000 };
+
+/** What the filter reads of `m`, as it came. */
+const matchOf = (m: MailSummary): MailMatch => ({
+  address: m.from?.address ? m.from.address.trim().toLowerCase() : null,
+  subject: (m.subject ?? "").slice(0, MATCH_CHARS.subject),
+  snippet: (m.snippet ?? "").slice(0, MATCH_CHARS.snippet),
+});
+
+/**
+ * Whether a queued message still matches the watch's filter now (thirty-first round, low): a watch narrowed since
+ * never hands on what only its old filter matched. By what the filter read as it came (`match`, thirty-third round);
+ * a message queued before that by its display fields.
+ */
+export function queuedMatchesFilter(
+  filter: MailFilter,
+  m: { from?: unknown; subject?: unknown; snippet?: unknown; match?: unknown },
+) {
+  const kept = m.match as Partial<MailMatch> | undefined;
+  if (kept && typeof kept === "object" && typeof kept.subject === "string" && typeof kept.snippet === "string")
+    return matchesMailFilter(filter, {
+      from: kept.address ? { address: kept.address, name: "" } : null,
+      subject: kept.subject,
+      snippet: kept.snippet,
+    } as unknown as MailSummary);
+  const from = typeof m.from === "string" ? m.from : "";
+  const address = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+  return matchesMailFilter(filter, {
+    from: address ? { address, name: "" } : null,
+    subject: typeof m.subject === "string" ? m.subject : "",
+    snippet: typeof m.snippet === "string" ? m.snippet : "",
+  } as unknown as MailSummary);
+}
+
 interface QueuedMail {
   id: string;
+  /** The one folder it was read in, as phase 2 stamped it (before `folders` was kept): judged by it, never assumed. */
+  folder?: string;
   /** The mailbox it came from (absent on mail queued before it was kept: the event's `accountId`). */
   accountId?: string;
   from: string;
@@ -52,6 +96,8 @@ interface QueuedMail {
   subject: string;
   date: string;
   snippet: string;
+  /** What the watch's filter read as it came (thirty-third round): the merge and the prompt recheck it by this. */
+  match?: MailMatch;
   /** The folders the mailbox reported it in (absent on mail queued before they were kept). */
   folders?: string[];
 }
@@ -86,17 +132,10 @@ const addressIn = (from: string) => {
  * allowed one, from an allowed sender, inside the window. A message whose folder can't be established is withheld.
  */
 function mailAllowed(policy: MailPolicy, watchFolder: string, now: Date) {
-  const since = policy.windowDays === null ? null : now.getTime() - policy.windowDays * 86_400_000;
-  return (m: Omit<MailFacts, "accountId">) => {
-    if (!inFolder(m.folders, watchFolder)) return false;
-    if (policy.folders.length > 0 && !policy.folders.some((f) => inFolder(m.folders, f))) return false;
-    if (policy.senders.length > 0 && (!m.address || !matchesAddressRules(policy.senders, m.address))) return false;
-    if (since !== null) {
-      const at = Date.parse(m.date);
-      if (Number.isNaN(at) || at < since) return false;
-    }
-    return true;
-  };
+  // The one mailbox policy check (ADR 0283 §13, thirty-fifth round, H1), by every folder the message was reported in.
+  return (m: Omit<MailFacts, "accountId">) =>
+    inFolder(m.folders, watchFolder) &&
+    mailPolicyRefusal(policy, { folder: null, folders: m.folders, address: m.address, date: m.date }, now) === null;
 }
 
 /**
@@ -138,7 +177,7 @@ const queuedFacts = (
   polled: boolean,
 ): MailFacts => ({
   accountId: q.accountId ?? eventAccountId,
-  folders: q.folders ?? (polled ? [watchFolder] : []),
+  folders: q.folders ?? (q.folder ? [q.folder] : polled ? [watchFolder] : []),
   address: q.address ?? addressIn(q.from),
   date: q.date,
 });
@@ -170,10 +209,16 @@ export async function ingestMail(
   deps: { db: Database; now?: () => Date },
   watchId: string,
   messages: MailSummary[],
+  /**
+   * The mailbox and folder these messages were read from (twenty-first round): a watch moved to another since keeps
+   * them out, as read for the watch it no longer is.
+   */
+  from?: { accountId: string; folder: string },
 ): Promise<{ added: number; fired: boolean }> {
   const { db } = deps;
   const [watch] = await db.select().from(mailWatches).where(eq(mailWatches.id, watchId));
   if (!watch) return { added: 0, fired: false };
+  if (from && (from.accountId !== watch.accountId || from.folder !== watch.folder)) return { added: 0, fired: false };
   const [routine] = await db.select().from(routines).where(eq(routines.id, watch.routineId));
   if (!routine?.active || routine.deletedAt) return { added: 0, fired: false };
   const now = deps.now?.() ?? new Date();
@@ -210,6 +255,7 @@ export async function ingestMail(
         subject: oneLine(m.subject, 150),
         date: m.date,
         snippet: oneLine(m.snippet, 200),
+        match: matchOf(m),
         folders: reportedFolders(m)
           .slice(0, 50)
           .map((f) => oneLine(f, 300)),
@@ -248,7 +294,7 @@ async function mailMerge(
   orgId: string,
   gate: {
     account: { id: string; address: string; via: string };
-    watch: { folder: string };
+    watch: { folder: string; filter: MailFilter };
     allows: (m: MailFacts) => boolean;
   },
 ): Promise<EventMerge> {
@@ -266,7 +312,12 @@ async function mailMerge(
       }));
     };
     const counted = (e: Record<string, unknown>) => (Array.isArray(e.counted) ? (e.counted as CountedMail[]) : []);
-    const all = [...facts(current), ...facts(incoming)].filter(({ f }) => gate.allows(f));
+    // Each by its own mailbox, folders and the policy as they are now (`mailGate`), and by the watch's filter as it is
+    // now, read from what the message said as it came (ADR 0283 §13, thirty-third round): before the cap, so one the
+    // watch no longer takes never crowds out mail the agent may read.
+    const all = [...facts(current), ...facts(incoming)].filter(
+      ({ q, f }) => gate.allows(f) && queuedMatchesFilter(watch.filter, q),
+    );
     const kept = all.slice(0, MAX_MESSAGES_PER_RUN);
     const rest = [
       ...[...counted(current), ...counted(incoming)].filter((c) => gate.allows(c)),
@@ -367,7 +418,7 @@ export async function handleComposioWebhook(
     if (trigger)
       await countComposio(db, { orgId: account.orgId, toolkit: account.provider, action: trigger, events: 1 });
     const message = await withEstablishedFolders(deps, account, watch.folder, event.message);
-    const r = await ingestMail(deps, watch.id, [message]);
+    const r = await ingestMail(deps, watch.id, [message], { accountId: account.id, folder: watch.folder });
     return { type: event.type, fired: r.fired ? 1 : 0 };
   }
   if (event.type === "account.expired") {
@@ -490,7 +541,7 @@ export async function pollMailWatches(
   const errorBefore = new Date(now.getTime() - options.intervalMs * ERROR_BACKOFF_INTERVALS);
   const claimed = await deps.db.transaction(async (tx) => {
     const rows = await tx
-      .select({ watch: mailWatches })
+      .select({ watch: mailWatches, agentId: routines.agentId })
       .from(mailWatches)
       .innerJoin(mailAccounts, eq(mailAccounts.id, mailWatches.accountId))
       .innerJoin(routines, eq(routines.id, mailWatches.routineId))
@@ -517,7 +568,7 @@ export async function pollMailWatches(
     if (ids.length > 0) {
       await tx.update(mailWatches).set({ lastCheckedAt: now }).where(inArray(mailWatches.id, ids));
     }
-    return rows.map((r) => r.watch);
+    return rows.map((r) => ({ ...r.watch, agentId: r.agentId }));
   });
   let fired = 0;
   let failed = 0;
@@ -528,6 +579,9 @@ export async function pollMailWatches(
       const poller = account ? pollers[account.via] : undefined;
       if (!account || !poller) continue;
       try {
+        // A folder its agent's mailbox policy left out since stays that watch's error, never polled nor made active
+        // again; one allowed again is polled (forty-first round).
+        await checkWatchFolder(deps.db, account.orgId, w.agentId, account.id, w.folder);
         const ref = await accountRef(deps, account);
         const state =
           w.lastUid !== null && w.uidValidity !== null ? { lastUid: w.lastUid, uidValidity: w.uidValidity } : null;
@@ -541,10 +595,23 @@ export async function pollMailWatches(
             lastError: null,
             updatedAt: now,
           })
-          .where(eq(mailWatches.id, w.id));
+          // Only while the watch is still the one polled: one moved to another mailbox or folder keeps its own place.
+          .where(
+            and(
+              eq(mailWatches.id, w.id),
+              eq(mailWatches.accountId, account.id),
+              eq(mailWatches.folder, w.folder),
+              // A folder refused while it was polled (`syncMailWatchKept`, forty-third round) stays refused.
+              sql`not (coalesce(${mailWatches.lastError}, '') = 'mail.folder_not_allowed' and ${mailWatches.updatedAt} > ${now.toISOString()}::timestamptz)`,
+            ),
+          );
         // The poll listed the watched folder itself: that is where these messages are.
         const placed = r.messages.map((m) => ({ ...m, folders: [...reportedFolders(m), w.folder] }));
-        if (placed.length > 0 && (await ingestMail(deps, w.id, placed)).fired) fired++;
+        if (
+          placed.length > 0 &&
+          (await ingestMail(deps, w.id, placed, { accountId: account.id, folder: w.folder })).fired
+        )
+          fired++;
       } catch (error) {
         failed++;
         if (error instanceof MailAuthError) {
@@ -552,12 +619,14 @@ export async function pollMailWatches(
         } else {
           await deps.db
             .update(mailWatches)
-            .set({ status: "error", lastError: String(error).slice(0, 300), updatedAt: now })
+            .set({ status: "error", lastError: errorOf(error).slice(0, 300), updatedAt: now })
             .where(eq(mailWatches.id, w.id));
         }
       }
     }
   };
+  const errorOf = (error: unknown) =>
+    (error as { code?: unknown }).code === "mail.folder_not_allowed" ? "mail.folder_not_allowed" : String(error);
   await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 5) }, worker));
   return { checked: claimed.length, fired, failed };
 }

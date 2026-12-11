@@ -42,6 +42,7 @@ import { insertMessage, messageView, parseMentionHandles } from "./messages";
 import { adminsOf } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
+import { admitHeld } from "./personal-agents/admit";
 import { place } from "./places";
 import { offerProxyTool } from "./proxy-card";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
@@ -1050,7 +1051,15 @@ export function createSetupToolSource(deps: {
           if (targets.length === 0) return { content: `Nothing to propose: ${left.join("; ")}.`, isError: true };
           const { proposals, skipped } = await proposeSettings(
             { db: ctx.db },
-            { orgId: ctx.orgId, agentId: ctx.agentId, targets, rationale: reason, requesterId: forUserId },
+            // The run proposing it (thirty-third round, H1): its reason is gated by where it was said.
+            {
+              orgId: ctx.orgId,
+              agentId: ctx.agentId,
+              targets,
+              rationale: reason,
+              requesterId: forUserId,
+              runId: ctx.runId,
+            },
           );
           if (proposals.length === 0) return { content: `Nothing to change. ${skipped.join(" ")}`, isError: true };
           const words = await askedWords(ctx.db, ctx, forUserId);
@@ -1518,8 +1527,16 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
             ...bodyCode(APPROVALS_CARD),
             actionCard: card,
           });
+          // A request a run held to an audience asked (ADR 0283 §13) reaches this run's words only as `admitHeld` lets it.
+          const admitted = await admitHeld(
+            ctx.db,
+            ctx.orgId,
+            ctx.runId || null,
+            waiting.map((a) => ({ id: a.id, producerRunId: a.runId })),
+          );
+          const titles = waiting.map((a) => (admitted.has(a.id) ? a.title : `request ${a.id}`));
           return {
-            content: `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${waiting.map((a) => a.title).join("; ")}. They decide each there; nothing is decided yet.`,
+            content: `Posted ${waiting.length} approval${waiting.length > 1 ? "s" : ""} on a card: ${titles.join("; ")}. They decide each there; nothing is decided yet.`,
             data: { actionCard: { messageId } },
           };
         } catch (error) {
@@ -2489,6 +2506,7 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
             targets,
             rationale: str(input.reason).trim(),
             requesterId: forUserId,
+            runId: ctx.runId,
           },
         );
         if (proposals.length === 0) return { content: `Nothing to change. ${skipped.join(" ")}`, isError: true };

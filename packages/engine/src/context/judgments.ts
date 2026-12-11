@@ -1,7 +1,9 @@
-import { and, desc, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
+import { and, arrayContained, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { cutText } from "../format";
 import type { Judge, JudgeQuestion } from "../judge";
+import { heldItemSql } from "../personal-agents/admit";
 import { type ContextItem, type ContextKind, evidenceWeight, type NewContextItem, normalizeSubject } from "./items";
+import { standingReadableSql } from "./standing";
 
 const { contextItems } = schema;
 
@@ -87,27 +89,53 @@ const textOf = (i: { title?: string | null; content: string }) => `${i.title ?? 
  * plus an exact subject match (today's rule). Read straight from the table,
  * so items written moments ago (one reflection writes several) see each other.
  */
-export async function findCandidates(db: Executor, input: NewContextItem, limit = MAX_CANDIDATES) {
+export async function findCandidates(
+  db: Executor,
+  input: NewContextItem,
+  limit = MAX_CANDIDATES,
+  /** The conversations the writer reads where it answers (twenty-second round): candidates only of them, before ranking. */
+  allowedChannels?: readonly string[],
+  /** Which rows the writer may read (an agents' DM's same-person rule, twenty-third round): applied before ranking. */
+  readable?: (candidate: ContextItem) => Promise<boolean>,
+) {
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
-  const rows = await db
-    .select()
-    .from(contextItems)
-    .where(
-      and(
-        eq(contextItems.orgId, input.orgId),
-        inArray(contextItems.kind, kindFamily(input.kind)),
-        eq(contextItems.status, "active"),
-        isNull(contextItems.supersededBy),
-        input.agentId ? eq(contextItems.agentId, input.agentId) : isNull(contextItems.agentId),
-        eq(contextItems.scopeType, input.scopeType),
-        // A rule holds by its giver (`rulesForPerson`): the same words from someone else are their own rule.
-        input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
-        // One person's items are never another's candidates: the judge would read them and could link the two.
-        input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
-      ),
-    )
-    .orderBy(desc(contextItems.updatedAt))
-    .limit(SCAN_LIMIT);
+  // The newest `SCAN_LIMIT` rows the writer may read (ADR 0283 §13, twenty-fourth round): with a `readable` rule, read
+  // page by page until that many pass it or none is left, so rows it keeps out never take a readable one's place.
+  const page = (offset: number) =>
+    db
+      .select()
+      .from(contextItems)
+      .where(
+        and(
+          eq(contextItems.orgId, input.orgId),
+          inArray(contextItems.kind, kindFamily(input.kind)),
+          eq(contextItems.status, "active"),
+          isNull(contextItems.supersededBy),
+          input.agentId ? eq(contextItems.agentId, input.agentId) : isNull(contextItems.agentId),
+          eq(contextItems.scopeType, input.scopeType),
+          // A rule holds by its giver (`rulesForPerson`): the same words from someone else are their own rule.
+          input.kind === "rule" ? eq(contextItems.createdById, input.createdById ?? "") : undefined,
+          // One person's items are never another's candidates: the judge would read them and could link the two.
+          input.scopeType === "person" ? eq(contextItems.scopeId, input.scopeId ?? "") : undefined,
+          // The judge is shared and keeps no audience (ADR 0283 §13, fifteenth round): no item made of held words.
+          sql`not ${heldItemSql('"context_items"')}`,
+          // Nor a shared item the standing-context read predicate keeps out (R10 b, twenty-ninth round).
+          standingReadableSql(),
+          allowedChannels ? arrayContained(contextItems.channelIds, [...allowedChannels]) : undefined,
+        ),
+      )
+      .orderBy(desc(contextItems.updatedAt), desc(contextItems.id))
+      .limit(SCAN_LIMIT)
+      .offset(offset);
+  let rows: ContextItem[] = [];
+  for (let offset = 0; ; offset += SCAN_LIMIT) {
+    const scanned = await page(offset);
+    rows = rows.concat(
+      readable ? (await Promise.all(scanned.map(async (r) => ((await readable(r)) ? [r] : [])))).flat() : scanned,
+    );
+    if (!readable || rows.length >= SCAN_LIMIT || scanned.length < SCAN_LIMIT) break;
+  }
+  rows = rows.slice(0, SCAN_LIMIT);
   const text = textOf(input);
   // Words in most of the scope's items ("the", "que", the team's name) say nothing about the topic.
   const common = commonTerms(rows.map(textOf));
@@ -119,6 +147,26 @@ export async function findCandidates(db: Executor, input: NewContextItem, limit 
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((c) => c.row);
+}
+
+/**
+ * The conversations a write with no run behind it (reflection, the daily pass) may draw candidates from (ADR 0283 §13,
+ * twenty-third round): those of the item itself, and those every member reads; a candidate of any other conversation is
+ * never ranked nor judged beside it.
+ */
+export async function itemAudienceChannels(db: Executor, orgId: string, channelIds: readonly string[]) {
+  const everyone = await db
+    .select({ id: schema.channels.id })
+    .from(schema.channels)
+    .where(
+      and(
+        eq(schema.channels.orgId, orgId),
+        eq(schema.channels.kind, "channel"),
+        eq(schema.channels.visibility, "public"),
+        sql`cardinality(${schema.channels.audienceRoleIds}) = 0`,
+      ),
+    );
+  return [...new Set([...channelIds, ...everyone.map((c) => c.id)])];
 }
 
 export interface Judged {
@@ -214,8 +262,16 @@ export function decide(input: NewContextItem, judged: Judged[]): Plan {
  * nothing about any candidate (no answer, all below `THRESHOLDS.related`):
  * then the caller falls back to words, so a repeat still merges.
  */
-export async function planConsolidation(db: Executor, judge: Judge, input: NewContextItem): Promise<Plan | null> {
-  const candidates = await findCandidates(db, input);
+export async function planConsolidation(
+  db: Executor,
+  judge: Judge,
+  input: NewContextItem,
+  /** Which candidates the writer may read (an agents' DM's same-person rule): only those reach the judge. */
+  readable?: (candidate: ContextItem) => Promise<boolean>,
+  /** The conversations the writer reads where it answers: candidates of any other never ranked nor judged. */
+  allowedChannels?: readonly string[],
+): Promise<Plan | null> {
+  const candidates = await findCandidates(db, input, MAX_CANDIDATES, allowedChannels, readable);
   if (candidates.length === 0) return { action: "create", related: [] };
   try {
     const judged = await judgeRelations(judge, input, candidates);

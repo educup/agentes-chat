@@ -2,6 +2,7 @@ import { and, asc, type Database, type Executor, eq, gt, lte, schema, sql } from
 import * as Y from "yjs";
 import { UUID } from "../authority";
 import { NotFoundError } from "../errors";
+import { heldFileWriteRefusal } from "../personal-agents/files";
 
 /**
  * Where a live file's document is kept (ADR 0196 §4): `live_docs` holds the state as of its last compaction and the
@@ -84,6 +85,7 @@ const META_COLUMNS = {
   editedByType: liveDocs.editedByType,
   editedById: liveDocs.editedById,
   editedRunId: liveDocs.editedRunId,
+  foldedRunIds: liveDocs.foldedRunIds,
   checkpointAt: liveDocs.checkpointAt,
   checkpointSeq: liveDocs.checkpointSeq,
   createdAt: liveDocs.createdAt,
@@ -240,6 +242,17 @@ export async function appendChanges(
     return { seqs: [], headSeq: row.headSeq, compactedSeq: row.compactedSeq };
   }
   return db.transaction(async (tx) => {
+    // A held run's change reaches the file's readers (ADR 0283 §5): checked under the audience lock, first, with the
+    // file's row as it is now; the gate trigger refuses a held change that skipped it.
+    const held = new Map<string, string>();
+    for (const c of changes) {
+      const run = runOf(c.actor);
+      if (run && c.actor.type === "agent" && c.actor.id) held.set(run, c.actor.id);
+    }
+    for (const [runId, agentId] of held) {
+      const refusal = await heldFileWriteRefusal(tx, { agentId, runId }, orgId, fileId);
+      if (refusal) throw refusal;
+    }
     const [row] = await tx
       .update(liveDocs)
       .set({
@@ -303,6 +316,10 @@ export async function writeCompacted(
         compactedSeq: input.seq,
         ...(input.preview ? { preview: input.preview } : {}),
         updatedAt: input.at,
+        // The runs whose changes it folds stay the document's producers (ADR 0283 §13).
+        foldedRunIds: sql`array(select distinct x from unnest(${liveDocs.foldedRunIds} || array(
+          select u.run_id from ${liveDocUpdates} u where u.artifact_id = ${fileId}::uuid and u.seq <= ${input.seq}
+            and u.run_id is not null)) x)`,
       })
       .where(eq(liveDocs.artifactId, fileId));
     await tx

@@ -4,6 +4,8 @@ import { type ArtifactDeps, fileBytesOf } from "../../artifacts";
 import { UUID } from "../../authority";
 import { NotFoundError, TooManyError } from "../../errors";
 import { connectorBudgetLeft } from "../../limits";
+import { FILE_CHANGED_REFUSAL, sendFilesGuarded } from "../../personal-agents/files";
+import { BOUNDED_TOOL_REFUSAL, readUnlessReached } from "../../personal-agents/tool-policy";
 import { fireRoutineEvent } from "../../routines";
 import { replyThreadOf } from "../../runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../../tools/types";
@@ -22,9 +24,12 @@ import { exposedToolName } from "../mcp";
 import { auditLabel, personalTool, usableConnections } from "../personal";
 import { NATIVE_SERVICES } from "./services";
 import { ingestTelegramUpdates, pollTelegram, type TgUpdate } from "./telegram";
-import { type NativeCall, NativeError } from "./types";
+import { LOCAL_NATIVE, localNative, type NativeCall, NativeError } from "./types";
 
 /** The answer an agent reads for a vendor's refusal: its words and one way out (`data.code`). */
+/** A refusal of ours, before or instead of the vendor's: its output says so (`ToolOutput.local`). */
+const local = localNative;
+
 export async function nativeFailure(
   deps: Pick<ConnectorDeps, "db">,
   connection: ConnectorConnection,
@@ -38,6 +43,7 @@ export async function nativeFailure(
     content: error.message,
     isError: true,
     data: { code: error.code, ...(error.retryAt ? { retryAt: error.retryAt.toISOString() } : {}) },
+    ...((error as unknown as Record<symbol, unknown>)[LOCAL_NATIVE] ? { local: true } : {}),
   };
 }
 
@@ -52,7 +58,7 @@ export function createNativeConnectorToolSource(
     /** Calls a workspace may make per month (UTC) by connector, where the vendor bills this server per call (X). */
     monthlyCaps?: Record<string, number>;
     /** Links a vendor fetches a Drive file from (`connectorMediaLinks`); none: no file goes by link. */
-    media?: (orgId: string, artifactId: string) => Promise<string | null>;
+    media?: (orgId: string, artifactId: string, version: number) => Promise<string | null>;
   },
 ): ToolSource {
   const http = deps.http ?? fetch;
@@ -115,45 +121,35 @@ export function createNativeConnectorToolSource(
     ctx: ToolContext,
   ) {
     const tool = NATIVE_SERVICES[connection.connector]?.tools[verb];
-    if (!tool) return { content: `Unknown tool ${verb}`, isError: true };
+    if (!tool) return { content: `Unknown tool ${verb}`, isError: true, local: true };
     try {
       const cap = deps.monthlyCaps?.[connection.connector] ?? 0;
       if (cap > 0 && (await callsThisMonth(ctx.db, connection)) >= cap) {
-        throw new NativeError(
-          "connector.capped",
-          `This workspace used its ${cap.toLocaleString("en")} ${connection.label} calls for this month (whoever runs this server set that cap). They come back on the 1st (UTC). Nothing was done.`,
+        throw local(
+          new NativeError(
+            "connector.capped",
+            `This workspace used its ${cap.toLocaleString("en")} ${connection.label} calls for this month (whoever runs this server set that cap). They come back on the 1st (UTC). Nothing was done.`,
+          ),
         );
       }
       const most = tool.most?.(input) ?? 0;
       if (most > 0) {
         const vendor = CONNECTOR_CATALOG[connection.connector]?.label ?? connection.label;
         const refused = await connectorBudgetLeft(ctx.db, ctx.orgId, vendor, most);
-        if (refused) throw new NativeError("connector.capped", refused);
+        if (refused) throw local(new NativeError("connector.capped", refused));
       }
       const secret = await connectionSecret({ ...deps, db: ctx.db }, connection);
       if (!secret)
-        throw new NativeError("connector.needs_reconnect", `${connection.label} has no sign-in: reconnect it.`);
-      const actor = {
-        type: "agent" as const,
-        agentId: ctx.agentId,
-        channelId: ctx.channelId,
-        threadId: replyThreadOf(ctx),
-        runId: ctx.runId,
-      };
+        throw local(new NativeError("connector.needs_reconnect", `${connection.label} has no sign-in: reconnect it.`));
+      const { dispatch, ...files } = nativeFiles(deps, ctx);
       const call: NativeCall = {
         secret,
         connection,
-        http,
+        // Every request to the vendor after a Drive file was read rechecks it at the dispatch (nineteenth round).
+        http: dispatch(http),
         db: ctx.db,
         ctx,
-        file: async (id) => {
-          if (!deps.artifacts) throw new NativeError("connector.failed", "The Drive isn't available on this server.");
-          return fileBytesOf({ ...deps.artifacts, db: ctx.db }, actor, ctx.orgId, id);
-        },
-        mediaLink: async (id) => {
-          await call.file(id);
-          return deps.media ? deps.media(ctx.orgId, id) : null;
-        },
+        ...files,
       };
       const out = await tool.run(input, call);
       return { ...out, data: { connector: connection.connector, tool: verb, ...out.data } };
@@ -202,6 +198,13 @@ async function fireTelegramRoutines(
         from: m.sender,
         text: m.text,
         message_id: m.messageId,
+        // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round), with who it was for
+        // as it came (thirty-fifth round, H2): a person's own bot's messages are theirs alone, whoever owns it later.
+        source: {
+          kind: "connection",
+          id: connection.id,
+          audience: connection.ownerUserId ? [connection.ownerUserId] : "workspace",
+        },
       },
       {
         dedupeKey: `telegram:${connection.id}:${m.updateId}`,
@@ -318,4 +321,70 @@ export async function handleMetaCallback(deps: Pick<ConnectorDeps, "db" | "oauth
     removed,
     confirmationCode: createHash("sha256").update(`${claims.user_id}:${Date.now()}`).digest("hex").slice(0, 16),
   };
+}
+
+/**
+ * What a native connector's tool reads from the Drive for the vendor (ADR 0283, sixteenth and seventeenth rounds): a
+ * file, read so that it holds the run only if it is sent (`readUnlessReached`), and a media link naming exactly the
+ * version that read read, never one written since.
+ */
+export function nativeFiles(
+  deps: {
+    artifacts?: ArtifactDeps;
+    media?: (orgId: string, artifactId: string, version: number) => Promise<string | null>;
+  },
+  ctx: ToolContext,
+): Pick<NativeCall, "file" | "mediaLink"> & { dispatch: (http: typeof fetch) => typeof fetch } {
+  const actor = {
+    type: "agent" as const,
+    agentId: ctx.agentId,
+    channelId: ctx.channelId,
+    threadId: replyThreadOf(ctx),
+    runId: ctx.runId,
+  };
+  /** The files read for the vendor, by id: the version each admitted read read. */
+  const readVersions = new Map<string, number>();
+  const out: Pick<NativeCall, "file" | "mediaLink"> & { dispatch: (http: typeof fetch) => typeof fetch } = {
+    // A file goes to the app only if reading it leaves the run as the gateway judged it (ADR 0283 R3/R5, sixteenth
+    // round): one that would hold the run is refused, and its read marks nothing.
+    file: async (id) => {
+      const artifacts = deps.artifacts;
+      if (!artifacts) throw local(new NativeError("connector.failed", "The Drive isn't available on this server."));
+      // A file not found, not readable or not a file is our answer, before the vendor is asked (nineteenth round).
+      const read = await readUnlessReached(ctx, (db) =>
+        fileBytesOf({ ...artifacts, db } as typeof artifacts, actor, ctx.orgId, id),
+      ).catch((error: unknown) => {
+        throw local(
+          error instanceof NativeError
+            ? error
+            : new NativeError("connector.refused", error instanceof Error ? error.message : String(error)),
+        );
+      });
+      if (!read.ok) throw local(new NativeError("connector.refused", `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`));
+      readVersions.set(id, read.value.version);
+      return read.value;
+    },
+    // Each request to the vendor once a file was read (ADR 0283 R3/R6, nineteenth and twentieth rounds), inside one
+    // dispatch guard held through it (`sendFilesGuarded`): every file read still at the version read and held by no
+    // reached run, the run reached nothing since; else nothing more goes.
+    dispatch: (http) =>
+      (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const sent = await sendFilesGuarded(ctx.db, ctx, readVersions, () => http(input, init));
+        if (!sent.ok)
+          throw local(
+            new NativeError(
+              "connector.refused",
+              sent.why === "changed" ? FILE_CHANGED_REFUSAL : `${BOUNDED_TOOL_REFUSAL} Nothing was sent.`,
+            ),
+          );
+        return sent.value;
+      }) as typeof fetch,
+    // A link names the version just read: the vendor fetches that one, and none a held run wrote (`openConnectorMedia`).
+    // The link names exactly the version the admitted read read (seventeenth round), never one written since.
+    mediaLink: async (id) => {
+      const read = await out.file(id);
+      return deps.media ? deps.media(ctx.orgId, id, read.version) : null;
+    },
+  };
+  return out;
 }

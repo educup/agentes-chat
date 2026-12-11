@@ -7,6 +7,12 @@ import { ago } from "../context";
 import { publishChannelEvent } from "../events";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
+import {
+  COMPUTER_HELD_REFUSAL,
+  computerWriteReaders,
+  computerWriteRefusal,
+  markComputerRead,
+} from "../personal-agents/computer";
 import { isRightHand } from "../right-hand";
 import { machineScope, NO_HOME_MESSAGE, toolMachineId } from "../right-hand-seats";
 import { replyThreadOf } from "../runs";
@@ -102,6 +108,10 @@ function progressPublisher(pubsub: PubSub | undefined, c: ToolContext) {
 }
 
 /** What `wait_for_code` tells the agent: where each checkout is now, and whether the update ended. */
+/** Whether `checkoutsWaitedText` shows any of the computer's checkouts (eighteenth round): a `missing` one it leaves out. */
+export const checkoutsShown = (waited: Pick<CheckoutsWaited, "checkouts">) =>
+  waited.checkouts.some((r) => r.status !== "missing");
+
 export function checkoutsWaitedText(waited: CheckoutsWaited, now: Date): string {
   const lines = waited.checkouts.flatMap((r) => {
     const where = r.path ?? r.dir;
@@ -220,6 +230,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
   function waitTool(): ToolDefinition {
     return {
       name: WAIT_FOR_CODE_TOOL,
+      // It writes the repositories to the computer (a checkout update): a held run only on its owner's private one
+      // (ADR 0283, fifteenth round).
+      heldReaders: computerWriteReaders,
       description:
         "Wait for the update of your checkouts on your computer (each repository fetched, its default branch fast-forwarded) that runs beside your turn, then see where each one is. Call it when the task needs the newest code and your turn said they were updating; with none running it starts one. Takes up to about a minute.",
       scope: "",
@@ -242,7 +255,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             return { content: preparing ? PREPARING_COMPUTER_MESSAGE : NO_COMPUTER_MESSAGE, isError: true };
           }
           if (!machines || !git) return { content: "Connected computers are not available here.", isError: true };
-          const at = { orgId: c.orgId, agentId: c.agentId, machineId };
+          const at = { orgId: c.orgId, agentId: c.agentId, machineId, runId: c.runId };
           const machineDeps = {
             db: c.db,
             hub: machines.hub,
@@ -250,6 +263,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             github: deps.app ? { app: deps.app, http: github } : null,
             ...(deps.sandbox.now ? { now: deps.sandbox.now } : {}),
           };
+          // A checkout update writes the repositories there (ADR 0283, sixteenth round): checked right before.
+          const kept = await computerWriteRefusal(c.db, c, machineId);
+          if (kept) return { content: kept, isError: true };
           const waited = await waitForCheckouts(machineDeps, at, c.signal);
           if (!waited) {
             const why = machineGitUnavailable(await machines.hub.status(machineId), c.orgId);
@@ -260,6 +276,11 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
               isError: true,
             };
           }
+          // What it tells comes from the computer (its checkouts' branches, heads, errors): a personal agent's run is held to
+          // its owner before it reads them (ADR 0283 R1, seventeenth round); none told, nothing marked (R5): only the
+          // rows the answer shows (eighteenth round), never a `missing` one, which it leaves out.
+          if (checkoutsShown(waited) && !(await markComputerRead(c)))
+            return { content: COMPUTER_HELD_REFUSAL, isError: true };
           return { content: checkoutsWaitedText(waited, deps.sandbox.now?.() ?? new Date()) };
         } catch (error) {
           return failed(error);
@@ -422,7 +443,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                     github: deps.app ? { app: deps.app, http: github } : null,
                     ...(deps.sandbox.now ? { now: deps.sandbox.now } : {}),
                   },
-                  { orgId: c.orgId, agentId: c.agentId, machineId, scope },
+                  { orgId: c.orgId, agentId: c.agentId, machineId, scope, runId: c.runId },
                   {
                     repo: repo.name,
                     ...(given ? { dir: given } : {}),

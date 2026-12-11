@@ -4,7 +4,7 @@ import { STANDING_COLUMNS, standingRefusal, workRefusal } from "../standing";
 const { agents, organizations } = schema;
 
 export class WakeDispatchRefused extends Error {
-  constructor(readonly reason: "held" | "changed" | "revoked") {
+  constructor(readonly reason: "held" | "changed" | "revoked" | "parked") {
     super(reason);
   }
 }

@@ -26,6 +26,7 @@ import {
   pickDevice,
   rosterFacts,
   seenAgo,
+  targetMachineId,
   waitHint,
   workspaceDevices,
 } from "./device-resolve";
@@ -38,6 +39,16 @@ import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
+import {
+  computerUseRefusal,
+  fencedSend,
+  HostRefusal,
+  hostLog,
+  personalArgsRefusal,
+  workspaceRefusal,
+} from "./personal-agents/computer";
+import { refuseHeldFileOnComputer } from "./personal-agents/files";
+import { heldReached } from "./personal-agents/reach";
 import { lineLocale } from "./requester";
 import type { ArtifactCapture } from "./run-tools";
 import { runnerUpdateWay } from "./runner-update";
@@ -115,11 +126,13 @@ type Reached = {
   host: DeviceComputer;
   target: DeviceTarget;
   requester: string | null;
-  scope: { id: string; handle: string; name?: string };
+  scope: { id: string; handle: string; name?: string; quiet?: boolean };
   /** Its own agent's code session (ADR 0215 §18), and whether it shows the phone or a person took it out. */
   session?: { id: string; shown: boolean; removed: boolean };
   /** A line the answer ends with: the phone joined the session, or why it doesn't show there. */
   note?: string;
+  /** The tool's own words for what it does there (`phoneTool`): the holder's label once the run's can't go. */
+  ownLabel?: string;
 };
 
 /** The phone ops whose success adds the phone to its agent's code session (ADR 0215 §18): repairing one never does. */
@@ -172,6 +185,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     const phone = picked.item;
     const host = devices.computers.find((c) => c.id === phone.machineId) ?? null;
     const target: DeviceTarget = { kind: "phone", phone, host };
+    // Whose workspace its host holds, first (seventeenth round): before any access request goes to its owner.
+    const kept = host ? await workspaceRefusal(ctx.db, ctx, host.id) : null;
+    if (kept) return refusal(kept, "device.not_allowed");
     const check = await checkDeviceUse(deps, ctx, target, label);
     if (!check.ok)
       return refusal(check.message, "device.not_allowed", check.requestId ? { requestId: check.requestId } : {});
@@ -202,12 +218,20 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
       );
     }
     const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+    // A personal agent's run keeps what it chose (an app, a flow's name) out of the host's own log (ADR 0283, R1).
+    const log = await hostLog(ctx.db, ctx, host.id, status.protocol);
+    if (log.refusal) return refusal(log.refusal, "device.runner_outdated");
     return {
       phone,
       host,
       target,
       requester: check.requester,
-      scope: { id: ctx.agentId, handle: agent?.handle ?? "agent", ...(agent?.name ? { name: agent.name } : {}) },
+      scope: {
+        id: ctx.agentId,
+        handle: agent?.handle ?? "agent",
+        ...(agent?.name ? { name: agent.name } : {}),
+        ...(log.quiet ? { quiet: true } : {}),
+      },
       ...(sessionId && session
         ? {
             session: {
@@ -254,18 +278,39 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     label: string,
   ): Promise<MachineReplies[Op] | ToolOutput> {
     const hub = hubOf() as MachineCaller;
-    const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label });
-    try {
-      const reply = await hub.call<Op>(r.host.id, {
+    const own = r.ownLabel ?? label;
+    // Words the run chose (an app's id, a flow, a filter, the holder's label) go to the host as its program's arguments
+    // (eighteenth and nineteenth rounds): a personal agent's only to its owner's private computer. Checked first: it
+    // marks nothing.
+    const extraWords = Object.values(extra as Record<string, unknown>).some((v) => typeof v === "string" && v !== "");
+    if (extraWords || label !== own) {
+      const words = await personalArgsRefusal(ctx.db, ctx, r.host.id);
+      if (words) return refusal(words, "device.not_allowed");
+    }
+    // The phone's host is a computer like any other (ADR 0283, sixteenth round): its personal workspace kept from others,
+    // a personal agent's run held to its owner as it reads the phone (the gateway leaves it to here, `selfMarkedDevice`).
+    const kept = await computerUseRefusal(ctx.db, ctx, r.host.id);
+    if (kept) return refusal(kept, "device.not_allowed");
+    // The label is chosen after that admission (nineteenth round): a run it reached (or a confidential one) shows the
+    // tool's own words to the host, its owner and the phone's status.
+    const held = ctx.confidential || Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
+    const shown = held ? own : label;
+    const holder = phoneHolder({ runId: ctx.runId, agentId: ctx.agentId, userId: r.requester, label: shown });
+    const send = () =>
+      hub.call<Op>(r.host.id, {
         op,
         ...phoneTargetOf(r.phone, holder),
         agent: r.scope,
         ...extra,
       } as unknown as Extract<MachineRequest, { op: Op }>);
-      await noteDeviceInUse(deps, ctx, r.target, r.requester, label);
+    try {
+      // The run's words, checked again under the computer's lock at the send itself (`fencedSend`).
+      const reply = await (extraWords || shown !== own ? fencedSend(ctx.db, ctx, r.host.id, send) : send());
+      await noteDeviceInUse(deps, ctx, r.target, r.requester, shown);
       if (JOINING_OPS.has(op)) await joinOnUse(ctx, r).catch(() => undefined);
       return reply;
     } catch (error) {
+      if (error instanceof HostRefusal) return refusal(error.message, "device.not_allowed");
       return phoneFailure(ctx.db, r, error);
     }
   }
@@ -324,13 +369,15 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     async (input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> => {
       let reached: Reached | null = null;
       try {
-        // From a confidential thread (ADR 0190) the label is the tool's own words: the run's would be read by the
-        // phone's owner (their notification), by the computer the phone is on and by whoever reads the phone's status.
-        const label = (ctx.confidential ? "" : str(input.label).trim()) || defaultLabel;
+        // From a confidential thread (ADR 0190), or a run held to an audience (ADR 0283 §13), the label is the tool's
+        // own words: the run's would be read by the phone's owner (their notification, an access request), by the
+        // computer the phone is on and by whoever reads the phone's status.
+        const held = Boolean(ctx.runId && (await heldReached(ctx.db, ctx.orgId, ctx.runId)));
+        const label = (ctx.confidential || held ? "" : str(input.label).trim()) || defaultLabel;
         const r = await reach(ctx, str(input.phone), label);
         if (isOutput(r)) return r;
-        reached = r;
-        return aboutPhone(await body(ctx, r, input, label), r);
+        reached = { ...r, ownLabel: defaultLabel };
+        return aboutPhone(await body(ctx, reached, input, label), reached);
       } catch (error) {
         return reached ? aboutPhone(failed(error), reached) : failed(error);
       }
@@ -376,6 +423,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           if (artifact.kind !== "file")
             return refusal(`Artifact ${file} is a ${artifact.kind}, not an app file.`, "device.bad_file");
           const raw = await storedFileOfArtifact(deps.artifacts, actor, ctx.orgId, file);
+          await refuseHeldFileOnComputer(ctx.db, file);
           path = `.agentes/phone/${Date.now()}-${cleanFileName(raw.name)}`;
           const hub = hubOf() as MachineCaller;
           await withConnectedMachine(hub, ctx, { machineId: r.host.id, ...r.scope }, (c) =>
@@ -549,6 +597,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
             "device.rate_limited",
           );
         const hub = hubOf() as MachineCaller;
+        // The resolved host checked again right before it is asked (seventeenth round).
+        const kept = await computerUseRefusal(ctx.db, ctx, r.host.id, false);
+        if (kept) return refusal(kept, "device.not_allowed");
         const status = await hub.status(r.host.id);
         let view: Awaited<ReturnType<typeof sendIphoneRepair>>;
         try {
@@ -599,6 +650,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
               "device.rate_limited",
             );
           const hub = hubOf() as MachineCaller;
+          // The resolved host checked again right before it is asked (seventeenth round).
+          const kept = await computerUseRefusal(ctx.db, ctx, r.host.id, false);
+          if (kept) return refusal(kept, "device.not_allowed");
           const status = await hub.status(r.host.id);
           try {
             await sendPhonePower(
@@ -777,6 +831,10 @@ async function waitForDevice(deps: DeviceToolDeps, ctx: ToolContext, asked: stri
     : { kind: "computer", computer: computer as DeviceComputer };
   const name = phone ? phone.name : (computer?.name ?? asked);
   const hub = deps.machines?.hub;
+  // Whose workspace the device's computer holds, first (seventeenth round): before any access request to its owner.
+  const hostId = targetMachineId(target);
+  const kept = hostId ? await workspaceRefusal(ctx.db, ctx, hostId) : null;
+  if (kept) return refusal(kept, "device.not_allowed");
   const check = await checkDeviceUse(deps, ctx, target, note);
   let reason: DeviceWaitReason;
   let detail: string | null = null;

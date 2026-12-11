@@ -47,6 +47,7 @@ import {
 } from "./machines";
 import { resolveNotifications } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { lockComputer, openingComputer, revokePrivateTurns } from "./personal-agents/computer";
 import { resumeRunsWaitingForMachine } from "./run-resume";
 import { closedRefusal, OrgDeletingError, orgStanding } from "./standing";
 import type { Stream, StreamInput, StreamTarget } from "./streams";
@@ -890,10 +891,28 @@ export async function updateComputerDevice(
     await publishDevicesChanged(deps.pubsub, orgId);
   }
   if (Object.keys(set).length > 0) {
-    await deps.db
-      .update(machines)
-      .set({ ...set, updatedAt: new Date() })
-      .where(eq(machines.id, machine.id));
+    // A change that may open it to others (ADR 0283, sixteenth round): a personal agent's run working there stops first,
+    // before the change is written or anyone hears of it.
+    const widening =
+      set.belongsToWorkspace === true ||
+      (set.audienceMode !== undefined && set.audienceMode !== "owner") ||
+      set.spillOwn === true ||
+      set.spillFirst === true;
+    // Under the computer's lock, in one transaction (R6, seventeenth round): no personal turn is admitted between the
+    // runs stopped and the change written, and a run that can't be stopped leaves the computer as it was.
+    const write = () =>
+      deps.db.transaction(async (tx) => {
+        if (widening) {
+          await lockComputer(tx, machine.id);
+          await revokePrivateTurns({ db: tx, pubsub: deps.pubsub }, orgId, machine.id, true);
+        }
+        await tx
+          .update(machines)
+          .set({ ...set, updatedAt: new Date() })
+          .where(eq(machines.id, machine.id));
+      });
+    // The writes admitted there before go first (eighteenth round, `openingComputer`).
+    await (widening ? openingComputer(machine.id, write) : write());
     await recordAudit(deps.db, {
       orgId,
       actor: { type: "person", id: actorId },
@@ -905,6 +924,7 @@ export async function updateComputerDevice(
     // Marked the workspace's and open to everyone, it may now be the right hand's computer (`workspaceHomeId`).
     if (set.belongsToWorkspace !== undefined || set.audienceMode !== undefined)
       await deps.hub?.agentsChanged?.(orgId).catch(() => undefined);
+
     await publishDevicesChanged(deps.pubsub, orgId);
   }
   // Its role changed (it lends now, or it is marked the workspace's): its agents' proxy goes on or off at once.

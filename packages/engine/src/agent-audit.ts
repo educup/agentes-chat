@@ -6,6 +6,7 @@ import { othersLabel } from "./connectors/personal";
 import { serverUrlShown } from "./connectors/presets";
 import { cutText } from "./format";
 import { can, requirePermission } from "./organizations";
+import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
 import { type SettingLine, seesSettingValues, settingsSeenBy } from "./settings-proposals";
@@ -149,12 +150,14 @@ export async function recordToolCall(
   const named = call.tool === REQUEST_SECRET_TOOL || call.tool === MAKE_KEY_TOOL;
   const asked = named && typeof secretName === "string" && secretName ? secretName : null;
   const unnamed = (text: string) => (asked ? text.replaceAll(asked, "the secret") : text);
-  const input = call.confidential
+  // A run held to an audience (ADR 0283 §13) keeps only ids, codes and flags: `recordAudit` decides it as it writes.
+  const hidden = call.confidential === true;
+  const input = hidden
     ? {}
     : asked === null
       ? call.input
       : (JSON.parse(unnamed(JSON.stringify(rest))) as Record<string, unknown>);
-  const reason = call.confidential ? null : call.reason && unnamed(call.reason);
+  const reason = hidden ? null : call.reason && unnamed(call.reason);
   await recordAudit(db, {
     orgId: call.orgId,
     actor: { type: "agent", id: call.agentId },
@@ -163,7 +166,7 @@ export async function recordToolCall(
     details: {
       kind: call.kind,
       ...(call.connector ? { connector: call.connector } : {}),
-      ...(call.title && !call.confidential ? { title: cutText(masked(call.title), MAX_TITLE) } : {}),
+      ...(call.title && !hidden ? { title: cutText(masked(call.title), MAX_TITLE) } : {}),
       ...(call.confidential ? { confidential: true } : {}),
       behind: call.authority?.kind ?? null,
       ...(call.authority?.kind === "routine" && call.authority.brief
@@ -176,7 +179,7 @@ export async function recordToolCall(
       ...(call.secretRequestId ? { secretRequestId: call.secretRequestId } : {}),
       ...(call.approvalRules?.length ? { approvalRules: call.approvalRules } : {}),
       ...(call.unasked ? { approvalsLevel: "never" } : {}),
-      ...(call.about && !call.confidential ? { about: call.about } : {}),
+      ...(call.about && !hidden ? { about: call.about } : {}),
       ...(call.personalOf ? { personalOf: call.personalOf } : {}),
     },
     runId: call.runId,
@@ -374,6 +377,10 @@ export async function listAudit(
       and(
         eq(auditLog.orgId, orgId),
         personalAuditVisibleSql(actorId),
+        // A row about a file a reached personal run wrote into: only for who is in its audience (sixteenth round, M2).
+        sql`not (${auditLog.targetType} = 'artifact'
+          and ${auditLog.targetId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          and ${fileHeldFromSql(sql`(${auditLog.targetId})::uuid`, [actorId])})`,
         sql`(${auditLog.action} <> 'message.deleted' or ${auditLog.actorId} = ${actorId}
           or ${channelReaderSql(sql`${auditLog.channelId}`, sql`${actorId}::text`)})`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
@@ -381,7 +388,11 @@ export async function listAudit(
         filter.via
           ? or(
               and(eq(auditLog.actorType, "agent"), eq(auditLog.actorId, filter.via)),
-              sql`${auditLog.details}->>'via' = ${filter.via}`,
+              // A row naming someone else's personal agent as `via` keeps it hidden (twenty-fifth round, M4): filtering by
+              // that agent finds none of them, before the page is cut (twenty-seventh round, M2).
+              sql`(${auditLog.details}->>'via' = ${filter.via} and not exists (select 1 from ${schema.agents} va
+                where va.org_id = ${orgId}::uuid and va.id::text = ${filter.via} and va.scope = 'personal'
+                  and va.owner_user_id is distinct from ${actorId}))`,
             )
           : undefined,
         filter.outcome?.length ? inArray(auditLog.outcome, filter.outcome) : undefined,
@@ -468,6 +479,39 @@ export async function listAudit(
       : Promise.resolve([]),
   ]);
   const agentName = new Map(agentRows.map((a) => [a.id, a.name]));
+  // A personal agent that proposed a change is its owner's to know of (ADR 0283 §13, twenty-fifth round): a decided
+  // proposal's row names it (`proposedByAgentId`, `via`) only to them, rows written before this rule too.
+  const proposers = [
+    ...new Set(
+      page.flatMap((r) =>
+        [r.details.proposedByAgentId, r.details.via].filter(
+          (v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v),
+        ),
+      ),
+    ),
+  ];
+  const othersPersonal = new Set(
+    proposers.length
+      ? (
+          await db
+            .select({ id: agents.id, ownerUserId: agents.ownerUserId })
+            .from(agents)
+            .where(and(eq(agents.orgId, orgId), inArray(agents.id, proposers), eq(agents.scope, "personal")))
+        )
+          .filter((a) => a.ownerUserId !== actorId)
+          .map((a) => a.id)
+      : [],
+  );
+  const withoutPersonalProposer = (details: Record<string, unknown>) =>
+    othersPersonal.size === 0
+      ? details
+      : Object.fromEntries(
+          Object.entries(details).map(([k, v]) =>
+            (k === "proposedByAgentId" || k === "via") && typeof v === "string" && othersPersonal.has(v)
+              ? [k, null]
+              : [k, v],
+          ),
+        );
   const userName = new Map(userRows.map((u) => [u.id, u.name]));
   const nameOf = (type: string, id: string | null) =>
     id ? ((type === "agent" ? agentName.get(id) : type === "person" ? userName.get(id) : undefined) ?? null) : null;
@@ -481,7 +525,7 @@ export async function listAudit(
       target: { type: r.targetType, id: r.targetId },
       // A tool call's input was cleaned when it was written; the rest (a server's address, a database's
       // host…) is cleaned here, as it leaves.
-      details:
+      details: withoutPersonalProposer(
         r.action === "wiki.pages_purged"
           ? auditInput(wikiPurgeDetails(r.details))
           : hidden.has(r.id)
@@ -508,6 +552,7 @@ export async function listAudit(
                         ? { ...r.details, serverUrl: serverUrlShown(r.details.serverUrl) }
                         : r.details,
                 ),
+      ),
       runId: r.runId,
       channelId: r.channelId,
       channel: (r.channelId && (channelById.get(r.channelId) as AuditRow["channel"])) || null,

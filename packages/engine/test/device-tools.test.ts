@@ -32,8 +32,10 @@ import {
   stopPhone,
   type ToolContext,
 } from "../src";
+import { recordPersonalWorkspace } from "../src/personal-agents/computer";
+import { heldReached } from "../src/personal-agents/reach";
 import { currentWaits, onMessageWhileWaiting } from "../src/waits";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { connectedComputer, type FakeRunnerOptions, fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
 
 let f: Fixture;
@@ -391,6 +393,98 @@ describe("phone tools", () => {
     expect(JSON.stringify([w.asked, told])).not.toContain("the record said");
   });
 
+  test("a run held to an audience reads a phone in the tool's own words: its label reaches neither the host nor the owner (ADR 0283 §13)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: [f.owner.id], personalReached: true })
+      .where(eq(schema.agentRuns.id, ctx.runId));
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-81" });
+    expect(out.isError).toBeFalsy();
+    const told = (await notificationsOf(w.sam.id)).filter((n) => n.kind === "device.in_use");
+    expect(w.asked).toMatchObject([{ op: "phone.logs", holder: { label: "Reading the log" } }]);
+    expect(JSON.stringify([w.asked, told])).not.toContain("segredo-81");
+    // Waiting with a note: refused while held (`keep_running` too, `personal-audience-tools.test.ts`).
+    const refused = await call(ctx, "wait_for_device", { device: "Pixel 8", note: "o segredo-82" });
+    expect((refused.data as { code?: string } | undefined)?.code).toBe("personal_agent.tool_refused");
+    expect(await f.db.select().from(schema.deviceAccessRequests)).toEqual([]);
+  });
+
+  test("a personal agent's own words go to a phone's host only when it is its owner's private computer; nothing marked (ADR 0283, eighteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", app: "com.banco.senha4210" });
+    expect((out.data as { code?: string } | undefined)?.code).toBe("device.not_allowed");
+    expect(w.asked).toEqual([]);
+    expect(await heldReached(f.db, f.org.id, ctx.runId)).toBeNull();
+  });
+
+  test("another owner's personal workspace refuses a personal agent's phone read before anything marks its run (ADR 0283, eighteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await recordPersonalWorkspace(f.db, { orgId: f.org.id, machineId: w.mac.machineId, owner: w.sam.id, agentId: "" });
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8" });
+    expect(out.isError).toBe(true);
+    expect(w.asked).toEqual([]);
+    expect(await heldReached(f.db, f.org.id, ctx.runId)).toBeNull();
+  });
+
+  test("a personal agent's own label is its words too: to another's host it goes nowhere (ADR 0283, nineteenth round)", async () => {
+    const w = await world();
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    const out = await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-90" });
+    expect((out.data as { code?: string } | undefined)?.code).toBe("device.not_allowed");
+    expect(w.asked).toEqual([]);
+  });
+
+  test("on the owner's own computer, the label is chosen after the read holds the run: the tool's own words (ADR 0283, nineteenth round)", async () => {
+    const w = await world();
+    const [own] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    if (!own?.machineId) throw new Error("no computer");
+    await f.db
+      .update(schema.machinePhones)
+      .set({ machineId: own.machineId, ownerUserId: f.owner.id })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    w.answer((req) =>
+      req.op === "phone.logs" ? ({ text: "I/app: started" } satisfies MachineReplies["phone.logs"]) : {},
+    );
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const ctx = await runCtx();
+    await call(ctx, "phone_logs", { phone: "pixel 8", label: "o segredo-91" });
+    expect(w.asked).toMatchObject([{ op: "phone.logs", holder: { label: "Reading the log" } }]);
+    expect(JSON.stringify(w.asked)).not.toContain("segredo-91");
+  });
+
   test("busy, missing and offline answers name the cause and point at wait_for_device", async () => {
     const w = await world();
     await f.db
@@ -514,6 +608,31 @@ describe("phone tools", () => {
     const launch = await call(ctx, "phone_launch", { phone: "Pixel 8", app: "com.acme.app" });
     expect(launch).toMatchObject({ isError: true, data: { code: "device.app_missing" } });
     expect(launch.content).toStartWith("That app isn't installed on Pixel 8: install it first with phone_install.");
+  });
+
+  test("a computer holding someone's personal workspace keeps others' device tools out before any access request (ADR 0283)", async () => {
+    const w = await world();
+    await f.db.update(schema.machines).set({ audienceMode: "everyone" }).where(eq(schema.machines.id, w.mac.machineId));
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await recordPersonalWorkspace(f.db, { orgId: f.org.id, machineId: w.mac.machineId, owner: w.sam.id, agentId: "" });
+    const sent: string[] = [];
+    w.answer((req) => {
+      sent.push(req.op);
+      return {} as never;
+    });
+    const ctx = await runCtx();
+    for (const [tool, input] of [
+      ["phone_repair", { phone: w.phone.name }],
+      ["simulator_start", { phone: w.phone.name }],
+    ] as const) {
+      const out = await call(ctx, tool, input);
+      expect(out).toMatchObject({ isError: true, data: { code: "device.not_allowed" } });
+    }
+    expect(sent.filter((op) => op.startsWith("phone."))).toEqual([]);
+    expect(await f.db.select().from(schema.machineAccessRequests)).toEqual([]);
   });
 
   test("an iPhone refusing UI actions says so plainly; phone_repair repairs its helper, logged, an iPhone only", async () => {
@@ -671,6 +790,21 @@ describe("waiting for a device", () => {
     return rows.find((m) => (m.meta as { deviceWait?: unknown }).deviceWait);
   };
   const cardOf = async () => (await cardMessageOf())?.meta.deviceWait as Record<string, unknown>;
+
+  test("an unreached personal run's wait card is any card: it is found and completed (ADR 0283, twenty-second round)", async () => {
+    const w = await world({ reply: waitingReply as never });
+    await f.db
+      .update(schema.machinePhones)
+      .set({ audienceMode: "everyone", state: "offline" })
+      .where(eq(schema.machinePhones.id, w.phone.id));
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    const run = await runOf("@dev record the pixel");
+    expect(run.status).toBe("waiting_input");
+    const posted = await cardMessageOf();
+    expect(posted?.audience ?? null).toBeNull();
+    expect(await deviceWaitAction({ db: f.db }, f.owner.id, f.org.id, run.id, "stop")).toEqual({ resumed: true });
+    expect((await cardOf()).state).toBe("stopped");
+  });
 
   test("an unplugged phone parks the run with a card; it goes on by itself once the host reports it free", async () => {
     const w = await world({ reply: waitingReply as never });

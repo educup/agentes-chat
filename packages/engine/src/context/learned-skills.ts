@@ -9,6 +9,7 @@ import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { heldItemSql } from "../personal-agents/admit";
 import { firstIn, productEvent } from "../product-events";
 import { queueSkillDescribe } from "../skill-library";
 import { restoreSkillSnapshot, type SkillSnapshot } from "../skill-updates";
@@ -43,6 +44,7 @@ import {
 } from "./items";
 import { overlap } from "./judgments";
 import { askedWords, proposeSkillChange } from "./proposals";
+import { NotEveryonesWords, standingWriteGate } from "./standing";
 import { type ContextDeps, judgeOf, resolveSummaryModel } from "./summaries";
 
 const { skills, agentSkills, contextItems, contextUsage, outcomes, agentRuns, agentActions, routines, channels } =
@@ -187,8 +189,13 @@ export async function changeSkillAsAgent(
   const skill = mine ?? (asked?.person ? await skillPersonMayChange(ctx.db, ctx.orgId, name, asked.person) : null);
   if (!skill) throw new NotFoundError(`No skill named ${name} is enabled for you.`);
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-  if (agent?.scope === "personal" && (!agent.ownerUserId || skill.ownerUserId !== agent.ownerUserId))
-    throw new ForbiddenError("A personal agent can change only its owner's skills.");
+  // A personal agent changes its owner's skills, and a team skill as any agent would (R4, thirty-fifth round, M5): by
+  // the same permissions, its words through the standing-context gate where they are written. Never another person's.
+  if (
+    agent?.scope === "personal" &&
+    (!agent.ownerUserId || (skill.ownerUserId && skill.ownerUserId !== agent.ownerUserId))
+  )
+    throw new ForbiddenError("A personal agent can't change another person's skill.");
   const managed = !mine;
   const own = skill.origin === "agent" && skill.ownerAgentId === ctx.agentId;
   if (skill.origin === "agent" && !own && !managed) throw new ForbiddenError("That skill belongs to another agent.");
@@ -261,6 +268,7 @@ export async function changeSkillAsAgent(
         requesterId: asked?.person,
         origin: why === "outside" ? "outside" : decides ? "asked" : asked?.person ? "asked_other" : "agent",
         words: await askedWords(ctx.db, ctx, asked?.person),
+        runId: ctx.runId,
       },
     );
     if (p) proposalIds.push(p.id);
@@ -270,6 +278,10 @@ export async function changeSkillAsAgent(
     const blobs = deps.blobs && textFiles.length > 0 ? await pinBlobs(deps.blobs, ctx.orgId) : deps.blobs;
     next = await ctx.db.transaction(async (tx) => {
       const db = tx as unknown as Database;
+      // A skill others' runs load is standing context: the gate on this run's words (R10 a, thirty-first round). A
+      // person's own skill is theirs alone.
+      if (!skill.ownerUserId)
+        await standingWriteGate(tx, ctx.orgId, { runId: ctx.runId || null, agentId: ctx.agentId }, { shared: true });
       const row = await writeSkillChange({ db, blobs }, skill, {
         body: bodyChanged ? (text as string) : skill.body,
         files: textFiles.map((f) => ({ path: f.path, data: new TextEncoder().encode(f.content) })),
@@ -389,6 +401,10 @@ export async function createSkillAsAgent(
     throw new ValidationError("You made enough skills today: save this one with save_how_to and make it tomorrow.");
   const created = await ctx.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // A team skill others' runs load is standing context: the gate on this run's words (R10 a, thirty-first round). A
+    // person's own skill is theirs alone.
+    if (!owner)
+      await standingWriteGate(tx, ctx.orgId, { runId: ctx.runId || null, agentId: ctx.agentId }, { shared: true });
     const [skill] = await db
       .insert(skills)
       .values({
@@ -662,6 +678,13 @@ async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string,
     .orderBy(desc(contextUsage.createdAt))
     .limit(1);
   await db.transaction(async (tx) => {
+    // The skill is made of these notes: the gate on what they were made of (R10 a, thirty-first round).
+    await standingWriteGate(
+      tx,
+      orgId,
+      { sourceIds: cluster.flatMap((n) => n.sourceIds), channelIds: cluster.flatMap((n) => n.channelIds) },
+      { shared: true },
+    );
     const [skill] = await tx
       .insert(skills)
       .values({
@@ -734,6 +757,10 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         eq(contextItems.disputed, false),
         sql`${contextItems.agentId} is not null`,
         or(eq(contextItems.kind, "lesson"), howToSql()),
+        // The team reads what is shared (ADR 0283 §5, §13, fifteenth round): never a personal agent's memory (its
+        // owner's alone), nor an item made of held words.
+        sql`not exists (select 1 from agents sa where sa.id = ${contextItems.agentId} and sa.scope = 'personal')`,
+        sql`not ${heldItemSql('"context_items"')}`,
       ),
     );
   const groups = new Map<string, ContextItem[]>();
@@ -745,7 +772,22 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
   for (const group of groups.values()) {
     if (new Set(group.map((g) => g.agentId)).size < 2) continue;
     const newest = [...group].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0] as ContextItem;
-    await db.transaction(async (tx) => {
+    const joined = await db.transaction(async (tx) => {
+      // What the whole team then reads is standing context: the gate (R10 a, twenty-ninth round) on what they were made
+      // of; refused, each agent keeps its own.
+      const allowed = await standingWriteGate(
+        tx,
+        orgId,
+        { sourceIds: [...new Set(group.flatMap((g) => g.sourceIds))], channelIds: newest.channelIds },
+        { shared: true },
+      ).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof NotEveryonesWords) return false;
+          throw error;
+        },
+      );
+      if (!allowed) return false;
       const item = await insertContextItem(tx, {
         orgId,
         kind: newest.kind,
@@ -773,8 +815,9 @@ export async function shareAcrossAgents(deps: ContextDeps, orgId: string) {
         );
       for (const g of group)
         await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: g.id } });
+      return true;
     });
-    shared++;
+    if (joined) shared++;
   }
   return shared;
 }

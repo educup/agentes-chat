@@ -7101,6 +7101,7 @@
       "hidden": "Hanya admin dan {{owner}} yang melihat proses.",
       "errors": {
         "budget_exceeded": "Anggaran bulanan sudah habis.",
+        "personal_audience_changed": "Seseorang bergabung di tempat ia menjawab saat ia bekerja, jadi ia berhenti. Minta lagi.",
         "too_many_tool_calls": "Melewati batas alat untuk satu proses.",
         "stuck": "Berhenti karena macet.",
         "brain_interrupted": "AI berhenti sebelum selesai.",
@@ -17166,7 +17167,8 @@
       "outsideOwner": "Kolaborator eksternal tidak bisa menjadi pemilik."
     },
     "teamProposal": {
-      "undoExpired": "Sudah lebih dari sehari sejak tim ini dibuat, jadi tidak bisa dibatalkan di sini. Arsipkan agennya di halaman masing-masing."
+      "undoExpired": "Sudah lebih dari sehari sejak tim ini dibuat, jadi tidak bisa dibatalkan di sini. Arsipkan agennya di halaman masing-masing.",
+      "noReader": "Tidak ada yang bisa memutuskan usulan ini yang boleh membaca asalnya, jadi usulan ini tetap padamu."
     },
     "firstAgents": {
       "needsAdmin": "Membuat agen di ruang kerja ini butuh admin. Minta admin membuatkannya untukmu.",
@@ -17196,7 +17198,8 @@
       "accountNotFound": "Kotak surat ini sudah tidak terhubung. Hubungkan lagi di Konektor.",
       "fromNotMailbox": "“Kirim sebagai” harus salah satu alamat kotak surat ini. Pilih yang lain.",
       "ownerOnly": "Hanya {{ownerName}} yang bisa memberi agen akses ke {{address}}: dia yang menghubungkannya.",
-      "ownerOnlyUnknown": "Hanya orang yang menghubungkan {{address}} yang bisa memberi agen akses ke sana."
+      "ownerOnlyUnknown": "Hanya orang yang menghubungkan {{address}} yang bisa memberi agen akses ke sana.",
+      "folderNotAllowed": "Agen ini hanya boleh membaca email di beberapa folder kotak surat ini: pantau salah satunya."
     },
     "join": {
       "linkClosed": "Tautan ini sudah tidak berlaku. Minta tautan baru ke orang yang mengirimnya.",
@@ -17467,7 +17470,14 @@
       "limit": "Kamu sudah punya {{limit}} agen pribadi. Arsipkan satu untuk membuat yang lain.",
       "dailyLimit": "Kamu membuat {{limit}} agen pribadi hari ini. Coba lagi besok.",
       "ownerOnly": "Agen pribadi hanya bicara dengan pemiliknya, dan hanya pemiliknya yang mengubahnya.",
-      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace."
+      "workspaceKey": "Agen pribadi tidak bisa memakai kunci API workspace.",
+      "externalLimit": "Kamu sudah punya {{limit}} agen pribadi eksternal.",
+      "reachInvalid": "Pilih di mana ia membaca: hanya di tempat Anda memanggilnya, semua, atau hingga {{max}} percakapan.",
+      "reachConversation": "Pilih hanya percakapan yang Anda ikuti: kanal di kanal, pesan langsung di pesan.",
+      "noMembership": "Agen pribadi tidak ditambahkan ke kanal: ia membaca yang Anda baca, di tempat yang Anda izinkan.",
+      "postsWhereCalled": "Agen pribadi hanya menjawab di tempat pemiliknya memanggilnya dan boleh menulis.",
+      "audienceChanged": "Seseorang bergabung ke percakapan ini saat ia bekerja, jadi ia berhenti. Minta lagi.",
+      "fileAudience": "Agen pribadi tidak bisa menyimpan atau memindahkan file ke tempat yang dilihat lebih banyak orang daripada tempat Anda meminta."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
@@ -18663,6 +18673,10 @@
     "serverCopied": "Alamat disalin",
     "add": "Tambah agen eksternal",
     "emptyTitle": "Belum ada agen eksternal",
+    "forMe": "Untuk saya",
+    "forMeHelp": "Hanya kamu yang berbicara dengannya dan melihat tokennya.",
+    "forWorkspace": "Untuk workspace",
+    "personal": "Pribadi",
     "empty": "Hadirkan dot ChatGPT, Grok Bot, atau klien MCP apa pun sebagai rekan tim yang bisa disebut dan dikirimi pesan.",
     "help": "Cara menghubungkan ChatGPT atau Grok",
     "name": "Nama",
@@ -19038,6 +19052,8 @@
       "asMe": "Saya ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Aplikasi membaca dan memposting sebagai {{name}}. Orang menyebutnya, mengirim pesan, dan mendapat jawabannya.",
+      "asNewPersonal": "+ Agen pribadi baru",
+      "asNewPersonalNote": "Agen pribadi bernama {{app}} dibuat untukmu.",
       "signedInAs": "Masuk sebagai {{name}} ({{email}})",
       "switchAccount": "Ganti akun",
       "workspace": "Ruang kerja",
@@ -20221,6 +20237,7 @@
       "waitingProvider": "AI tidak merespons · mencoba lagi sendiri",
       "waitingAgents": "Menyerahkan sebagian dan sedang menunggu kabar",
       "queued": "Dalam antrean",
+      "waitingExternal": "Menjawab dari luar",
       "answered": "Sedang menulis, {{name}} sudah menjawab",
       "done": "Sedang menulis, {{name}} sudah selesai",
       "notDone": "Sedang menulis, {{name}} tidak selesai",
@@ -20279,7 +20296,8 @@
       "waitingComputer": "{{name}} sedang menunggu komputernya",
       "waitingProvider": "{{name}}: AI tidak menjawab · mencoba lagi sendiri",
       "waitingAgents": "{{name}} menyerahkan sebagian dan sedang menunggu kabar",
-      "queued": "{{name}} dalam antrean"
+      "queued": "{{name}} dalam antrean",
+      "waitingExternal": "{{name}} menjawab dari luar"
     },
     "consultPair": {
       "took": "butuh {{time}}",

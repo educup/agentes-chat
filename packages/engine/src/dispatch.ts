@@ -22,6 +22,7 @@ import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
 import { enqueue } from "./outbox";
 import { personalMessageSql } from "./personal-agents/manage";
+import { absorbMessages } from "./personal-agents/provenance";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
@@ -148,6 +149,22 @@ export async function startOrJoinRun(
   agentId: string,
   trigger: RunTrigger,
   options: StartRunOptions = {},
+): Promise<{ created: AgentRun } | { joined: string } | null> {
+  const started = await startOrJoinOnce(tx, message, agentId, trigger, options);
+  // The run that reads a message keeps what it carries, in this transaction (ADR 0283 §13): the audience its words are
+  // held to, and the sources of another agent's question or note (`absorbed_origins`). Every way a message wakes or
+  // reaches a run passes here.
+  const runId = started ? ("created" in started ? started.created.id : started.joined) : null;
+  if (runId) await absorbMessages(tx, message.orgId, runId, [message.id]);
+  return started;
+}
+
+async function startOrJoinOnce(
+  tx: Executor,
+  message: Trigger,
+  agentId: string,
+  trigger: RunTrigger,
+  options: StartRunOptions,
 ): Promise<{ created: AgentRun } | { joined: string } | null> {
   const place = options.after ? placeAfter(options.after, message) : null;
   const threadRootId = place?.threadRootId ?? message.threadId ?? message.id;
@@ -331,6 +348,9 @@ export async function deliverParked(
   );
   if (!still) return;
   return db.transaction(async (tx) => {
+    // A consultation it hands to the run takes the audience lock (shared): before any run's row (R13).
+    const { audienceShared } = await import("./personal-agents/gate");
+    await audienceShared(tx, orgId);
     if (!(await tryXactLock(tx, `inbox:${input.agentId}`))) {
       const retryAt = Date.now() + INBOX_LOOK_MS;
       const look = input.look + 1;

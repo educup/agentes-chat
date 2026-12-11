@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import { addChannelMember, createAgent, drainOutbox, openDm, runRoutineNow } from "../src";
 import { runAuthorityById } from "../src/authority";
 import { reachNote, reachOf } from "../src/reach";
 import { routineCreatorOf } from "../src/requester";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makePersonal, setup } from "./fixtures";
 import { channelRoutine, messagesIn, notificationsOf, routineDeps } from "./routine-fixtures";
 
 /** ADR 0053 §4 (amended): a routine's message is the message; hand-off only when the agent must act there. */
@@ -46,6 +46,8 @@ test("a greeting routine posts exactly one message: the greeting, tagged with th
   expect(posted.map((m) => [m.authorType, m.authorAgentId, m.body])).toEqual([["agent", f.agent.id, GREETING]]);
   expect(posted[0]?.meta).toEqual({
     routine: { id: routine.id, name: "Bom dia diário", runId: rr?.id },
+    // The run whose words it is (R19, forty-third round).
+    producerRunIds: [expect.any(String)],
     // A routine run may read outside, so its report relays it (ADR 0117).
     readOutside: true,
   });
@@ -321,4 +323,208 @@ test("an always routine that ends without hand_off never posts its record as-is:
 
   const general = await messagesIn(f, f.general.id);
   expect(general.filter((m) => !m.meta.notice).map((m) => m.body)).toEqual(["Bom dia! Que a sua segunda comece leve."]);
+});
+
+/** The routine's run, held to everyone who reads `channelId` (it took in held words before it handed off). */
+let holding: Promise<string[]> | null = null;
+function holdRoutineRun(channelId: string) {
+  holding ??= (async () => {
+    const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+    const readers = await audienceOfAnchors(f.db, f.org.id, [channelId]);
+    // Only a personal agent's run is held (twelfth round): the routine's agent is its creator's own.
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    await f.db
+      .update(schema.agentRuns)
+      .set({ personalAudience: readers, personalReached: true })
+      .where(eq(schema.agentRuns.background, true));
+    return readers;
+  })();
+  return holding;
+}
+
+test("a held routine run's first report and its record keep its audience and none of its words (ADR 0283 §13)", async () => {
+  holding = null;
+  let dmId = "";
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["A conversation run should not have run."] };
+      if (seen(req).includes("Posted.")) return { chunks: ["Bom dia enviado."] };
+      void holdRoutineRun(dmId);
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: GREETING } }] };
+    },
+  });
+  const routine = await channelRoutine(f, {
+    name: "Bom dia diário",
+    prompt: "Me dê um bom dia.",
+    target: { type: "dm" },
+    trigger: { type: "schedule", phrase: "30 8 * * *" },
+  });
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  dmId = dm.id;
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const readers = await holding;
+  const [posted] = await messagesIn(f, dm.id);
+  expect(posted?.audience).toEqual(readers);
+  expect(posted?.body).toBe("");
+  const [rr] = await f.db.select().from(schema.routineRuns);
+  expect(rr?.summary).toBe("");
+});
+
+test("a held routine run that hands off with wake_me wakes it with a notice held to the same audience", async () => {
+  holding = null;
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["Vou olhar o checkout."] };
+      if (seen(req).includes("Handed off")) return { chunks: ["Checado."] };
+      void holdRoutineRun(f.general.id);
+      return {
+        chunks: [],
+        toolUses: [{ name: "hand_off", input: { message: "12 erros novos no checkout desde as 9h.", wake_me: true } }],
+      };
+    },
+  });
+  const routine = await channelRoutine(f, { prompt: "Vigie os erros do checkout e resolva o que aparecer." });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const readers = await holding;
+  const notice = (await messagesIn(f, f.general.id)).find((m) => m.meta.notice);
+  expect(notice?.audience).toEqual(readers);
+  expect(notice?.body).toBe("");
+  expect(JSON.stringify(notice?.meta)).not.toContain("checkout");
+});
+
+test("a held routine run that fails keeps only its error code in the record, closed normally or reconciled", async () => {
+  f = await setup({ handOff: true, reply: () => ({ chunks: ["Nada novo."] }) });
+  const routine = await channelRoutine(f, { prompt: "Vigie os erros." });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const [done] = await f.db.select().from(schema.routineRuns);
+  const [agentRun] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+  if (!done || !agentRun) throw new Error("no routine run");
+  const base = done;
+  const source = agentRun;
+  const { audienceOfAnchors } = await import("../src/personal-agents/reach");
+  const readers = await audienceOfAnchors(f.db, f.org.id, [f.general.id]);
+  const { endRoutineRun, reapRoutineRuns } = await import("../src/routine-ledger");
+  let opened = 0;
+  /** A routine run still open, on a held agent run that failed with words in its error. */
+  async function openHeld() {
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: source.agentId,
+        channelId: source.channelId,
+        threadRootId: source.threadRootId,
+        triggerMessageId: crypto.randomUUID(),
+        trigger: source.trigger,
+        hop: 0,
+        background: true,
+        status: "failed",
+        error: "provider said: o segredo-91 do cliente",
+        personalAudience: readers,
+        personalReached: true,
+        updatedAt: new Date(Date.now() - 3_600_000),
+      })
+      .returning();
+    const [rr] = await f.db
+      .insert(schema.routineRuns)
+      .values({
+        ...base,
+        id: crypto.randomUUID(),
+        at: new Date(base.at.getTime() + ++opened * 60_000),
+        status: "started",
+        finishedAt: null,
+        summary: "",
+        agentRunId: run?.id,
+      })
+      .returning();
+    if (!rr) throw new Error("no routine run");
+    return rr;
+  }
+  const normal = await openHeld();
+  await endRoutineRun(
+    { db: f.db },
+    { orgId: f.org.id, routineId: routine.id, routineRunId: normal.id },
+    { status: "failed", code: "provider_error", detail: "o segredo-91 do cliente" },
+  );
+  const reconciled = await openHeld();
+  await reapRoutineRuns({ db: f.db });
+  const rows = await f.db.select().from(schema.routineRuns);
+  const summaryOf = (id: string) => rows.find((r) => r.id === id)?.summary ?? null;
+  expect(summaryOf(normal.id)).toBe("provider_error");
+  expect(rows.find((r) => r.id === reconciled.id)?.status).toBe("failed");
+  expect(summaryOf(reconciled.id)).not.toContain("segredo");
+});
+
+test("two held reports the same day: the second adds to the first's held words, never replaces them", async () => {
+  holding = null;
+  const said = ["Primeiro: 41 testes passaram.", "Segundo: 43 testes passaram."];
+  let n = 0;
+  let dmId = "";
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["Não devia rodar."] };
+      if (seen(req).includes("Posted.") || seen(req).includes("Added")) return { chunks: ["Ok."] };
+      void holdRoutineRun(dmId);
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: said[n++] } }] };
+    },
+  });
+  // A personal agent's routine (only its runs are held, twelfth round) reports in its owner's DM.
+  const routine = await channelRoutine(f, { prompt: "Rode os testes.", target: { type: "dm" } });
+  dmId = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
+  for (const _ of said) {
+    holding = null;
+    // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+    await makePersonal(f.db, f.agent.id, f.owner.id);
+    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await drainOutbox(f.db, f.handlers);
+  }
+  const posts = (await messagesIn(f, dmId)).filter((m) => m.meta.routine);
+  expect(posts).toHaveLength(1);
+  const { listMessages } = await import("../src");
+  const shown = (await listMessages(f.db, f.owner.id, f.org.id, dmId)).find((m) => m.id === posts[0]?.id);
+  expect(shown?.body).toContain("Primeiro: 41");
+  expect(shown?.body).toContain("Segundo: 43");
+});
+
+test("an unreached personal agent's routine takes its report's destination as its audience, and delivers there (ADR 0283, seventeenth round)", async () => {
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["A conversation run should not have run."] };
+      if (seen(req).includes("Posted.")) return { chunks: ["Bom dia enviado."] };
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: GREETING } }] };
+    },
+  });
+  const routine = await channelRoutine(f, {
+    name: "Bom dia diário",
+    prompt: "Me dê um bom dia.",
+    target: { type: "dm" },
+    trigger: { type: "schedule", phrase: "30 8 * * *" },
+  });
+  // Its agent is its creator's own before it runs (an agent that has run keeps its scope).
+  await makePersonal(f.db, f.agent.id, f.owner.id);
+  await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+  await drainOutbox(f.db, f.handlers);
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.background, true));
+  expect([run?.personalAudience, run?.personalReached]).toEqual([[f.owner.id], false]);
+  // Delivered there for its owner: the row held to them, its words out of band.
+  const posted = await messagesIn(f, dm.id);
+  expect(posted.map((m) => m.audience)).toEqual([[f.owner.id]]);
+  const held = rowsOf<{ body: string }>(
+    await f.db.execute(sql`select body from message_held_text where message_id = ${posted[0]?.id}::uuid`),
+  );
+  expect(held.map((h) => h.body)).toEqual([GREETING]);
 });

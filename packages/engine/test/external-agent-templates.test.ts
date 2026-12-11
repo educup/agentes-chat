@@ -348,7 +348,10 @@ describe("real webhook admission", () => {
         return f.keyWrapper.unwrap(wrapped, aad);
       },
     };
-    await deliverExternalWebhook({ ...sendDeps(out.fetch), keyWrappers: [wrapper] }, agentId, wakeId);
+    // Never sent the old way; tried again, the next try sends it the new way (ADR 0283 phase 4, round 4).
+    await expect(
+      deliverExternalWebhook({ ...sendDeps(out.fetch), keyWrappers: [wrapper] }, agentId, wakeId),
+    ).rejects.toThrow("webhook changed while delivering");
     expect(out.hits).toHaveLength(0);
     expect((await rowOf(agentId)).webhookLastAt).toBeNull();
   });

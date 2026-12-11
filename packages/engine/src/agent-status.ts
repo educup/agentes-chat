@@ -2,6 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { type AgentWork, agentWorkFor, bareWork } from "./agent-work";
 import { getAgentCached } from "./agents";
+import { runAuthorityById } from "./authority";
 import { caches, forgetOrgReads } from "./cache";
 import { publishOrgEvent, publishUserEvent } from "./events";
 import { type PendingReturn, pendingReturns } from "./follow-through";
@@ -245,6 +246,9 @@ export async function loadAgentStatuses(
         statusSource: agents.statusSource,
         statusKind: agents.statusKind,
         statusSubject: agents.statusSubject,
+        // Its own words from a run held to an audience (ADR 0283 §13): only its owner reads them.
+        statusHeld: sql<boolean | string>`exists (select 1 from agent_runs sr
+          where sr.id = agents.status_run_id and sr.personal_reached)`,
         builtin: agents.builtin,
         createdAt: agents.createdAt,
         // Its last finished run however long ago ("Parado desde…"): none means it never worked. Newest first along
@@ -328,7 +332,15 @@ export async function loadAgentStatuses(
     const working = runs.filter((r) => (ACTIVE as readonly string[]).includes(r.status));
     const long = (r: (typeof runs)[number]) =>
       r.startedAt !== null && ms - r.startedAt.getTime() >= AGENT_HEAVY_AFTER_MS;
-    const stored = storedLine(a, runById, now);
+    // A held run's own words (ADR 0283 §13) show to the agent's owner alone: anyone else, and every agent, reads none.
+    const heldWords = (a.statusHeld === true || a.statusHeld === "t") && a.statusSource === "self";
+    const stored = storedLine(
+      heldWords && (viewerId === null || viewerId !== a.ownerUserId)
+        ? { ...a, statusText: null, statusEmoji: null }
+        : a,
+      runById,
+      now,
+    );
     const isWorking = (r: (typeof runs)[number]) => (ACTIVE as readonly string[]).includes(r.status);
     const lineRun = a.statusRunId ? runById.get(a.statusRunId) : undefined;
     let status = stored?.line ?? null;
@@ -992,6 +1004,14 @@ export function createSetStatusToolSource(deps: { pubsub?: PubSub } = {}): ToolS
       additionalProperties: false,
     },
     describe: (input) => ({ title: "Set status", detail: String(input.text ?? "") }),
+    // A held run's line (ADR 0283 §13): a personal agent's shows only to its owner (`loadAgentStatuses`) and on the
+    // phone of the person behind the run; a workspace agent's, to everyone.
+    async heldReaders(_input, ctx) {
+      const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+      if (agent?.scope !== "personal" || !agent.ownerUserId) return null;
+      const person = (await runAuthorityById(ctx.db, ctx.orgId, ctx.runId)).personId;
+      return person ? [agent.ownerUserId, person] : [agent.ownerUserId];
+    },
     async execute(input, ctx) {
       const text = String(input.text ?? "")
         .trim()

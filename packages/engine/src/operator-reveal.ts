@@ -244,7 +244,11 @@ const conversationStands = (channelId: string) =>
     select 1 from ${channels} c where c.id = ${sql.raw(channelId)} and c.deleted_at is not null)`;
 const filled = (column: unknown) => sql<boolean>`coalesce(length(${column}), 0) > 0`;
 /** Whether the run aliased `r` is of a confidential thread, as the run review asks it. */
-const confidentialRun = confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`);
+/**
+ * A run whose steps an operator never reveals: of a confidential thread (ADR 0190), or held to an audience (ADR 0283
+ * §13), a workspace agent's that read held words included.
+ */
+const confidentialRun = sql`(${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} or r.personal_audience is not null)`;
 /** Whether a message is of a confidential thread: the one it answers in, or the one it starts. */
 const confidentialMessage = confidentialThreadSql(
   sql`${messages.orgId}`,

@@ -18,6 +18,12 @@ export type NativeErrorCode =
   | "connector.unknown_result"
   | "connector.failed";
 
+/** A `NativeError` the tool raised itself, before or instead of the vendor (`ToolOutput.local`). */
+export const LOCAL_NATIVE = Symbol("local native error");
+
+/** `error` as a refusal of ours (`LOCAL_NATIVE`): a check before the vendor is asked (eighteenth round). */
+export const localNative = (error: NativeError) => Object.assign(error, { [LOCAL_NATIVE]: true });
+
 export class NativeError extends Error {
   constructor(
     readonly code: NativeErrorCode,
@@ -34,6 +40,8 @@ export interface NativeFile {
   name: string;
   contentType: string;
   bytes: Uint8Array;
+  /** The version read (a media link names exactly it). */
+  version: number;
 }
 
 export interface NativeConnection {

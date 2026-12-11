@@ -14,6 +14,8 @@ import { setWorkIssueState } from "./issues";
 import { getMessage } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { absorbRun } from "./personal-agents/provenance";
+import { recordSession } from "./personal-agents/session-admit";
 import { personCanPost } from "./routine-state";
 import { ACTIVE_RUN_STATUSES, takeInbox } from "./run-inbox";
 import { placeAfter } from "./run-scope";
@@ -190,6 +192,10 @@ export async function continueRun(
       .onConflictDoNothing()
       .returning({ id: agentRuns.id });
     if (!inserted) return false;
+    // It carries the stopped run's transcript: it holds what that run held (ADR 0283 §13).
+    await absorbRun(tx, orgId, stopped.id, newRunId);
+    // And thinks in its session: recorded, as every run of a session is (`recordSession`).
+    if (stopped.brainSessionId) await recordSession(tx, { id: newRunId, orgId }, stopped.brainSessionId);
     if (work) await reopenWork(tx, work.id);
     // A skipped note says who asked for the answer, in its own words ("Ana pediu para eu responder mesmo assim").
     const mark = JSON.stringify({
@@ -436,6 +442,10 @@ export async function restartAfterStopAndSend(
         .onConflictDoNothing()
         .returning({ id: agentRuns.id });
       if (!inserted) return false;
+      // It carries the stopped run's transcript: it holds what that run held (ADR 0283 §13).
+      await absorbRun(tx, stopped.orgId, stopped.id, newRunId);
+      if (stopped.brainSessionId)
+        await recordSession(tx, { id: newRunId, orgId: stopped.orgId }, stopped.brainSessionId);
       // The stopped run's unread messages move to the new run (taken: nothing is handed on twice).
       // Already handed on (the message is no longer there): nothing to restart; undo the insert.
       const unread = await takeInbox(tx, stopped.id);

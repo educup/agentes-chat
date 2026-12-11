@@ -440,6 +440,9 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // A poll's close whose result has nowhere to go yet (ADR 0283, thirty-seventh round): caught where a person closes it
+  // and retried by its job, so no person reads it.
+  "poll.result_pending",
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",
@@ -478,6 +481,8 @@ const PLAIN_LINE = new Set([
   "external_agent.idempotency_target",
   "external_agent.message",
   "external_agent.not_managed",
+  // A note to an external agent from a run whose sources it can't read (ADR 0283 §13): refused to that agent's run.
+  "external_agent.origin",
   "external_agent.read_only",
   "external_agent.where",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build

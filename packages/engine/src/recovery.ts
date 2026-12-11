@@ -12,6 +12,7 @@ import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { enqueue, jobsOfRun } from "./outbox";
+import { runMessage } from "./personal-agents/admit";
 import { closeRoutineRun } from "./routine-ledger";
 import { releaseInbox, returnInFlight } from "./run-inbox";
 import { runState } from "./run-state";
@@ -241,7 +242,8 @@ async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[])
       const t = run.transcript as unknown as Transcript;
       const prev = t.interruptedTurn;
       const turn: Transcript["interruptedTurn"] = {
-        prompt: prev?.prompt ?? t.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "",
+        prompt:
+          prev?.prompt ?? t.turnPrompt ?? (await runMessage(tx, run.orgId, run.id, run.triggerMessageId))?.body ?? "",
         executed: [...new Set([...(prev?.executed ?? []), ...ran])],
         drops: prev?.drops ?? 0,
         ...(prev?.early ? { early: prev.early } : {}),
@@ -297,6 +299,9 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
     );
   const note = `_${INTERRUPTED_BY_RESTART}. Ask again to continue._`;
   const result = await db.transaction(async (tx) => {
+    // What it posts as it fails is the run's, gated as it is written: the audience lock before its row (R13).
+    const { audienceFirst } = await import("./personal-agents/gate");
+    await audienceFirst(tx, run.id);
     if (!(await claimStale(tx, run.id, at))) return null;
     const failed = await transitionRun(tx, run.id, "running", "failed", { error: INTERRUPTED_BY_RESTART });
     if (!failed) return null;

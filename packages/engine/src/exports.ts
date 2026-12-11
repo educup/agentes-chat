@@ -2,6 +2,7 @@ import type { BlobStore } from "@agenteschat/adapters";
 import { and, arrayContained, asc, type Database, desc, eq, inArray, isNull, ne, or, schema } from "@agenteschat/db";
 import { agentImageData } from "./agent-image";
 import { managesAgent } from "./audience";
+import { standingReadableSql } from "./context/standing";
 import { ValidationError } from "./errors";
 import { IMPORT_LIMITS } from "./import-limits";
 import { type BundleRoutine, type BundleRule, type MigrationBundle, NOTE_KINDS } from "./imports";
@@ -233,6 +234,8 @@ export async function exportBundle(
             ? or(isNull(contextItems.agentId), inArray(contextItems.agentId, agentIds))
             : isNull(contextItems.agentId),
           arrayContained(contextItems.channelIds, [...channelIds]),
+          // A shared one by the standing-context read predicate (R12, thirty-first round).
+          standingReadableSql(),
         ),
       )
       .orderBy(desc(contextItems.pinned), desc(contextItems.relevance), desc(contextItems.updatedAt))

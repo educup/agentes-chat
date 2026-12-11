@@ -1,6 +1,7 @@
 import { and, type Executor, eq, isNotNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { caches } from "./cache";
 import { maySql } from "./permissions";
+import { fileHeldFromSql } from "./personal-agents/admit";
 
 const { issues, issueAssignees, channels, channelMembers, agents, artifacts } = schema;
 
@@ -49,9 +50,14 @@ export const FILE_CONVERSATION_DEPTH = 1;
  * people are never members of a `file` channel. True when `channelId` is a live file's conversation, the file is not in
  * the trash and `userId` reads it. `channelId` must not name a column of `artifacts` (the subquery's own row hides it).
  */
-export const fileConversationReaderSql = (channelId: SQL, userId: SQL, depth = FILE_CONVERSATION_DEPTH): SQL =>
+export const fileConversationReaderSql = (
+  channelId: SQL,
+  userId: SQL,
+  depth = FILE_CONVERSATION_DEPTH,
+  held = true,
+): SQL =>
   sql`exists (select 1 from ${artifacts} where ${artifactCol("conversation_channel_id")} = ${channelId}
-    and ${artifactCol("deleted_at")} is null and ${fileSeenSql(userId, depth)})`;
+    and ${artifactCol("deleted_at")} is null and ${fileSeenSql(userId, depth, held)})`;
 
 /**
  * Whether `userId` reads a conversation no person is a member of, by what it stands for: a task's (ADR 0145), read by
@@ -65,14 +71,19 @@ export const conversationReaderSql = (channelId: SQL, userId: SQL) =>
  * member, an administrator in a channel (public or private, never a DM), who sees the task of a task's conversation,
  * or who reads the file of a live file's conversation (`depth`: see `FILE_CONVERSATION_DEPTH`).
  */
-export const channelReaderSql = (channelId: SQL, userId: SQL, depth = FILE_CONVERSATION_DEPTH): SQL => sql`(exists (
+export const channelReaderSql = (
+  channelId: SQL,
+  userId: SQL,
+  depth = FILE_CONVERSATION_DEPTH,
+  held = true,
+): SQL => sql`(exists (
     select 1 from ${channelMembers} rm where rm.channel_id = ${channelId} and rm.user_id = ${userId})
   or exists (select 1 from ${channels} rc where rc.id = ${channelId}
     and ((rc.kind = 'channel' and ${maySql(sql`rc.org_id`, userId, "administrator")})
       or (rc.kind = 'task' and ${taskReaderSql(channelId, userId)})${
         depth > 0
           ? sql`
-      or (rc.kind = 'file' and ${fileConversationReaderSql(sql`rc.id`, userId, depth - 1)})`
+      or (rc.kind = 'file' and ${fileConversationReaderSql(sql`rc.id`, userId, depth - 1, held)})`
           : sql``
       })))`;
 
@@ -88,7 +99,7 @@ export const channelReadersSql = (orgId: SQL, channelId: SQL) => sql`(select cr.
 export const everyReaderSql = (orgId: SQL, channelId: SQL): SQL => sql`(select cr.user_id from organization_members cr
   where cr.org_id = ${orgId} and (exists (select 1 from ${channels} pc where pc.id = ${channelId}
       and pc.kind = 'channel' and pc.visibility = 'public')
-    or ${channelReaderSql(channelId, sql`cr.user_id`)}))`;
+    or ${channelReaderSql(channelId, sql`cr.user_id`, FILE_CONVERSATION_DEPTH, false)}))`;
 
 /**
  * The audience an agent picks for what it makes in a conversation (ADR 0151): the workspace from a public channel, and
@@ -246,10 +257,15 @@ export function fileSharedSql(userId: SQL) {
  * Drive itself, `driveKeeperSql`) or through its sharing, as a condition over `artifacts`. Mirrors `personCanRead` in
  * `artifacts.ts`. `depth`: how many live files' conversations deep where it lives may be (`FILE_CONVERSATION_DEPTH`).
  */
-export function fileSeenSql(userId: SQL, depth = FILE_CONVERSATION_DEPTH) {
+export function fileSeenSql(userId: SQL, depth = FILE_CONVERSATION_DEPTH, held = true) {
   const c = artifactCol;
-  return sql<boolean>`((${c("channel_id")} is null and ${driveKeeperSql(userId)}) or ${fileSharedSql(userId)}
-    or ${channelReaderSql(c("channel_id"), userId, depth)}
+  const place = sql`((${c("channel_id")} is null and ${driveKeeperSql(userId)}) or ${fileSharedSql(userId)}
+    or ${channelReaderSql(c("channel_id"), userId, depth, held)}
     or exists (select 1 from ${channels} pc where pc.id = ${c("channel_id")} and pc.kind = 'channel'
       and pc.visibility = 'public'))`;
+  // A file a reached run wrote into (ADR 0283 §13, fifteenth round): only inside its audience, whoever joined where it
+  // lives later; so is its conversation (`fileConversationReaderSql`). `held` false only for the readers rendered into
+  // migration 0442 (`everyReaderSql`, through `anchorReadersSql`), which stay as wide as before: wider is stricter for
+  // the write gate.
+  return held ? sql<boolean>`(${place} and not ${fileHeldFromSql(c("id"), { user: userId })})` : sql<boolean>`${place}`;
 }

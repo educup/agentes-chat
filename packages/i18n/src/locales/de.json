@@ -7379,6 +7379,7 @@
       "hidden": "Nur Admins und {{owner}} sehen die Ausführungen.",
       "errors": {
         "budget_exceeded": "Das Monatsbudget ist aufgebraucht.",
+        "personal_audience_changed": "Jemand ist dort beigetreten, wo er antwortet, während er arbeitete, deshalb hat er aufgehört. Frag ihn noch einmal.",
         "too_many_tool_calls": "Das Tool-Limit für eine Ausführung wurde überschritten.",
         "stuck": "Gestoppt, weil er feststeckte.",
         "brain_interrupted": "Die KI hat aufgehört, bevor sie fertig war.",
@@ -17760,7 +17761,8 @@
       "outsideOwner": "Eine externe Person kann nicht Inhaber sein."
     },
     "teamProposal": {
-      "undoExpired": "Seit der Erstellung dieses Teams ist mehr als ein Tag vergangen, daher lässt es sich hier nicht rückgängig machen. Archiviere die Agenten auf ihren Seiten."
+      "undoExpired": "Seit der Erstellung dieses Teams ist mehr als ein Tag vergangen, daher lässt es sich hier nicht rückgängig machen. Archiviere die Agenten auf ihren Seiten.",
+      "noReader": "Niemand, der über diesen Vorschlag entscheiden kann, darf lesen, woraus er stammt, deshalb bleibt er bei dir."
     },
     "firstAgents": {
       "needsAdmin": "Agenten in diesem Workspace zu erstellen, braucht einen Admin. Bitte einen, ihn für dich zu erstellen.",
@@ -17790,7 +17792,8 @@
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",
       "fromNotMailbox": "„Senden als“ muss eine der Adressen dieses Postfachs sein. Wähl eine andere.",
       "ownerOnly": "Nur {{ownerName}} kann einem Agent Zugriff auf {{address}} geben: Diese Person hat es verbunden.",
-      "ownerOnlyUnknown": "Nur die Person, die {{address}} verbunden hat, kann einem Agent Zugriff darauf geben."
+      "ownerOnlyUnknown": "Nur die Person, die {{address}} verbunden hat, kann einem Agent Zugriff darauf geben.",
+      "folderNotAllowed": "Dieser Agent darf nur in einigen Ordnern dieses Postfachs Mails lesen: beobachte einen davon."
     },
     "join": {
       "linkClosed": "Dieser Link funktioniert nicht mehr. Bitte die Person, die ihn geschickt hat, um einen neuen.",
@@ -18062,7 +18065,14 @@
       "limit": "Du hast schon {{limit}} persönliche Agenten. Archiviere einen, um einen neuen zu erstellen.",
       "dailyLimit": "Du hast heute {{limit}} persönliche Agenten erstellt. Versuch es morgen wieder.",
       "ownerOnly": "Ein persönlicher Agent spricht nur mit seinem Besitzer, und nur dieser ändert ihn.",
-      "workspaceKey": "Ein persönlicher Agent kann keinen API-Schlüssel des Workspace nutzen."
+      "workspaceKey": "Ein persönlicher Agent kann keinen API-Schlüssel des Workspace nutzen.",
+      "externalLimit": "Du hast schon {{limit}} externe persönliche Agenten.",
+      "reachInvalid": "Wähle, wo er liest: nur wo du ihn rufst, überall oder bis zu {{max}} Unterhaltungen.",
+      "reachConversation": "Wähle nur Unterhaltungen, in denen du bist: Kanäle unter Kanälen, Direktnachrichten unter Nachrichten.",
+      "noMembership": "Ein persönlicher Agent wird keinem Kanal hinzugefügt: Er liest, was du liest, wo du es erlaubst.",
+      "postsWhereCalled": "Ein persönlicher Agent antwortet nur dort, wo sein Besitzer ihn gerufen hat und schreiben darf.",
+      "audienceChanged": "Jemand ist dieser Unterhaltung beigetreten, während er arbeitete, deshalb hat er aufgehört. Frag ihn noch einmal.",
+      "fileAudience": "Ein persönlicher Agent kann eine Datei nicht dort speichern oder hinverschieben, wo mehr Leute sie sehen als dort, wo du gefragt hast."
     },
     "account": {
       "notRestorable": "Dieses Konto kann nicht mehr wiederhergestellt werden.",
@@ -19275,6 +19285,10 @@
     "serverCopied": "Adresse kopiert",
     "add": "Externen Agenten hinzufügen",
     "emptyTitle": "Noch keine externen Agenten",
+    "forMe": "Für mich",
+    "forMeHelp": "Nur du sprichst mit ihm und siehst sein Token.",
+    "forWorkspace": "Für den Workspace",
+    "personal": "Persönlich",
     "empty": "Hol einen ChatGPT-Dot, einen Grok Bot oder einen beliebigen MCP-Client als Teammitglied dazu, das man erwähnt und anschreibt.",
     "help": "So verbindest du ChatGPT oder Grok",
     "name": "Name",
@@ -19656,6 +19670,8 @@
       "asMe": "Ich ({{name}})",
       "asAgent": "{{name}} (@{{handle}})",
       "asAgentNote": "Die App liest und postet als {{name}}. Man erwähnt ihn, schreibt ihm und bekommt seine Antworten.",
+      "asNewPersonal": "+ Neuer persönlicher Agent",
+      "asNewPersonalNote": "Für dich wird ein persönlicher Agent namens {{app}} angelegt.",
       "signedInAs": "Angemeldet als {{name}} ({{email}})",
       "switchAccount": "Konto wechseln",
       "workspace": "Workspace",
@@ -20863,6 +20879,7 @@
       "waitingProvider": "Die KI antwortet nicht · versucht es von selbst erneut",
       "waitingAgents": "Hat einen Teil weitergegeben und wartet auf Rückmeldung",
       "queued": "In der Warteschlange",
+      "waitingExternal": "Antwortet von außen",
       "answered": "Schreibt, {{name}} hat geantwortet",
       "done": "Schreibt, {{name}} ist fertig",
       "notDone": "Schreibt, {{name}} ist nicht fertig geworden",
@@ -20921,7 +20938,8 @@
       "waitingComputer": "{{name}} wartet auf den Computer",
       "waitingProvider": "{{name}}: Die KI antwortet nicht · versucht es von selbst erneut",
       "waitingAgents": "{{name}} hat einen Teil weitergegeben und wartet auf Rückmeldung",
-      "queued": "{{name}} ist in der Warteschlange"
+      "queued": "{{name}} ist in der Warteschlange",
+      "waitingExternal": "{{name}} antwortet von außen"
     },
     "consultPair": {
       "took": "dauerte {{time}}",

@@ -20,6 +20,7 @@ import { audienceError, audienceSql, canTalkTo, personalActivityVisibleSql, spea
 import { recordAudit } from "./audit";
 import { type RunAuthority, runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
+import { runOrigins } from "./consultations";
 import { personAgentDmKey } from "./dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
@@ -51,11 +52,28 @@ import { can, getMembership, requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { membersWhoMaySql } from "./permissions";
+import { fileHeldFromSql } from "./personal-agents/admit";
+import { heldFileIdsFor } from "./personal-agents/file-refs";
+import { fileDeliveryRefusal, fileHeldBy } from "./personal-agents/files";
+import {
+  anchorReadersSql,
+  isPersonalAgentId,
+  lockAudience,
+  type PersonalScope,
+  personalScopeOf,
+} from "./personal-agents/reach";
 import { queueTaskCheck, queueTaskEnd, tellTaskEnd } from "./right-hand-follow";
 import { fireRoutineEvent } from "./routines";
 import { agentSearchChannels, enqueueIndex, registerDocumentBuilder } from "./search";
 import { accountInUse } from "./standing";
-import { AUDIENCE_MAX, type Audience, admitTaskAgents, fileConversationReaderSql, taskSeenSql } from "./task-access";
+import {
+  AUDIENCE_MAX,
+  type Audience,
+  admitTaskAgents,
+  artifactCol,
+  fileConversationReaderSql,
+  taskSeenSql,
+} from "./task-access";
 import {
   ensureTaskConversation,
   type TaskConversationRef,
@@ -404,6 +422,15 @@ async function inConversation(db: Database, userId: string, orgId: string, chann
 }
 
 /** Whether a person sees a task (ADR 0151). Mirrors `taskSeenSql`. */
+/** Whether `userId` sees task `issueId` (`personSees`): for what reads one by id, a routine's event (ADR 0283 §13). */
+export async function personSeesIssueId(db: Database, userId: string, orgId: string, issueId: string) {
+  const [row] = await db
+    .select()
+    .from(schema.issues)
+    .where(and(eq(schema.issues.orgId, orgId), eq(schema.issues.id, issueId)));
+  return row ? personSees(db, userId, orgId, row) : false;
+}
+
 async function personSees(db: Database, userId: string, orgId: string, t: TaskScope) {
   if (t.restricted ? t.audienceUserIds.includes(userId) : !t.channelId) return true;
   const membership = await getMembership(db, userId, orgId);
@@ -427,7 +454,10 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
     return row?.yes === true || row?.yes === "t";
   }
   const channelId = t.channelId as string;
-  if ((await agentSearchChannels(db, orgId, actor.agentId, actor.channelId)).includes(channelId)) return true;
+  if (
+    (await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, { runId: actor.runId })).includes(channelId)
+  )
+    return true;
   // In a task's conversation, an agent of the place it's tied to reads what's tied there (a step made here). One
   // assigned from outside reaches its own task only.
   const [sibling] = await db
@@ -442,6 +472,33 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
   );
   return row?.yes === true || row?.yes === "t";
 }
+
+/**
+ * What a personal agent sees of a task (ADR 0283 §5), its only rule: a task for the whole workspace; one tied to a
+ * conversation or with its own conversation in its reach for this run (`personalScopeOf`, already narrowed for where
+ * the answer is read); one limited to people only in its owner's DM with it, when they are named. Never what its owner
+ * sees only as an administrator, nor what the person behind the run sees elsewhere.
+ */
+function personalSeesTask(scope: PersonalScope, t: TaskRef) {
+  if (!t.restricted && !t.channelId) return true;
+  if (t.restricted) return scope.alone && t.audienceUserIds.includes(scope.owner);
+  return (
+    scope.channels.includes(t.channelId as string) ||
+    (!!t.conversationChannelId && scope.channels.includes(t.conversationChannelId))
+  );
+}
+
+/** `personalSeesTask` in SQL over `issues`, so a list is filtered before its limit. */
+function personalTaskSql(scope: PersonalScope): SQL {
+  const reach = sql`${`{${scope.channels.join(",")}}`}::uuid[]`;
+  return sql`((not ${issues.restricted} and ${issues.channelId} is null)
+    or (${issues.restricted} and ${scope.alone ? sql`${scope.owner}::text = any(${issues.audienceUserIds})` : sql`false`})
+    or (not ${issues.restricted} and (${issues.channelId} = any(${reach}) or ${issues.conversationChannelId} = any(${reach}))))`;
+}
+
+/** A personal agent's scope for this call, or null for any other agent. */
+const personalOfActor = (db: Database, orgId: string, actor: AgentActor) =>
+  personalScopeOf(db, { orgId, agentId: actor.agentId, channelId: actor.channelId, runId: actor.runId });
 
 /** A routine has task access only through a DM that its creator still shares with the running agent. */
 async function routineTaskReader(db: Database, actor: AgentActor, orgId: string, authority: RunAuthority | null) {
@@ -522,6 +579,9 @@ function routineSees(reader: { userId: string; channelId: string }, task: TaskSc
 /** By id, an agent also reaches what the person behind it may see. */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
   if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
+  // A personal agent's reach is authoritative: nothing the person behind the run sees past it (ADR 0283 §5).
+  const personal = await personalOfActor(db, orgId, actor);
+  if (personal) return personalSeesTask(personal, t);
   if (await agentReaches(db, actor, orgId, t)) return true;
   const person = await runPerson(db, orgId, actor.runId);
   return person !== null && personSees(db, person, orgId, t);
@@ -723,11 +783,19 @@ async function views(db: Database, rows: IssueRow[], reader?: string): Promise<I
     taskConversationSummaries(db, rows),
   ]);
   const ids = [...new Set(rows.flatMap((r) => r.artifactIds))];
+  // A file a reached personal run wrote into shows only to who is in its audience (ADR 0283 §13, fifteenth round): a
+  // view for no one in particular shows none.
   const files = ids.length
     ? await db
         .select({ id: artifacts.id, title: artifacts.title, type: artifacts.createdByType, by: artifacts.createdById })
         .from(artifacts)
-        .where(and(inArray(artifacts.id, ids), isNull(artifacts.deletedAt)))
+        .where(
+          and(
+            inArray(artifacts.id, ids),
+            isNull(artifacts.deletedAt),
+            sql`not ${fileHeldFromSql(artifactCol("id"), reader ? [reader] : null)}`,
+          ),
+        )
     : [];
   const byId = new Map(files.map((f) => [f.id, f]));
   const orgId = rows[0]?.orgId;
@@ -1324,6 +1392,9 @@ export async function listIssues(
     return views(db, await list(taskSeenSql("issues", sql`${actor.userId}::text`)), actor.userId);
   }
   if (limit === 0) return [];
+  // A personal agent's reach is authoritative: nothing a routine or the person behind the run sees past it (ADR 0283 §5).
+  const personal = await personalOfActor(db, orgId, actor);
+  if (personal) return views(db, await list(personalTaskSql(personal)));
   const authority = actor.runId ? await runAuthorityById(db, orgId, actor.runId) : null;
   const reader = await routineTaskReader(db, actor, orgId, authority);
   if (reader) return views(db, await list(await routineIssueFilter(db, actor, orgId, reader)));
@@ -1679,8 +1750,75 @@ export async function listIssueActivity(db: Database, actor: IssueActor, orgId: 
       ),
     )
     .orderBy(issueActivity.createdAt, issueActivity.id);
-  return rows.map(activityView);
+  // Files a reached personal run wrote into, saved with an event when everyone fit their audience: shown, title and
+  // all, only to who still does (sixteenth round, M1), by the file at the time it is read; in every field an event keeps
+  // them in (`attachments`, a removal's `files` and `artifactIds`, seventeenth round, H4). An event about files only
+  // whose every file is hidden is left out. A file deleted since reads by its tombstone.
+  const named = rows.flatMap((r) => fileRefIdsOf(r.data));
+  const held = await heldFileIdsFor(db, named, actor.type === "person" ? actor.userId : null);
+  const gone = new Map(
+    named.length
+      ? (
+          await db
+            .select({ id: artifacts.id, title: artifacts.title })
+            .from(artifacts)
+            .where(and(inArray(artifacts.id, [...new Set(named)]), sql`${artifacts.deletedAt} is not null`))
+        ).map((g) => [g.id, g.title])
+      : [],
+  );
+  const project = (list: unknown) =>
+    (Array.isArray(list) ? (list as { id?: unknown }[]) : [])
+      .filter((f) => !held.has(String(f?.id)))
+      .map((f) => (gone.has(String(f?.id)) ? { ...f, title: gone.get(String(f?.id)), deleted: true } : f));
+  return rows
+    .flatMap((r) => {
+      const ids = fileRefIdsOf(r.data);
+      if (!ids.some((id) => held.has(id) || gone.has(id))) return [r];
+      const data = r.data as Record<string, unknown>;
+      if (FILE_EVENTS.includes(r.event ?? "") && ids.every((id) => held.has(id))) return [];
+      // A file event's words count the files shown, not the ones it was written with (eighteenth round, L2).
+      const shown = new Set(ids.filter((id) => !held.has(id))).size;
+      const text =
+        r.event === "artifact_linked"
+          ? shown === 1
+            ? "attached a file"
+            : `attached ${shown} files`
+          : r.event === "artifact_unlinked"
+            ? shown === 1
+              ? "removed a file"
+              : `removed ${shown} files`
+            : r.text;
+      return [
+        {
+          ...r,
+          text,
+          data: {
+            ...data,
+            ...(Array.isArray(data.attachments) ? { attachments: project(data.attachments) } : {}),
+            ...(Array.isArray(data.files) ? { files: project(data.files) } : {}),
+            ...(Array.isArray(data.artifactIds)
+              ? { artifactIds: (data.artifactIds as unknown[]).filter((id) => !held.has(String(id))) }
+              : {}),
+          },
+        },
+      ];
+    })
+    .map(activityView);
 }
+
+/** Events that are about files alone: left out when none of their files may be shown. */
+const FILE_EVENTS: readonly string[] = ["artifact_linked", "artifact_unlinked"];
+
+/** The file ids an activity's data names: its attachments, a removal's files and ids. */
+const fileRefIdsOf = (data: unknown): string[] => {
+  const d = (data ?? {}) as { attachments?: unknown; files?: unknown; artifactIds?: unknown };
+  const of = (list: unknown) =>
+    Array.isArray(list)
+      ? list.flatMap((f) => (typeof (f as { id?: unknown })?.id === "string" ? [(f as { id: string }).id] : []))
+      : [];
+  const ids = Array.isArray(d.artifactIds) ? d.artifactIds.filter((x): x is string => typeof x === "string") : [];
+  return [...of(d.attachments), ...of(d.files), ...ids];
+};
 
 /**
  * Files attached from a box (new issue, comment): at most 10, in the org, not in the trash and uploaded by
@@ -1732,22 +1870,39 @@ async function keepFilesWithTask(
   const { db } = deps;
   const { channelId } = await ensureTaskConversation(db, task.id);
   const by = actorOf(actor);
-  const moved = await db
-    .update(artifacts)
-    .set({
-      channelId,
-      share: sql`(case when ${artifacts.share} = 'everyone' then 'conversation' else ${artifacts.share} end)`,
-    })
-    .where(
-      and(
-        eq(artifacts.orgId, task.orgId),
-        inArray(artifacts.id, fileIds),
-        isNull(artifacts.channelId),
-        eq(artifacts.createdByType, by.type),
-        eq(artifacts.createdById, by.id),
-      ),
-    )
-    .returning({ id: artifacts.id });
+  const mine = and(
+    eq(artifacts.orgId, task.orgId),
+    inArray(artifacts.id, fileIds),
+    isNull(artifacts.channelId),
+    eq(artifacts.createdByType, by.type),
+    eq(artifacts.createdById, by.id),
+  );
+  const moved = await db.transaction(async (tx) => {
+    // A held run's file reaches who reads the task's conversation (ADR 0283 §5): each is checked at its new place
+    // under the audience lock (taken first), with its row as it is now.
+    if (actor.type === "agent" && (await fileHeldBy(tx, actor, task.orgId))) {
+      await lockAudience(tx, task.orgId);
+      const files = await tx.select().from(artifacts).where(mine).for("update");
+      for (const f of files) {
+        const people = f.share === "people";
+        const refusal = await fileDeliveryRefusal(tx, actor, task.orgId, {
+          channelId,
+          mode: people ? "people" : "conversation",
+          userIds: people ? f.shareUserIds : [],
+          roleIds: people ? f.shareRoleIds : [],
+        });
+        if (refusal) throw refusal;
+      }
+    }
+    return tx
+      .update(artifacts)
+      .set({
+        channelId,
+        share: sql`(case when ${artifacts.share} = 'everyone' then 'conversation' else ${artifacts.share} end)`,
+      })
+      .where(mine)
+      .returning({ id: artifacts.id });
+  });
   for (const f of moved) await enqueueIndex(db, { orgId: task.orgId, kind: "file", sourceId: f.id });
   if (moved.length > 0) await publishListChanged(deps.pubsub, task.orgId, "artifacts");
 }
@@ -1923,8 +2078,23 @@ export async function issueFromMessage(
     source: { type: "message", channelId: message.channelId, messageId: message.id },
     channelId: made.tiedTo,
     ...(made.scope?.restricted ? { audience: { mode: "people", userIds: made.scope.audienceUserIds } } : {}),
-    linkFileIds: fileIdsOf(message.meta),
+    linkFileIds: await carriedFileIds(deps.db, userId, orgId, message.channelId, fileIdsOf(message.meta)),
   });
+}
+
+/**
+ * The files a message brings into a task made from it (ADR 0283 §13, fifteenth round, R2): one a reached personal run
+ * wrote into only when the person and everyone who reads where the message was said (the task's readers, at most) are
+ * in its audience. The rest stay where they are.
+ */
+async function carriedFileIds(db: Database, userId: string, orgId: string, channelId: string, ids: string[]) {
+  if (ids.length === 0) return ids;
+  const kept = rowsOf<{ id: string }>(
+    await db.execute(sql`select f.id from unnest(${`{${ids.join(",")}}`}::uuid[]) f(id)
+      where not ${fileHeldFromSql(sql`f.id`, [userId])}
+        and not ${fileHeldFromSql(sql`f.id`, { among: anchorReadersSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`) })}`),
+  ).map((r) => r.id);
+  return ids.filter((id) => kept.includes(id));
 }
 
 /**
@@ -2057,6 +2227,9 @@ export async function askAgentToImplement(
   await admitTaskAgents(db, orgId, conversation.channelId, { ids: [agentId] });
   const card: IssueWorkMeta = { issueId: issue.id, number: issue.number, title: issue.title, agentId };
   const author: WorkActor = by ? { type: "agent", id: by.agentId } : { type: "person", id: userId };
+  // An agent's hand-off carries its sources (ADR 0283 §13), so the run that takes it absorbs them.
+  const [byRun] = by ? await db.select().from(agentRuns).where(eq(agentRuns.id, by.runId)) : [];
+  const origins = byRun ? await runOrigins(db, byRun) : [{ unknown: true as const }];
   const { start, runId, consultationId } = await db.transaction(async (tx) => {
     const consultationId = Bun.randomUUIDv7();
     // What starts the run, in the conversation: short and human (shown in the person's language).
@@ -2072,7 +2245,7 @@ export async function askAgentToImplement(
         issueWorkStart: true,
         bodyCode: "issue_work_start",
         bodyParams: { number: issue.number },
-        ...(by ? { agentNote: { runId: by.runId }, consultation: { id: consultationId } } : {}),
+        ...(by ? { agentNote: { runId: by.runId }, consultation: { id: consultationId, origins } } : {}),
       },
     });
     const { run, steered } = await enqueueRunJob(tx, start, agentId);
@@ -2167,7 +2340,13 @@ async function announceTaken(deps: IssueDeps, issue: IssueRow, card: IssueWorkMe
     threadId: origin.threadId,
     author: { type: "agent", agentId: card.agentId, runId: null, hop: 0, stretchId: null },
     body: `Took issue #${card.number}: ${card.title}`.slice(0, 2_000),
-    meta: { issueTaken: card, bodyCode: "issue_taken", bodyParams: { number: card.number } },
+    meta: {
+      issueTaken: card,
+      bodyCode: "issue_taken",
+      bodyParams: { number: card.number },
+      // The run whose words it carries (its title) (R19, forty-third round).
+      ...(origin.agentRunId ? { producerRunIds: [origin.agentRunId] } : {}),
+    },
   });
   await publishMessageCreated(deps.pubsub, messageView(line));
 }
@@ -2227,6 +2406,8 @@ export async function openTasksBrief(
   /** A personal workspace (ADR 0159): the person, not a team, sees the work. */
   personal = false,
 ) {
+  // A personal agent is assigned no task (ADR 0283 §5): nothing of anyone's goes into its prompt this way.
+  if (await isPersonalAgentId(db, orgId, agentId)) return null;
   const visible = await agentSearchChannels(db, orgId, agentId, channelId);
   const rows = await db
     .select({

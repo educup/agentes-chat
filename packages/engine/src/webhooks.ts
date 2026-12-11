@@ -414,7 +414,8 @@ export async function handleWebhook(
     deps,
     endpoint.orgId,
     what.event,
-    { summary: what.summary, ...what.data },
+    // Where it came from, checked again where the run reads it (ADR 0283 §13, eighteenth round).
+    { summary: what.summary, ...what.data, source: { kind: "endpoint", id: endpoint.id } },
     { dedupeKey: what.dedupeKey },
   );
   return { fired, event: what.event };
