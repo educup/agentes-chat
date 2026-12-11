@@ -148,6 +148,28 @@ function callEnd(text: string, open: number) {
   return text.length;
 }
 
+/** Whether the row a direct insert writes spreads anything at its top level (fifty-first round): it may set the author. */
+function rowSpreads(call: string) {
+  const open = call.search(/\.values\(\s*\{/);
+  if (open < 0) return false;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = call.indexOf("{", open); i < call.length; i++) {
+    const c = call[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "{" || c === "[" || c === "(") depth++;
+    else if (c === "}" || c === "]" || c === ")") {
+      if (--depth === 0) return false;
+    } else if (depth === 1 && call.startsWith("...", i)) return true;
+  }
+  return false;
+}
+
 /** What one writer call is, by its own text; null when it writes no agent's message. */
 export function classify(kind: string, raw: string): keyof Omit<Counts, "unlinked"> | "unlinked" | null {
   // A link in a comment is no link.
@@ -158,7 +180,7 @@ export function classify(kind: string, raw: string): keyof Omit<Counts, "unlinke
     const literal = /\.values\(\s*\{/.test(call);
     // A literal row is a person's only when it says so outright (forty-ninth round): an author from a variable or a
     // spread counts as an agent's until classified.
-    const person = /authorType: "person"/.test(call) && !/"agent"/.test(call);
+    const person = /authorType: "person"/.test(call) && !/"agent"/.test(call) && !rowSpreads(call);
     if (literal ? person : !/\.values\(/.test(call)) return null;
     if (/agentRunId: (?!null)/.test(call)) return "run";
     return LINK.test(call) ? "linked" : "unlinked";
@@ -241,5 +263,7 @@ describe("R19: a run's words name their run (forty-third and forty-fifth rounds)
     expect(classify(".insert", ".insert(messages).values({ authorType: kind, body })")).toBe("unlinked");
     expect(classify(".insert", ".insert(messages).values({ ...row, body })")).toBe("unlinked");
     expect(classify(".insert", `.insert(messages).values({ authorType: "person", body })`)).toBeNull();
+    expect(classify(".insert", `.insert(messages).values({ authorType: "person", ...row, body })`)).toBe("unlinked");
+    expect(classify(".insert", `.insert(messages).values({ authorType: "person", meta: { ...m } })`)).toBeNull();
   });
 });
