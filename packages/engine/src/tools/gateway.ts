@@ -1301,7 +1301,13 @@ export function createToolGateway(deps: {
     const bound = computer ? (reached ? computer.filter((id) => reached.includes(id)) : computer) : reached;
     if (!bound) return false;
     const owner = tool.ownerApprovesWhenHeld;
-    if (owner && bound.length === 1 && bound[0] === owner && (await ownerAloneHolds(ctx.db, ctx, owner)))
+    // From a mailbox only its owner's (forty-first round): an organization's is refused as held, before any card.
+    if (
+      owner &&
+      bound.length === 1 &&
+      bound[0] === owner &&
+      (await ownerAloneHolds(ctx.db, ctx, owner, tool.connectionId ? { mailbox: tool.connectionId } : {}))
+    )
       return "owner";
     // Allowed outright to its owner's run held to them alone in their DM (`ownerAloneAllows`, twenty-fifth round).
     const alone = tool.ownerAloneAllows;

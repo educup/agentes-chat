@@ -23,6 +23,10 @@ CREATE TRIGGER artifacts_audience_lock BEFORE UPDATE OF share, share_user_ids, s
   ON artifacts FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
 CREATE TRIGGER org_roles_audience_lock BEFORE UPDATE OF permissions ON org_roles
   FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
+-- Forty-first round: a mail grant widens who reads what a send leaves in a mailbox (its Sent folder), which an owner's
+-- send on their card checks under this lock (`mailboxOwnerAlone`).
+CREATE TRIGGER agent_scopes_audience_lock BEFORE INSERT OR UPDATE ON agent_scopes
+  FOR EACH ROW WHEN (NEW.scope LIKE 'mail:%') EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
 -- Twentieth round: sealing a thread (ADR 0190) changes what a held run may publish from it, as a widening write does:
 -- it waits for a publication holding the lock (`proposeFromItem`) and that one for it.
 CREATE TRIGGER confidential_threads_audience_lock BEFORE INSERT ON confidential_threads

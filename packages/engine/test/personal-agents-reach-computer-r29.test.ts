@@ -276,3 +276,64 @@ describe("twenty-ninth round: a computer named for a sandbox call (finding 7)", 
     expect(await fx().db.select().from(schema.deviceAccessRequests)).toEqual([]);
   });
 });
+
+describe("forty-first round: the owner's card only for a mailbox that is the owner's alone (computers L, G)", () => {
+  /** The owner's run in their DM with their personal agent, held to them alone, and the send it asks for. */
+  async function heldSend() {
+    const { mail, account } = await mailbox();
+    const dm = await personalDm();
+    const ctx = await runIn(dm.id);
+    const { absorb } = await import("../src/personal-agents/provenance");
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
+    const send = () =>
+      invoke(ctx, "mail_support_send", { to: ["ana@acme.com"], subject: "Oi", body: "SECRETG-41", why: WHY });
+    return { mail, account, ctx, send };
+  }
+  /** A workspace agent given the mailbox too (an organization's mailbox, ADR 0038). */
+  async function shareWithWorkspaceAgent(accountId: string) {
+    const { createAgent } = await import("../src/agents");
+    const support = await createAgent(
+      fx().db,
+      fx().owner.id,
+      fx().org.id,
+      { name: "Suporte", handle: "suporte" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await fx().db.insert(schema.agentScopes).values({
+      orgId: fx().org.id,
+      agentId: support.id,
+      connectionId: accountId,
+      scope: "mail:read",
+      grantedByUserId: fx().owner.id,
+    });
+    clearCaches();
+  }
+
+  test("its owner's own mailbox: asked on their card, sent once approved", async () => {
+    const { mail, ctx, send } = await heldSend();
+    const asked = await send();
+    if (asked.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
+    const out = await mail.tools.executeApproved(ctx, { ...asked.approval, status: "approved" });
+    expect(out.isError).toBeFalsy();
+    expect(mail.box.state.sent).toHaveLength(1);
+  });
+
+  test("a mailbox a workspace agent reads too: refused as held, before any card", async () => {
+    const { mail, account, send } = await heldSend();
+    await shareWithWorkspaceAgent(account.id);
+    const asked = await send();
+    expect(asked.type).not.toBe("approval");
+    expect(await fx().db.select().from(schema.approvals)).toEqual([]);
+    expect(mail.box.state.sent).toEqual([]);
+  });
+
+  test("given to a workspace agent after its card was made: the approved send goes nowhere", async () => {
+    const { mail, account, ctx, send } = await heldSend();
+    const asked = await send();
+    if (asked.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
+    await shareWithWorkspaceAgent(account.id);
+    const out = await mail.tools.executeApproved(ctx, { ...asked.approval, status: "approved" });
+    expect(out.isError).toBe(true);
+    expect(mail.box.state.sent).toEqual([]);
+  });
+});
