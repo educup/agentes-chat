@@ -1,3 +1,4 @@
+import { brand } from "@agenteschat/i18n/brand";
 import { initialsOf, personCropFor, recipeOfUrl, renderPerson, teamSky } from "@agenteschat/ui";
 import { accessoryTop, drawAccessory, drawAgent } from "@agenteschat/ui/agent/engine";
 import { ditherIndex, pixelOf } from "@agenteschat/ui/sky/math";
@@ -41,9 +42,8 @@ const INK = "#151514";
 const MUTED = "#5c5c58";
 const FAINT = "#6f6f6a";
 const LINE = "rgba(23, 23, 22, 0.07)";
-/** The wordmark (the `Logo` component's): a brand name, never translated. */
-const WORD = "agentes";
-const TLD = ".chat";
+/** The wordmark (the `Logo` component's): the brand's name, never translated. */
+export const PHOTO_WORDMARK = brand.name;
 
 /** The words under the photo: size, weight, line height and color, the app's box title, eyebrow and lead scaled up. */
 const EYEBROW = { size: 32, weight: 600, line: 44, color: FAINT, max: 1 };
@@ -56,7 +56,7 @@ const MARK = 32;
 const BRAND = 26;
 
 type Ctx = CanvasRenderingContext2D;
-type Fonts = { sans: string; brand: string; dot: string };
+type Fonts = { sans: string; brand: string };
 
 const canvasOf = (w: number, h: number) => {
   const c = document.createElement("canvas");
@@ -71,14 +71,13 @@ const context = (c: HTMLCanvasElement) => {
   return g;
 };
 
-/** The app's own faces (`--font-sans`, the wordmark's and its dot matrix), as the page has them now. */
+/** The app's own faces (`--font-sans` and the wordmark's), as the page has them now. */
 function fontsOf(): Fonts {
   const css = getComputedStyle(document.documentElement);
   const sans = css.getPropertyValue("--font-sans").trim() || "sans-serif";
   return {
     sans,
     brand: css.getPropertyValue("--font-brand").trim() || sans,
-    dot: css.getPropertyValue("--font-dot").trim() || sans,
   };
 }
 
@@ -315,6 +314,24 @@ function drawSay(
   });
 }
 
+/**
+ * The brand's mark (`Logo`'s), served by the app itself; null when it can't be read or decoded. The file has only a
+ * viewBox, so it gets a size: some browsers draw nothing on a canvas from an SVG without one.
+ */
+async function brandMark(): Promise<HTMLImageElement | null> {
+  try {
+    const res = await fetch(brand.markPath);
+    if (!res.ok) return null;
+    const svg = (await res.text()).replace(/<svg\b(?![^>]*\swidth=)/, '<svg width="100" height="100"');
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    await img.decode();
+    return img;
+  } catch {
+    return null;
+  }
+}
+
 /** Draws the photo and its words: a PNG of `W`×`H` at twice the pixels. */
 export async function drawTeamPhoto(input: TeamPhotoInput): Promise<Blob> {
   const fonts = fontsOf();
@@ -329,7 +346,8 @@ export async function drawTeamPhoto(input: TeamPhotoInput): Promise<Blob> {
     ],
     words,
   );
-  await loadFonts([fontOf(300, BRAND, fonts.brand), fontOf(600, BRAND, fonts.dot)], WORD + TLD);
+  await loadFonts([fontOf(300, BRAND, fonts.brand)], PHOTO_WORDMARK);
+  const mark = await brandMark();
 
   const canvas = canvasOf(W * DPR, H * DPR);
   const g = context(canvas);
@@ -414,17 +432,12 @@ export async function drawTeamPhoto(input: TeamPhotoInput): Promise<Blob> {
     }
   });
 
-  // The product's name, small: the agent mark and the wordmark, ".chat" in its dot matrix.
-  drawAgent(g, PAD, markTop, MARK, { cells: 16 });
+  // The product's name, small: the brand's mark (the agent mark if it can't load) and its wordmark.
+  if (mark) g.drawImage(mark, PAD, markTop, MARK, MARK);
+  else drawAgent(g, PAD, markTop, MARK, { cells: 16 });
   g.font = fontOf(300, BRAND, fonts.brand);
   g.fillStyle = INK;
-  const nameX = PAD + MARK + 8;
-  const nameY = baselineOf(g, markTop, MARK);
-  g.fillText(WORD, nameX, nameY);
-  const wordW = g.measureText(WORD).width;
-  g.font = fontOf(600, Math.round(BRAND * 0.62), fonts.dot);
-  g.fillStyle = MUTED;
-  g.fillText(TLD, nameX + wordW + 2, nameY);
+  g.fillText(PHOTO_WORDMARK, PAD + MARK + 8, baselineOf(g, markTop, MARK));
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("png"))), "image/png"),
