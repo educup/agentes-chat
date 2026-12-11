@@ -28,6 +28,7 @@ background-delivery	context.reflect	personal-safe	guard:publishListChanged	publi
 background-delivery	device.wait_expired	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	email.send	not-personal-reachable	source:4b7efbbec62c	Delivers previously queued mail to its recorded recipient.
 background-delivery	external_agent.webhook	personal-safe	test:personal-external-deliveries	A personal external agent's wakes leave only while its owner is a member and never from a confidential thread.
+background-delivery	external_agent.t3	personal-safe	test:personal-t3-delivery	Dispatch and reply recheck the owner, membership and allowed audience.
 background-delivery	external_agent.answer	personal-safe	test:external-consultation-answers,external-consultation-expiry	An external agent's answer settles only the consultation it names (or the single open one), and its notice goes only to the asking run's conversation.
 background-delivery	feedback.file.purge	not-personal-reachable	source:deb36d6b6cde	Purges an expired feedback file.
 background-delivery	feedback.send	not-personal-reachable	source:85f43ab5db57	Only the person's submitted feedback and its explicit relay attachment enter this delivery.
@@ -1819,6 +1820,7 @@ route	GET /api/app/organizations/{orgId}/drive-folders	personal-safe	guard:getMe
 route	GET /api/app/organizations/{orgId}/export	personal-safe	test:export-and-search	Executed owner and other-recipient outputs are checked at this boundary.
 route	GET /api/app/organizations/{orgId}/external-agents	personal-safe	test:personal-external-settings	Personal external agents (ADR 0283 §10): only the owner (workspace ones: who manages agents) makes, sees or changes one's token, webhook and connections; admins and other members get none of it.
 route	GET /api/app/organizations/{orgId}/external-agents/{agentId}	personal-safe	test:personal-external-settings	Personal external agents (ADR 0283 §10): only the owner (workspace ones: who manages agents) makes, sees or changes one's token, webhook and connections; admins and other members get none of it.
+route	GET /api/app/organizations/{orgId}/external-agents/{agentId}/t3/callback	personal-safe	guard:managedExternalAgent	OAuth completion checks the agent owner and one-time state.
 route	GET /api/app/organizations/{orgId}/first-agents	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-agents/rest	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/organizations/{orgId}/first-delivery	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
@@ -2305,6 +2307,8 @@ route	POST /api/app/organizations/{orgId}/devices/requests/{requestId}/deny	pers
 route	POST /api/app/organizations/{orgId}/dms	personal-safe	guard:openDm	openDm is called on this path.
 route	POST /api/app/organizations/{orgId}/drive-folders	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/external-agents	personal-safe	test:personal-external-settings	Personal external agents (ADR 0283 §10): only the owner (workspace ones: who manages agents) makes, sees or changes one's token, webhook and connections; admins and other members get none of it.
+route	POST /api/app/organizations/{orgId}/external-agents/t3	personal-safe	guard:assertMayCreatePersonalAgent	The caller creates a personal agent only for themselves.
+route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/t3	personal-safe	guard:managedExternalAgent	Only its owner can configure a personal agent connection.
 route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/test-wake	personal-safe	test:personal-external-test-wake-route	A test wake: a personal external agent's by its owner alone (requireChange, managedExternalAgent), ids only.
 route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/token	personal-safe	test:personal-external-settings	Personal external agents (ADR 0283 §10): only the owner (workspace ones: who manages agents) makes, sees or changes one's token, webhook and connections; admins and other members get none of it.
 route	POST /api/app/organizations/{orgId}/external-agents/{agentId}/webhook/secret	personal-safe	test:personal-external-test-wake-route	Rotates a signing secret: a personal external agent's by its owner alone (requireChange, managedExternalAgent).

@@ -47678,6 +47678,81 @@
   "connect.home": {
     "value": "Go to agentes"
   },
+  "externalAgents.t3.waiting": {
+    "value": "Answer the pending question or approval in T3 Code."
+  },
+  "externalAgents.t3.uncertain": {
+    "value": "Check the thread in T3 Code. Delivery is paused because the send or the final answer could not be verified."
+  },
+  "externalAgents.t3.revoke": {
+    "value": "Disconnecting discards pending work. Revoke the client in T3 Code under Sharing & access to end the grant."
+  },
+  "externalAgents.t3.name": {
+    "value": "T3 Code"
+  },
+  "externalAgents.t3.add": {
+    "value": "Add T3 Code"
+  },
+  "externalAgents.t3.title": {
+    "value": "T3 Code · {{name}}"
+  },
+  "externalAgents.t3.help": {
+    "value": "Paste the MCP URL from T3 Connect. Use a dedicated thread with limited permissions. Mentions and direct messages go to that thread. Channel replies are visible to the channel. After approval, return here and refresh."
+  },
+  "externalAgents.t3.warning": {
+    "value": "Everyone you allow shares the same thread history and can use its tools with your permissions. Never connect a private thread or one with secrets."
+  },
+  "externalAgents.t3.loading": {
+    "value": "Checking connection…"
+  },
+  "externalAgents.t3.url": {
+    "value": "T3 Connect MCP URL"
+  },
+  "externalAgents.t3.approve": {
+    "value": "Open T3 Code to approve"
+  },
+  "externalAgents.t3.connect": {
+    "value": "Connect or renew"
+  },
+  "externalAgents.t3.search": {
+    "value": "Filter by thread title"
+  },
+  "externalAgents.t3.list": {
+    "value": "Find threads"
+  },
+  "externalAgents.t3.env": {
+    "value": "Environment"
+  },
+  "externalAgents.t3.empty": {
+    "value": "No eligible threads found. Try another title."
+  },
+  "externalAgents.t3.thread": {
+    "value": "Existing thread"
+  },
+  "externalAgents.t3.accept": {
+    "value": "I understand who can read the replies and use this thread’s permissions."
+  },
+  "externalAgents.t3.people": {
+    "value": "People who may send DMs and mentions"
+  },
+  "externalAgents.t3.channels": {
+    "value": "Channels where mentions are allowed. Leave empty for DMs only."
+  },
+  "externalAgents.t3.confirm": {
+    "value": "Confirm disconnection"
+  },
+  "externalAgents.t3.disconnect": {
+    "value": "Disconnect"
+  },
+  "externalAgents.t3.error": {
+    "value": "Check your access and the T3 Connect address, then try again."
+  },
+  "externalAgents.t3.refresh": {
+    "value": "Refresh status"
+  },
+  "externalAgents.t3.status": {
+    "value": "Connection · {{state}}"
+  },
   "externalAgents.server": {
     "value": "Where they connect"
   },

@@ -307,3 +307,16 @@ describe("/autorizar: connecting an app as an external agent", () => {
     expect(decided).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "write", newPersonalAgent: true }]]);
   });
 });
+
+test("T3 Code starts with a personal agent and opens connection settings", async () => {
+  const state = seedState();
+  const api = createFakeApi(state);
+  await renderApp(`/org/${ORG_ID}/settings/external`, { api });
+  await settle(6);
+  await click(section().getByRole("button", { name: "Adicionar T3 Code" }));
+  expect(choice("Para mim").getAttribute("aria-checked")).toBe("true");
+  await act(async () => fireEvent.change(byId("t3-name"), { target: { value: "Sample" } }));
+  await act(async () => fireEvent.change(byId("t3-handle"), { target: { value: "sample" } }));
+  await click(dialog().getByRole("button", { name: "Adicionar" }));
+  expect(byId("t3-url")).toBeTruthy();
+});

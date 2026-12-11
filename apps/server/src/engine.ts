@@ -103,6 +103,7 @@ import {
   createWorkToolSource,
   DevinBrain,
   deliverExternalWebhook,
+  deliverT3,
   deliverToApp,
   deliverWakeEvent,
   deviceWaitHooks,
@@ -162,6 +163,7 @@ import {
   speechOwnerIn,
   standingJudge,
   streamClosed,
+  T3_JOB,
   type ToolSource,
   turnStillAllowed,
   type VaultDeps,
@@ -1055,6 +1057,16 @@ export function buildEngine(o: EngineOptions) {
   };
   handlers[MCP_EVENT_DELIVERY_JOB] = async (job) => {
     await deliverWakeEvent(externalDelivery, String(job.payload.subscriptionId), String(job.payload.wakeId));
+  };
+  handlers[T3_JOB] = async (job) => {
+    if (job.orgId)
+      await deliverT3(
+        { ...externalDelivery, pubsub: adapters.pubsub, rateLimiter: adapters.rateLimiter },
+        job.orgId,
+        String(job.payload.agentId),
+        String(job.payload.generation),
+        job.id,
+      );
   };
   handlers[EXTERNAL_WEBHOOK_JOB] = async (job) => {
     await deliverExternalWebhook(externalDelivery, String(job.payload.agentId), String(job.payload.wakeId));

@@ -1,17 +1,23 @@
 import {
   appsUrls,
   callbackFetch,
+  configureT3,
   createExternalAgent,
   disconnectExternalConnection,
   EXTERNAL_LIMITS,
+  ForbiddenError,
+  finishT3,
   getExternalAgent,
   listExternalAgents,
   listedTemplates,
+  NotFoundError,
   revokeExternalToken,
   rotateExternalToken,
   rotateExternalWebhookSecret,
   sendTestWake,
+  t3Action,
   updateExternalWebhook,
+  ValidationError,
   WAKE_BODY_MAX,
   WAKE_BODY_PLACEHOLDERS,
   wakeJsonSchema,
@@ -173,6 +179,95 @@ export function externalAgentRoutes(deps: AppDeps) {
   const AgentParams = OrgParams.extend({ agentId: z.uuid() });
   const tags = ["External agents"];
   const mcpUrl = appsUrls(deps.config.PUBLIC_URL).resource;
+
+  const path = "/organizations/{orgId}/external-agents/{agentId}/t3";
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/external-agents/t3",
+      tags,
+      security,
+      summary: "Create a T3 agent without a Chat bearer token",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            name: z.string().min(1).max(60),
+            handle: z.string().min(2).max(32),
+            scope: z.enum(["personal", "workspace"]).default("personal"),
+          }),
+        ),
+      },
+      responses: { 201: json(ExternalAgent), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const made = await createExternalAgent(d, c.get("user").id, orgId, c.req.valid("json"), { token: false });
+      return c.json(made.externalAgent, 201);
+    },
+  );
+  const choice = z.object({ value: z.string(), label: z.string() });
+  const result = z.object({
+    state: z.string().optional(),
+    url: z.string().optional(),
+    authorize: z.string().optional(),
+    expires: z.string().optional(),
+    environmentId: z.string().nullish(),
+    threadId: z.string().nullish(),
+    users: z.array(z.string()).optional(),
+    channels: z.array(z.string()).optional(),
+    environments: z.array(choice).optional(),
+    threads: z.array(choice).optional(),
+  });
+  app.openapi(
+    createRoute({
+      method: "post",
+      path,
+      tags,
+      security,
+      summary: "Manage the external agent's T3 Code connection",
+      request: { params: AgentParams, body: body(t3Action) },
+      responses: { 200: json(result), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      c.header("Cache-Control", "no-store");
+      try {
+        return c.json(
+          result.parse(await configureT3(testDeps, c.get("user").id, orgId, agentId, c.req.valid("json"))),
+          200,
+        );
+      } catch (error) {
+        if (error instanceof ForbiddenError || error instanceof NotFoundError) throw error;
+        throw new ValidationError("Cannot connect to T3 Code", "t3.unavailable");
+      }
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: `${path}/callback`,
+      tags,
+      security,
+      summary: "Complete a T3 Code sign-in",
+      request: {
+        params: AgentParams,
+        query: z.object({ state: z.string().max(128), code: z.string().max(4096), iss: z.string().max(512) }),
+      },
+      responses: { 200: { description: "Connected", content: { "text/plain": { schema: z.string() } } }, ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      c.header("Cache-Control", "no-store");
+      c.header("Referrer-Policy", "no-referrer");
+      try {
+        await finishT3(testDeps, c.get("user").id, orgId, agentId, c.req.valid("query"));
+      } catch {
+        throw new ValidationError("Cannot complete T3 sign-in", "t3.unavailable");
+      }
+      return c.text("T3 Code connected. Close this tab and return to agentes.chat.", 200);
+    },
+  );
 
   app.openapi(
     createRoute({

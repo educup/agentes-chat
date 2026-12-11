@@ -48,6 +48,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "DELETE /apps/:grantId": PROVES_WHO,
   "POST /tokens": SECRET,
   "DELETE /tokens/:grantId": PROVES_WHO,
+  "POST /external-agents/:agentId/t3": PROVIDER_PAGE,
   "POST /external-agents/:agentId/token": SECRET,
   "DELETE /external-agents/:agentId/token": PROVES_WHO,
   "POST /external-agents/:agentId/webhook/secret": SECRET,
@@ -362,6 +363,7 @@ const FORK_GATEWAY = "a Vercel AI Gateway key's routing and fallbacks (ADR 0285)
 
 const LODI_GAPS: Record<string, string> = {
   "POST /external-agents": FORK_EXTERNAL,
+  "POST /external-agents/t3": FORK_EXTERNAL,
   "POST /external-agents/:agentId/test-wake": FORK_EXTERNAL,
   "PUT /credentials/:credentialId/gateway": FORK_GATEWAY,
   "DELETE /agents/:agentId/image": AGENT_PAGE,

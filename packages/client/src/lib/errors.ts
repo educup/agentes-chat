@@ -593,6 +593,7 @@ const KNOWN = {
   "approval_cover.not_found": "errors.said.gone",
   "database.not_found": "errors.said.gone",
   // External agents' settings (ADR 0281): one removed, or a connection ended, meanwhile; a webhook's key.
+  "t3.unavailable": "externalAgents.t3.error",
   "external_agent.not_found": "errors.said.gone",
   "external_agent.connection_not_found": "errors.said.gone",
   "external_agent.webhook_key": "errors.said.input",

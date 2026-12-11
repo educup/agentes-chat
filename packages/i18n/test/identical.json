@@ -1,6 +1,8 @@
 {
   "app": {
     "pt-BR": [
+      "externalAgents.t3.name",
+      "externalAgents.t3.title",
       "agentPage.work.brain.efforts.ultra",
       "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",
@@ -384,6 +386,8 @@
       "routines.chat.emojis"
     ],
     "es": [
+      "externalAgents.t3.name",
+      "externalAgents.t3.title",
       "agentPage.work.brain.efforts.ultra",
       "agentPage.work.brain.effortsLower.ultra",
       "artifacts.versionShort",

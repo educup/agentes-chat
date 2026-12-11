@@ -332,6 +332,7 @@ export async function postAsExternalAgent(
   deps: ExternalTrafficDeps,
   p: ExternalAgentPrincipal,
   input: ExternalPostInput,
+  beforePost?: (db: Database) => Promise<void>,
 ) {
   if (!p.scopes.includes("write"))
     throw new ForbiddenError("This connection may only read", "external_agent.read_only");
@@ -410,6 +411,7 @@ export async function postAsExternalAgent(
     // is being written is never expired under it, and one written after an expiry is late. The workspace's audience
     // lock comes first (ADR 0283 §5), the order the sweep and every close keep: never a row, then the audience.
     if (answering) await lockAudience(tx, p.orgId);
+    if (beforePost) await beforePost(tx as Database);
     if (answering)
       await tx
         .select({ id: schema.agentConsultations.id })

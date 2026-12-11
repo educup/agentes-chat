@@ -20715,6 +20715,36 @@ export const en = {
   },
   /** External agents (ADR 0281): agents whose brain lives outside agentes.chat, connected through `/mcp` as themselves. */
   externalAgents: {
+    t3: {
+      waiting: "Answer the pending question or approval in T3 Code.",
+      uncertain:
+        "Check the thread in T3 Code. Delivery is paused because the send or the final answer could not be verified.",
+      revoke:
+        "Disconnecting discards pending work. Revoke the client in T3 Code under Sharing & access to end the grant.",
+      name: "T3 Code",
+      add: "Add T3 Code",
+      title: "T3 Code · {{name}}",
+      help: "Paste the MCP URL from T3 Connect. Use a dedicated thread with limited permissions. Mentions and direct messages go to that thread. Channel replies are visible to the channel. After approval, return here and refresh.",
+      warning:
+        "Everyone you allow shares the same thread history and can use its tools with your permissions. Never connect a private thread or one with secrets.",
+      loading: "Checking connection…",
+      url: "T3 Connect MCP URL",
+      approve: "Open T3 Code to approve",
+      connect: "Connect or renew",
+      search: "Filter by thread title",
+      list: "Find threads",
+      env: "Environment",
+      empty: "No eligible threads found. Try another title.",
+      thread: "Existing thread",
+      accept: "I understand who can read the replies and use this thread’s permissions.",
+      people: "People who may send DMs and mentions",
+      channels: "Channels where mentions are allowed. Leave empty for DMs only.",
+      confirm: "Confirm disconnection",
+      disconnect: "Disconnect",
+      error: "Check your access and the T3 Connect address, then try again.",
+      refresh: "Refresh status",
+      status: "Connection · {{state}}",
+    },
     server: "Where they connect",
     serverHelp: "Add this MCP address in the agent's app. It signs in as the agent, or uses the agent's token.",
     serverCopied: "Address copied",

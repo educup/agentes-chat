@@ -23,6 +23,7 @@ import { visibleMessageSql } from "../personal-agents/activity";
 import { heldMessageSql } from "../personal-agents/admit";
 import { replyThreadOf, transitionRun } from "../runs";
 import { consultationMessageReadableSql, externalReadsSql } from "./reach";
+import { T3_JOB } from "./t3-job";
 
 /** The agent `agentId` is a personal one (ADR 0283). */
 const personalAgentSql = (agentId: SQL) =>
@@ -198,6 +199,25 @@ export async function recordWakes(
     .onConflictDoNothing()
     .returning({ id: externalAgentWakes.id });
   if (rows.length === 0) return [];
+  const t3 = schema.t3Bindings;
+  // Serialize with the pump's final empty-inbox check even while it still looks busy.
+  await tx
+    .select({ agentId: t3.agentId })
+    .from(t3)
+    .where(and(eq(t3.orgId, input.orgId), eq(t3.agentId, input.agentId)))
+    .for("update");
+  const [binding] = await tx
+    .update(t3)
+    .set({ state: "queued" })
+    .where(and(eq(t3.orgId, input.orgId), eq(t3.agentId, input.agentId), eq(t3.state, "ready")))
+    .returning({ generation: t3.generation });
+  if (binding)
+    await enqueue(tx, {
+      orgId: input.orgId,
+      kind: T3_JOB,
+      payload: { agentId: input.agentId, generation: binding.generation },
+      maxAttempts: 20,
+    });
   const subscriptions = await tx
     .select({ id: mcpEventSubscriptions.id })
     .from(mcpEventSubscriptions)

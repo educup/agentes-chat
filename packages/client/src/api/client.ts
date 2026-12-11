@@ -474,6 +474,30 @@ export interface OpenedWorkspace {
   me?: Me;
 }
 
+export interface T3Settings {
+  state?: string;
+  url?: string;
+  authorize?: string;
+  expires?: string;
+  environmentId?: string | null;
+  threadId?: string | null;
+  users?: string[];
+  channels?: string[];
+  environments?: { value: string; label: string }[];
+  threads?: { value: string; label: string }[];
+}
+export type T3Action =
+  | { action: "status" | "disconnect" }
+  | { action: "connect"; url: string }
+  | { action: "list"; environmentId?: string; search?: string }
+  | {
+      action: "bind";
+      environmentId: string;
+      threadId: string;
+      users: string[];
+      channels: string[];
+      acknowledged: true;
+    };
 export interface ApiClient {
   system: {
     health(): Promise<Health>;
@@ -2862,6 +2886,11 @@ export interface ApiClient {
    * Their own token (`agx_…`) shows once, in the answer that made it; a webhook's key never comes back.
    */
   externalAgents: {
+    createT3(
+      orgId: string,
+      input: { name: string; handle: string; scope: "personal" | "workspace" },
+    ): Promise<ExternalAgent>;
+    t3(orgId: string, agentId: string, input: T3Action): Promise<T3Settings>;
     list(orgId: string): Promise<ExternalAgentsList>;
     create(orgId: string, input: ExternalAgentInput): Promise<ExternalAgentWithToken>;
     /** With `webhookSecret` once when the server made a new `hmac` secret (ADR 0281 §5). */

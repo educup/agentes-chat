@@ -144,6 +144,7 @@ export const RESET_ERASES = [
   // agent row is a tombstone.
   "external_agent_posts",
   "external_agent_wakes",
+  "t3_bindings",
   "mcp_event_subscriptions",
   "external_agents",
   // A personal external agent's credentials the deploy parked (ADR 0283 §11) go with it.

@@ -90,6 +90,8 @@ export function createFakeExternalAgents(
     return fresh;
   };
   fake.client = {
+    createT3: async (orgId, input) => (await fake.client.create(orgId, input)).externalAgent,
+    t3: async () => ({ state: "disconnected" }),
     list: async (orgId) => {
       log("externalAgents.list", orgId);
       return {
