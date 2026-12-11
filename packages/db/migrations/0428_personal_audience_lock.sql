@@ -564,6 +564,15 @@ BEGIN
   END IF;
   RETURN r;
 END $$;--> statement-breakpoint
+-- The runs that produced a file (forty-first round, one definition for every reader, `fileProducersSql` in the
+-- engine): its versions, its live document's changes, the ones a compaction folded or a copy carried
+-- (`live_docs.folded_run_ids`), and the runs that stored its pictures, fonts and screens (`live_assets`).
+CREATE OR REPLACE FUNCTION file_producers(a uuid) RETURNS SETOF uuid LANGUAGE sql STABLE AS $$
+  select v.run_id from artifact_versions v where v.artifact_id = a and v.run_id is not null
+  union select u.run_id from live_doc_updates u where u.artifact_id = a and u.run_id is not null
+  union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = a
+  union select s.run_id from live_assets s where s.artifact_id = a and s.run_id is not null
+$$;--> statement-breakpoint
 -- What a message carries into the run that reads it.
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
   select (case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end)
@@ -587,11 +596,9 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
       -- writer: a poll's result in place, a follow-up, a proposal's or a hand-back's outcome).
       or exists (select 1 from agent_runs hr where hr.personal_reached
         and hr.id::text in (m.meta->'notice'->'refs'->>'heldFrom', m.meta->'sayNow'->>'runId'))
-      or exists (select 1 from agent_runs fr where fr.personal_reached and fr.id in (
-        select v.run_id from artifact_versions v
-          where v.artifact_id::text = coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')
-        union select u.run_id from live_doc_updates u
-          where u.artifact_id::text = coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')))
+      or exists (select 1 from agent_runs fr where fr.personal_reached and fr.id in (select fp from file_producers(
+        case when coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          then coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')::uuid end) fp))
       then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it (its transcript carried over).

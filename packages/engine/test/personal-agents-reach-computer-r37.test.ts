@@ -336,3 +336,36 @@ describe("forty-first round: a poll's patience is its own window, whatever stops
     expect(closed?.closedAt).not.toBeNull();
   });
 });
+
+describe("forty-first round: a card's producers, one definition (F)", () => {
+  test("an answer to a card a reached run folded into its live document carries that run's reach", async () => {
+    await personal();
+    const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+    const card = await runIn(notes.id);
+    await absorb(fx().db, fx().org.id, card.runId, { audience: [fx().owner.id], reached: true });
+    const file = await createFileArtifact(fx().artifactDeps, { type: "person", userId: fx().owner.id }, fx().org.id, {
+      title: "SECRETF?",
+      name: "q.json",
+      bytes: new TextEncoder().encode("{}"),
+    });
+    // Its only trace of the run: a compaction folded its changes (`live_docs.folded_run_ids`).
+    await fx()
+      .db.insert(schema.liveDocs)
+      .values({ artifactId: file.id, orgId: fx().org.id, kind: "document", state: "", foldedRunIds: [card.runId] });
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const reader = await runIn(dm.id);
+    const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: reader.runId, agentId: fx().agent.id });
+    const answer = await insertMessage(fx().db, {
+      orgId: fx().org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: fx().owner.id },
+      body: "SECRETF: Sexta",
+      audience: [fx().owner.id],
+      meta: { choiceReply: { id: file.id, title: "SECRETF?" } },
+    });
+    const { readAsRun } = await import("../src/personal-agents/admit");
+    await readAsRun(fx().db, fx().org.id, reader.runId, [answer]);
+    expect(await heldReached(fx().db, fx().org.id, reader.runId)).not.toBeNull();
+  });
+});

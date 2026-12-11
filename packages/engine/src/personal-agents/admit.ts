@@ -562,15 +562,12 @@ export async function admitLiveHead(
 }
 
 /**
- * The runs that produced file `artifactId` (its id as SQL): its versions, its live document's changes, the ones a
+ * The runs that produced file `artifactId` (its id as SQL), as the database lists them (`file_producers`, one definition
+ * for every reader, forty-first round): its versions, its live document's changes, the ones a
  * compaction folded or a copy carried (`live_docs.folded_run_ids`), and the runs that stored its pictures, fonts and
  * screens (`live_assets`).
  */
-export const fileProducersSql = (artifactId: SQL) => sql`(select fp_v.run_id from artifact_versions fp_v
-    where fp_v.artifact_id = ${artifactId} and fp_v.run_id is not null
-  union select fp_u.run_id from live_doc_updates fp_u where fp_u.artifact_id = ${artifactId} and fp_u.run_id is not null
-  union select unnest(fp_d.folded_run_ids) from live_docs fp_d where fp_d.artifact_id = ${artifactId}
-  union select fp_a.run_id from live_assets fp_a where fp_a.artifact_id = ${artifactId} and fp_a.run_id is not null)`;
+export const fileProducersSql = (artifactId: SQL) => sql`(select fp from file_producers(${artifactId}) fp)`;
 
 /**
  * The one rule for a file a held run wrote into (ADR 0283 §13): a producing run (`fileProducersSql`, other than
