@@ -63,7 +63,12 @@ test("the allowlist's notice kinds are exactly `NoticeKind`, so a new kind keeps
   const start = source.indexOf("export type NoticeKind =");
   const kinds = [...source.slice(start, source.indexOf(";", start)).matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
   expect(kinds.length).toBeGreaterThan(0);
-  expect((rules["notice.kind"] ?? "").replace(/^enum:/, "").split("|").sort()).toEqual([...kinds].sort());
+  expect(
+    (rules["notice.kind"] ?? "")
+      .replace(/^enum:/, "")
+      .split("|")
+      .sort(),
+  ).toEqual([...kinds].sort());
 });
 
 test("a follow-up's and a say_now line's keys the server decides by are allowlisted", async () => {
