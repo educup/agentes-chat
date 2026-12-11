@@ -2,79 +2,194 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 
 /**
- * ADR 0283 §13, R19 (forty-third round): every message whose text or meta carries words a run produced links that run
- * through a key `run_provenance_of` reads (`agent_run_id`, `sayNow.runId`, `notice.refs.heldFrom`, `forRunId` through
- * `deliverNoticeToRun`, `choiceReply.id`/`blockReply.id`, a consultation's keys, `producerRunIds`), so the run that
- * reads it carries what that run reached. Every agent message the engine writes with no run as its author is listed
- * here, statically, per file: those that name their producer, and those that carry no words a reached run wrote, with
- * why. A new writer, or one that stops naming its producer, fails until it is classified.
+ * ADR 0283 §13, R19 (forty-third and forty-fifth rounds): every message whose text or meta carries words a run produced
+ * links that run through a key `run_provenance_of` reads (`agent_run_id`, `sayNow.runId`, `notice.refs.heldFrom`,
+ * `choiceReply.id`/`blockReply.id`, a consultation's keys, `producerRunIds`), so the run that reads it carries what that
+ * run reached. Every writer of an agent's message is listed here, statically, per file, by what the call itself says
+ * (its balanced parentheses, nothing around it):
+ * - `run`: written as its run (`runId` set: `agent_run_id`);
+ * - `linked`: no run as author, and the call names its producer (`producerRunIds`, `heldFrom`, `sayNow`, a
+ *   consultation's id);
+ * - `stamped`: `deliverNoticeToRun`/`deliverNoticeIfHeard`, which stamp `heldFrom` on every notice (a consultation's
+ *   keep their own keys);
+ * - `edit`: an edit made as a run (`asEditingRun`), which must name that run too;
+ * - every other one, with why it carries no reached run's words.
+ * A new writer, or one that stops naming its producer, fails until it is classified.
  */
-const LINK = /producerRunIds|heldFrom|forRunId|sayNow/;
+const LINK = /producerRunIds|heldFrom|sayNow|consultationId/;
+const WRITER =
+  /(?<![\w.])(insertMessage|insertMessageWithRuns|deliverNotice|deliverNoticeToRun|deliverNoticeIfHeard|asEditingRun)\(/g;
 
-/** Per file: how many such writers name their producer, and why each other one carries no reached run's words. */
-const EXPECTED: Record<string, { linked: number; unlinked: string[] }> = {
+type Counts = { run?: number; linked?: number; stamped?: number; edit?: number; unlinked?: string[] };
+
+const EXPECTED: Record<string, Counts> = {
+  "agent-media.ts": { run: 1 },
+  "agent-proposals.ts": { stamped: 1 },
+  "blocks.ts": { stamped: 1, linked: 1 },
   "brakes.ts": {
+    run: 1,
+    stamped: 2,
     linked: 1,
     unlinked: ["the autonomy digest: alert titles, from messages a held run's words never sit in (held out of band)"],
   },
-  "browser/handoff.ts": { linked: 0, unlinked: ["fixed text and names"] },
-  "budget-pause.ts": { linked: 0, unlinked: ["fixed text and the agent's name"] },
-  "channel-joins.ts": { linked: 0, unlinked: ["names"] },
-  "delivery.ts": { linked: 1, unlinked: [] },
-  "device-waits.ts": { linked: 1, unlinked: [] },
-  "external-agents/traffic.ts": { linked: 0, unlinked: ["an outside agent's words, none of our runs"] },
-  "follow-through.ts": { linked: 1, unlinked: [] },
-  "hand-off.ts": { linked: 1, unlinked: [] },
-  "issues.ts": { linked: 1, unlinked: ["a reply mirrored to its task: a personal agent is never a task's assignee"] },
-  "machine-access.ts": { linked: 2, unlinked: [] },
+  "browser/handoff.ts": { run: 1, unlinked: ["fixed text and names"] },
+  "budget-pause.ts": { unlinked: ["fixed text and the agent's name"] },
+  "calendar.ts": { run: 1 },
+  "cancel.ts": { run: 1 },
+  "channel-joins.ts": { unlinked: ["a join line: names", "a welcome's notice: names and the channel's own words"] },
+  "channel-lead.ts": { unlinked: ["a work's report to the lead: an unheld result's body (a held one's is empty)"] },
+  "chat-tools.ts": { run: 2 },
+  "code-sessions.ts": {
+    unlinked: ["a code session's milestone: its title and PR, from `suggest_code_session`, refused to a reached run"],
+  },
+  "code-suggestions.ts": { stamped: 1 },
+  "connectors/connect-cards.ts": { stamped: 1 },
+  "consultations.ts": {
+    run: 2,
+    stamped: 5,
+    unlinked: [
+      "an answer written for its asker: a consultation notice, by its consultation's keys",
+      "a hand-off's trace: by its consultation's keys",
+    ],
+  },
+  "context/asked.ts": { run: 1, stamped: 1 },
+  "context/proposals.ts": { stamped: 1 },
+  "continuation.ts": { stamped: 2 },
+  "delivery.ts": { unlinked: ["`deliverNotice` itself: its callers are listed"] },
+  "device-waits.ts": { linked: 1 },
+  "executor.ts": { stamped: 1, run: 1 },
+  "external-agents/traffic.ts": { unlinked: ["an outside agent's words, none of our runs"] },
+  "first-delivery.ts": { unlinked: ["a first delivery's brief: the person's own task and routine"] },
+  "follow-through.ts": { linked: 1, stamped: 1 },
+  "git/github-events.ts": {
+    unlinked: ["GitHub's words and names", "GitHub's words and names", "GitHub's words and names"],
+  },
+  "hand-off.ts": { edit: 1, linked: 2 },
+  "issues.ts": {
+    run: 1,
+    linked: 1,
+    unlinked: ["a reply mirrored to its task: a personal agent is never a task's assignee"],
+  },
+  "live/comment-tools.ts": { run: 1 },
+  "machine-access.ts": { stamped: 1, linked: 2 },
   "machine-tasks.ts": {
     linked: 2,
-    unlinked: ["a task's start line: its title from `start_task`, refused to a reached run (`MISSION_REFUSED`)"],
+    unlinked: [
+      "a task's resumed or offline line (`postTaskNotice`): its title from `start_task`, refused to a reached run",
+    ],
   },
-  "missions-engine.ts": { linked: 0, unlinked: ["a mission's inbox: mission tools are refused to a reached run"] },
-  "missions.ts": { linked: 0, unlinked: ["a mission's post: mission tools are refused to a reached run"] },
-  "parked-asks.ts": { linked: 0, unlinked: ["fixed text and a name"] },
-  "right-hand-proactive.ts": { linked: 0, unlinked: ["the right hand's own posts: never a personal agent"] },
-  "routines.ts": { linked: 0, unlinked: ["a reminder: `schedule_reminder` is refused to a reached run"] },
-  "say-now.ts": { linked: 1, unlinked: [] },
-  "talker.ts": { linked: 0, unlinked: ["the quick line: never for a personal agent's run"] },
-  "team-map.ts": { linked: 0, unlinked: ["a person's reason for a move"] },
-  "team-proposals.ts": { linked: 0, unlinked: ["a template's text (runs pass their own id)"] },
-  "team-templates.ts": { linked: 0, unlinked: ["a template's greeting"] },
+  "media-tools.ts": { run: 1 },
+  "missions-engine.ts": { linked: 1 },
+  "missions.ts": { unlinked: ["a mission's post: mission tools are refused to a reached run"] },
+  "no-ai.ts": { run: 2 },
+  "parked-asks.ts": { unlinked: ["fixed text and a name"] },
+  "proxy-card.ts": { run: 1, stamped: 1 },
+  "recovery.ts": { run: 1 },
+  "right-hand-follow.ts": { unlinked: ["the right hand's notice: by its consultation's keys; never a personal agent"] },
+  "right-hand-proactive.ts": { unlinked: ["the right hand's own posts: never a personal agent"] },
+  "routines.ts": { unlinked: ["a reminder: `schedule_reminder` is refused to a reached run"] },
+  "run-resume.ts": {
+    stamped: 2,
+    unlinked: ["`deliverNoticeToRun` itself, its notice stamped", "`deliverNoticeToRun` itself, its notice stamped"],
+  },
+  "run-stopped.ts": { unlinked: ["who stopped a run, and the reason they gave"] },
+  "run-tools.ts": { run: 1 },
+  "say-now.ts": { linked: 1 },
+  "setup-tools.ts": { run: 5 },
+  "skill-tools.ts": { run: 1 },
+  "stretch.ts": { unlinked: ["a pause card: names and limits"] },
+  "talker.ts": { unlinked: ["the quick line: never for a personal agent's run"] },
+  "team-map.ts": { unlinked: ["a person's reason for a move"] },
+  "team-proposals.ts": { run: 1, stamped: 1, unlinked: ["a template's text (runs pass their own id)"] },
+  "team-templates.ts": { unlinked: ["a template's greeting"] },
+  "wiki-dm.ts": { linked: 1 },
+  "workspace-actions.ts": { run: 1 },
+  "works.ts": { run: 6, stamped: 1, unlinked: ["people's asks passed to ended work"] },
 };
 
+/** Where the call opened at `open` (its name's start) ends: parentheses balanced, strings and comments skipped. */
+function callEnd(text: string, open: number) {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = text.indexOf("(", open); i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "/" && text[i + 1] === "/") i = text.indexOf("\n", i);
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+/** What one writer call is, by its own text; null when it writes no agent's message. */
+export function classify(kind: string, call: string): keyof Omit<Counts, "unlinked"> | "unlinked" | null {
+  if (kind === "deliverNoticeToRun" || kind === "deliverNoticeIfHeard") return "stamped";
+  if (kind === "asEditingRun") return LINK.test(call) ? "edit" : "unlinked";
+  if (kind === "deliverNotice") return LINK.test(call) ? "linked" : "unlinked";
+  // An agent's message: its author an agent, or built elsewhere (a variable, a spread, a choice of two).
+  const agent = /type: "agent"/.test(call) || /\bauthor(,|: [\w.]+[,\n])/.test(call) || /\.\.\.\w*[Aa]uthor/.test(call);
+  if (!agent) return null;
+  if (/\brunId(,|: (?!null)[\w.?]+)/.test(call) && !/runId: null/.test(call)) return "run";
+  return LINK.test(call) ? "linked" : "unlinked";
+}
+
 async function writers() {
-  const out: Record<string, { linked: number; unlinked: number }> = {};
+  const out: Record<string, Record<string, number>> = {};
   for await (const file of new Glob("src/**/*.ts").scan(".")) {
     const text = await Bun.file(file).text();
-    for (const m of text.matchAll(/type: "agent",[^\n]*?runId: null|^\s*runId: null,\s*$/gm)) {
+    for (const m of text.matchAll(WRITER)) {
       const at = m.index ?? 0;
-      const before = text.slice(Math.max(0, at - 400), at);
-      const authored =
-        m[0].includes('type: "agent"') ||
-        /author: \{|author:\s*$|: \{ type: "agent"/.test(before.slice(-200)) ||
-        /type: "agent",\s*$/.test(before.slice(-120));
-      if (!authored) continue;
-      const call = text.lastIndexOf("insertMessage", at);
-      if (call < 0 || at - call > 1500) continue;
-      const end = text.indexOf("\n  });", at);
-      const call_ = text.slice(call, end < 0 ? at + 1500 : Math.min(end, at + 2500));
-      const k = file.replace(/^src\//, "");
-      out[k] ??= { linked: 0, unlinked: 0 };
-      out[k][LINK.test(call_) ? "linked" : "unlinked"]++;
+      const line = text.slice(text.lastIndexOf("\n", at) + 1, text.indexOf("\n", at));
+      if (/function |import |^\s*\*|^\s*\/\//.test(line)) continue;
+      const kind = classify(m[1] ?? "", text.slice(at, callEnd(text, at)));
+      if (!kind) continue;
+      const name = file.replace(/^src\//, "");
+      const counts = out[name] ?? {};
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      out[name] = counts;
     }
   }
   return out;
 }
 
-describe("R19: a run's words name their run (forty-third round)", () => {
-  test("every agent message written with no run as its author names its producer, or carries none of a reached run's words", async () => {
+describe("R19: a run's words name their run (forty-third and forty-fifth rounds)", () => {
+  test("every agent message a writer makes names its run, or carries none of a reached run's words", async () => {
     const found = await writers();
     const expected = Object.fromEntries(
-      Object.entries(EXPECTED).map(([file, e]) => [file, { linked: e.linked, unlinked: e.unlinked.length }]),
+      Object.entries(EXPECTED).map(([file, { unlinked, ...rest }]) => [
+        file,
+        { ...rest, ...(unlinked?.length ? { unlinked: unlinked.length } : {}) },
+      ]),
     );
-    expect(Object.fromEntries(Object.entries(found).sort())).toEqual(
-      Object.fromEntries(Object.entries(expected).sort()),
+    const sorted = (o: Record<string, Record<string, number>>) =>
+      Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+    expect(sorted(found)).toEqual(sorted(expected));
+  });
+
+  test("what `stamped` counts on: `deliverNoticeToRun` names its run on every notice but a consultation's", async () => {
+    const text = await Bun.file("src/run-resume.ts").text();
+    expect(text).toContain(
+      "notice: notice.refs?.consultationId ? notice : { ...notice, refs: { ...notice.refs, heldFrom: run.id } },",
     );
+  });
+
+  test("a call is read by itself: a link around it never counts", () => {
+    expect(classify("insertMessage", `insertMessage(tx, { author: { type: "agent", runId: null }, body })`)).toBe(
+      "unlinked",
+    );
+    expect(
+      classify(
+        "insertMessage",
+        `insertMessage(tx, { author: { type: "agent", runId: null }, meta: { producerRunIds } })`,
+      ),
+    ).toBe("linked");
+    expect(classify("deliverNotice", "deliverNotice(tx, { forRunId: run.id, notice })")).toBe("unlinked");
+    expect(classify("insertMessage", "insertMessage(tx, { author, body })")).toBe("unlinked");
+    expect(classify("insertMessage", `insertMessage(tx, { author: { type: "person", userId } })`)).toBeNull();
   });
 });
