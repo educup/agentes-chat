@@ -1340,6 +1340,8 @@ export const BrainOption = z
         }),
         efforts: z
           .array(z.enum(CODEX_EFFORTS))
+          .readonly()
+          .nullable()
           .optional()
           .openapi({ description: "The effort levels supported by this Devin or Codex model." }),
         fast: z
