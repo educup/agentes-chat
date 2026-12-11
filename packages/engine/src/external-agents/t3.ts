@@ -112,8 +112,8 @@ const thread = z.object({
   relationshipToParent: z.string().nullish(),
   pinned: z.boolean().optional(),
 });
-export const selectable = (t: z.infer<typeof thread>) =>
-  !t.pinned && t.relationshipToParent !== "subagent" && !/orchestrator/i.test(t.title);
+export const selectable = (t: z.infer<typeof thread>, personal: boolean) =>
+  t.relationshipToParent !== "subagent" && (personal || (!t.pinned && !/orchestrator/i.test(t.title)));
 export async function configureT3(
   d: T3Deps,
   owner: string,
@@ -210,7 +210,9 @@ export async function configureT3(
       return {
         environments,
         environmentId,
-        threads: threads.filter(selectable).map((t) => ({ value: t.threadId, label: t.title })),
+        threads: threads
+          .filter((t) => selectable(t, agent.scope === "personal"))
+          .map((t) => ({ value: t.threadId, label: t.title })),
       };
     }
     if (r.threadId || (agent.scope !== "personal" && !input.users.length)) throw invalid();
@@ -220,7 +222,8 @@ export async function configureT3(
       { ...target, threadId: input.threadId, limit: 1, maxCharsPerItem: 1 },
       z.object({ thread: thread.extend({ archived: z.boolean(), readOnly: z.boolean().optional() }) }),
     );
-    if (t.threadId !== input.threadId || t.archived || t.readOnly || !selectable(t)) throw invalid();
+    if (t.threadId !== input.threadId || t.archived || t.readOnly || !selectable(t, agent.scope === "personal"))
+      throw invalid();
     await d.db.transaction(async (tx) => {
       const [a] = await tx.select().from(externalAgents).where(eq(externalAgents.agentId, agentId)).for("update");
       if (!a) throw invalid();

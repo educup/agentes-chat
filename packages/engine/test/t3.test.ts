@@ -33,6 +33,7 @@ const answer = {
   textTruncated: false,
 };
 async function fixture(scope: "personal" | "workspace") {
+  const target = scope === "personal" ? { ...thread, title: "Orchestrator", pinned: true } : thread;
   f = await setup();
   const { db, pubsub } = f,
     orgId = f.org.id,
@@ -61,8 +62,13 @@ async function fixture(scope: "personal" | "workspace") {
         };
       }
       if (name === "t3_thread_list")
-        data = { threads: [thread, { ...thread, title: "Orchestrator" }, { ...thread, pinned: true }] };
-      if (name === "t3_thread_read") data = { thread, items };
+        data = {
+          threads:
+            scope === "personal"
+              ? [target, { ...thread, relationshipToParent: "subagent" }]
+              : [thread, { ...thread, title: "Orchestrator" }, { ...thread, pinned: true }],
+        };
+      if (name === "t3_thread_read") data = { thread: target, items };
       if (name === "t3_thread_send") {
         items.push({ ...answer, type: "user_message", creationSource: "mcp", runId: "original", text: args.message });
         if (flags.lost) throw new Error("lost response");
@@ -130,7 +136,7 @@ async function fixture(scope: "personal" | "workspace") {
   await expect(finish("invalid")).rejects.toThrow();
   await finish();
   await expect(finish()).rejects.toThrow();
-  expect((await config({ action: "list" })).threads).toEqual([{ label: thread.title, value: thread.threadId }]);
+  expect((await config({ action: "list" })).threads).toEqual([{ label: target.title, value: thread.threadId }]);
   const channelId = scope === "personal" ? (await openDm(db, owner, orgId, { agentId })).id : f.general.id;
   if (scope === "workspace") await db.insert(schema.channelMembers).values({ orgId, channelId, agentId });
   await config({

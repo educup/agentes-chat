@@ -90,7 +90,7 @@ async function current(db: Database, r: Binding, wake: Wake) {
   return row;
 }
 
-async function checkThread(s: McpSession, r: Binding, full: boolean) {
+async function checkThread(s: McpSession, r: Binding, full: boolean, personal: boolean) {
   const page = await t3Call(
     s,
     "t3_thread_read",
@@ -98,19 +98,19 @@ async function checkThread(s: McpSession, r: Binding, full: boolean) {
     read,
   );
   const t = page.thread;
-  if (t.threadId !== r.threadId || t.archived || !selectable(t)) throw new Error("Unavailable thread");
+  if (t.threadId !== r.threadId || t.archived || !selectable(t, personal)) throw new Error("Unavailable thread");
   return {
     blocked: t.pendingRequestCount > 0 || !!t.pendingQuestionRequestIds?.length,
     items: page.items.filter((i) => i.sourceThreadId === r.threadId && i.visibility === "local"),
   };
 }
 
-async function step(d: Deps, r: Binding, wake: Wake, s: McpSession) {
+async function step(d: Deps, r: Binding, wake: Wake, s: McpSession, personal: boolean) {
   const { agentId, orgId } = r;
   let runId = r.remoteRun;
   if (!runId) {
     const recovering = r.state === "sending" || r.state === "uncertain";
-    const page = await checkThread(s, r, recovering);
+    const page = await checkThread(s, r, recovering, personal);
     if (page.blocked) return recovering ? "uncertain" : "waiting";
     if (recovering) {
       // A fresh MCP session may have lost its deduplication cache. Never blindly replay a POST.
@@ -155,7 +155,7 @@ async function step(d: Deps, r: Binding, wake: Wake, s: McpSession) {
   if (result.timedOut) return "running";
   if (["failed", "cancelled", "interrupted", "rolled_back"].includes(final.status)) return "done";
   if (final.status !== "completed") return "running";
-  const page = await checkThread(s, r, true);
+  const page = await checkThread(s, r, true, personal);
   if (page.blocked) return "waiting";
   const answer = page.items.find(
     (i) =>
@@ -230,11 +230,12 @@ export async function deliverT3(d: Deps, orgId: string, agentId: string, generat
   const { r, wake } = work;
   let state: string;
   try {
-    if (r.state === "posted" || !(await current(d.db, r, wake))) state = "done";
+    const source = r.state === "posted" ? null : await current(d.db, r, wake);
+    if (!source) state = "done";
     else {
       const s = await t3Session(d, r);
       try {
-        state = await step(d, r, wake, s);
+        state = await step(d, r, wake, s, source.agent.scope === "personal");
       } finally {
         await s.close().catch(() => {});
       }
