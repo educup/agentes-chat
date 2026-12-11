@@ -125,7 +125,11 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     return cut.text ? `${cut.text}\n\n${note}` : note;
   }
   const code = typeof m.bodyCode === "string" ? m.bodyCode : null;
-  if (!code) return body;
+  if (!code) {
+    const routine = m.routine as { movedToOwner?: unknown } | undefined;
+    if (routine?.movedToOwner === true) return `${t("channel.routineMovedToOwner")}\n\n${body}`;
+    return body;
+  }
   // No internet (`agentsReach`): one line for both lent causes, so a lender going from offline to stalled reads the same.
   const cutOff = code === "no_internet" ? noInternetOf(m) : null;
   if (cutOff) {

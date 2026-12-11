@@ -212,6 +212,7 @@ export function noticeView(
       // The report is what the routine found for people: the same words the agent's reply unfolds.
       const report = m.body.trim() || notice.text.trim();
       const detail = report ? { content: report } : null;
+      if (notice.refs.movedToOwner === "true") return line("channel.routineMovedToOwner", {}, detail);
       return routine
         ? line("chat.notice.routineHandoff", { routine }, detail)
         : line("chat.notice.routineHandoffAnon", {}, detail);

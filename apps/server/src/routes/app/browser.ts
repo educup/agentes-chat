@@ -39,6 +39,12 @@ export const BrowserHandoff = z
       description: "On the workspace's built-in agent: the handoff is of its shared place, not of a person's own.",
     }),
     note: z.string().nullable(),
+    confidential: z.literal(true).optional().openapi({
+      description:
+        "The confidential prune removed what was asked and the note (ADR 0190 §8): `instructions` is the removed line, worded by `bodyCode`.",
+    }),
+    bodyCode: z.literal("confidential_removed").optional(),
+    bodyParams: z.object({ days: z.number().int() }).optional(),
     expiresAt: z.string().nullable(),
     createdAt: z.string(),
     resolvedAt: z.string().nullable(),

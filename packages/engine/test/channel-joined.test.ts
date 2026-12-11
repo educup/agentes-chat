@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   addChannelMember,
+  announceJoins,
   CHANNEL_JOINED_JOB,
   createAgent,
   createChannel,
   createPassToolSource,
   drainOutbox,
+  type JoinsDeps,
   joinChannel,
   removeChannelMember,
   setBillingHold,
@@ -110,6 +112,26 @@ describe("an agent added to a channel", () => {
       "Iara and Bento joined this channel, added by ana",
     ]);
     expect(f.provider.calls.length).toBe(calls);
+  });
+
+  test("two jobs of the same moments, run at once, write one line", async () => {
+    f = await setup();
+    const channel = await room();
+    const iara = await bot("Iara", "iara");
+    const bento = await bot("Bento", "bento");
+    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: iara.id });
+    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: bento.id });
+    // Joins each side of a stretch's edge: two jobs, which the worker may run side by side.
+    await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
+    await Promise.all([0, 1, 2].map(() => announceJoins(f.jobDeps as JoinsDeps, f.org.id, channel.id, f.owner.id)));
+    const lines = await notices(channel.id);
+    expect(lines.map((l) => l.body)).toEqual([
+      "Dev joined this channel, added by ana",
+      "Iara and Bento joined this channel, added by ana",
+    ]);
+    // A later job finds nobody left to name.
+    await announceJoins(f.jobDeps as JoinsDeps, f.org.id, channel.id, f.owner.id);
+    expect((await notices(channel.id)).length).toBe(2);
   });
 
   test("on a billing hold the line comes and no model is called", async () => {

@@ -9360,6 +9360,7 @@ export interface RoutineReportTag {
   runId: string;
   /** The `routine_handoff` notice it answers (the app folds it into the message). */
   noticeId: string;
+  movedToOwner?: true;
 }
 
 /** The routine whose report this trigger is (a `routine_handoff` notice with its refs), or null. */
@@ -9374,6 +9375,7 @@ export function routineReportTagOf(trigger: Pick<Message, "id" | "meta"> | null 
     name: typeof refs.routineName === "string" ? refs.routineName : "",
     runId: refs.routineRunId,
     noticeId: trigger.id,
+    ...(refs.movedToOwner === "true" ? { movedToOwner: true as const } : {}),
   };
 }
 
