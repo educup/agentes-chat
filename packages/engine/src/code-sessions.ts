@@ -1908,6 +1908,8 @@ export async function codeSessionCommands(
       and(
         eq(agentRuns.orgId, orgId),
         eq(agentRuns.channelId, row.channelId),
+        // The session's own agent: another agent's run in its channel is no command of this CLI.
+        eq(agentRuns.agentId, row.agentId),
         eq(agentRunSteps.orgId, orgId),
         eq(agentRunSteps.kind, "context"),
         sql`${agentRunSteps.data}->'cliTool'->>'verb' = 'run'`,

@@ -331,6 +331,19 @@ describe("the agent's commands", () => {
     await step(main.id, { id: "c2", name: "Read", verb: "read", target: "src/app.ts", ok: true }, 2);
     await step(beside.id, { id: "c3", name: "shell", verb: "run", target: "git status", ok: true, output: "clean" }, 3);
     await step(elsewhere.id, { id: "c4", name: "Bash", verb: "run", target: "ls", ok: true }, 4);
+    // Another agent's run in the session's channel is no command of the session's CLI.
+    const [base] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, row.agentId));
+    if (!base) throw new Error("no agent");
+    const otherAgent = crypto.randomUUID();
+    await f.db.insert(schema.agents).values({ ...base, id: otherAgent, name: "Other", handle: "other-cli" });
+    const [mainRow] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, main.id));
+    if (!mainRow) throw new Error("no run");
+    const [stranger] = await f.db
+      .insert(schema.agentRuns)
+      .values({ ...mainRow, id: crypto.randomUUID(), agentId: otherAgent })
+      .returning();
+    if (!stranger) throw new Error("no run");
+    await step(stranger.id, { id: "c5", name: "Bash", verb: "run", target: "cat secrets.txt", ok: true }, 5);
     const { commands } = await codeSessionCommands(f.db, f.owner.id, f.org.id, row.id);
     expect(commands.map((c) => [c.id, c.command, c.threadId, c.ok])).toEqual([
       ["c1", "bun test", row.rootMessageId, false],
