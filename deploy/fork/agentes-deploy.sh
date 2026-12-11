@@ -594,10 +594,18 @@ space_available() {
   [ "${host_free:-0}" -gt "$required" ] && [ "${pg_free:-0}" -gt "$required" ]
 }
 
+# Resolve the public fork by repository ID so its name can change without breaking deploys.
+if ! curl -q -fsS --connect-timeout 5 --max-time 15 \
+  "https://api.github.com/repositories/1489106687" -o "$work/repository.json" ||
+  ! fork_repo=$(jq -er 'select(.id == 1489106687 and .default_branch == "next" and
+    (.full_name == "educup/agentes-chat" or .full_name == "educup/educup-chat")) | .full_name' "$work/repository.json"); then
+  fail "cannot resolve the EducUp Chat repository; no images pulled or services changed"
+fi
+
 # Keep the same comparison as the workflow. GitHub calls next "ahead" when it
 # descends from the requested base. Confirm the common ancestor is that base.
 if ! curl -q -fsS --connect-timeout 5 --max-time 15 \
-  "https://api.github.com/repos/educup/agentes-chat/compare/$sha...next?per_page=1" -o "$work/compare.json" ||
+  "https://api.github.com/repos/$fork_repo/compare/$sha...next?per_page=1" -o "$work/compare.json" ||
   ! jq -e --arg sha "$sha" '(.status == "identical" or .status == "ahead") and
     .behind_by == 0 and .base_commit.sha == $sha and .merge_base_commit.sha == $sha' "$work/compare.json" >/dev/null; then
   fail "cannot verify $sha is reachable from next; no images pulled or services changed"
@@ -656,9 +664,9 @@ mkdir "$staged"
 cp -p .env "$staged/.env"
 set_env AGENTES_IMAGE "$app"
 set_env AGENTES_BACKUP_IMAGE "$backup"
-set_env SOURCE_URL "https://github.com/educup/agentes-chat/tree/$sha"
+set_env SOURCE_URL "https://github.com/$fork_repo/tree/$sha"
 curl -q -fsSL --connect-timeout 5 --max-time 20 \
-  "https://raw.githubusercontent.com/educup/agentes-chat/$sha/docker-compose.yml" -o "$staged/docker-compose.yml"
+  "https://raw.githubusercontent.com/$fork_repo/$sha/docker-compose.yml" -o "$staged/docker-compose.yml"
 # next now passes BACKUP_AT directly in compose.
 if ! grep -q 'BACKUP_AT' "$staged/docker-compose.yml" && [ -f docker-compose.override.yml ]; then
   cp -p docker-compose.override.yml "$staged/"

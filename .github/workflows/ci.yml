@@ -160,7 +160,7 @@ jobs:
         with:
           bun-version-file: package.json
       - name: Fork migration history is append-only
-        if: github.repository == 'educup/agentes-chat' && github.event_name == 'pull_request' && github.base_ref == 'next'
+        if: github.repository_id == '1489106687' && github.event_name == 'pull_request' && github.base_ref == 'next'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

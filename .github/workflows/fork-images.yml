@@ -23,7 +23,7 @@ env:
 jobs:
   build:
     name: Images (amd64)
-    if: github.repository == 'educup/agentes-chat' && github.ref == 'refs/heads/next'
+    if: github.repository_id == '1489106687' && github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

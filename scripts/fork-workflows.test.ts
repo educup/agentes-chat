@@ -46,6 +46,7 @@ test("the fork cannot publish to the upstream image registry", async () => {
   expect(upstream.jobs.build?.if).toMatch(/github\.repository == 'agentes-chat\/agentes-chat' &&/);
   expect(upstream.jobs.publish?.needs).toBe("build");
   expect(upstream.jobs.publish?.if).toContain("needs.build.result == 'success'");
+  expect(fork.jobs.build?.if).toContain("github.repository_id == '1489106687'");
   expect(fork.env).toMatchObject({
     APP_IMAGE: "ghcr.io/educup/agentes",
     BACKUP_IMAGE: "ghcr.io/educup/agentes-backup",

@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   targets:
-    if: github.repository == 'educup/agentes-chat'
+    if: github.repository_id == '1489106687'
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.targets.outputs.desktop }}

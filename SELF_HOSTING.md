@@ -68,7 +68,7 @@ tailnet can open it: no domain, no open port, nothing on the public internet.
 4. **Install.** On the server:
 
    ```sh
-   git clone --branch next https://github.com/educup/agentes-chat.git
+   git clone --branch next https://github.com/educup/educup-chat.git
    cd agentes-chat
    bun install --frozen-lockfile
    bun run --filter '@agenteschat/setup' build
@@ -231,7 +231,7 @@ sign-in. The servers the app opens are also listed in **Settings › This Mac �
 - **Linux, a server or a VM:** **Settings › Devices › Connect a device** shows the command, and
   Agent computers below explains it.
 
-Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/agentes-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
+Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/educup-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
 
 </details>
 
@@ -2014,7 +2014,7 @@ computer's backups: they hold sign-ins. The server's database never has them.
 For EducUp production, use the Fork deploy workflow in [FORK.md](FORK.md). On a separate instance tracking the moving `next` image, download the current fork Compose file before pulling and restarting.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/educup/agentes-chat/next/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/educup/educup-chat/next/docker-compose.yml
 docker compose pull
 docker compose up -d
 ```
@@ -2170,7 +2170,7 @@ setup from a checkout. You need Git, Docker and [Bun](https://bun.sh) (`packageM
 package.json names the version):
 
 ```sh
-git clone --branch next https://github.com/educup/agentes-chat.git
+git clone --branch next https://github.com/educup/educup-chat.git
 cd agentes-chat
 bun install
 bun run --filter '@agenteschat/setup' build
