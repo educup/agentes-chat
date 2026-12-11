@@ -99,3 +99,37 @@ export function WidgetGlyph({ kind, size = 28 }: { kind: WidgetKind | "auto"; si
     </svg>
   );
 }
+
+/**
+ * A widget's size drawn on the board (ADR 0135 §23): the board's 8 columns and 4 rows as small cells, the ones the
+ * widget takes (`w` × `h`, from its corner) filled. Decorative: the size is written beside it ("4 × 3").
+ */
+export function WidgetSizeGlyph({ w, h }: { w: number; h: number }) {
+  const cells: ReactNode[] = [];
+  for (let row = 0; row < 4; row++)
+    for (let col = 0; col < 8; col++)
+      cells.push(
+        <rect
+          key={`${row}-${col}`}
+          x={col * 3}
+          y={row * 3}
+          width="2"
+          height="2"
+          fill="currentColor"
+          opacity={col < w && row < h ? 1 : 0.22}
+        />,
+      );
+  return (
+    <svg
+      className="ac-wglyph ac-wglyph--size"
+      viewBox="0 0 23 11"
+      width="23"
+      height="11"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {cells}
+    </svg>
+  );
+}

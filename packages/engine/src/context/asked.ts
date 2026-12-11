@@ -411,6 +411,8 @@ const raisesItself = (p: Proposal, selfId: string) =>
     (l) =>
       l.field === "audience" ||
       l.field === "owner" ||
+      l.field === "owner_role" ||
+      l.field === "editors" ||
       (l.field === "budget" && (typeof l.to !== "number" || typeof l.from !== "number" || l.to > l.from)),
   );
 

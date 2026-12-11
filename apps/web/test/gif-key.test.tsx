@@ -88,7 +88,7 @@ describe("the GIPHY key in Configurações › GIFs e figurinhas (ADR 0091)", ()
     expect(card().textContent).toContain("Termina em 7a1e");
     expect(gifsSwitch().hasAttribute("disabled")).toBe(false);
     await click(within(card()).getByRole("button", { name: "Apagar" }));
-    const ask = screen().getByRole("dialog", { name: "Remover a chave do GIPHY?" });
+    const ask = screen().getByRole("dialog", { name: "Apagar a chave do GIPHY?" });
     expect(ask.textContent).toContain("Os GIFs somem do seletor em todos os workspaces deste servidor.");
     expect(calls(state, "system.removeGifKey")).toEqual([]);
     await click(within(ask).getByRole("button", { name: "Apagar" }), 6);

@@ -613,7 +613,7 @@ export async function applyWidgetUpdate(
     return widgetView(db, await widgetRow(db, widget.id));
   }
 
-  // A note is one line of the card's foot: shorter on a 1-column card (`noteLimitFor`).
+  // A note is one line of the card's foot: shorter on a card a quarter of the board wide (`noteLimitFor`).
   const check = validateWidgetSpec(update.spec, { noteMax: noteLimitFor(widget.w) });
   if (!check.ok) return refuseData(db, rr.id, check.error);
   const spec = check.spec;

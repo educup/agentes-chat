@@ -51,6 +51,7 @@ services:
       BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS:-}"
       BACKUP_AT: "${BACKUP_AT:-}"
       BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
+      BACKUP_PART_SIZE: "${BACKUP_PART_SIZE:-}"
     depends_on:
       postgres:
         condition: service_healthy

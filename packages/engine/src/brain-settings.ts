@@ -112,6 +112,7 @@ import {
   sameLogins,
   servesOf,
   sharesSignIns,
+  usageFor,
 } from "./machine-accounts";
 import {
   getMachine,
@@ -759,7 +760,7 @@ export interface AgentBrainView {
    * happens. Always false: the API never stands in for a computer brain (ADR 0032's 2026-11-15 addendum).
    */
   fallback: false;
-  /** Deprecated, read-only (see `fallback`): whether long work may use the plan's paid extra usage (`paysExtraUsage`). */
+  /** Whether it may go on past the plan's windows into what the plan's owner pays (`paysExtraUsage`). */
   extraUsage: boolean;
   computer: BrainComputer | null;
   options: BrainOption[];
@@ -870,7 +871,13 @@ async function brainAccounts(
   ]);
   return {
     replyOwnerOnly: current?.replyMode === "owner",
-    ownUsage: visibleOwnPlanUsage(privatePlanQuotas, machine, userId),
+    // How many credits are left is the sign-in's owner's alone (`usageFor`).
+    ownUsage: Object.fromEntries(
+      Object.entries(visibleOwnPlanUsage(privatePlanQuotas, machine, userId)).map(([k, u]) => [
+        k,
+        usageFor(u, machine?.pairedByUserId === userId),
+      ]),
+    ),
     accounts: accounts
       .filter((a) => serving.has(a.id) || a.id === agent.brainAccountId)
       .map((a) => ({ ...a, usable: serving.has(a.id) })),
@@ -976,7 +983,7 @@ function view(
     model: brain === "model" ? null : agent.brainModel,
     effectiveModel: brain === "model" ? null : (agent.brainModel ?? defaultBrainModel(brain)),
     fallback: false,
-    extraUsage: paysExtraUsage(agent),
+    extraUsage: paysExtraUsage(agent, userId),
     computer: machine
       ? { machineId: machine.id, name: machine.name, online: shownOnline(machine), os: machine.os }
       : null,
@@ -2321,14 +2328,17 @@ export async function agentBrainSummaries(
             account: ownPlan
               ? `${defaultAccountLabel(kind)} ${ownPlan[0]?.toUpperCase()}${ownPlan.slice(1)}`
               : defaultAccountLabel(kind),
-            usage: visibleOwnPlanUsage(privacy, { ...machine, pairedByUserId: machine.pairer }, viewerId)[kind],
+            usage: usageFor(
+              visibleOwnPlanUsage(privacy, { ...machine, pairedByUserId: machine.pairer }, viewerId)[kind],
+              machine.pairer === viewerId,
+            ),
           }
         : null;
     const plan = row
       ? {
           account: accountDisplayName(row, viewerId),
           usage: canReadPlanQuota(privacy, { ...row, accountId: row.id, payerId: row.createdBy }, viewerId)
-            ? (row.usage ?? undefined)
+            ? usageFor(row.usage ?? undefined, row.createdBy === viewerId)
             : undefined,
         }
       : own;

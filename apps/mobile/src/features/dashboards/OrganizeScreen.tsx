@@ -6,8 +6,9 @@ import {
   resizeItem,
   useRemoveWidget,
   useSaveLayout,
+  widgetSizeHint,
 } from "@agenteschat/client";
-import { layoutToSize, sizeToLayout, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
+import { layoutToSize, sizeText, sizeToLayout, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
@@ -24,12 +25,12 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import {
+  Button,
   EmptyState,
   GroupedFooter,
   haptics,
   IconButton,
   Locked,
-  Segmented,
   Text,
   useReducedMotion,
   useTheme,
@@ -42,28 +43,24 @@ import { useDirectory, useOrgId } from "../shared/hooks";
 import { goBack, PushedHeader, successHaptic, useSurface } from "../shared/parts";
 import { useBoard } from "./hooks";
 import { layoutChanged, moveWidgetItem, shownWidgetTitle, widgetPlace } from "./logic";
-import { dragTarget, footprint, moveIndex, orderWidgets } from "./organize-logic";
-import { MissingScreen } from "./parts";
+import { dragTarget, moveIndex, orderWidgets } from "./organize-logic";
+import { MissingScreen, SizeFootprint, useSizePick } from "./parts";
 
 /** A hold this long picks a widget up; a quicker swipe still scrolls. */
 const HOLD_MS = 280;
 const GAP = 10;
 /** A row's height before it is measured (they are all alike: a title line, then the size line). */
 const ROW_GUESS = 104;
-/** Rows sliding to their places and a size's drawing settling: a reposition, no overshoot past it. */
+/** Rows sliding to their places: a reposition, no overshoot past it. */
 const SPRING = { duration: 400, dampingRatio: 0.8 };
 /** The held row lifting: a press's quick ease-out, not a bounce. */
 const LIFT = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1) };
-/** The size's small drawing: a square of two columns and two rows. */
-const FOOT_W = 22;
-const FOOT_H = 22;
-const FOOT_GAP = 2;
 
 /**
  * Organize a board on the phone, pushed from its "…" (ADR 0135): each widget in the board's order, held and dragged
- * to a new place (the others slide out of its way) or moved with Move up and Move down, its size (S, M, L, drawn as
- * the room it takes) and Remove. "Done" saves the order and sizes at once (leaving without it asks first); a home
- * board's tiles keep their places.
+ * to a new place (the others slide out of its way) or moved with Move up and Move down, its size (its cells, "4 × 3",
+ * picked in the app's picker and drawn as the room it takes on the board, ADR 0135 §23) and Remove. "Done" saves the
+ * order and sizes at once (leaving without it asks first); a home board's tiles keep their places.
  * `id` is `home` for My Home.
  */
 export function OrganizeScreen({ id }: { id: string }) {
@@ -274,6 +271,7 @@ function OrganizeRow({
 }) {
   const { t } = useTranslation();
   const surface = useSurface(lifted ? "e2" : "e1");
+  const pickSize = useSizePick();
   const size = layoutToSize(item);
   const id = item.id;
   const { order, held, from, offset, step, settled, reduced } = motion;
@@ -331,7 +329,7 @@ function OrganizeRow({
       >
         <View style={[styles.row, surface]}>
           <View style={styles.top}>
-            <Footprint size={size} />
+            <SizeFootprint size={size} />
             <AgentFace agentId={item.widget.agentId} size={26} live={false} />
             <View style={styles.grow}>
               <Text variant="body" numberOfLines={1} style={styles.semibold}>
@@ -358,10 +356,12 @@ function OrganizeRow({
             <Text variant="footnote" tone="muted">
               {t("widgets.organize.size")}
             </Text>
-            <Segmented
-              items={WIDGET_SIZES.map((s) => ({ key: s, label: t(`widgets.sizes.${s}`) }))}
-              value={size}
-              onChange={(k) => onSize(k as WidgetSize)}
+            <Button
+              variant="secondary"
+              size="sm"
+              label={sizeText(size)}
+              hint={widgetSizeHint(t, size)}
+              onPress={() => pickSize(size, onSize)}
             />
             <View style={styles.grow} />
             <IconButton icon="trash" label={t("widgets.organize.remove")} onPress={onRemove} />
@@ -369,28 +369,6 @@ function OrganizeRow({
         </View>
       </Animated.View>
     </GestureDetector>
-  );
-}
-
-/** The room a size takes on the phone's 2-column board, drawn small; it grows and shrinks as the size changes. */
-function Footprint({ size }: { size: WidgetSize }) {
-  const { colors: c } = useTheme();
-  const reduced = useReducedMotion();
-  const { cols, rows } = footprint(size);
-  const width = cols === 2 ? FOOT_W : (FOOT_W - FOOT_GAP) / 2;
-  const height = rows === 2 ? FOOT_H : (FOOT_H - FOOT_GAP) / 2;
-  const fill = useAnimatedStyle(() => ({
-    width: reduced ? width : withSpring(width, SPRING),
-    height: reduced ? height : withSpring(height, SPRING),
-  }));
-  return (
-    <View
-      style={[styles.foot, { backgroundColor: c.sunken }]}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Animated.View style={[styles.footFill, { backgroundColor: c.faint }, fill]} />
-    </View>
   );
 }
 
@@ -412,6 +390,4 @@ const styles = StyleSheet.create({
   bottom: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1, minWidth: 0 },
   semibold: { fontWeight: "600" },
-  foot: { width: FOOT_W + 4, height: FOOT_H + 4, padding: 2, borderRadius: 6, borderBottomLeftRadius: 2 },
-  footFill: { borderRadius: 3, borderBottomLeftRadius: 1, opacity: 0.55 },
 });

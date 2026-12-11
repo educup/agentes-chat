@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const privacyEn: LegalDocument = {
   title: "Privacy Policy",
   summary: "What we collect, what agents send where, who can see your workspace, and the rights you have.",
-  updated: "2026-12-08",
+  updated: "2026-12-09",
   sections: [
     {
       id: "overview",
@@ -34,6 +34,7 @@ export const privacyEn: LegalDocument = {
             "**Waiting list:** the email address and language you give us on agentes.chat, and whether you confirmed it.",
             "**Site analytics:** on the public site agentes.chat, the pages viewed and for how long, the number of clicks and how far you scroll, the site or campaign you came from, the browser, the device, its system and screen size, and an approximate location derived from the IP address, collected with Himetrica.",
             "**App analytics:** in the web, Mac and phone apps, the screens viewed and for how long, the number of clicks, the site or campaign you came from, the browser, the device, its system and screen size, the app version, an approximate location derived from the IP address, and steps such as creating an agent, connecting a service (and which one), inviting someone or starting a plan. Once you sign in, they are recorded with your account's identifier, email address and language and the workspace's identifier, and collected with Himetrica. They never include messages, files or anything else people or agents write. A self-hosted server sends no app analytics unless its operator sets it up.",
+            "**WhatsApp:** when you write to our WhatsApp number, where the assistant built into every workspace answers, we receive from WhatsApp your phone number, your WhatsApp profile name, the id Meta gives you for our number, a code that changes when your WhatsApp is reinstalled or moves to another phone, and your messages. Linking your agentes.chat account is your choice. You link it in the app, or by typing your email address in WhatsApp: an existing account then confirms the link in the app, and a new account is created with a code we email you. Until you link, nothing you write reaches a workspace. Once linked, what you write is posted as you in your direct messages with the assistant, in the workspace it answers for, and its replies come back to you on WhatsApp. Unlinking stops this: in the app's **Settings**, or by sending unlink. A new code from WhatsApp also ends the link, to protect your account. If you send stop, the assistant no longer writes to you first.",
           ],
         },
       ],
@@ -82,6 +83,7 @@ export const privacyEn: LegalDocument = {
             "**Web search.** When an agent searches the web, the words it searches for go to a search engine: DuckDuckGo from our servers, or the one the agent opens in its own browser. When it opens a page, the site sees the address it asked for, like any visitor's.",
             "**Website icons.** To show a website's icon, our servers ask that website for it by its main domain alone (example.com for docs.example.com), about once a day at most. When a widely known website's own icon can't be fetched, they ask DuckDuckGo's icon service for it instead, with that domain alone, and never send that service any other website's name. Neither request carries anything that identifies you or your workspace.",
             "**GIFs.** When an agent or a person searches for a GIF, the search words go to the GIF provider, GIPHY.",
+            "**WhatsApp.** Messages between a person and the assistant on WhatsApp, with its replies, files and the approvals it asks of you, pass through Meta's WhatsApp Business Platform, run by Meta Platforms, Inc. or Meta Platforms Ireland Limited, which carries them for us. Your use of WhatsApp itself is under WhatsApp's own terms and privacy policy.",
           ],
         },
         "Actions that are hard to undo (such as merging code, deploying or sending on someone's behalf) become an approval request for a person before they happen, unless the workspace set that agent to act without asking. Text that comes from outside the workspace (web pages, emails, files) is marked as untrusted before an agent reads it.",
@@ -119,6 +121,7 @@ export const privacyEn: LegalDocument = {
             "**Support and investigations:** what we read to answer a support request or to look into a fault or suspected abuse, and any copy of it in our working thread, for up to 90 days after we read it, even if the workspace deletes it sooner, unless it is a record of abuse (below). Our conclusion about a case, which holds none of the content, stays with the case's record. Our record of each read made with the tools that Section 6 describes (who, when, which item and why, never the content) for one year.",
             "**Billing data:** while you pay for a workspace, and after that for as long as tax and accounting law requires.",
             "**Waiting list:** until you are invited and for 12 months after, or until you ask us to remove you.",
+            "**WhatsApp:** our WhatsApp service deletes the text of each message you send once it is handled, and the rest of its record of that message after 8 days. Your latest reaction on each of the assistant's messages is kept alone for up to 400 days, so that a new one can replace it. A message a teammate asked the assistant to pass on to you waits there for up to 7 days when WhatsApp first needs your tap. What you sent after linking stays in the workspace as Workspace Content. For each message we send you, we keep for billing when it went, whether it arrived and what it cost, never its text. The record of your number (the number and its country, your profile name, Meta's id, your language and whether you sent stop) is kept whether or not you link, also after you unlink or delete your account, until you ask us to delete it at privacy@agentes.chat.",
             "**Accounts we suspend or close for abuse:** we may keep the records of the account and of the abuse beyond these periods, including after deletion is requested, for as long as needed to establish, exercise or defend legal claims, to meet legal obligations, and to keep the same people from abusing the Service again, under Article 17(3)(b) and (e) and Article 6(1)(f) of the GDPR and Articles 7(VI), 7(IX) and 16(I) of the LGPD.",
           ],
         },
@@ -135,7 +138,7 @@ export const privacyEn: LegalDocument = {
       id: "transfers",
       heading: "9. International transfers",
       blocks: [
-        "Our application and its database run in the United States, and the providers named in this policy process data in the United States, except the model providers and connected services a workspace chooses, and the companies they pass calls on to, which may process data in other countries under their own terms, and except DuckDuckGo, GIPHY, DeepInfra, Inc., Team Cymru, the registry of an email's domain, our proxy provider, the push service of your browser's maker and our storage providers, whose location we do not state. The model provider of our AI assistants (Section 5) processes data in the United States, and in other countries when it routes a request there. The workspaces' computers run in the United States and the European Union. Our network provider handles traffic at its data center nearest to each device, in the United States or elsewhere. Himetrica is a Brazilian service that processes data mostly in the United States.",
+        "Our application and its database run in the United States, and the providers named in this policy process data in the United States, except the model providers and connected services a workspace chooses, and the companies they pass calls on to, which may process data in other countries under their own terms, and except DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, the registry of an email's domain, our proxy provider, the push service of your browser's maker and our storage providers, whose location we do not state. The model provider of our AI assistants (Section 5) processes data in the United States, and in other countries when it routes a request there. The workspaces' computers run in the United States and the European Union. Our network provider handles traffic at its data center nearest to each device, in the United States or elsewhere. Himetrica is a Brazilian service that processes data mostly in the United States.",
         "**Subprocessors.** These companies process Workspace Content for us:",
         {
           list: [
@@ -148,6 +151,7 @@ export const privacyEn: LegalDocument = {
             "**Composio:** connections to the services listed in Section 5. Location: United States.",
             "**Apple Inc., Google LLC and the push service of your browser's maker:** delivery of notifications. Location: United States for Apple and Google.",
             "**AI models (Claude):** provided by Anthropic, which makes Claude, for the AI assistants for support, faults and safety and for the AI tools our team uses. Under our business agreement it may not train on what the assistants send it. Location: United States, and other countries when it routes a request there.",
+            "**Meta Platforms, Inc. and Meta Platforms Ireland Limited:** the WhatsApp Business Platform, which carries messages between people and the assistant on WhatsApp.",
           ],
         },
         "The model providers and services your workspace connects with its own key, plan or account work under your own agreement with them and are not on this list. We keep this list current, and we will provide notice of subprocessor changes to customers with an executed DPA before the change takes effect. The full list of companies, which also names our network provider and our hosting and storage providers, is available on request at legal@agentes.chat, with the Data Processing Addendum (Section 13).",

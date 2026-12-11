@@ -1,16 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BOARD_GAP,
+  BOARD_ROW,
+  boardHeight,
   chartBlocksOf,
   chartBlockToWidgetSpec,
   clipText,
   defaultSize,
   type ExampleWords,
   exampleWidgetSpec,
+  fitHeight,
+  fitWidth,
+  isWidgetSize,
   layoutToSize,
-  nextSize,
   noteLimitFor,
   phoneSpan,
   scheduleRunsPerDay,
+  sizeText,
   sizeToLayout,
   specHeadline,
   splitDelta,
@@ -18,6 +24,7 @@ import {
   WIDGET_KINDS,
   WIDGET_LIMITS,
   WIDGET_SCHEDULE_CRON,
+  WIDGET_SIZES,
   widgetSpecOf,
 } from "../src/widgets/spec";
 
@@ -226,19 +233,30 @@ describe("schedules and sizes", () => {
     expect(WIDGET_SCHEDULE_CRON.half).toBe("*/30 * * * *");
   });
 
-  test("S, M and L map to the board and back", () => {
-    expect(sizeToLayout("s")).toEqual({ w: 1, h: 1 });
-    expect(sizeToLayout("m")).toEqual({ w: 2, h: 1 });
-    expect(sizeToLayout("l")).toEqual({ w: 2, h: 2 });
-    for (const size of ["s", "m", "l"] as const) expect(layoutToSize(sizeToLayout(size))).toBe(size);
-    expect(layoutToSize({ w: 1, h: 2 })).toBe("s");
-    expect(nextSize("s")).toBe("m");
-    expect(nextSize("l")).toBe("s");
-    expect(defaultSize("kpi")).toBe("s");
-    expect(defaultSize("line")).toBe("m");
-    expect(defaultSize(null)).toBe("m");
-    expect(phoneSpan(2)).toBe(2);
-    expect(phoneSpan(1)).toBe(1);
+  test("a size is width × height in the board's cells, to the board and back (ADR 0135 §23)", () => {
+    expect(sizeToLayout("2x2")).toEqual({ w: 2, h: 2 });
+    expect(sizeToLayout("4x3")).toEqual({ w: 4, h: 3 });
+    expect(sizeToLayout("8x4")).toEqual({ w: 8, h: 4 });
+    for (const size of WIDGET_SIZES) expect(layoutToSize(sizeToLayout(size))).toBe(size);
+    // Anything else snaps to the nearest size a widget can take.
+    expect(layoutToSize({ w: 1, h: 1 })).toBe("2x2");
+    expect(layoutToSize({ w: 3, h: 5 })).toBe("4x4");
+    expect(layoutToSize({ w: 6, h: 3 })).toBe("8x3");
+    expect([fitWidth(Number.NaN), fitWidth(2), fitWidth(4), fitWidth(12)]).toEqual([2, 2, 4, 8]);
+    expect([fitHeight(Number.NaN), fitHeight(1), fitHeight(3), fitHeight(9)]).toEqual([2, 2, 3, 4]);
+    expect(isWidgetSize("4x3")).toBe(true);
+    expect(isWidgetSize("m")).toBe(false);
+    expect(sizeText("4x3")).toBe("4 × 3");
+    expect(boardHeight(1)).toBe(BOARD_ROW);
+    expect(boardHeight(3)).toBe(3 * BOARD_ROW + 2 * BOARD_GAP);
+    expect(defaultSize("kpi")).toBe("2x2");
+    expect(defaultSize("goal")).toBe("2x2");
+    expect(defaultSize("list")).toBe("4x3");
+    expect(defaultSize("text")).toBe("4x3");
+    expect(defaultSize("days")).toBe("4x3");
+    expect(defaultSize("line")).toBe("4x2");
+    expect(defaultSize(null)).toBe("4x2");
+    expect([phoneSpan(2), phoneSpan(4), phoneSpan(8)]).toEqual([1, 2, 2]);
   });
 });
 
@@ -361,12 +379,13 @@ describe("examples", () => {
 describe("notes and text are never cut mid-word (ADR 0135 §17)", () => {
   const long = `${"visitantes únicos no site ".repeat(6)}(1.012 visitantes)`;
 
-  test("a note is one line of the card's foot: shorter on a 1-column card, refused past it with the limit said", () => {
-    expect(noteLimitFor(1)).toBe(WIDGET_LIMITS.noteSmall);
-    expect(noteLimitFor(2)).toBe(WIDGET_LIMITS.note);
+  test("a note is one line of the card's foot: shorter on a narrow card, refused past it with the limit said", () => {
+    expect(noteLimitFor(2)).toBe(WIDGET_LIMITS.noteSmall);
+    expect(noteLimitFor(4)).toBe(WIDGET_LIMITS.note);
+    expect(noteLimitFor(8)).toBe(WIDGET_LIMITS.note);
     const note = "x".repeat(WIDGET_LIMITS.noteSmall + 1);
     expect(validateWidgetSpec({ kind: "kpi", value: 1, note }).ok).toBe(true);
-    const small = validateWidgetSpec({ kind: "kpi", value: 1, note }, { noteMax: noteLimitFor(1) });
+    const small = validateWidgetSpec({ kind: "kpi", value: 1, note }, { noteMax: noteLimitFor(2) });
     expect(small.ok).toBe(false);
     if (!small.ok) expect(small.error).toContain(`at most ${WIDGET_LIMITS.noteSmall} characters`);
     // Never longer than the wide card's, whatever is asked.

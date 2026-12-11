@@ -104,30 +104,45 @@ describe("dispatchMentions", () => {
   test("mentions in the channel join the agent's run there waiting for its computer: one turn, not one per mention", async () => {
     const other = await qa();
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: other.id });
-    await post("@dev oi");
+    const asked = await post("@dev oi");
     const machineId = crypto.randomUUID();
     await f.db.update(schema.agentRuns).set({
       status: "waiting_input",
       waitingMachineId: machineId,
       transcript: { waitingForBrain: { kind: "claude_code", machineId, code: "busy", waitId: "w1" } },
     });
+    // The other agent works for the same person: its mentions are for them too.
+    const [helper] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: other.id,
+        channelId: f.general.id,
+        threadRootId: asked.id,
+        triggerMessageId: asked.id,
+        trigger: "router",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
     const mention = () =>
       f.db.transaction((tx) =>
         insertMessage(tx, {
           orgId: f.org.id,
           channelId: f.general.id,
-          author: { type: "agent", agentId: other.id, runId: crypto.randomUUID(), hop: 1 },
+          author: { type: "agent", agentId: other.id, runId: helper?.id ?? "", hop: 1 },
           body: "@dev olha isso",
         }),
       );
     const first = await mention();
     const second = await mention();
     for (const m of [first, second]) await dispatchMentions(f.db, { orgId: f.org.id, messageId: m.id }, { maxHops: 5 });
+    const devRuns = () => f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
     // The run answers an agent's message at hop 1 now: its replies count from there, so the hop limit holds.
-    expect((await f.db.select().from(schema.agentRuns))[0]?.hop).toBe(2);
+    expect((await devRuns())[0]?.hop).toBe(2);
     // A person writing there again joins it too.
     const again = await post("@dev responde");
-    const runs = await f.db.select().from(schema.agentRuns);
+    const runs = await devRuns();
     expect(runs).toHaveLength(1);
     expect(runs[0]?.pendingMessageIds).toEqual([first.id, second.id, again.id]);
     // A person waits on it now: it goes to the front of its computer's line, and looks again at once.

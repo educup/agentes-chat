@@ -29,6 +29,9 @@ export type ReceiptPhase =
   | "outage"
   | "queued"
   | "away"
+  /** Its computer has no internet (`agentsReach`); `reconnecting` while our side reconnects it. */
+  | "offline"
+  | "reconnecting"
   | "plan"
   | "budget"
   /** Long work waiting in the agent's line of work (ADR 0121): nobody is asked anything. */
@@ -84,7 +87,7 @@ export type ReceiptsState = Record<string, MessageReceipt>;
 const phaseOf = (
   status: RunStatus | "done" | "failed" | "waiting_approval" | "waiting_input" | "canceled",
   outage?: boolean,
-  computer?: "queued" | "away" | "line",
+  computer?: "queued" | "away" | "line" | "offline" | "reconnecting",
   passed?: boolean,
   usage?: "plan" | "budget",
 ): ReceiptPhase =>
@@ -119,6 +122,8 @@ const RANK: Record<ReceiptPhase, number> = {
   outage: 2,
   queued: 2,
   away: 2,
+  offline: 2,
+  reconnecting: 2,
   plan: 2,
   budget: 2,
   line: 2,
@@ -476,6 +481,8 @@ export interface ReceiptView {
           | "asking"
           | "outage"
           | "away"
+          | "offline"
+          | "reconnecting"
           | "queued"
           | "plan"
           | "budget"
@@ -541,6 +548,8 @@ export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
     "failed",
     "outage",
     "away",
+    "offline",
+    "reconnecting",
     "queued",
     "plan",
     "budget",

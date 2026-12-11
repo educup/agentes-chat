@@ -16,6 +16,10 @@ describe("the agent's pointer on the wire", () => {
       act: "click",
     });
     expect(frame({ type: "desktop.pointer", act: "type" })).toMatchObject({ type: "desktop.pointer", act: "type" });
+    // A scroll says its way; a drag, a wait and a page opening say theirs.
+    for (const act of ["scroll-up", "scroll-down", "scroll-left", "scroll-right", "drag", "wait", "open"]) {
+      expect(frame({ type: "browser.pointer", act })).toMatchObject({ act });
+    }
   });
 
   test("a point past the surface lands on its edge, in whole pixels", () => {

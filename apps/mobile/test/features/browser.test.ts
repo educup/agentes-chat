@@ -23,6 +23,7 @@ import {
   browserGranted,
   cardStateOf,
   framesWanted,
+  isShut,
   keyPastDraft,
   type PageGap,
   pageNoteOf,
@@ -156,9 +157,10 @@ describe("the card's browser frames next to the agent's screen (ADR 0058 §7)", 
 });
 
 describe("the page box with no page to show", () => {
-  test("a closed browser says so, without a spinner, and that it opens again by itself", () => {
-    expect(pageNoteOf("closed", false, false)).toEqual({ say: "closed", spin: false, help: "closedHelp" });
-    expect(pageNoteOf("closed", false, true)).toEqual({ say: "closed", spin: false, help: "closedHelp" });
+  test("a closed browser has no words or spinner: its sky, and the button that opens it", () => {
+    expect(pageNoteOf("closed", false, false)).toEqual({ say: "closed", spin: false, help: null });
+    expect(isShut("closed") && isShut("ended")).toBe(true);
+    expect(isShut(null) || isShut("offline")).toBe(false);
   });
 
   test("someone else in control: the screen stays theirs", () => {
@@ -211,15 +213,13 @@ describe("the page box with no page to show", () => {
     expect(pageNoteOf("unavailable", true, false, false, true).say).toBe("unavailable");
   });
 
-  test("every reason has its words in both languages (the key is built from the reason)", () => {
-    const reasons: (PageGap | "stuck" | "noAnswer")[] = [
+  test("every reason has its words in both languages (the key is built from the reason); a closed one has none", () => {
+    const reasons: (Exclude<PageGap, "closed" | "ended"> | "stuck" | "noAnswer")[] = [
       "reconnecting",
       "offline",
       "no_computer",
-      "closed",
       "unavailable",
       "forbidden",
-      "ended",
       "tooMany",
       "stuck",
       "noAnswer",
@@ -227,6 +227,7 @@ describe("the page box with no page to show", () => {
     for (const keys of [featureKeysPtBR, featureKeysEn]) {
       const words = keys.browser.live.unavailable as Record<string, string>;
       for (const r of reasons) for (const g of ["F", "M"]) expect(words[`${r}${g}`]).toBeTruthy();
+      for (const r of ["closed", "ended"]) for (const g of ["F", "M"]) expect(words[`${r}${g}`]).toBeUndefined();
       const live = keys.browser.live as Record<string, unknown>;
       for (const g of ["F", "M"]) expect(live[`stuckHelp${g}`]).toBeTruthy();
     }

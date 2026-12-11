@@ -480,8 +480,11 @@ export const askKinds = pgTable(
   (t) => [index().on(t.orgId, t.createdAt)],
 );
 
-/** `image`: pictures made through the gateway (ADR 0197), billed like an agent's own calls when an agent asked. */
-export const usageKindEnum = pgEnum("usage_kind", ["agent", "router", "embedding", "summary", "image"]);
+/**
+ * `image`: pictures made through the gateway (ADR 0197), billed like an agent's own calls when an agent asked; `video`:
+ * clips made the same way (ADR 0293).
+ */
+export const usageKindEnum = pgEnum("usage_kind", ["agent", "router", "embedding", "summary", "image", "video"]);
 
 /**
  * One row per model call, written by the Model Gateway only. Same numbers in
@@ -1192,6 +1195,24 @@ export const secretRequestStatusEnum = pgEnum("secret_request_status", [
  * computer, which keeps the private key) and we only relay the box. No column
  * holds the value or the box, on purpose.
  */
+/** One of a request's `items`: what is asked, and how the person answered it. */
+export interface SecretRequestItem {
+  /** The agent's name for it: a key's variable name (`STRIPE_API_KEY`), a login's handle. */
+  name: string;
+  kind: "login" | "key";
+  label: string | null;
+  /** A login's site (`https://host`). */
+  site: string | null;
+  username: string | null;
+  purpose: string;
+  /** Where the person gets it (a provider's API keys page). */
+  help: string | null;
+  /** `saved` by the person on the card, `skipped` by them, `shared`: the Vault already shared it with the agent. */
+  state: "saved" | "skipped" | "shared" | null;
+  /** The Vault item that answered it. */
+  itemId: string | null;
+}
+
 export const secretRequests = pgTable(
   "secret_requests",
   {
@@ -1231,8 +1252,17 @@ export const secretRequests = pgTable(
     site: text(),
     /** A site password's username, when the agent knows it: the card prefills "Save to the Vault" with it (ADR 0144). */
     username: text(),
+    /** The username the person typed on the card: for the agent alone, never in the card other people see. */
+    typedUsername: text(),
+    /** Answered by sharing this Vault item with the agent: nothing went to the computer (ADR 0144 §6). */
+    vaultItemId: uuid(),
     /** A one-time code typed into this many boxes (ADR 0144); null unless the request is for a code. Never saved. */
     codeDigits: smallint(),
+    /**
+     * Several logins and keys asked in one card, each kept in the Vault for the agent as the person answers it; null for a
+     * single secret for the computer. Never a value.
+     */
+    items: jsonb().$type<SecretRequestItem[]>(),
     /** The computer's public key for this request (raw P-256, base64). */
     publicKey: text().notNull(),
     status: secretRequestStatusEnum().notNull().default("pending"),
@@ -1520,4 +1550,67 @@ export const runToolTokens = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.runId), index().on(t.taskId)],
+);
+
+/**
+ * A clip an agent asked for (ADR 0293), from the moment it is handed to its provider until it is posted in the
+ * conversation or fails. The `video.check` job asks the provider about `job_id` until it ends; `reservation_id` holds
+ * the agent's budget meanwhile. Where it lands: `channel_id` and `thread_id` (the run's reply place), posted as the
+ * agent's message with `caption`; `then` is what the agent said it would do with it (it is woken with the video).
+ */
+export const videoRequests = pgTable(
+  "video_requests",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    runId: uuid(),
+    /** The person behind the run (ADR 0141), billed with the agent. No foreign key: the history outlives them. */
+    personId: text(),
+    channelId: uuid().notNull(),
+    threadId: uuid(),
+    hop: integer().notNull().default(0),
+    stretchId: uuid(),
+    model: text().notNull(),
+    prompt: text().notNull(),
+    seconds: integer().notNull(),
+    aspect: text().notNull(),
+    resolution: text().notNull(),
+    audio: boolean().notNull(),
+    /** The pictures it starts and ends on (file ids), when it does. */
+    firstFrameId: uuid(),
+    lastFrameId: uuid(),
+    /** What the agent's message with the clip says, and what it said it would do once the clip is made (`then`). */
+    caption: text().notNull().default(""),
+    followUp: text(),
+    provider: text().notNull(),
+    /** The key it was made with (null: the platform's), asked again with the same one. */
+    credentialId: uuid(),
+    /** The provider's job; null until it took the clip. */
+    jobId: text(),
+    reservationId: uuid(),
+    /** `working` | `done` | `failed`. */
+    status: text().notNull().default("working"),
+    /** Why it failed: `blocked`, `budget`, `limit`, `no_key`, `provider`, `timeout` or `too_large`. */
+    error: text(),
+    /** The provider's own words about a failure, when it gave any (shown to the agent, never to people as is). */
+    said: text(),
+    /** The video's file, its usage row (once settled: never settled twice) and the message it was posted with. */
+    fileId: uuid(),
+    usageRecordId: uuid(),
+    messageId: uuid(),
+    checks: integer().notNull().default(0),
+    costNanoUsd: bigint({ mode: "number" }).notNull().default(0),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    index().on(t.orgId, t.agentId, t.createdAt),
+    index().on(t.orgId, t.status),
+  ],
 );

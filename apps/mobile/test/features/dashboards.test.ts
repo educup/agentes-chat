@@ -187,12 +187,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(roundRectPath(0, 0, 4, 4, 9)).not.toContain("-");
   });
 
-  test("the 2-column board: 2-wide widgets take a row, 1-wide ones pair up in order", () => {
-    const item = (id: string, w: 1 | 2) => ({ id, w });
-    const rows = phoneRows([item("a", 1), item("b", 1), item("c", 2), item("d", 1), item("e", 2), item("f", 1)]);
+  test("the 2-column board: widgets half the board wide or more take a row, quarter ones pair up in order", () => {
+    const item = (id: string, w: 2 | 4 | 8) => ({ id, w });
+    const rows = phoneRows([item("a", 2), item("b", 2), item("c", 4), item("d", 2), item("e", 8), item("f", 2)]);
     expect(rows.map((r) => r.map((x) => x.id))).toEqual([["a", "b"], ["c"], ["d"], ["e"], ["f"]]);
     expect(phoneRows([])).toEqual([]);
-    expect(phoneRows([item("a", 1), item("b", 1), item("c", 1)]).map((r) => r.length)).toEqual([2, 1]);
+    expect(phoneRows([item("a", 2), item("b", 2), item("c", 2)]).map((r) => r.length)).toEqual([2, 1]);
   });
 
   test("widgets in their board's order", () => {
@@ -203,11 +203,11 @@ describe("dashboards on the phone (ADR 0135)", () => {
   test("a thumbnail's tiles: two columns, wide ones on a row of their own, cut at the box", () => {
     const rects = thumbRects(
       [
-        { agentId: "a1", w: 1 },
-        { agentId: "a2", w: 1 },
-        { agentId: "a3", w: 2 },
-        { agentId: "a4", w: 1 },
-        { agentId: "a5", w: 1 },
+        { agentId: "a1", w: 2 },
+        { agentId: "a2", w: 2 },
+        { agentId: "a3", w: 4 },
+        { agentId: "a4", w: 2 },
+        { agentId: "a5", w: 2 },
       ],
       56,
       44,
@@ -219,7 +219,7 @@ describe("dashboards on the phone (ADR 0135)", () => {
     // The third row is cut to fit the box.
     expect(rects[3]).toMatchObject({ y: 35, h: 4 });
     // Past the box: left out.
-    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 2 }));
+    const wide = ["a", "b", "c", "d"].map((agentId) => ({ agentId, w: 8 }));
     expect(thumbRects(wide, 56, 44)).toHaveLength(3);
   });
 
@@ -275,12 +275,12 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(previewKind("auto", "bars")).toBe("bars");
     expect(previewKind("line", "bars")).toBe("line");
     const kpi = widgetPreview("today's sales vs. yesterday", "auto", null, words);
-    expect(kpi).toMatchObject({ kind: "kpi", w: 1 });
+    expect(kpi).toMatchObject({ kind: "kpi", w: 2 });
     // The ask is never the title: the screen names the preview (a suggestion's title, else the kind's word).
     expect(kpi).not.toHaveProperty("title");
     expect(kpi?.spec).toMatchObject({ kind: "kpi", note: "vsYesterday" });
     const line = widgetPreview("visits", "line", null, words);
-    expect(line).toMatchObject({ kind: "line", w: 2 });
+    expect(line).toMatchObject({ kind: "line", w: 4 });
     const days = [1, 2, 3, 4, 5, 6, 7].map((i) => `days.d${i}`);
     expect(line?.spec.kind === "line" ? line.spec.labels : []).toEqual(days);
   });
@@ -434,8 +434,8 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize: a widget trades places with the next widget; a home board's tiles keep theirs", () => {
-    const tile = (id: string) => ({ id, type: "tile" as const, w: 2, h: 1 });
-    const widget = (id: string) => ({ id, type: "widget" as const, w: 1, h: 1 });
+    const tile = (id: string) => ({ id, type: "tile" as const, w: 4, h: 3 });
+    const widget = (id: string) => ({ id, type: "widget" as const, w: 2, h: 2 });
     const items = [tile("waiting"), widget("a"), tile("working"), widget("b"), widget("c")];
     const ids = (list: { id: string }[]) => list.map((x) => x.id);
     expect(ids(moveWidgetItem(items, "b", -1))).toEqual(["waiting", "b", "working", "a", "c"]);
@@ -448,14 +448,14 @@ describe("dashboards on the phone (ADR 0135)", () => {
   });
 
   test("Organize saves only a change: the order or a size", () => {
-    const a = { id: "a", w: 1, h: 1 };
-    const b = { id: "b", w: 2, h: 1 };
+    const a = { id: "a", w: 2, h: 2 };
+    const b = { id: "b", w: 4, h: 2 };
     expect(layoutChanged([a, b], [a, b])).toBe(false);
     expect(layoutChanged([a, b], [b, a])).toBe(true);
-    expect(layoutChanged([a, b], [{ ...a, w: 2, h: 2 }, b])).toBe(true);
+    expect(layoutChanged([a, b], [{ ...a, h: 3 }, b])).toBe(true);
     expect(layoutChanged([a, b], [a])).toBe(true);
-    expect(isTall(2)).toBe(true);
-    expect(isTall(1)).toBe(false);
+    // Only a widget 4 rows tall draws its data big on the phone.
+    expect([isTall(2), isTall(3), isTall(4)]).toEqual([false, false, true]);
   });
 
   test("a board's menu offers only what the viewer may do; My Home is only organized", () => {
@@ -500,13 +500,15 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(boardMenuKeys(home, false)).toEqual(["home", "organize"]);
   });
 
-  test("a new widget's size: the one picked, else S for a number or a goal and M otherwise", () => {
-    expect(sizeFor("kpi", null)).toBe("s");
-    expect(sizeFor("goal", null)).toBe("s");
-    expect(sizeFor("bars", null)).toBe("m");
-    expect(sizeFor("kpi", "l")).toBe("l");
-    expect(widgetPreview("sales", "kpi", null, words, "l")).toMatchObject({ size: "l", w: 2, h: 2 });
-    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "m", w: 2, h: 1 });
+  test("a new widget's size: the one picked, else its kind's (ADR 0135 §23)", () => {
+    expect(sizeFor("kpi", null)).toBe("2x2");
+    expect(sizeFor("goal", null)).toBe("2x2");
+    expect(sizeFor("bars", null)).toBe("4x2");
+    expect(sizeFor("list", null)).toBe("4x3");
+    expect(sizeFor("days", null)).toBe("4x3");
+    expect(sizeFor("kpi", "8x4")).toBe("8x4");
+    expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
+    expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
 
   test("a message's charts reach Pin to a dashboard through its draft", () => {

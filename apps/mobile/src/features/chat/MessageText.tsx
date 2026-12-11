@@ -140,7 +140,7 @@ export const MessageText = memo(function MessageText({
           case "details":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
-              <View key={i} style={[above, ink ? [styles.cut, { backgroundColor: c.bg }] : null]}>
+              <View key={i} style={[above, ink ? [styles.cut, styles.cutRoom, { backgroundColor: c.bg }] : null]}>
                 <Details summary={b.summary} body={b.body} muted={muted} accent={accent} channelRefs={channelRefs} />
               </View>
             );
@@ -172,6 +172,8 @@ export const MessageText = memo(function MessageText({
 const SMALL_LINE = 18;
 /** A card's words (`card`): the `small` variant's line. */
 const CARD_LINE = 20;
+/** A collapsed block's summary: a line of words, 10 over and under it and 8 at its ends make the 44 a finger needs. */
+const SUMMARY_SLOP = { top: 10, bottom: 10, left: 8, right: 8 };
 
 /** A heading in a conversation: two points over its words, on their line and one point more. */
 const headingOf = (text: ChatText) => ({ fontSize: text.fontSize + 2, lineHeight: text.lineHeight + 1 });
@@ -203,7 +205,11 @@ function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: A
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }
 
-/** A collapsed block (`<details>`, ADR 0147): its summary opens what only some want to read. */
+/**
+ * A collapsed block (`<details>`, ADR 0147): its summary opens what only some want to read. No box of its own in the
+ * message: its summary is a line of the words, in the quiet tone and regular, with the chevron right after it, and
+ * opened, its body follows under it.
+ */
 function Details({
   summary,
   body,
@@ -223,7 +229,7 @@ function Details({
   const keep = `details:${body}`;
   const [open, setOpen] = useState(() => keptOpen(keep));
   return (
-    <View style={[styles.details, { borderColor: c.line }]}>
+    <View style={styles.details}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -232,12 +238,13 @@ function Details({
           keepOpen(keep, !open);
           setOpen(!open);
         }}
+        hitSlop={SUMMARY_SLOP}
         style={({ pressed }) => [styles.summary, pressed && styles.pressed]}
       >
         <Text
           variant="body"
           tone="muted"
-          style={[sized ?? styles.line, styles.flex, styles.heading]}
+          style={[sized ?? styles.line, styles.item]}
           {...(sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
         >
           {summary.length > 0 ? <Spans inline={summary} channelRefs={channelRefs} /> : "…"}
@@ -264,7 +271,6 @@ const styles = StyleSheet.create({
   line: { lineHeight: 24 },
   /** Inside a card: the card's own words, on their 20-point line. */
   lineCard: { lineHeight: CARD_LINE },
-  flex: { flex: 1 },
   /**
    * A list item's words: as wide as they are, wrapping where the row ends. Never `flex: 1`: my own bubble is as
    * wide as its words, and a basis of zero there leaves the item no width (a tall bubble with only the number).
@@ -283,15 +289,12 @@ const styles = StyleSheet.create({
   quote: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.md },
   /** On a solid bubble: a table or a collapsed block stays on the page's color, in the page's ink. */
   cut: { borderRadius: 10, overflow: "hidden" },
-  details: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-  },
-  // From the top: a summary that wraps keeps its chevron on the first line.
-  summary: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  // On my solid bubble, the page's plate keeps the block's quiet words readable: room inside it.
+  cutRoom: { paddingHorizontal: 12, paddingVertical: 8 },
+  details: { gap: 8 },
+  // As wide as its words, the chevron after them; from the top: a summary that wraps keeps the chevron on its first
+  // line.
+  summary: { flexDirection: "row", alignItems: "flex-start", alignSelf: "flex-start", gap: 4 },
   chev: { marginTop: 4 },
   pressed: { opacity: 0.6 },
   flip: { transform: [{ rotate: "180deg" }] },

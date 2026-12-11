@@ -21,6 +21,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
+import { noInternetAgents, noInternetTip } from "@agenteschat/client/lib/outages";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -165,6 +166,7 @@ function AgentsList() {
   const outages = useMachineOutages();
   const groups = useAgentGroups(orgId);
   const offline = useMemo(() => waitingComputerByAgent(outages.outages), [outages.outages]);
+  const cutOff = useMemo(() => noInternetAgents(outages.data), [outages.data]);
   // At work by its work for me, also where I don't read (the web's sidebar counts those too).
   const statuses = useAgentStatuses(orgId).data;
   const atWork = useMemo(
@@ -247,6 +249,7 @@ function AgentsList() {
     const ticks = l.approval !== null || l.work !== null || worksForMe || routine !== undefined;
     return {
       ...lineProps(l),
+      noInternet: l.computer === undefined ? cutOff.get(id) : undefined,
       atWork: worksForMe,
       aiMissing: !held && aiStateOf(ai, id) === "no_ai",
       outOfOffice: isOutOfOffice(shown?.status?.status),
@@ -384,8 +387,9 @@ function AgentsList() {
       actions={actions}
       pull={pull}
       // Android: the FAB over the list's foot creates (a new agent, else the tabs' "Novo"), in the screen's fixed layer
-      // over its foot, and stands aside while agents are being chosen; the list keeps its room at its end.
-      {...(FAB_HERE && !picked
+      // over its foot, and stands aside while agents are being chosen, and while the first agent's own button says
+      // the same; the list keeps its room at its end.
+      {...(FAB_HERE && !picked && !(creates && !dir.loading && dir.agents.length === 0)
         ? {
             bottomInset: FAB_ROOM,
             pastEnd: () =>
@@ -521,6 +525,7 @@ function AgentsList() {
 function ManagerRow({ working, waiting, onPress }: { working: number; waiting: number; onPress: () => void }) {
   const { t } = useTranslation();
   const c = useColors();
+  // Its tasks as a whole, what waits on you among them: "Nothing in progress" beside work that waits on you misread.
   const line =
     [
       working > 0 ? t("taskManager.working", { count: working }) : null,
@@ -679,6 +684,8 @@ interface RowPresence {
 
 /** A row's props from its line, as the screen reads them for every row (`rowOf`). */
 interface RowProps extends RowLine, RowPresence {
+  /** Its computer has no internet (`noInternetAgents`): asleep like one whose computer is away, never offline. */
+  noInternet: "offline" | "reconnecting" | undefined;
   /** Since when it is out on a routine (its background run), when it is. */
   routine: string | undefined;
   /** The screen's clock, one for every row; 0 for a row that says no time (it isn't drawn again for it). */
@@ -705,6 +712,7 @@ const AgentRow = memo(function AgentRow({
   previewMedia,
   computer,
   computerLastSeenAt,
+  noInternet,
   atWork,
   aiMissing,
   outOfOffice,
@@ -747,9 +755,17 @@ const AgentRow = memo(function AgentRow({
   // At work also where I don't read: its face is at work, so is its row.
   const works = computer === undefined && (Boolean(w) || atWork);
   const onRoutineNow = !approval && !works && routine !== undefined;
-  const noAi = !approval && !works && !onRoutineNow && computer === undefined && aiMissing;
+  // Waiting for its computer, or for its computer's internet: the same quiet row, its own words.
+  const away = computer !== undefined || noInternet !== undefined;
+  const awayWords =
+    computer !== undefined
+      ? t("mobile.outage.rowWaiting", { computer })
+      : noInternet
+        ? noInternetTip(t, noInternet)
+        : "";
+  const noAi = !approval && !works && !onRoutineNow && !away && aiMissing;
   // Out of office (its plan or budget ran out, ADR 0084): the server's line says when it is back.
-  const out = !approval && !works && !onRoutineNow && computer === undefined && !noAi && outOfOffice;
+  const out = !approval && !works && !onRoutineNow && !away && !noAi && outOfOffice;
   // Its work waits (on someone's approval or answer, its computer, in line) or asks me: said in its role's place.
   const waits = work && work.tone !== "working" ? work : null;
   const busy = approval || works;
@@ -761,13 +777,15 @@ const AgentRow = memo(function AgentRow({
         ? "away"
         : onRoutineNow
           ? "routine"
-          : noAi
-            ? "noAi"
-            : out
-              ? "out"
-              : waits
-                ? "waits"
-                : "free";
+          : away
+            ? "away"
+            : noAi
+              ? "noAi"
+              : out
+                ? "out"
+                : waits
+                  ? "waits"
+                  : "free";
   // One meta per row: how long since it asked or started; a free agent's row needs none.
   const time = at && busy ? agoShort(t, agoOf(at, now)) : null;
   const entrance = useArrival(arriving, reduced);
@@ -787,20 +805,25 @@ const AgentRow = memo(function AgentRow({
       : state === "works"
         ? t("mobile.agents.workingLabel", { name: a.name })
         : state === "away"
-          ? [
-              t("mobile.outage.rowWaitingLabel", { name: a.name, computer }),
-              computerLastSeen(t, i18n.language, computerLastSeenAt),
-            ]
-              .filter(Boolean)
-              .join(", ")
+          ? computer !== undefined
+            ? [
+                t("mobile.outage.rowWaitingLabel", { name: a.name, computer }),
+                computerLastSeen(t, i18n.language, computerLastSeenAt),
+              ]
+                .filter(Boolean)
+                .join(", ")
+            : [a.name, awayWords].join(", ")
           : state === "routine"
             ? [a.name, t("mobile.agents.state.routineShort")].join(", ")
             : a.name;
   const sub = (
     <Animated.View key={state} entering={reduced ? undefined : STATE_IN} style={styles.state}>
-      {/* Its status in words, as the web's lists say it, then what follows (its time, what it asks). */}
+      {/* Its status in words, as the web's lists say it, then what follows (its time, what it asks). What it asks
+          alone under "Waiting on you", whose heading already says it waits (every such row is under it). */}
       {state === "asks" ? (
-        <StatusWord text={t("mobile.agents.state.waitsYou")} tone="you" rest={asks} restTone="ink2" />
+        <Text variant="small" tone="ink2" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
+          {asks}
+        </Text>
       ) : state === "works" ? (
         <StatusWord
           text={t("agentWork.working")}
@@ -815,7 +838,9 @@ const AgentRow = memo(function AgentRow({
         </Text>
       ) : state === "away" ? (
         <Text variant="small" tone="faint" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
-          {waitingComputerText(t, i18n.language, { name: computer ?? "", offlineSince: computerLastSeenAt })}
+          {computer !== undefined
+            ? waitingComputerText(t, i18n.language, { name: computer, offlineSince: computerLastSeenAt })
+            : awayWords}
         </Text>
       ) : state === "noAi" ? (
         <Text variant="small" tone="faint" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>

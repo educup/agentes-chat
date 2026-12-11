@@ -7,25 +7,25 @@ import {
   useCustomServers,
   useMailAction,
 } from "@agenteschat/client";
-import { instructionsSave, instructionsView } from "@agenteschat/client/lib/custom-tools";
+import { instructionsView } from "@agenteschat/client/lib/custom-tools";
 import { mailActionsChanged, mailActionsFrom, mailReviewTools } from "@agenteschat/client/lib/mail";
 import { type ReviewTool, reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import {
   Button,
+  Filters,
   GROUPED_ROW,
   GroupedFooter,
-  GroupedHeader,
   GroupedList,
   GroupedRow,
-  Icon,
   type IconName,
   InfoHint,
   Locked,
   RADIUS,
   SearchField,
+  Segmented,
   Text,
 } from "@/ui";
 import { FoldedBody } from "../chat/FoldedBody";
@@ -35,56 +35,57 @@ import { pickOne } from "../shared/PickerSheet";
 import { errorHaptic, successHaptic } from "../shared/parts";
 import { Problem } from "./Problem";
 import {
-  acceptAll,
   catalogReviewTools,
   choicesOf,
-  choose,
-  chosenLevel,
-  confirm,
-  emptyReview,
-  isWaiting,
-  type ReviewState,
-  reviewAgain,
+  isNew,
+  LEVEL_ORDER,
+  levelCounts,
   reviewTarget,
-  subjectsOf,
-  waitingHits,
+  type ToolFilter,
+  toolRows,
 } from "./review";
 
-/** Each tool level's mark in the picker. */
-const TOOL_LEVEL_ICON: Record<string, IconName> = { read: "eye", write: "pen", approval: "shield", off: "eyeoff" };
+/** Each tool level's mark in the choice of levels. */
+const TOOL_LEVEL_ICON: Record<ToolDecision, IconName> = {
+  read: "eye",
+  write: "pen",
+  approval: "shield",
+  off: "eyeoff",
+};
 
 /**
- * What a screen pins at its bottom for the review's save: the words, whether it is saving (the button spins) or
- * waiting on something else (it can't be pressed), what a tap does.
+ * A level's word in the color of what it means: what asks a person first in amber, what changes things on its own in
+ * the label's ink; what only reads stays the quiet value, and an off tool's whole row is faint.
  */
-export interface SaveBar {
-  label: string;
-  saving: boolean;
-  busy: boolean;
-  onPress: () => void;
-}
+const LEVEL_TONE: Partial<Record<ToolDecision, "amber" | "ink">> = { approval: "amber", write: "ink" };
+
+/** Past this many tools the list gets its search field; fewer are read at a glance. */
+const SEARCH_ABOVE = 15;
+
+/** The segmented control holds this many segments on a phone's width; more become the list's sliding pills. */
+const SEGMENTS_FIT = 4;
+
+/** Segments carry their counts up to this many; past it the words alone fit. */
+const COUNTS_FIT = 3;
+
+const NONE: ReadonlySet<string> = new Set();
 
 /**
- * "O que faz", between connecting and who uses it (the web's second step): a server connected by its address
- * shows its tools as they came classified, by subject, each with the web's control to change it (saved on
- * Continuar, through the same endpoint); our catalog services show theirs as they are (by scope: sensitive
- * ones always ask). On its own screen (Ferramentas) the server's button saves and the catalog's list has none.
+ * A connection's tools (ADR 0016 addendum of 2026-12-09): what each may do on its own. A server's are changed in
+ * place, each pick saved as it is made; our catalog services' are shown as they are (by scope: sensitive ones always
+ * ask). `onInstructions`: a server's own instructions are a row that opens their screen (Ferramentas); without it
+ * they show here, under the tools (the connect sheet).
  */
-export function ReviewStep({
+export function ConnectionTools({
   connectionId,
   def,
   name,
-  onNext,
-  onScreen = false,
-  onSaveBar,
+  onInstructions,
 }: {
   connectionId: string;
   def: ConnectorDef | null;
   name: string;
-  onNext: () => void;
-  onScreen?: boolean;
-  /** On its own screen, the save goes to the screen's bottom bar (ref-stable: a state setter); null when none. */
-  onSaveBar?: (bar: SaveBar | null) => void;
+  onInstructions?: () => void;
 }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
@@ -97,13 +98,11 @@ export function ReviewStep({
   );
   if (target.kind === "server") {
     return (
-      <ServerReview
+      <ServerTools
         key={target.server.id}
         server={target.server}
         name={name}
-        onNext={onNext}
-        onScreen={onScreen}
-        onSaveBar={onSaveBar}
+        {...(onInstructions ? { onInstructions } : {})}
       />
     );
   }
@@ -124,78 +123,90 @@ export function ReviewStep({
         <ToolList tools={tools} levelOf={(x) => x.level} />
       )}
       {target.kind === "catalog" ? <GroupedFooter>{t("toolReview.catalogLead", { name })}</GroupedFooter> : null}
-      {onScreen ? null : <Button variant="primary" wide label={t("connectFlow.next")} onPress={onNext} />}
     </>
   );
 }
 
-/** A server's tools: the person settles what waits and changes what they want; Continuar (Salvar) saves it all. */
-function ServerReview({
-  server: first,
+/**
+ * "O que faz", between connecting and who uses it (the web's second step): the connection's tools as Ferramentas
+ * shows them, a server's saved as each is picked, so Continuar only goes on.
+ */
+export function ReviewStep({
+  connectionId,
+  def,
   name,
   onNext,
-  onScreen,
-  onSaveBar,
+}: {
+  connectionId: string;
+  def: ConnectorDef | null;
+  name: string;
+  onNext: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ConnectionTools connectionId={connectionId} def={def} name={name} />
+      <Button variant="primary" wide label={t("connectFlow.next")} onPress={onNext} />
+    </>
+  );
+}
+
+/**
+ * A server's tools, each level saved as it is picked: the row shows the new level at once, and goes back with the
+ * failure said under the list if the save fails. A pick is a person's decision, so a "Nova" tool settles with it
+ * (`confirmed`), its own level included. Under the tools: the server's instructions and asking it for new tools.
+ */
+function ServerTools({
+  server,
+  name,
+  onInstructions,
 }: {
   server: CustomServer;
   name: string;
-  onNext: () => void;
-  onScreen: boolean;
-  onSaveBar?: ((bar: SaveBar | null) => void) | undefined;
+  onInstructions?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const { save, refresh } = useCustomServerAction(orgId);
-  const [server, setServer] = useState(first);
-  const [state, setState] = useState<ReviewState>(emptyReview);
-  // Saved with Continuar, beside the tools' levels. An older server leaves it out: on.
-  // Kept from when the screen opened: a refetched list must not move it under the draft.
-  const [startedOn] = useState(first.useInstructions ?? true);
-  const [useInstructions, setUseInstructions] = useState(startedOn);
-  const [failed, setFailed] = useState<string | null>(null);
   const tools = useMemo(() => reviewToolsOf(t, server), [t, server]);
-  const left = tools.filter((x) => isWaiting(state, x)).length;
-  const busy = save.isPending || refresh.isPending;
-  const fail = (text: string) => {
-    errorHaptic();
-    setFailed(text);
+  // The picks on their way, each with its turn: only a tool's latest pick clears it, once its save is back.
+  const [picks, setPicks] = useState<Record<string, { level: ToolDecision; turn: number }>>({});
+  const turn = useRef(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const touched = useMemo(() => new Set(Object.keys(picks)), [picks]);
+  const levelOf = (tool: ReviewTool) => picks[tool.name]?.level ?? tool.level;
+  const settle = (tool: string, mine: number) =>
+    setPicks((now) =>
+      now[tool]?.turn === mine ? Object.fromEntries(Object.entries(now).filter(([key]) => key !== tool)) : now,
+    );
+  const setLevel = async (tool: ReviewTool, level: ToolDecision) => {
+    const mine = ++turn.current;
+    setFailed(null);
+    setPicks((now) => ({ ...now, [tool.name]: { level, turn: mine } }));
+    try {
+      // The servers' list is read again before this returns (the mutation's own success): the row keeps its level.
+      await save.mutateAsync({
+        id: server.id,
+        label: server.label,
+        tools: reviewDecisions([tool], { [tool.name]: level }, new Set([tool.name])),
+      });
+    } catch {
+      errorHaptic();
+      setFailed(t("mobile.connectors.review.saveFailed", { name }));
+    }
+    settle(tool.name, mine);
   };
   const lookAgain = () => {
     setFailed(null);
     refresh.mutate(server.id, {
-      onSuccess: (fresh) => setServer(fresh),
-      onError: () => fail(t("mobile.connectors.review.refreshFailed")),
+      onError: () => {
+        errorHaptic();
+        setFailed(t("mobile.connectors.review.refreshFailed"));
+      },
     });
   };
-  const next = () => {
-    setFailed(null);
-    save.mutate(
-      {
-        id: server.id,
-        label: server.label,
-        tools: reviewDecisions(tools, state.levels, state.decided),
-        ...instructionsSave(server, useInstructions, startedOn),
-      },
-      {
-        onSuccess: () => {
-          successHaptic();
-          onNext();
-        },
-        onError: () => fail(t("mobile.connectors.review.saveFailed", { name })),
-      },
-    );
-  };
-  const saveLabel = onScreen ? t("common.save") : t("connectFlow.next");
-  const saving = save.isPending;
-  // Pinned at the screen's bottom (Ferramentas): the bar gets the words and the state, a tap the latest `next`.
-  const nextNow = useRef(next);
-  useEffect(() => {
-    nextNow.current = next;
-  });
-  useEffect(() => {
-    onSaveBar?.({ label: saveLabel, saving, busy: refresh.isPending, onPress: () => nextNow.current() });
-  }, [onSaveBar, saveLabel, saving, refresh.isPending]);
-  useEffect(() => () => onSaveBar?.(null), [onSaveBar]);
+  const instructionsOn = server.useInstructions ?? true;
+  const instructions = instructionsView(t, i18n.language, server, instructionsOn);
   return (
     <>
       {server.toolsError ? <Problem text={t("toolReview.unreadable", { reason: server.toolsError })} /> : null}
@@ -204,56 +215,75 @@ function ServerReview({
           <GroupedFooter>{t("toolReview.noTools")}</GroupedFooter>
         )
       ) : (
-        <Locked when={busy}>
-          <ToolList tools={tools} levelOf={(x) => chosenLevel(state, x)} review={{ state, onChange: setState }} />
+        <Locked when={refresh.isPending}>
+          <ToolList tools={tools} levelOf={levelOf} onPick={(x, level) => void setLevel(x, level)} touched={touched} />
         </Locked>
       )}
-      <ServerInstructions server={server} on={useInstructions} onChange={setUseInstructions} busy={busy} />
-      {/* Asking the server again is the last row: it rarely changes right after connecting. */}
-      <View>
-        <GroupedList>
-          <GroupedRow
-            label={
-              refresh.isPending
-                ? t("mobile.connectors.review.refreshing")
-                : server.toolsError
-                  ? t("common.retry")
-                  : t("toolReview.refresh")
-            }
-            disabled={busy}
-            onPress={lookAgain}
-          />
-        </GroupedList>
-        <GroupedFooter>{left > 0 ? t("toolReview.missing", { count: left }) : t("toolReview.later")}</GroupedFooter>
-      </View>
       {failed ? <Problem key={failed} text={failed} /> : null}
-      {onSaveBar ? null : (
-        <Button variant="primary" wide label={saveLabel} disabled={refresh.isPending} loading={saving} onPress={next} />
-      )}
+      {onInstructions ? null : <ServerInstructions server={server} name={name} />}
+      {/* What else the server has: its instructions (a screen of their own) and asking it again for its tools. */}
+      <GroupedList>
+        {onInstructions && instructions.kind === "shown" ? (
+          <GroupedRow
+            label={instructions.title}
+            value={t(
+              instructionsOn ? "mobile.connectors.review.instructionsOn" : "mobile.connectors.review.instructionsOff",
+            )}
+            chevron
+            onPress={onInstructions}
+          />
+        ) : null}
+        <GroupedRow
+          label={
+            refresh.isPending
+              ? t("mobile.connectors.review.refreshing")
+              : server.toolsError
+                ? t("common.retry")
+                : t("toolReview.refresh")
+          }
+          accent
+          disabled={refresh.isPending}
+          onPress={lookAgain}
+        />
+      </GroupedList>
     </>
   );
 }
 
 /**
- * A server by address's own instructions under its tools (the web's `ServerInstructions`, ADR 0016 addendum of
- * 2026-11-22): the setting (its title the switch's row, its ⓘ, its status) with the text in a well under it in the same
- * card, as written (outside words: nothing in them made a mention, a link or a chart), folded as a long text on a page is
- * (`FoldedBody`), faded while agents don't get it; saved with Continuar. A server that sends none says so in one row, no switch.
+ * A server by address's own instructions (the web's `ServerInstructions`, ADR 0016 addendum of 2026-11-22): the
+ * setting (its title the switch's row, its ⓘ, its status) with the text in a well under it in the same card, as
+ * written (outside words: nothing in them made a mention, a link or a chart), folded as a long text on a page is
+ * (`FoldedBody`), faded while agents don't get it. The switch saves as it flips and goes back if the save fails. A
+ * server that sends none says so in one row, no switch.
  */
-function ServerInstructions({
-  server,
-  on,
-  onChange,
-  busy,
-}: {
-  server: CustomServer;
-  on: boolean;
-  onChange: (on: boolean) => void;
-  busy: boolean;
-}) {
+export function ServerInstructions({ server, name }: { server: CustomServer; name: string }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
+  const orgId = useOrgId();
+  const { save } = useCustomServerAction(orgId);
+  // The switch while its save is on its way; the last flip wins.
+  const [draft, setDraft] = useState<boolean | null>(null);
+  const turn = useRef(0);
+  const [failed, setFailed] = useState(false);
+  // An older server leaves it out: on.
+  const on = draft ?? server.useInstructions ?? true;
   const view = instructionsView(t, i18n.language, server, on);
+  const flip = async () => {
+    const next = !on;
+    const mine = ++turn.current;
+    setDraft(next);
+    setFailed(false);
+    try {
+      await save.mutateAsync({ id: server.id, label: server.label, tools: [], useInstructions: next });
+    } catch {
+      if (mine === turn.current) {
+        errorHaptic();
+        setFailed(true);
+      }
+    }
+    if (mine === turn.current) setDraft(null);
+  };
   if (view.kind === "hidden") return null;
   if (view.kind === "none") {
     return (
@@ -263,7 +293,7 @@ function ServerInstructions({
     );
   }
   return (
-    <Locked when={busy}>
+    <View style={styles.stack}>
       <GroupedList>
         <GroupedRow
           label={view.title}
@@ -271,7 +301,7 @@ function ServerInstructions({
           status={view.status}
           subLines={0}
           toggle={on}
-          onPress={() => onChange(!on)}
+          onPress={() => void flip()}
           hint={{ name: t("common.about", { label: view.title }), text: view.hint }}
         />
         <View style={styles.notesRoom}>
@@ -280,7 +310,8 @@ function ServerInstructions({
           </View>
         </View>
       </GroupedList>
-    </Locked>
+      {failed ? <Problem text={t("mobile.connectors.review.saveFailed", { name })} /> : null}
+    </View>
   );
 }
 
@@ -300,11 +331,11 @@ export function MailReview({
   const { t } = useTranslation();
   const orgId = useOrgId();
   const { update } = useMailAction(orgId);
-  const [state, setState] = useState<ReviewState>(emptyReview);
+  const [levels, setLevels] = useState<Record<string, ToolDecision>>({});
   const [failed, setFailed] = useState(false);
   const tools = useMemo(() => mailReviewTools(t, account), [t, account]);
   const next = () => {
-    const chosen = mailActionsFrom(tools, state.levels);
+    const chosen = mailActionsFrom(tools, levels);
     if (!mailActionsChanged(account, chosen)) return onNext();
     setFailed(false);
     update.mutate(
@@ -333,7 +364,11 @@ export function MailReview({
         </Text>
       </InfoHint>
       <Locked when={update.isPending}>
-        <ToolList tools={tools} levelOf={(x) => chosenLevel(state, x)} review={{ state, onChange: setState }} />
+        <ToolList
+          tools={tools}
+          levelOf={(x) => levels[x.name] ?? x.level}
+          onPick={(x, level) => setLevels((now) => ({ ...now, [x.name]: level }))}
+        />
       </Locked>
       {failed ? <Problem text={t("mail.actionsError")} /> : null}
       <Button
@@ -347,42 +382,63 @@ export function MailReview({
   );
 }
 
-/** The levels' groups, in the order that matters most: what asks first, what is off last. */
-const LEVEL_ORDER: ToolDecision[] = ["approval", "write", "read", "off"];
-
 /**
- * The tools, as the phone's settings list them: one search, then (editable) "Precisam da sua decisão" first, each with
- * our suggestion as its value and "Aceitar as sugestões" under them; then every other tool grouped by what it may do
- * (Pede sua aprovação · Muda coisas · Só consulta · Desligada), its level as the row's value. A tap opens the system's
- * choice of levels, each said in a line. Read-only shows the same groups without the choice.
+ * The tools as one list: a search over a long one, the levels they are at as a filter (Todas, then each level some
+ * tool is at, with how many while they fit), then a row per tool, a subject's tools together. Each row says its level
+ * on the right in that level's color; a tool no person decided yet says "Nova" under its name, in amber. A tap opens
+ * the choice of levels, each with its mark and what it means, the one it has checked. Read-only (no `onPick`): the
+ * same list without the choice.
  */
 function ToolList({
   tools,
   levelOf,
-  review,
+  onPick,
+  touched = NONE,
 }: {
   tools: ReviewTool[];
   levelOf: (tool: ReviewTool) => ToolDecision;
   /** Absent: read-only. */
-  review?: { state: ReviewState; onChange: (state: ReviewState) => void };
+  onPick?: (tool: ReviewTool, level: ToolDecision) => void;
+  /** Tools picked here whose save is on its way: no longer "Nova". */
+  touched?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
-  const c = useColors();
   const [q, setQ] = useState("");
   const query = useDeferredValue(q);
+  const [filter, setFilter] = useState<ToolFilter>("all");
+  // Changed while a level is filtered: they stay listed until the filter changes.
+  const [stay, setStay] = useState<ReadonlySet<string>>(NONE);
+  const counts = levelCounts(tools, levelOf);
+  // The level being filtered keeps its segment while it only holds what moved away from it.
+  const levels = LEVEL_ORDER.filter((level) => level === filter || counts.some((x) => x.level === level));
+  const countOf = (level: ToolDecision) => counts.find((x) => x.level === level)?.count ?? 0;
+  const segments = levels.length + 1;
+  const withCounts = segments <= COUNTS_FIT;
+  const rows = toolRows(t, tools, { query, filter, levelOf, stay });
   const searching = query.trim().length > 0;
-  const state = review?.state;
-  const waiting = state ? tools.filter((x) => isWaiting(state, x)) : [];
-  const hits = state ? waitingHits(state, tools, query) : [];
-  const rest = subjectsOf(t, state ? tools.filter((x) => !isWaiting(state, x)) : tools, query).flatMap((g) => g.hits);
-  const reviewable = tools.filter((x) => x.pending).length;
-  // A tool's level in the app's picker: each level with its mark and what it means ("Só consulta" over "vê dados,
-  // não muda nada"), the one it has checked.
+  const anyNew = tools.some((x) => isNew(x, touched));
+  const filterBy = (key: string) => {
+    const next = key === "all" ? "all" : LEVEL_ORDER.find((level) => level === key);
+    if (!next || next === filter) return;
+    setFilter(next);
+    setStay(NONE);
+  };
+  const items = [
+    { key: "all", label: t("mobile.connectors.review.all"), ...(withCounts ? { count: tools.length } : {}) },
+    ...levels.map((level) => ({
+      key: level,
+      label: t(`toolReview.short.${level}`),
+      ...(withCounts ? { count: countOf(level) } : {}),
+    })),
+  ];
+  // A tool's level in the app's choice: each level with its mark and what it means ("Só consulta" over "vê dados,
+  // não muda nada"), the one it has checked; a sensitive tool says why it only asks or is off.
   const pick = (tool: ReviewTool) => {
-    if (!review) return;
-    const now = chosenLevel(review.state, tool);
+    if (!onPick) return;
+    const now = levelOf(tool);
     void pickOne({
       title: tool.label,
+      note: tool.sensitive ? t("toolReview.sensitive") : undefined,
       value: now,
       options: choicesOf(tool).map((level) => {
         const [label, ...rest] = t(`toolReview.help.${level}`).split(": ");
@@ -390,97 +446,73 @@ function ToolList({
           key: level,
           label: label ?? level,
           ...(rest.length ? { sub: rest.join(": ") } : {}),
-          leading: { kind: "icon" as const, name: TOOL_LEVEL_ICON[level] ?? "circle" },
+          leading: { kind: "icon" as const, name: TOOL_LEVEL_ICON[level] },
         };
       }),
     }).then((key) => {
       const level = choicesOf(tool).find((l) => l === key);
       if (!level) return;
-      review.onChange(
-        level === now && isWaiting(review.state, tool)
-          ? confirm(review.state, tool)
-          : choose(review.state, tool, level),
-      );
+      // The level it has changes nothing, unless the tool is new: then it is the decision that settles it.
+      if (level === now && !isNew(tool, touched)) return;
+      if (filter !== "all") setStay((was) => new Set(was).add(tool.name));
+      onPick(tool, level);
     });
   };
-  const row = ({ tool, tech }: { tool: ReviewTool; tech: boolean }, suggested = false) => (
-    <GroupedRow
-      key={tool.name}
-      label={tool.label}
-      labelLines={2}
-      {...(tech ? { sub: tool.name } : {})}
-      value={t(`toolReview.short.${levelOf(tool)}`)}
-      {...(suggested ? { valueLeading: <Icon name="wait" size={13} color={c.amber} /> } : {})}
-      chevron={Boolean(review)}
-      {...(review ? { onPress: () => pick(tool) } : {})}
-    />
-  );
-  // One block: a sheet's or a screen's gap goes around the list, never between a group's header and its rows.
-  return (
-    <View>
-      <SearchField
-        value={q}
-        onChangeText={setQ}
-        placeholder={t("toolReview.search")}
-        accessibilityLabel={t("toolReview.search")}
+  const row = ({ tool, tech }: { tool: ReviewTool; tech: boolean }) => {
+    const level = levelOf(tool);
+    const tone = LEVEL_TONE[level];
+    // "Nova" first; a tool found by its technical name shows that name under it.
+    const under = isNew(tool, touched)
+      ? { sub: t("toolReview.new"), subTone: "amber" as const, ...(tech ? { belowText: tool.name } : {}) }
+      : tech
+        ? { sub: tool.name }
+        : {};
+    return (
+      <GroupedRow
+        key={tool.name}
+        label={tool.label}
+        labelLines={2}
+        faint={level === "off"}
+        {...under}
+        value={t(`toolReview.short.${level}`)}
+        {...(tone ? { valueTone: tone } : {})}
+        {...(onPick ? { menu: true, onPress: () => pick(tool) } : {})}
       />
-      {review && hits.length > 0 ? (
-        <>
-          <GroupedHeader>{t("toolReview.decideTitle", { count: waiting.length })}</GroupedHeader>
-          <GroupedList>{hits.map((h) => row(h, true))}</GroupedList>
-          <GroupedFooter>{t("toolReview.decideHelp")}</GroupedFooter>
-          {searching ? null : (
-            <View style={styles.accept}>
-              <Button
-                variant="secondary"
-                wide
-                label={t("toolReview.acceptAll")}
-                onPress={() =>
-                  review.onChange(
-                    acceptAll(
-                      review.state,
-                      hits.map((h) => h.tool),
-                    ),
-                  )
-                }
-              />
-            </View>
-          )}
-        </>
+    );
+  };
+  return (
+    <View style={styles.stack}>
+      {tools.length > SEARCH_ABOVE ? (
+        <SearchField
+          value={q}
+          onChangeText={setQ}
+          placeholder={t("toolReview.search")}
+          accessibilityLabel={t("toolReview.search")}
+        />
       ) : null}
-      {review && waiting.length === 0 && reviewable > 0 && !searching ? (
-        <View style={styles.again}>
-          <GroupedList>
-            <GroupedRow
-              label={t("toolReview.review", { count: reviewable })}
-              chevron
-              onPress={() => review.onChange(reviewAgain(review.state))}
-            />
-          </GroupedList>
-        </View>
-      ) : null}
-      {LEVEL_ORDER.map((level) => {
-        const these = rest.filter((h) => levelOf(h.tool) === level);
-        if (these.length === 0) return null;
-        return (
-          <View key={level}>
-            <GroupedHeader>{`${t(`toolReview.choice.${level}`)} · ${these.length}`}</GroupedHeader>
-            <GroupedList>{these.map((h) => row(h))}</GroupedList>
-          </View>
-        );
-      })}
-      {rest.length === 0 && hits.length === 0 ? (
-        <GroupedFooter>{t("toolReview.noMatch", { q: query.trim() })}</GroupedFooter>
-      ) : null}
+      {/* A filter only where it splits something: tools at two levels at least. */}
+      {levels.length < 2 ? null : segments <= SEGMENTS_FIT ? (
+        <Segmented wide={withCounts ? true : "fit"} items={items} value={filter} onChange={filterBy} />
+      ) : (
+        <Filters items={items} value={filter} onChange={filterBy} />
+      )}
+      {/* The list and what is said under it, one block: the gap goes around them, never between. */}
+      <View>
+        {rows.length > 0 ? <GroupedList>{rows.map(row)}</GroupedList> : null}
+        {rows.length === 0 && searching ? (
+          <GroupedFooter>{t("toolReview.noMatch", { q: query.trim() })}</GroupedFooter>
+        ) : anyNew ? (
+          <GroupedFooter>{t("mobile.connectors.review.newHelp")}</GroupedFooter>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  accept: { paddingTop: 12 },
-  // A header's room above a group with none.
-  again: { paddingTop: 20 },
-  // The well sits a row's side room inside the card, its corners the card's less that room (26 − 16).
+  // A sheet's rhythm between what stacks here (search, filter, list; a card and what went wrong with it).
+  stack: { gap: 12 },
+  // The well sits a row's side room inside the card, its corners the card's less that room.
   notesRoom: { padding: GROUPED_ROW.padX },
   notes: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: RADIUS.md, borderCurve: "continuous" },
 });

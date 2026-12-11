@@ -35,6 +35,7 @@ import {
   openDm,
   PUSH_ACTIVE_DELAY_MS,
   postPersonMessage,
+  pushFrom,
   pushGrouping,
   pushIsQuiet,
   pushLocale,
@@ -109,6 +110,9 @@ function webSubscription(endpoint: string, sessionId: string, locale = "pt-BR") 
 const BROWSER = "https://fcm.googleapis.com/fcm/send/bia-laptop";
 const BROWSER_OLD = "https://updates.push.services.mozilla.com/wpush/v2/bia-old";
 
+/** A person's photo at a sign-in provider's address. */
+const PHOTO = "https://photos.example.com/ana.png";
+
 const pushJobs = async () =>
   (await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "push.send"))).map((j) => j.payload);
 
@@ -122,6 +126,43 @@ describe("push text", () => {
     // The person's language first, then the device's.
     expect(pushLocale("fr", "pt-BR")).toBe("fr");
     expect(pushLocale(null, "pt-BR")).toBe("pt-BR");
+  });
+
+  test("who a push is from: their name, what the title said besides it, a photo only from outside (ADR 0071)", () => {
+    const agent = { type: "agent" as const, id: "agent-1" };
+    const person = { type: "user" as const, id: "user-1" };
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev" }, agent)).toEqual({
+      id: "agent-1",
+      kind: "agent",
+      name: "Dev",
+      line: "Precisa da sua aprovação",
+    });
+    expect(pushFrom("en", { waiting: false, kind: "mention", actorName: "Ana", text: "look" }, person, PHOTO)).toEqual({
+      id: "user-1",
+      kind: "person",
+      name: "Ana",
+      line: "Mentioned you",
+      photo: PHOTO,
+    });
+    // A message or a reply speaks for itself. A photo kept here needs the session: the phone draws its own.
+    const dm = pushFrom("pt-BR", { waiting: false, kind: "dm", actorName: "Ana", text: "oi" }, person, "/api/a.png");
+    expect(dm).toEqual({ id: "user-1", kind: "person", name: "Ana" });
+    const reply = pushFrom("pt-BR", { waiting: false, kind: "agent_reply", actorName: "Dev", text: "Pronto" }, agent);
+    expect(reply).toEqual({ id: "agent-1", kind: "agent", name: "Dev" });
+    // Where the name's particle binds what follows to it, the whole title.
+    expect(pushFrom("ja", { waiting: false, kind: "approval", actorName: "Dev" }, agent)?.line).toBe(
+      "Dev があなたの承認を待っています",
+    );
+    // A title naming nobody, the reminder of all that waits, no name, no actor: none, the app's icon.
+    const routine = { waiting: false, kind: "routine_failed", actorName: "Dev", title: "Relatório" };
+    expect(pushFrom("pt-BR", routine, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev", still: 3 }, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: " " }, agent)).toBeNull();
+    expect(pushFrom("pt-BR", { waiting: false, kind: "approval", actorName: "Dev" }, undefined)).toBeNull();
+    // A long name is cut where the phones' checks allow.
+    expect(pushFrom("pt-BR", { waiting: false, kind: "dm", actorName: "A".repeat(200), text: "oi" }, agent)?.name).toBe(
+      `${"A".repeat(79)}…`,
+    );
   });
 
   test("no semicolon, no em dash in any push, as the phone shows it", () => {
@@ -284,6 +325,8 @@ describe("push delivery", () => {
       // Whose it is: a device signed in with several accounts opens it as theirs (ADR 0183).
       user: bia.id,
     });
+    // Who it is from, for the phone to show their face and name (ADR 0071, addendum of 2026-12-10).
+    expect(push.sent[0]?.from).toEqual({ id: f.owner.id, kind: "person", name: "ana", line: "Mencionou você" });
     // A retried job sends nothing new (one job per notification).
     await drain();
     expect(push.sent).toHaveLength(1);
@@ -342,6 +385,11 @@ describe("push delivery", () => {
         "dm",
       ],
     ]);
+    // Its face over its words, in place of the app's icon (ADR 0071, addendum of 2026-12-10).
+    expect(push.sent.map((p) => [p.from?.kind, p.from?.name, p.from?.line])).toEqual([
+      ["agent", "Lodi", undefined],
+      ["agent", "Lodi", undefined],
+    ]);
     // Reading the conversation takes it out of the inbox, as it does an agent's reply there.
     const [row] = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, bia.id));
     expect(row?.doneAt).toBeNull();
@@ -362,6 +410,7 @@ describe("push delivery", () => {
     f = await setup();
     const { bia, push, drain } = await withPhone();
     await registerPushDevice(f.db, bia.id, { token: TOKEN_BIA_EN, platform: "android", locale: "en" });
+    await f.db.update(schema.users).set({ image: PHOTO }).where(eq(schema.users.id, f.owner.id));
     const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "Te mandei o contrato" });
     await drain();
@@ -370,6 +419,11 @@ describe("push delivery", () => {
       [TOKEN_BIA_EN, "ana", "Te mandei o contrato"],
     ]);
     expect(push.sent[0]?.data).toMatchObject({ kind: "dm", channelId: dm.id, dmId: dm.id });
+    // Their name over what they said, and a photo from a sign-in provider, for a phone that saved no face for them.
+    expect(push.sent.map((m) => m.from)).toEqual([
+      { id: f.owner.id, kind: "person", name: "ana", photo: PHOTO },
+      { id: f.owner.id, kind: "person", name: "ana", photo: PHOTO },
+    ]);
   });
 
   test("Lembrar depois reaches the person's phone when its time comes, even read before or merged", async () => {

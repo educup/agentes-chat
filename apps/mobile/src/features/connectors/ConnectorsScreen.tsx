@@ -91,7 +91,6 @@ import { MailboxSheet } from "./MailboxSheet";
 import { connectorsHref } from "./nav";
 import { InstalledPlugins } from "./PluginRows";
 import { isPluginTile, type PluginTile, pluginTiles, type StoreDef, searchPlugins } from "./plugins";
-import { openTools } from "./ToolsScreen";
 
 /** What a store row draws of a service or a plugin: its key, its mark. */
 type StoreMark = Pick<ConnectorDef, "id" | "iconUrl" | "brandColor">;
@@ -316,10 +315,8 @@ function Gallery() {
   // Connecting by an address: the one typed in the search when it is one.
   const openAddress = () =>
     sheet.open(<AddressSheet personal={personal} {...(isServerUrl(q.trim()) ? { url: q.trim() } : {})} />);
-  // A connection opens its own screen (a server connected by an address we don't know included); tools waiting on the
-  // person open where they are decided.
-  const openItem = (item: ConnectedItem) =>
-    connectionActs(item, me, manages).change && item.pending > 0 ? openTools(item.id) : openConnection(item.id);
+  // A connection opens its own screen (a server connected by an address we don't know included).
+  const openItem = (item: ConnectedItem) => openConnection(item.id);
   const mailRow = (a: (typeof mailboxes)[number]) => (
     <GroupedRow
       key={a.id}
@@ -476,13 +473,7 @@ function Gallery() {
                 {rowMail.map(mailRow)}
                 {/* Services, then servers connected by address (oldest first, as on the web). */}
                 {[...apps, ...mcps].map((item) => (
-                  <ConnectedRow
-                    key={item.id}
-                    item={item}
-                    review={connectionActs(item, me, manages).change && item.pending > 0}
-                    admin={admin}
-                    onPress={() => openItem(item)}
-                  />
+                  <ConnectedRow key={item.id} item={item} onPress={() => openItem(item)} />
                 ))}
               </GroupedList>
               {/* Personal's rule under its connections, as the mailboxes' is under theirs. */}
@@ -780,29 +771,17 @@ function ConnectWord() {
 
 /**
  * A connection in the grouped list: its mark, its name, and under it its account (or how many tools it gives); when
- * it waits on the person (its sign-in stopped working, its tools couldn't be read, or tools to decide), that, in amber,
- * in its place. A tap opens it, or where its tools are decided.
+ * it waits on the person (its sign-in stopped working, or its tools couldn't be read), that, in amber, in its place.
+ * A tap opens it.
  */
-function ConnectedRow({
-  item,
-  review,
-  admin,
-  onPress,
-}: {
-  item: ConnectedItem;
-  review: boolean;
-  admin: boolean;
-  onPress: () => void;
-}) {
+function ConnectedRow({ item, onPress }: { item: ConnectedItem; onPress: () => void }) {
   const { t } = useTranslation();
   const name = itemName(t, item);
   const why = item.needsReconnect
     ? t("connectors.composio.needsReconnect")
     : item.toolsError
       ? t("connectors.noToolsNow")
-      : review && admin
-        ? t("mobile.connectors.waitLine", { count: item.pending })
-        : null;
+      : null;
   const fact = item.account ?? (item.tools > 0 ? t("connectors.toolsCount", { count: item.tools }) : null);
   return (
     <GroupedRow

@@ -11,6 +11,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { pemToDer } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { sha256Hex } from "../machines";
+import { placeName } from "../places";
 import { standingRefusal } from "../standing";
 import type { VaultDeps } from "../vault";
 import { openItemValue } from "../vault/seal";
@@ -51,7 +52,7 @@ export async function signPluginToken(deps: PluginTokenDeps, credential: string)
   const recipe = isPluginId(row.plugin) ? pluginRecipe(row.plugin) : null;
   if (recipe?.id !== "app-store-connect" || !recipe.serverToken) return refused;
   if (!ASKING.has(row.status)) {
-    return { ok: false, status: 403, reason: "This plugin stopped. Connect it again from Settings › Connectors." };
+    return { ok: false, status: 403, reason: `This plugin stopped. Connect it again from ${placeName("connectors")}.` };
   }
   const [agent] = await deps.db
     .select({ archivedAt: agents.archivedAt })

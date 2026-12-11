@@ -13,13 +13,13 @@ import { githubDisconnectNote } from "@agenteschat/client/lib/github-app";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Icon, useToast } from "@/ui";
+import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
 import { useAgentsAccess } from "../settings/hooks";
 import { confirmAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
-import { useColors, useDirectory, useMeId, useMyRoleIds, useOrgId } from "../shared/hooks";
+import { useDirectory, useMeId, useMyRoleIds, useOrgId } from "../shared/hooks";
 import { errorHaptic, successHaptic } from "../shared/parts";
 import { pickLevel } from "./pick-level";
 
@@ -203,17 +203,3 @@ export function DisconnectRow({ item, name, onDone }: { item: ConnectedItem; nam
     </GroupedList>
   );
 }
-
-/** A row's leading tile with the amber wait mark: something here waits on the person (tools to decide). */
-export function WaitTile() {
-  const c = useColors();
-  return (
-    <View style={[styles.tile, { backgroundColor: c.sunken }]}>
-      <Icon name="wait" size={16} color={c.amber} />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  tile: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-});

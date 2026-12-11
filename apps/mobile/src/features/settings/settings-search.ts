@@ -4,7 +4,7 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { IconName } from "@/ui";
 import { fold } from "../search/logic";
 import {
-  GROUP_LABEL,
+  groupLabel,
   PERSONAL_ICON,
   personalSections,
   SECTION_SHORT,
@@ -247,7 +247,10 @@ function workspace(reach: SettingsReach): SettingEntry[] {
         const { main, advanced } = personalSections(org, reach.others);
         return [...main.map((s) => entry(s, [SETTINGS])), ...advanced.map((s) => entry(s, [SETTINGS, ADVANCED]))];
       })()
-    : visibleSections(org).map((s) => entry(s, [SETTINGS, GROUP_LABEL[s.group]]));
+    : visibleSections(org).map((s) => {
+        const group = groupLabel(s.group);
+        return entry(s, group ? [SETTINGS, group] : [SETTINGS]);
+      });
   const usage = sections.find((s) => s.id === "usage");
   // Under IA e uso, which a team's group already names ("Configurações › IA e uso", not twice).
   const underUsage = usage && (usage.path.at(-1) === usage.label ? usage.path : [...usage.path, usage.label]);

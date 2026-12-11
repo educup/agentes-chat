@@ -122,7 +122,7 @@ import { oauthReturnPath } from "@/lib/desktop";
 import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-orgs";
 import { navigateAway } from "@/lib/navigate";
 import { useToast } from "@/lib/toast";
-import { reviewNote, ToolLevelsView, ToolReview, type ToolReviewState } from "./ToolReview";
+import { ToolLevelsView, ToolReview, type ToolReviewState } from "./ToolReview";
 
 /**
  * Connecting a service, in one dialog: connect (OAuth or an API key), then a short confirmation ("done": every agent
@@ -1130,24 +1130,21 @@ function GithubOrgs() {
 }
 
 /**
- * The end of connecting: who can use it and how many actions ask, in a sentence, with "Pronto". A server whose tools
- * no one gave a level yet says so instead, and "Continuar" saves the levels we suggest: agents get none before that.
- * Tools that couldn't be read are said too, as their step under Adjust says them. An app that brings a routine
- * (ADR 0242) shows it on under that, and Done makes it.
+ * The end of connecting: who can use it and how many actions ask, in a sentence, with "Pronto". A server's tools
+ * already work at the levels they came in with (ADR 0016 addendum of 2026-12-09). Tools that couldn't be read are
+ * said too, as their step under Adjust says them. An app that brings a routine (ADR 0242) shows it on under that,
+ * and Done makes it.
  */
 function DoneStep({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const { save } = useCustomServerAction(org.id);
-  const waiting = item.pending > 0 ? item.server : null;
   const agents = useAgents(org.id);
-  // Every agent uses a catalog app once it is connected; a server still waiting for its tools brings nothing yet.
-  const offer = useRoutineOffer(waiting ? null : item.def?.id, agents.data, agents.isPending);
+  // Every agent uses a catalog app once it is connected.
+  const offer = useRoutineOffer(item.def?.id, agents.data, agents.isPending);
   const startRoutine = useStartRoutine();
   return (
     <ConnectedDone
       text={item.ownerUserId ? t("connectors.personal.done") : connectedSummary(t, item)}
-      busy={save.isPending}
       onAdjust={onAdjust}
       onClose={() => {
         if (offerTaken(offer)) startRoutine(offer);
@@ -1155,31 +1152,11 @@ function DoneStep({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: 
       }}
       primary={
         // Done waits for the routine's line to load: pressed now, it would make nothing.
-        offer.loading && !waiting ? (
+        offer.loading ? (
           <Button variant="primary" loading>
             {t("connectFlow.done.ok")}
           </Button>
-        ) : (
-          waiting && (
-            <Button
-              variant="primary"
-              disabled={save.isPending}
-              loading={save.isPending}
-              onClick={() =>
-                save.mutate(
-                  {
-                    id: waiting.id,
-                    label: waiting.label,
-                    tools: reviewDecisions(reviewToolsOf(t, waiting), {}, new Set()),
-                  },
-                  { onSuccess: onClose },
-                )
-              }
-            >
-              {t("connectFlow.next")}
-            </Button>
-          )
-        )
+        ) : undefined
       }
     >
       {item.toolsError && <Alert>{t("toolReview.unreadable", { reason: item.toolsError })}</Alert>}
@@ -1285,8 +1262,9 @@ function ServerInstructions({
 
 /**
  * Step 2: "Revise o que o agente pode fazer sozinho".
- * Servers by address: every tool comes classified; the person settles the
- * ones the name can't decide and changes what they want. Ours: read-only, by scope.
+ * Servers by address: every tool comes in working at its level (a guess asks
+ * for approval and says "Nova"); the person changes what they want. Ours:
+ * read-only, by scope.
  */
 function ToolsStep({
   item,
@@ -1302,7 +1280,6 @@ function ToolsStep({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
   const catalog = useCatalog();
   const { save, refresh } = useCustomServerAction(org.id);
   const rename = useRenameConnection(org.id);
@@ -1404,12 +1381,12 @@ function ToolsStep({
               <p className="muted">{t("toolReview.noTools")}</p>
             )
           ) : (
-            <ToolReview name={name} tools={tools} state={state} onChange={setState} onMoved={(m) => toast.show(m)} />
+            <ToolReview name={name} tools={tools} state={state} onChange={setState} />
           )}
           <ServerInstructions server={server} on={useInstructions} onChange={setUseInstructions} />
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={reviewNote(t, tools, state)}>
+      <DialogFooter bar note={t("toolReview.later")}>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button
           variant="primary"

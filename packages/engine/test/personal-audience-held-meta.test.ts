@@ -3,12 +3,12 @@ import { Glob } from "bun";
 
 /*
  * ADR 0283 §5, thirty-third round, R14: a held message keeps in its row only the allowlisted part of its meta
- * (`held_meta_rule`, migration 0432): ids, enums, booleans, moments. Every server reader that decides by a key of a
+ * (`held_meta_rule`, migration 0442): ids, enums, booleans, moments. Every server reader that decides by a key of a
  * notice's or a card's meta in SQL reads an allowlisted key, or is listed here with why it needs none (its messages are
  * never held, or it reads the words back through the held-text accessor). A new reader fails until it is classified.
  */
 
-const MIGRATION = `${import.meta.dir}/../../db/migrations/0432_personal_audience_lock.sql`;
+const MIGRATION = `${import.meta.dir}/../../db/migrations/0442_personal_audience_lock.sql`;
 const BRANCHES =
   "notice|sayNow|actionCard|feedbackOffer|deviceWait|codeSuggestion|codeSession|calendarProposal|agentNote|usageWait|question|secretRequest|missionSuggestion|browserHandoff|canceled|workEnd|threadStart";
 const READ = new RegExp(`'(${BRANCHES})'((?:->'[A-Za-z]+')*)->>'([A-Za-z]+)'`, "g");

@@ -1,9 +1,12 @@
 import {
   addCodeSessionDevice,
   archiveCodeSession,
+  CODE_CONVERSATION_TITLE_MAX,
+  CODE_SESSION_COMMANDS_MAX,
   CODE_SESSION_CONVERSATIONS_MAX,
   CODE_SESSION_DEVICES_MAX,
   type CodeSessionDeps,
+  codeSessionCommands,
   codeSessionCommitDiff,
   codeSessionDiff,
   codeSessionFile,
@@ -22,9 +25,11 @@ import {
   openCodeSuggestion,
   postPersonMessage,
   removeCodeSessionDevice,
+  renameCodeConversation,
   renameCodeSession,
   retryCodeSession,
   saveCodeSessionFile,
+  setCodeConversationClosed,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { type AppDeps, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
@@ -79,8 +84,43 @@ const CodeConversation = z
     work: z.enum(["working", "waiting", "idle"]).openapi({
       description: "What it is doing now: a live run in it, something there waiting on you, or nothing.",
     }),
+    title: z.string().nullable().openapi({
+      description: "Its name: a person's, or the one its thread's assessment wrote. Null until it has one.",
+    }),
+    firstLine: z.string().nullable().openapi({
+      description: "Its first message from a person, as one short line: what to call it until it has a title.",
+    }),
+    closed: z.boolean().openapi({ description: "Closed by someone: off the tabs, kept to open again." }),
   })
   .openapi("CodeConversation");
+
+/** One command the session's agent ran (ADR 0215 §4): its CLI's own call, as its run keeps it. */
+const CodeCommand = z
+  .object({
+    id: z
+      .string()
+      .openapi({ description: "Its call's id: the live events (`agent.step`, `agent.tool.output`) name it." }),
+    runId: z.uuid(),
+    threadId: z.uuid().nullable().openapi({ description: "Its conversation's root." }),
+    command: z.string(),
+    ok: z.boolean(),
+    meta: z
+      .object({
+        added: z.number().int().optional(),
+        removed: z.number().int().optional(),
+        found: z.number().int().optional(),
+        files: z.number().int().optional(),
+        passed: z.number().int().optional(),
+        failed: z.number().int().optional(),
+        exit: z.number().int().optional(),
+      })
+      .optional()
+      .openapi({ description: "What it came to: tests passed and failed, a failed command's exit code." }),
+    output: z.string().optional().openapi({ description: "The start of what it printed, masked." }),
+    ms: z.number().int().optional(),
+    at: z.string().openapi({ description: "When it ended." }),
+  })
+  .openapi("CodeCommand");
 
 const CodeSession = z
   .object({
@@ -160,6 +200,7 @@ const CodeSession = z
 const SessionParams = OrgParams.extend({ sessionId: z.uuid() });
 const MessageParams = OrgParams.extend({ messageId: z.uuid() });
 const DeviceParams = SessionParams.extend({ phoneId: z.uuid() });
+const ConversationParams = SessionParams.extend({ rootId: z.uuid() });
 const TerminalParams = SessionParams.extend({
   terminalId: z
     .string()
@@ -715,6 +756,23 @@ export function codeSessionRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/code-sessions/{sessionId}/commands",
+      tags,
+      security,
+      summary: "The commands the session's agent ran lately, oldest first (ADR 0215 §4)",
+      description: `Its CLI's own commands in every conversation of the session, the newest ${CODE_SESSION_COMMANDS_MAX}, each with the start of what it printed (masked). The ones running now come as live events in the session's conversation.`,
+      request: { params: SessionParams },
+      responses: { 200: json(z.object({ commands: z.array(CodeCommand) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, sessionId } = c.req.valid("param");
+      return c.json(await codeSessionCommands(sessions().db, c.get("user").id, orgId, sessionId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/organizations/{orgId}/code-sessions/{sessionId}/conversations",
       tags,
@@ -727,6 +785,73 @@ export function codeSessionRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, sessionId } = c.req.valid("param");
       return c.json(await createCodeConversation(sessions(), c.get("user").id, orgId, sessionId), 201);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "patch",
+      path: "/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}",
+      tags,
+      security,
+      summary: "Names one of the session's conversations (ADR 0215 §16)",
+      description: `Its thread's title, a person's: the thread's assessment never writes over it, and an empty one gives it the name again. Whoever may post in the session; at most ${CODE_CONVERSATION_TITLE_MAX} characters (400 \`thread.title_too_long\`).`,
+      request: {
+        params: ConversationParams,
+        body: { content: { "application/json": { schema: z.object({ title: z.string().max(400) }) } } },
+      },
+      responses: { 204: { description: "Named" }, ...errors },
+    }),
+    async (c) => {
+      const { orgId, sessionId, rootId } = c.req.valid("param");
+      const { title } = c.req.valid("json");
+      await renameCodeConversation(sessions(), c.get("user").id, orgId, sessionId, rootId, title);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}/close",
+      tags,
+      security,
+      summary: "Closes one of the session's added conversations (ADR 0215 §16)",
+      description:
+        "Off the tabs for everyone, its messages kept; a person's reply there opens it again. The main one closes with the session (409 `code_session.main_conversation`). With its agent at work there, 409 `code_session.conversation_working` unless `stop` stops that work first. Whoever may post in the session.",
+      request: {
+        params: ConversationParams,
+        body: {
+          required: false,
+          content: { "application/json": { schema: z.object({ stop: z.boolean().optional() }) } },
+        },
+      },
+      responses: { 204: { description: "Closed" }, ...errors },
+    }),
+    async (c) => {
+      const { orgId, sessionId, rootId } = c.req.valid("param");
+      const body = (await c.req.json().catch(() => ({}))) as { stop?: unknown };
+      await setCodeConversationClosed(sessions(), c.get("user").id, orgId, sessionId, rootId, true, {
+        stop: body.stop === true,
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}/open",
+      tags,
+      security,
+      summary: "Opens a closed conversation of the session again (ADR 0215 §16)",
+      request: { params: ConversationParams },
+      responses: { 204: { description: "Open" }, ...errors },
+    }),
+    async (c) => {
+      const { orgId, sessionId, rootId } = c.req.valid("param");
+      await setCodeConversationClosed(sessions(), c.get("user").id, orgId, sessionId, rootId, false);
+      return c.body(null, 204);
     },
   );
 

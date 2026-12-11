@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useSharedValue } from "react-native-reanimated";
-import { useReducedMotion } from "@/ui/theme";
+import { useReducedMotion, useTheme } from "@/ui/theme";
 import { frameClock } from "./clock";
 import { useLivePaused } from "./live";
 import { replay } from "./skia-ctx";
@@ -33,7 +33,7 @@ export function useStickerLive(id: string | undefined): boolean {
 
 /**
  * Still stickers kept across mounts, most recently used last (as `AgentAvatar` keeps still faces): a row scrolled back
- * into view, the picker's grid. The still frame depends only on the look, the mood and the size.
+ * into view, the picker's grid. The still frame depends only on the look, the theme, the mood and the size.
  */
 const KEPT_STILLS = 200;
 const stills = new Map<string, SkPicture>();
@@ -85,22 +85,26 @@ function StickerCanvasView({
   const paused = useLivePaused();
   const playing = live && !reduced && !done && !paused;
   const { color, eyes, accessory } = look;
+  const dark = useTheme().scheme === "dark";
   // By the colors it resolves to: `sky` follows the workspace's accent.
   const drawn = drawnKey(color);
   // Kept by `drawn` (what `color` draws as now) and drawn with `color`.
   const still = useMemo(
     () =>
-      keptStill([drawn, eyes ?? "", accessory ?? "", mood, size].join("|"), () =>
-        drawSticker({ color, eyes, accessory }, mood, size, STICKER_STILL_T),
+      keptStill([drawn, eyes ?? "", accessory ?? "", dark, mood, size].join("|"), () =>
+        drawSticker({ color, eyes, accessory, dark }, mood, size, STICKER_STILL_T),
       ),
-    [color, drawn, eyes, accessory, mood, size],
+    [color, drawn, eyes, accessory, dark, mood, size],
   );
   // Its frames go to the canvas as a value on the clock (`STICKER_FPS`), with no render of the sticker for each. Mounted
   // playing, it starts on the clock's step, never on its still frame for the frame before the clock's next.
   const [first] = useState(() => {
     if (!playing) return { step: Number.NaN, picture: still };
     const step = stepOf(frameClock.time());
-    return { step, picture: drawSticker({ color, eyes, accessory }, mood, size, momentOf(step, start, playFor, seed)) };
+    return {
+      step,
+      picture: drawSticker({ color, eyes, accessory, dark }, mood, size, momentOf(step, start, playFor, seed)),
+    };
   });
   const firstStep = useRef(first.step);
   const frame = useSharedValue<SkPicture>(first.picture);
@@ -114,11 +118,11 @@ function StickerCanvasView({
       const t = stepOf(now);
       if (t === step) return;
       step = t;
-      frame.value = drawSticker({ color, eyes, accessory }, mood, size, momentOf(t, start, playFor, seed));
+      frame.value = drawSticker({ color, eyes, accessory, dark }, mood, size, momentOf(t, start, playFor, seed));
     };
     show(frameClock.time());
     return frameClock.subscribe(show);
-  }, [playing, color, eyes, accessory, mood, size, seed, start, playFor, frame]);
+  }, [playing, color, eyes, accessory, dark, mood, size, seed, start, playFor, frame]);
   return (
     <Canvas style={{ width: size, height: size }}>
       <Picture picture={playing ? frame : still} />

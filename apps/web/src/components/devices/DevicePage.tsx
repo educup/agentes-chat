@@ -64,6 +64,7 @@ import {
   MenuItem,
   MenuSeparator,
   MoreMenu,
+  Notice,
   ProviderLogo,
   Select,
   SettingRow,
@@ -217,10 +218,19 @@ function StatusLine({
   const sentence = text ?? statusSentence(t, i18n.language, status, { host, hostOs, ios, maintenance, cli });
   const label = status.kind === "in_use" && status.label ? status.label : null;
   if (!sentence && !action) return null;
+  const look = statusLook(status);
+  const words = text ?? (sentence && codeAndBold(sentence, "cb", [host]));
+  // The pill beside the name carries the sign already.
+  if (look === "needs")
+    return (
+      <Notice tone="warn" action={action}>
+        {words}
+      </Notice>
+    );
   return (
-    <div className="dv-statusline" data-status={statusLook(status)} role="status">
+    <div className="dv-statusline" data-status={look} role="status">
       <span className={maintenance ? "dv-statusline__text ac-hintline" : "dv-statusline__text"}>
-        {text ?? (sentence && codeAndBold(sentence, "cb", [host]))}
+        {words}
         {label && <small> · {label}</small>}
         {maintenance && <MaintenanceHint maintenance={maintenance} />}
       </span>
@@ -510,6 +520,12 @@ function ComputerPage({ machineId }: { machineId: string }) {
         )}
         {facts.length > 0 && <Facts facts={facts} />}
         {status.kind === "paused" && !pausedFromApps && <span className="small muted">{t("machines.pausedHint")}</span>}
+        {/* Its agents wait for its own internet: never a detail. */}
+        {machine?.noInternet === "own" && (
+          <span role="status" className="setup-line small">
+            {t("machines.egress.own")}
+          </span>
+        )}
         <Disclosure summary={t("common.details")}>
           <Facts facts={more} />
           {machine && <MachineFactsExtra machine={machine} />}
@@ -647,6 +663,8 @@ function ComputerPage({ machineId }: { machineId: string }) {
               nested
               title={t("devices.shareInternetOnly")}
               hint={t("devices.shareInternetOnlyHint")}
+              // Online and carrying nothing: the agents have no internet, and this switch is the way out.
+              status={internet.only && internet.stalled ? t("machines.egress.lenderStalled") : undefined}
             >
               <Switch
                 id="dv-pc-internet-only-switch"

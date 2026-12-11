@@ -347,6 +347,23 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} es tu código para entrar en ${brand.name}`,
+    preheader: "Escríbelo en la página de inicio de sesión. Vale 10 minutos.",
+    headline: "Tu código para entrar",
+    body: (email) => [
+      "Escribe este código en la página de inicio de sesión para entrar en la cuenta ",
+      { b: email },
+      ".",
+    ],
+    support: (address) => [
+      "Vale 10 minutos. Si no fuiste tú, no se lo des a nadie y escribe a ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "Vale 10 minutos. Si no fuiste tú, no se lo des a nadie y avisa a quien administra este servidor.",
+    why: `Recibes este correo porque alguien pidió un código para entrar en tu cuenta de ${brand.name}.`,
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} es tu código para cambiar tu correo`,
@@ -730,6 +747,31 @@ export const words: EmailWords = {
       small: "Es válido por 10 minutos. Si no fuiste tú, ignora este correo. No se crea ninguna cuenta.",
       why: (surface) =>
         `Recibiste este correo porque alguien en ${surface} escribió esta dirección para crear una cuenta de ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Escríbelo en el chat para vincular tu cuenta. Es válido por 10 minutos.",
+      body: (surface, display) => [
+        { b: display },
+        ` en ${surface} pidió hablar con tu asistente en tu nombre. Si eres tú, escribe este código en el chat de allí. Se crea tu espacio de trabajo y el chat queda vinculado a él.`,
+      ],
+      onlyYou: "¿No fuiste tú? No le des este código a nadie. Quien lo escriba habla con tu asistente en tu nombre.",
+      small: "Es válido por 10 minutos. Si no fuiste tú, ignora este correo. No se vincula nada.",
+      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de ${brand.name}.`,
+    },
+    unavailable: {
+      subject: (surface) => `Tu asistente aún no puede hablar contigo en ${surface}`,
+      preheader: "No se vinculó nada. Un admin de tu espacio de trabajo puede cambiarlo.",
+      headline: (surface) => `${surface} no se vinculó`,
+      body: (surface, display) => [
+        { b: display },
+        ` en ${surface} pidió hablar con tu asistente en tu nombre. En tus espacios de trabajo, el asistente no está abierto para ti, así que no se vinculó nada.`,
+      ],
+      askAdmin:
+        "Para usarlo, pide a un admin de tu espacio de trabajo que deje que el asistente hable contigo. Luego pídelo otra vez desde el chat.",
+      button: `Abrir ${brand.name}`,
+      small: "Si no fuiste tú, ignora este correo.",
+      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de ${brand.name}.`,
+      picture: "Tu asistente, todavía no en tu teléfono",
     },
   },
   supportReply: {

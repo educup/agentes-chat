@@ -7,7 +7,7 @@ import {
   FileTooLargeError,
   type ResponseBuffer,
 } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -23,7 +23,7 @@ import {
   fileReach,
 } from "../artifacts";
 import { recordAudit } from "../audit";
-import { runAuthorityById } from "../authority";
+import { fedByWebhook, fromApp, runAuthorityById, UUID } from "../authority";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
 import { CONFIDENTIAL_META_KEY, isConfidentialRun, runConfidentiality } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
@@ -733,15 +733,30 @@ export function createConnectorToolSource(
   /**
    * What a tool call to a listed host carries in `params._meta` (ADR 0181): a JWT signed with that host's secret that
    * says which workspace, agent, run and connection is calling, the person the run acts for, what thinks for the run
-   * and the conversation it answers in. Nothing for any other host, nor over http, where anyone on the way could read
-   * it and send it again within its life.
+   * and the conversation it answers in, and `fed` (`webhook` or `app`) when text from outside the team feeds the run,
+   * with `routine`, the id of the routine whose calls feed it, and `group`, the "Group calls by" value those calls
+   * share, when they have one. Nothing for any other host, nor over http, where anyone on the way could read it and
+   * send it again within its life.
    */
   async function callerStatement(connection: ConnectorConnection, ctx: ToolContext) {
     const secret = listedSecret(connection);
     if (!secret) return undefined;
     const url = new URL(connection.serverUrl);
     // Who the audit log's `tool.call` row says is behind the run; a call with no run has nobody.
-    const user = ctx.runId ? (await runAuthorityById(ctx.db, ctx.orgId, ctx.runId)).personId : null;
+    const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+    const user = authority?.personId ?? null;
+    // Outside text feeds the run (`outsideFed`): the server may hold such a call to less than its key allows.
+    const fed = fromApp(authority) ? "app" : fedByWebhook(authority) ? "webhook" : null;
+    // The group its calls share (a chat desk's conversation): a server can keep such a run to that one thing, so what
+    // one customer writes never reaches another's.
+    const brief = fed === "webhook" && authority?.kind !== "person" ? authority?.brief : null;
+    const [grouped] =
+      brief && UUID.test(brief.routineRunId)
+        ? await ctx.db
+            .select({ line: sql<string | null>`${schema.routineRuns.event}->>'line'` })
+            .from(schema.routineRuns)
+            .where(and(eq(schema.routineRuns.orgId, ctx.orgId), eq(schema.routineRuns.id, brief.routineRunId)))
+        : [];
     const iat = Math.floor((deps.now?.() ?? new Date()).getTime() / 1000);
     // `model:<provider>`, or the kind of a program on a computer (`ToolContext.thinksWith`).
     const [brain, provider] = (ctx.thinksWith ?? "").split(":");
@@ -753,6 +768,9 @@ export function createConnectorToolSource(
       ...(ctx.runId ? { run: ctx.runId } : {}),
       conn: connection.id,
       ...(user ? { user } : {}),
+      ...(fed ? { fed } : {}),
+      ...(brief?.routineId ? { routine: brief.routineId } : {}),
+      ...(grouped?.line ? { group: grouped.line } : {}),
       ...(brain ? { brain } : {}),
       ...(provider ? { provider } : {}),
       channel: ctx.channelId,
@@ -772,8 +790,8 @@ export function createConnectorToolSource(
   }
 
   /**
-   * A custom server's tools that an admin classified (hidden until then; `off`
-   * never shows). `approval` and sensitive tools ask a person for every call;
+   * A custom server's tools at the level they work at (they come in with one,
+   * ADR 0016 addendum of 2026-12-09; `off` never shows). `approval` and sensitive tools ask a person for every call;
    * `write` tools run on their own and each call goes to the audit log.
    * Composio's executor says which actions each call runs: reads go as the
    * server's reads, and "Aprovar sempre" covers its other actions one by one;

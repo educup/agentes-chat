@@ -51,7 +51,7 @@ import { FlowTitle } from "@/components/FlowTitle";
 import { LoadingList, useStepText } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { reviewNote, ToolReview, type ToolReviewState } from "@/components/ToolReview";
+import { ToolReview, type ToolReviewState } from "@/components/ToolReview";
 import { useEdited } from "@/hooks/useEdited";
 import { useToast } from "@/lib/toast";
 
@@ -452,7 +452,6 @@ function ActionsStep({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
   const { update } = useDatabaseAction(org.id);
   const tools = databaseReviewTools(t, connection);
   const [state, setState] = useState<ToolReviewState>({ levels: {}, decided: new Set() });
@@ -468,17 +467,11 @@ function ActionsStep({
         <DialogBody className="cflow__body tr-body">
           {connection.canWrite && <Alert tone="neutral">{t("database.canWrite")}</Alert>}
           <p className="muted cflow__text">{t("database.toolsLead", { name: connection.label })}</p>
-          <ToolReview
-            name={connection.label}
-            tools={tools}
-            state={state}
-            onChange={setState}
-            onMoved={(m) => toast.show(m)}
-          />
+          <ToolReview name={connection.label} tools={tools} state={state} onChange={setState} />
           {update.isError && <Alert>{t("mail.actionsError")}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={reviewNote(t, tools, state)}>
+      <DialogFooter bar note={t("toolReview.later")}>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" disabled={update.isPending} loading={update.isPending} onClick={next}>
           {t("connectFlow.next")}

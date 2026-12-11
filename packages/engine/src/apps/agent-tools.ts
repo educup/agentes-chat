@@ -26,9 +26,16 @@ import {
   unarchiveAgent,
   updateAgent,
 } from "../agents";
-import { AGENT_LOOK, setAgentAppearance } from "../appearance";
+import { AGENT_LOOK } from "../appearance";
 import { listApprovalRules } from "../approval-rules";
-import { agentRights, audienceMailLoss, editorsOf, hidesAgentPage, seesAgentDetails } from "../audience";
+import {
+  agentRights,
+  audienceMailLoss,
+  editorsOf,
+  hidesAgentPage,
+  seesAgentDetails,
+  setAgentAudience,
+} from "../audience";
 import { recordAudit } from "../audit";
 import { autonomySettings } from "../autonomy-settings";
 import { BRAIN_KINDS, getAgentBrain, setAgentBrain } from "../brain-settings";
@@ -124,6 +131,28 @@ const SETTINGS = {
   editor_role_ids: IDS.optional(),
   channel_ids: IDS.optional(),
 };
+/** What `update_agent` changes beyond `SETTINGS`, which `create_agent` takes too, so nothing needs a second call. */
+const EXTRAS = {
+  brakes: z
+    .object({
+      costly: z.enum(["ask", "go"]).optional(),
+      max_unrequested: int(1, 20).optional(),
+      max_prs_per_hour: int(0, 50).optional(),
+      call_agents: z.enum(["all", "some", "none"]).optional(),
+      call_agent_ids: IDS.optional(),
+      project: text(80).optional(),
+      other_projects: z.boolean().optional(),
+    })
+    .optional(),
+  media_replies: z.boolean().optional(),
+  consultable: z.boolean().optional(),
+  skills_on: list(text(64), 200).optional(),
+  skills_off: list(text(64), 200).optional(),
+  learns_skills: z.boolean().optional(),
+  brain: z.enum(BRAIN_KINDS as [string, ...string[]]).optional(),
+  brain_account: ID.nullable().optional(),
+  brain_scope: z.enum(["mine", "workspace"]).optional(),
+};
 const STEPS = [...new Set<string>([...SETUP_STEPS, ...FIRST_RUN_STEPS])];
 const LIFECYCLE = [
   "archive",
@@ -200,6 +229,32 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       if (!s) throw new ValidationError(`No skill "${ref}" here. list_skills lists them.`);
       return s.id;
     });
+  };
+  /** Its skills, learning on its own and brain, as its page sets them, in the caller's transaction. */
+  const setExtras = async (
+    db: Database,
+    agentId: string,
+    args: Pick<
+      z.infer<z.ZodObject<typeof EXTRAS>>,
+      "skills_on" | "skills_off" | "learns_skills" | "brain" | "brain_account" | "brain_scope"
+    > & { model?: string },
+  ) => {
+    if (args.skills_on?.length || args.skills_off?.length) {
+      const [on, off] = await Promise.all([skillIds(args.skills_on ?? []), skillIds(args.skills_off ?? [])]);
+      await setAgentSkills(db, p.userId, p.orgId, agentId, [
+        ...on.map((skillId) => ({ skillId, enabled: true })),
+        ...off.map((skillId) => ({ skillId, enabled: false })),
+      ]);
+    }
+    if (args.learns_skills !== undefined)
+      await setAgentLearnsSkills(db, p.userId, p.orgId, agentId, args.learns_skills);
+    if (args.brain !== undefined || args.brain_account !== undefined || args.brain_scope !== undefined)
+      await setAgentBrain({ db }, p.userId, p.orgId, agentId, {
+        scope: args.brain_scope ?? "mine",
+        ...(args.brain !== undefined ? { brain: args.brain } : {}),
+        ...(args.brain_account !== undefined ? { account: args.brain_account } : {}),
+        ...(args.model !== undefined ? { model: args.model } : {}),
+      });
   };
 
   tool(
@@ -329,9 +384,10 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           name: named(80),
           role: TEXT.optional(),
           instructions: text(50_000).optional(),
-          avatar_color: LOOK.avatar_color,
           handle: text(32).optional(),
+          ...LOOK,
           ...SETTINGS,
+          ...EXTRAS,
           idempotency_key: KEY,
         })
         .strict(),
@@ -350,10 +406,11 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
         args.handle?.trim().replace(/^@/, "").toLowerCase() ||
         handleFromName(args.name, args.role ?? "", args.instructions ?? "");
       const taken = await takenHandles(deps.db, p.orgId);
+      const brain = args.brain !== undefined || args.brain_account !== undefined;
       // One transaction: a department or channel the person may not set makes no agent.
       const agent = await deps.db.transaction(async (raw) => {
         const db = raw as unknown as Database;
-        let made = await createAgent(
+        const made = await createAgent(
           db,
           p.userId,
           p.orgId,
@@ -362,22 +419,30 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             handle: taken.has(wanted) ? freeHandle(wanted, taken) : wanted,
             role: args.role,
             instructions: args.instructions,
-            ...settingsOf(args),
-            ...(args.audience ? { audience: audienceOf(args, null) } : {}),
+            ...settingsOf(brain ? { ...args, model: undefined } : args),
+            ...(args.media_replies !== undefined ? { mediaReplies: args.media_replies } : {}),
+            ...(args.brakes ? { autonomyBrakes: brakesOf(args.brakes) } : {}),
+            // Who talks to it is set in its insert: never answering everyone for a moment, as a second call would.
+            ...(args.audience || args.audience_user_ids || args.audience_role_ids
+              ? { audience: audienceOf(args, null) }
+              : {}),
             ...(args.editor_user_ids || args.editor_role_ids ? { editors: editorsIn(args, null) } : {}),
+            ...(args.avatar_color || args.avatar_eyes || args.avatar_accessory
+              ? {
+                  appearance: {
+                    color: args.avatar_color ?? AGENT_LOOK.colors[0],
+                    eyes: args.avatar_eyes ?? AGENT_LOOK.eyes[0],
+                    accessory: args.avatar_accessory ?? "none",
+                  },
+                }
+              : {}),
           },
           NEW_AGENT_DEFAULTS,
           { pubsub: deps.pubsub },
         );
-        if (args.avatar_color)
-          made = await setAgentAppearance(
-            db,
-            p.userId,
-            p.orgId,
-            made.id,
-            { color: args.avatar_color, eyes: AGENT_LOOK.eyes[0] },
-            { pubsub: deps.pubsub },
-          );
+        // Asked alone, whether teammates may consult it keeps the audience a new agent starts with.
+        if (args.consultable !== undefined && !(args.audience || args.audience_user_ids || args.audience_role_ids))
+          await setAgentAudience(db, p.userId, p.orgId, made.id, audienceOf(args, made), undefined, { checked: true });
         if (args.department_id)
           await moveAgentToGroup({ db, pubsub: deps.pubsub }, p.userId, p.orgId, made.id, {
             groupId: args.department_id,
@@ -391,10 +456,12 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             args.channel_ids.map((channelId) => ({ channelId })),
             { pubsub: deps.pubsub },
           );
+        await setExtras(db, made.id, args);
         return made;
       });
+      if (brain) await publishAgentsChanged(deps.pubsub, p.orgId, "workspace");
       // Born on the workspace's own computer: it lists its agents again.
-      if (agent.machineId) await publishMachineAgentsChanged(deps.pubsub, p.orgId);
+      if (agent.machineId || brain) await publishMachineAgentsChanged(deps.pubsub, p.orgId);
       await w.made("agent", agent.id, agent.name, args.idempotency_key);
       return agentOut(agent, false);
     },
@@ -466,25 +533,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           handle: text(32, 2).optional(),
           ...LOOK,
           ...SETTINGS,
-          brakes: z
-            .object({
-              costly: z.enum(["ask", "go"]).optional(),
-              max_unrequested: int(1, 20).optional(),
-              max_prs_per_hour: int(0, 50).optional(),
-              call_agents: z.enum(["all", "some", "none"]).optional(),
-              call_agent_ids: IDS.optional(),
-              project: text(80).optional(),
-              other_projects: z.boolean().optional(),
-            })
-            .optional(),
-          media_replies: z.boolean().optional(),
-          consultable: z.boolean().optional(),
-          skills_on: list(text(64), 200).optional(),
-          skills_off: list(text(64), 200).optional(),
-          learns_skills: z.boolean().optional(),
-          brain: z.enum(BRAIN_KINDS as [string, ...string[]]).optional(),
-          brain_account: ID.nullable().optional(),
-          brain_scope: z.enum(["mine", "workspace"]).optional(),
+          ...EXTRAS,
           confirm: z.boolean().optional(),
         })
         .strict(),
@@ -567,22 +616,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               pubsub: deps.pubsub,
             },
           );
-        if (skills.length) {
-          const [on, off] = await Promise.all([skillIds(args.skills_on ?? []), skillIds(args.skills_off ?? [])]);
-          await setAgentSkills(db, p.userId, p.orgId, agent.id, [
-            ...on.map((skillId) => ({ skillId, enabled: true })),
-            ...off.map((skillId) => ({ skillId, enabled: false })),
-          ]);
-        }
-        if (args.learns_skills !== undefined)
-          await setAgentLearnsSkills(db, p.userId, p.orgId, agent.id, args.learns_skills);
-        if (brain)
-          await setAgentBrain({ db }, p.userId, p.orgId, agent.id, {
-            scope: args.brain_scope ?? "mine",
-            ...(args.brain !== undefined ? { brain: args.brain } : {}),
-            ...(args.brain_account !== undefined ? { account: args.brain_account } : {}),
-            ...(args.model !== undefined ? { model: args.model } : {}),
-          });
+        await setExtras(db, agent.id, args);
         return out;
       });
       if (brain) await publishAgentsChanged(deps.pubsub, p.orgId, updated);
@@ -1080,7 +1114,10 @@ const audienceOf = (
   },
   agent: Pick<Agent, "audienceMode" | "audienceUserIds" | "audienceRoleIds"> | null,
 ) => ({
-  mode: s.audience ?? agent?.audienceMode ?? "everyone",
+  mode:
+    s.audience ??
+    agent?.audienceMode ??
+    (s.audience_user_ids?.length || s.audience_role_ids?.length ? "people" : "everyone"),
   userIds: s.audience_user_ids ?? agent?.audienceUserIds ?? [],
   roleIds: s.audience_role_ids ?? agent?.audienceRoleIds ?? [],
   ...(s.consultable !== undefined ? { consultable: s.consultable } : {}),

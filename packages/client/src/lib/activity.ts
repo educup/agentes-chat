@@ -39,6 +39,7 @@ export type ActivityKind =
   | "browsing"
   | "pcFiles"
   | "creatingImage"
+  | "creatingVideo"
   | "exportingFile"
   | "importingFile"
   | "runningSkillScript"
@@ -219,6 +220,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   edit_document: "writingDrive",
   // Images onto a canvas through the workspace's image AI (ADR 0197).
   generate_image: "creatingImage",
+  // A clip handed to the workspace's video AI (ADR 0293): it posts by itself minutes later.
+  generate_video: "creatingVideo",
   search_context: "searchingMemory",
   expand: "searchingMemory",
   get_summary: "searchingMemory",

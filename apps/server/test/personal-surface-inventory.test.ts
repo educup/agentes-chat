@@ -231,6 +231,15 @@ const behaviors: Record<string, Behavior> = {
       "operator GET /api/operator/v1/events": "operatorEventVisibleSql",
     }),
   },
+  "operator-reach": {
+    ownerComparison: true,
+    file: operator,
+    title: "agents-reach and machine-network count workspace waits and read workspace turns only",
+    ...coversRoutes({
+      "operator GET /api/operator/v1/orgs/{orgId}/agents-reach": "personalActivityVisibleSql",
+      "operator GET /api/operator/v1/machine-network": "machineNetworkFailures",
+    }),
+  },
   "operator-limit-jobs": {
     ownerComparison: true,
     file: operator,

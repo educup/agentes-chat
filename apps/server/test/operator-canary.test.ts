@@ -1032,6 +1032,7 @@ beforeAll(async () => {
     "/email-jobs?to=canary%40example.com",
     "/email-jobs?to=canary.outbox.payload.to&limit=200",
     "/usage",
+    "/machine-network?minutes=1440",
     ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map(
       (by) => `/usage?orgId=${orgId}&groupBy=${by}`,
     ),
@@ -1043,6 +1044,7 @@ beforeAll(async () => {
       `/orgs/${id}/channels?limit=200`,
       `/orgs/${id}/agents?limit=200`,
       `/orgs/${id}/machines`,
+      `/orgs/${id}/agents-reach`,
       `/orgs/${id}/claude-auth`,
       `/orgs/${id}/runs?limit=200`,
       `/orgs/${id}/runs?groupBy=error`,

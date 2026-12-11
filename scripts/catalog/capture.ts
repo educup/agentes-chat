@@ -226,11 +226,13 @@ function emulateMedia(call: (method: string, params: object) => Promise<unknown>
   });
 }
 
-export async function openTab(browser: Browser, slow = 1) {
+/** A tab of `browser`; of a phone's (`launch` with `touch`), with touch emulation on, never turned off. */
+export async function openTab(browser: Browser, slow = 1, touch = false) {
   const { targetId } = await browser.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await browser.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   const call = <T = Record<string, never>>(method: string, params: object = {}) =>
     browser.send<T>(method, params, sessionId);
+  if (touch) await call("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   const run = async <T>(expression: string): Promise<T> => {
     const r = await call<{ result: { value: T }; exceptionDetails?: { exception?: { description?: string } } }>(
       "Runtime.evaluate",
@@ -309,6 +311,45 @@ export function trimmed(clip: Clip, box: ReturnType<typeof contentBox>, scale: n
   return saved >= 8 ? { x: left, y: top, width: right - left, height: bottom - top } : null;
 }
 
+/**
+ * Runs in the page, on a picture of it with see-through pixels (`png`, `clip`, at `scale`): the same picture over the
+ * colour the page has where it is most see-through, so that no pixel is. On the runner, Chrome leaves what is outside
+ * the rounded corners of a pane that scrolls undrawn.
+ */
+async function overPage(png: string, clip: Clip, scale: number) {
+  const image = new Image();
+  image.src = `data:image/png;base64,${png}`;
+  await image.decode();
+  const { width, height } = image;
+  const canvas = Object.assign(document.createElement("canvas"), { width, height });
+  const g = canvas.getContext("2d") as CanvasRenderingContext2D;
+  g.drawImage(image, 0, 0);
+  const { data } = g.getImageData(0, 0, width, height);
+  let most = 3;
+  for (let i = 3; i < data.length; i += 4) if ((data[i] as number) < (data[most] as number)) most = i;
+  const at = most >> 2;
+  const x = clip.x + ((at % width) + 0.5) / scale;
+  const y = clip.y + (Math.floor(at / width) + 0.5) / scale;
+  // The topmost background there with no alpha, the body's (which fills the page) after those, or Chrome's own white.
+  const colors = [...document.elementsFromPoint(x, y), document.body].map((el) => getComputedStyle(el).backgroundColor);
+  g.globalCompositeOperation = "destination-over";
+  g.fillStyle = colors.find((color) => !/rgba|\//.test(color)) ?? "#fff";
+  g.fillRect(0, 0, width, height);
+  return canvas.toDataURL().replace(/^.*,/, "");
+}
+
+/** What `clip` of the page shows, as a PNG in base64 with no see-through pixel. */
+export async function screenshot(tab: Tab, clip: Clip, scale: number, captureBeyondViewport = false) {
+  const { data } = await tab.call<{ data: string }>("Page.captureScreenshot", {
+    format: "png",
+    clip: { ...clip, scale: 1 },
+    captureBeyondViewport,
+  });
+  // A PNG's byte 25 is its colour type. Chrome writes 6, with alpha, only for a picture that needs it.
+  if (Buffer.from(data.slice(0, 36), "base64")[25] !== 6) return data;
+  return tab.run<string>(`(${overPage})(${JSON.stringify(data)}, ${JSON.stringify(clip)}, ${scale})`);
+}
+
 /** Where a story's two takes that differ are kept: never named by a hash, so never taken for a picture. */
 export const takesOf = (pictures: string, story: string, mode: string) =>
   [1, 2].map((n) => join(pictures, "takes", `${story}.${mode}.${n}.png`)) as [string, string];
@@ -330,15 +371,8 @@ async function stablePicture(
   })()`);
   // Only when it must: it resizes the window for the shot, which a `100vh` screen would follow. Every shot of a story
   // keeps the first one's choice, so the trimmed box is measured on the same layout.
-  const captureBeyondViewport = painted.y + painted.height > mode.height;
-  const shot = async (clip: Clip) =>
-    (
-      await tab.call<{ data: string }>("Page.captureScreenshot", {
-        format: "png",
-        clip: { ...clip, scale: 1 },
-        captureBeyondViewport,
-      })
-    ).data;
+  const beyond = painted.y + painted.height > mode.height;
+  const shot = (clip: Clip) => screenshot(tab, clip, mode.scale, beyond);
   const twice = async (clip: Clip): Promise<{ same: string } | { takes: [Buffer, Buffer] }> => {
     let a = await shot(clip);
     let b = await shot(clip);
@@ -460,23 +494,26 @@ export async function capture(opts: {
   const base = `http://127.0.0.1:${server.port}`;
   const bin = findChrome();
   const profiles: string[] = [];
+  /** Every Chrome started: a desktop's and a phone's for each worker, as it needs them, and any started in place of one. */
   const browsers: Browser[] = [];
+  let product = "";
+  const start = async (touch: boolean) => {
+    const profile = mkdtempSync(join(tmpdir(), "catalog-chrome-"));
+    profiles.push(profile);
+    const browser = await launch(bin, profile, touch);
+    browsers.push(browser);
+    product ||= (await browser.send<{ product: string }>("Browser.getVersion")).product;
+    return browser;
+  };
   try {
-    for (let i = 0; i < Math.max(1, Math.min(opts.browsers, jobs.length)); i++) {
-      const profile = mkdtempSync(join(tmpdir(), "catalog-chrome-"));
-      profiles.push(profile);
-      browsers.push(await launch(bin, profile));
-    }
-    const { product } = await (browsers[0] as Browser).send<{ product: string }>("Browser.getVersion");
     // A page that stops answering (a script that never yields, a navigation that never ends) would hold its worker
     // for good: each take gets a limit, past which its tab is thrown away, and its Chrome too when that no longer
     // answers.
     const limit = SETTLE_MS * (opts.slow ?? 1) + 30_000;
     const take = async (tab: Tab, story: Entry, mode: Mode, resize: boolean): Promise<Taken | null> => {
       if (resize) {
-        const { width, height, scale: deviceScaleFactor, touch } = mode;
+        const { width, height, scale: deviceScaleFactor } = mode;
         await tab.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
-        await tab.call("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
       }
       // Before the first take, so a retake in the same tab draws in the same theme and media.
       await emulateMedia(tab.call, mode.theme);
@@ -542,8 +579,13 @@ export async function capture(opts: {
         ...tried,
       };
     };
-    const freshTab = async (i: number, dead: Tab) => {
-      const browser = browsers[i] as Browser;
+    /** A worker's Chrome for a desktop or for a phone (`touch`), its tab, and the size the tab was last set to. */
+    type Seat = { browser: Browser; tab: Tab; size: string };
+    const seat = async (touch: boolean): Promise<Seat> => {
+      const browser = await start(touch);
+      return { browser, tab: await openTab(browser, opts.slow, touch), size: "" };
+    };
+    const freshTab = async ({ browser, tab: dead }: Seat, touch: boolean): Promise<Seat> => {
       const closed = await within(
         5_000,
         browser.send("Target.closeTarget", { targetId: dead.targetId }).catch(() => null),
@@ -552,43 +594,35 @@ export async function capture(opts: {
         closed &&
         (await within(
           10_000,
-          openTab(browser, opts.slow).catch(() => null),
+          openTab(browser, opts.slow, touch).catch(() => null),
         ));
-      if (tab) return tab;
+      if (tab) return { browser, tab, size: "" };
       browser.close(9);
-      const profile = mkdtempSync(join(tmpdir(), "catalog-chrome-"));
-      profiles.push(profile);
-      const started = await within(
-        60_000,
-        launch(bin, profile).then((next) => {
-          browsers[i] = next;
-          return openTab(next, opts.slow);
-        }),
-      );
+      const started = await within(60_000, seat(touch));
       if (!started) throw new Error("A Chrome started in place of one that stopped answering did not answer in 60 s");
       return started;
     };
     let next = 0;
     await Promise.all(
-      browsers.map(async (_, i) => {
-        let tab = await openTab(browsers[i] as Browser, opts.slow);
-        let size = "";
+      Array.from({ length: Math.max(1, Math.min(opts.browsers, jobs.length)) }, async () => {
+        const seats = new Map<boolean, Seat>();
         for (let job = jobs[next++]; job; job = jobs[next++]) {
           const { story, mode } = job;
           const record = shots.get(story.id) as Record<string, Shot>;
-          const resize = size !== mode.id.replace(/^\w+-/, "");
-          size = mode.id.replace(/^\w+-/, "");
+          const mine = seats.get(mode.touch) ?? (await seat(mode.touch));
+          seats.set(mode.touch, mine);
+          const resize = mine.size !== mode.id.replace(/^\w+-/, "");
+          mine.size = mode.id.replace(/^\w+-/, "");
           // Past every take's limit (a second try, retakes), for what a take's own limit doesn't cover (the resize).
           const done = await within<Taken | null>(
             limit * (3 + (opts.retakes ?? 0)),
-            take(tab, story, mode, resize).catch((e) => ({
+            take(mine.tab, story, mode, resize).catch((e) => ({
               shot: { error: `Capture failed: ${(e as Error).message}` },
             })),
           );
           if (!done) {
             record[mode.id] = { error: `The page stopped answering: no picture after ${limit / 1000} s` };
-            tab = await freshTab(i, tab);
-            size = "";
+            seats.set(mode.touch, await freshTab(mine, mode.touch));
             continue;
           }
           if ("hash" in done.shot && done.png)
@@ -600,6 +634,8 @@ export async function capture(opts: {
       }),
     );
 
+    // A run with nothing to picture started no Chrome, and still names the one it would have used.
+    if (!product) await start(false);
     const used = [...new Map(jobs.map(({ mode }) => [mode.id, mode])).values()];
     const manifest: Manifest = {
       version: 1,

@@ -411,7 +411,8 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* The card itself: the board's widget, raised on the stage; S keeps a column's width, M and L the stage's. */
+/* The card itself: the board's widget, raised on the stage; a quarter-board one keeps about its width, wider ones the
+   stage's; 4 rows tall draws its chart taller. */
 .nwc.wg {
   width: 100%;
   min-height: 0;
@@ -422,17 +423,17 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
 .nwc.wg:hover {
   box-shadow: var(--e2);
 }
-.nwc[data-size="s"] {
+.nwc[data-w="2"] {
   width: min(300px, 100%);
 }
 .nwc .wg__head {
   padding-top: 12px;
   padding-right: 12px;
 }
-.nwc[data-size="l"] .wg__body {
+.nwc[data-h="4"] .wg__body {
   min-height: 220px;
 }
-.nwc[data-size="l"] :is(.wk-bars, .wk-build__dither) {
+.nwc[data-h="4"] :is(.wk-bars, .wk-build__dither) {
   height: 200px;
 }
 .nwc .wg__body {
@@ -491,7 +492,7 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   flex: none;
   margin-left: auto;
 }
-.nwc[data-size="s"] .nwc-building {
+.nwc[data-w="2"] .nwc-building {
   display: none;
 }
 /* The title, written on the card: quiet text until the pointer or the keys reach it. Its box stands a step further
@@ -535,30 +536,15 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   flex: none;
   color: var(--ok);
 }
-.nwc[data-size="s"] .nwc-bell > span {
+.nwc[data-w="2"] .nwc-bell > span {
   display: none;
 }
 .nwc .wg__head .ac-seg {
   flex: none;
 }
-/* The ask changed since the test: what Create would make isn't what shows. */
+/* A `Notice`: the ask changed since the test, so what Create would make isn't what shows. */
 .nwc__stale {
-  align-items: center;
-  margin: 8px 12px 0;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--warn-soft);
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink);
-}
-/* Its icon on the first line of the words (`.ac-iconline`), an `.ac-actline`: Testar de novo goes under them when they
-   don't fit beside it, from the words' edge (past the icon). */
-.nwc__stale .ac-iconline > .ac-icon {
-  color: var(--warn);
-}
-.nwc__stale > .ac-btn {
-  margin-inline-start: calc(16px + var(--icon-gap));
+  margin: var(--space-2) var(--space-3) 0;
 }
 /* The ask, written in the card's body. */
 .nwc-ask {
@@ -734,7 +720,7 @@ html:not([data-pointer]) button.nwc-who:focus-visible {
   margin-left: auto;
   white-space: nowrap;
 }
-.nwc[data-size="s"] .nwc-when {
+.nwc[data-w="2"] .nwc-when {
   display: none;
 }
 /* The bell: the alert, on or off; its popover says when. */

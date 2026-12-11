@@ -16,6 +16,8 @@ import { desktopChallenge, KEY } from "./desktop-sign-in";
  * 3. The callback leaves no session in that browser. It goes back to the app with a one-time code, which the app
  *    trades with its verifier for the session (`/phone/redeem`). The code alone, as any app that takes the link sees
  *    it, signs in nobody; neither does the verifier of whoever started a sign-in someone else finished elsewhere.
+ * 4. A refusal comes back the same way, as its code (`refused`), so the app says why as the web's sign-in does. No
+ *    code at all means the browser was closed before the provider answered: a cancel, which the app shows as nothing.
  *
  * App builds from before the challenge get the session in the link, as they always did, while `LEGACY_PHONE_SIGN_IN`
  * is on; the browser keeps no session for them either.
@@ -34,7 +36,7 @@ const PHONE_CODE_PREFIX = "phone-code:";
 /** How long the app has to trade the code: it does so as soon as the browser closes. */
 const CODE_TTL_S = 5 * 60;
 
-type CodeRecord = { challenge: string; token: string };
+type CodeRecord = { challenge: string; token: string } | { challenge: string; refused: string };
 
 function parseRecord(value: string | undefined): Record<string, unknown> | null {
   if (!value) return null;
@@ -116,12 +118,14 @@ export function phoneBrowserSignIn() {
             back.searchParams.delete("cookie");
             const challenge = challengeOf(state);
             const token = ctx.context.newSession?.session.token;
+            const refused = back.searchParams.get("error");
             if (challenge) {
-              if (token) {
+              const record: CodeRecord | null = token ? { challenge, token } : refused ? { challenge, refused } : null;
+              if (record) {
                 const code = randomBytes(32).toString("base64url");
                 await ctx.context.internalAdapter.createVerificationValue({
                   identifier: PHONE_CODE_PREFIX + code,
-                  value: JSON.stringify({ challenge, token } satisfies CodeRecord),
+                  value: JSON.stringify(record),
                   expiresAt: new Date(Date.now() + CODE_TTL_S * 1000),
                 });
                 // In the shape of a cookie, where the app's sign-in already reads what the link brings: it keeps
@@ -142,14 +146,16 @@ export function phoneBrowserSignIn() {
         async (ctx) => {
           const cookie = ctx.context.createAuthCookie("phone_code");
           const code = ctx.getCookie(cookie.name);
-          if (!code || !KEY.test(code)) return ctx.json({ signedIn: false });
+          // `refused: null`: nothing came back, the browser was closed. An answer with no `refused` says nothing either
+          // way, as a server from before it did.
+          if (!code || !KEY.test(code)) return ctx.json({ signedIn: false, refused: null });
           ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 });
           // Spent whatever the verifier: a code is tried once.
           const found = await ctx.context.internalAdapter.consumeVerificationValue(PHONE_CODE_PREFIX + code);
           const kept = found && found.expiresAt >= new Date() ? parseRecord(found.value) : null;
-          if (!kept || typeof kept.token !== "string" || kept.challenge !== desktopChallenge(ctx.body.verifier)) {
-            return ctx.json({ signedIn: false });
-          }
+          if (!kept || kept.challenge !== desktopChallenge(ctx.body.verifier)) return ctx.json({ signedIn: false });
+          if (typeof kept.refused === "string") return ctx.json({ signedIn: false, refused: kept.refused });
+          if (typeof kept.token !== "string") return ctx.json({ signedIn: false });
           // The session the callback made, which no browser was given.
           const source = await ctx.context.internalAdapter.findSession(kept.token);
           if (!source || source.session.expiresAt <= new Date()) return ctx.json({ signedIn: false });

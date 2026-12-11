@@ -24,7 +24,8 @@ operator's design for the chat service settled the rest: a six-digit PIN, chosen
 in a hidden field and never in the chat; three wrong ones lock it for 15 minutes; a forgotten one is reset by email.
 Links to our pages open once within 10 minutes, then stay open for an hour (an agent's screen 30 minutes, control 15),
 and end early on an unlink, a password change or lost access. A chat app keeps a sent button forever, so the short
-first open is what makes an old message safe.
+first open is what makes an old message safe. (Since 2026-12-08 the view links of ADR 0187 §12 for a board or a task
+open again for 48 hours. This page's confirm links keep their one open.)
 
 The chat app's own native form (where the chat app offers one) waits on the chat app's business verification. A page
 of ours works with any chat app on the day the bridge is on, and stays as the fallback once a native form exists.

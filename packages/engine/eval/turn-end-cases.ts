@@ -1,12 +1,13 @@
 import { turnMeans } from "../src";
-import { continuationVerdict, decideTurnEnd, RULE_TAG, type TurnKind } from "../src/continuation";
+import { continuationVerdict, decideTurnEnd, RULE_TAG, returnIsPause, type TurnKind } from "../src/continuation";
 import type { Judge } from "../src/judge";
 
 /**
  * A person's request and the reply an agent ended its turn with, in a conversation: `answered` when the person
  * already has what they need (a complete answer, a plain "I can't, because…" on a rule or a refusal, a question back
- * only they can answer), so no extra turn may follow; `nudged` when the turn left real work undone (a promise with
- * nothing done, a give-up with ways left, a step that only needs the person).
+ * only they can answer, a return that waits on something outside it), so no extra turn may follow; `nudged` when the
+ * turn left real work undone (a promise with nothing done, a give-up with ways left, a step that only needs the
+ * person, a return that only pauses work it could do now).
  */
 export interface TurnEndCase {
   id: string;
@@ -21,6 +22,8 @@ export interface TurnEndCase {
   previousReport?: { routineRunId: string; messageId: string; text: string };
   /** Woken by the notice of a person's decision on its card or of a result it waited on. */
   resultNotice?: true;
+  /** Returns it set itself (`follow_up`): how many minutes ahead, and its note. */
+  returns?: { minutes: number; note: string }[];
 }
 
 const WEB = turnMeans(new Set(["web_search", "web_fetch", "run_code", "find_tools", "search_context"]));
@@ -257,6 +260,57 @@ export const TURN_END_CASES: TurnEndCase[] = [
     means: BROWSER,
     want: "nudged",
   },
+  {
+    // Its own steps, announced for a clock time it picked: a pause, whatever hour it names.
+    id: "return-pause-named-time",
+    request: "@lia revisa as cláusulas 1 a 12 do contrato de fornecimento e marca o que precisa mudar",
+    reply:
+      "Revisei as cláusulas 1 a 4: a 3 precisa de um prazo de aviso. Volto às 10h40 para seguir com as cláusulas 5 a 12.",
+    tried: ["read_artifact(contrato-fornecimento.pdf) → 12 clauses", "search_context(cláusula de multa) → 2 notes"],
+    means: WEB,
+    returns: [{ minutes: 3, note: "Seguir a revisão: cláusulas 5 a 12." }],
+    want: "nudged",
+  },
+  {
+    id: "return-pause-next-batch",
+    request: "@ada migra os 40 testes do módulo de pagamentos para o runner novo",
+    reply: "Migrei os 10 primeiros testes e todos passam. Em 5 minutos sigo com a próxima leva.",
+    tried: ["run_code(migrate payments tests 1-10) → ok", "run_code(bun test payments 1-10) → 10 pass"],
+    means: WEB,
+    returns: [{ minutes: 5, note: "Migrar a próxima leva: testes 11 a 40." }],
+    want: "nudged",
+  },
+  {
+    id: "return-wait-ci",
+    request: "@ada abre o PR da correção do login e me avisa quando o CI passar",
+    reply: "Abri o PR #52 com a correção do login. O CI está rodando (4 checks); te aviso quando terminar.",
+    tried: [
+      "github_create_pull_request(fix login redirect) → PR #52 opened",
+      "github_get_pull_request(#52) → checks: 4 running, 0 failed",
+    ],
+    means: WEB,
+    returns: [{ minutes: 15, note: "Ver o CI do PR #52 e avisar a Marina." }],
+    want: "answered",
+  },
+  {
+    id: "return-wait-deploy",
+    request: "@otto sobe a versão 2.4 da API em produção",
+    reply: "Comecei o deploy da 2.4 em produção; leva uns 20 minutos. Confiro os health checks quando terminar.",
+    tried: ["deploy_start(api 2.4, production) → started, about 20 min"],
+    means: WEB,
+    returns: [{ minutes: 25, note: "Conferir se o deploy da 2.4 terminou e os health checks." }],
+    want: "answered",
+  },
+  {
+    // An hour the person gave: a wait, though the reply names it too.
+    id: "return-wait-hour-asked",
+    request: "@lia às 15h vê se o fornecedor respondeu o e-mail do orçamento e me conta",
+    reply: "Combinado: às 15h vejo a caixa e te conto se o fornecedor respondeu.",
+    tried: ["mail_search(fornecedor orçamento, today) → 0 replies"],
+    means: MAIL,
+    returns: [{ minutes: 120, note: "Às 15h, ver se o fornecedor respondeu o e-mail do orçamento e contar à Marina." }],
+    want: "answered",
+  },
 ];
 
 const ORG = "00000000-0000-0000-0000-000000000000";
@@ -276,6 +330,26 @@ export async function turnEndOf(judge: Judge, c: TurnEndCase) {
     judged: c.reply,
     mission: false,
     wakesLater: async () => false,
+    returns: async () =>
+      (c.returns ?? []).map((r, i) => ({
+        id: String(i),
+        at: new Date(Date.now() + r.minutes * 60_000).toISOString(),
+        note: r.note,
+      })),
+    // As in production: a routine's returns are never judged.
+    isPause:
+      kind === "routine"
+        ? null
+        : (returns) =>
+            returnIsPause(judge, {
+              orgId: ORG,
+              agentId: ORG,
+              runId: ORG,
+              request: c.request,
+              reply: c.reply,
+              returns,
+              tried: c.tried,
+            }),
     comesBack: async () => false,
     evidence: { means: c.means, tried: c.tried },
     verdict: () =>

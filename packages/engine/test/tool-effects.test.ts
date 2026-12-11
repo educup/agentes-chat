@@ -21,6 +21,27 @@ afterEach(async () => {
   f = undefined;
 });
 
+describe("pages a run's reply sends", () => {
+  test("a page asked for again, here or through the bridge, keeps one button where it was first asked for", () => {
+    const t: ToolSideEffects = {};
+    absorbToolData(t, { appView: { kind: "board", id: "org" } });
+    absorbToolData(t, { appView: { kind: "screen", id: "ada" } });
+    absorbToolData(t, { appView: { kind: "board", id: "org" } });
+    mergeToolEffects(t, {
+      views: [
+        { kind: "screen", id: "ada" },
+        { kind: "task", id: "t1", number: 1 },
+        { kind: "task", id: "t1", number: 1 },
+      ],
+    });
+    expect(t.views).toEqual([
+      { kind: "board", id: "org" },
+      { kind: "screen", id: "ada" },
+      { kind: "task", id: "t1", number: 1 },
+    ]);
+  });
+});
+
 describe("files a run's tools leave for its reply", () => {
   test("the same file twice (kept by the bridge and taken again, or saved again) is one card, newest version", () => {
     const t: ToolSideEffects = {};

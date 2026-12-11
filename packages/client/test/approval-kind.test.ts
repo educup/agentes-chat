@@ -282,6 +282,18 @@ describe("an approval's title", () => {
     ).toBe("Criar issue (GitHub), Listar canais (Slack)");
   });
 
+  test("a deletion names what goes when the call carries it, and stays general when it doesn't", () => {
+    const title = (params: Record<string, unknown>) =>
+      approvalTitle(pt, { tool: "secrets_delete", title: "Secrets: Delete", params, email: null, connector: "custom" });
+    expect(title({ key: "OLD_KEY" })).toBe("Apagar OLD_KEY");
+    expect(title({ path: "docs/old.md" })).toBe("Apagar docs/old.md");
+    expect(title({ title: "Plano do trimestre" })).toBe("Apagar Plano do trimestre");
+    // A value called `name` may be another tool's: never the target, even next to one.
+    expect(title({ name: "get_report", key: "OLD_KEY" })).toBe("Apagar OLD_KEY");
+    expect(title({ id: "0192f0a0" })).toBe("Apagar dados");
+    expect(title({ path: "docs/\n  old.md" })).toBe("Apagar docs/ old.md");
+  });
+
   test("the server words a title as the apps do, in every language (a push, a line on an outside chat)", () => {
     const requests = [
       { tool: "send_dm", title: "Message bea", params: { person: "bea" }, email: null, connector: null },

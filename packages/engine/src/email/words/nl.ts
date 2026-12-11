@@ -353,6 +353,20 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} is je code om in te loggen bij ${brand.name}`,
+    preheader: "Typ hem op de inlogpagina. Hij werkt 10 minuten.",
+    headline: "Je inlogcode",
+    body: (email) => ["Typ deze code op de inlogpagina om in te loggen op het account ", { b: email }, "."],
+    support: (address) => [
+      "Hij werkt 10 minuten. Was jij dit niet? Geef hem aan niemand en schrijf naar ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "Hij werkt 10 minuten. Was jij dit niet? Geef hem aan niemand en laat het weten aan wie deze server beheert.",
+    why: `Je krijgt deze e-mail omdat iemand een code vroeg om in te loggen op je ${brand.name}-account.`,
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} is je code om je e-mailadres te wijzigen`,
@@ -739,6 +753,33 @@ export const words: EmailWords = {
       small: "Hij werkt 10 minuten. Was jij het niet? Negeer deze e-mail. Er wordt geen account gemaakt.",
       why: (surface) =>
         `Je krijgt deze e-mail omdat iemand op ${surface} dit adres heeft ingevuld om een ${brand.name}-account te maken.`,
+    },
+    codeAccount: {
+      preheader: "Typ hem in de chat om je account te koppelen. Hij werkt 10 minuten.",
+      body: (surface, display) => [
+        { b: display },
+        ` op ${surface} vroeg om namens jou met je assistent te praten. Ben jij dat? Typ deze code dan daar in de chat. Je werkruimte wordt gemaakt en de chat wordt eraan gekoppeld.`,
+      ],
+      onlyYou: "Ben jij dit niet? Geef deze code aan niemand. Wie hem typt, praat namens jou met je assistent.",
+      small: "Hij werkt 10 minuten. Was jij het niet? Negeer deze e-mail. Er wordt niets gekoppeld.",
+      why: (surface) =>
+        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je ${brand.name}-account te koppelen.`,
+    },
+    unavailable: {
+      subject: (surface) => `Je assistent kan nog niet met je praten op ${surface}`,
+      preheader: "Er is niets gekoppeld. Een beheerder van je werkruimte kan dat veranderen.",
+      headline: (surface) => `${surface} is niet gekoppeld`,
+      body: (surface, display) => [
+        { b: display },
+        ` op ${surface} vroeg om namens jou met je assistent te praten. In je werkruimtes staat de assistent niet voor je open, dus er is niets gekoppeld.`,
+      ],
+      askAdmin:
+        "Wil je hem gebruiken? Vraag een beheerder van je werkruimte om de assistent met je te laten praten. Vraag het daarna opnieuw vanuit de chat.",
+      button: `${brand.name} openen`,
+      small: "Was jij het niet? Negeer deze e-mail.",
+      why: (surface) =>
+        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je ${brand.name}-account te koppelen.`,
+      picture: "Je assistent, nog niet op je telefoon",
     },
   },
   supportReply: {

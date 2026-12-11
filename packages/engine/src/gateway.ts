@@ -32,6 +32,7 @@ import {
   keyRefusalOf,
   looksLikeImageModel,
   MAX_IMAGE_PROMPT_CHARS,
+  MAX_VIDEO_PROMPT_CHARS,
   type MadeImage,
   type ModelInfo,
   type ModelMessage,
@@ -41,6 +42,7 @@ import {
   type ModelUsage,
   maxCostNanoUsd,
   maxImageCostNanoUsd,
+  maxVideoCostNanoUsd,
   modelInfo,
   modelProvider,
   openRouterListed,
@@ -56,8 +58,15 @@ import {
   type VercelRouting,
   type VercelRoutingPolicy,
   type VercelUsage,
+  VIDEO_CATALOG,
+  VIDEO_MODEL_IDS,
+  type VideoCheck,
+  type VideoModelInfo,
+  type VideoRequest,
   vercelListed,
   vercelRoutingFor,
+  videoCostNanoUsd,
+  videoModelInfo,
 } from "@agenteschat/providers";
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
@@ -280,8 +289,39 @@ export interface ImageGatewayResult {
   error?: ProviderError;
 }
 
+/**
+ * A clip an agent asks for (ADR 0293): billed to its budget, with the person behind its run. The gateway hands it to
+ * the provider (`startVideo`); the `video.check` job asks after it (`checkVideo`) and settles it (`settleVideo`).
+ */
+export interface VideoCall {
+  orgId: string;
+  agentId: string;
+  /** The agent row, when the caller already has it (saves a lookup). */
+  agent?: Agent;
+  /** Who asked: checked against their limit before the call, billed with the agent when it is made. */
+  personId: string | null;
+  runId?: string | null;
+  /** `model` is an id of `VIDEO_CATALOG`; the provider gets its own. */
+  request: Omit<VideoRequest, "signal">;
+  signal?: AbortSignal;
+}
+
+/** A clip its provider took: the job to ask about, and what holds the agent's budget until it ends. */
+export interface VideoStarted {
+  jobId: string;
+  model: string;
+  provider: string;
+  /** The key it went with (null: the platform's): asked about with the same one. */
+  credentialId: string | null;
+  reservationId: string | null;
+  /** What it was sent with, within what the model takes (sound only where it can be left out). */
+  request: Omit<VideoRequest, "signal">;
+}
+
 /** Reservations older than this are considered abandoned (a worker died mid-call) and released. */
 export const RESERVATION_TTL_MS = 15 * 60_000;
+/** A clip's reservation lasts as long as the job may (`VIDEO_TIMEOUT_MS` in videos.ts), with room. */
+export const VIDEO_RESERVATION_TTL_MS = 45 * 60_000;
 /** Below this many output tokens a call isn't worth making: the budget counts as exhausted. */
 export const MIN_OUTPUT_TOKENS = 256;
 /** How many times a call the provider refused for its output cap is sent again, each time lower (`outputCapRefusal`). */
@@ -804,7 +844,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     input: {
       orgId: string;
       agentId: string | null;
-      kind: "agent" | "router" | "summary" | "image";
+      kind: "agent" | "router" | "summary" | "image" | "video";
       runId?: string | null;
       personId?: string | null;
       credentialId: string | null;
@@ -879,6 +919,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     agent: Agent,
     ask: { amount: number; fit(left: number): { amount: number; maxTokens: number } | null },
     maxTokens: number,
+    /** How long it holds before it counts as abandoned: a clip's job runs for minutes. */
+    ttlMs = RESERVATION_TTL_MS,
   ): Promise<{
     reservation: Pick<typeof budgetReservations.$inferSelect, "id" | "agentId" | "periodStart"> | null;
     maxTokens: number;
@@ -900,7 +942,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         ), res as (
           insert into ${budgetReservations} (id, org_id, agent_id, period_start, amount_nano_usd, expires_at, created_at)
           select ${id}::uuid, ${agent.orgId}::uuid, ${agent.id}::uuid, ${period}::date, ${amount},
-                 ${new Date(at.getTime() + RESERVATION_TTL_MS).toISOString()}::timestamptz, now()
+                 ${new Date(at.getTime() + ttlMs).toISOString()}::timestamptz, now()
           from upd
           returning id
         )
@@ -919,7 +961,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           // pictures (`agentSpendThisMonth`).
           spentNanoUsd: sql`(select coalesce(sum(${usageRecords.costNanoUsd}), 0) from ${usageRecords}
             where ${usageRecords.orgId} = ${agent.orgId} and ${usageRecords.agentId} = ${agent.id}
-            and ${usageRecords.kind} in ('agent', 'image')
+            and ${usageRecords.kind} in ('agent', 'image', 'video')
             and ${usageRecords.createdAt} >= ${monthStartUtc(at).toISOString()}::timestamptz)`,
         })
         .onConflictDoNothing();
@@ -967,7 +1009,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           agentId: agent.id,
           periodStart: period,
           amountNanoUsd: held,
-          expiresAt: new Date(at.getTime() + RESERVATION_TTL_MS),
+          expiresAt: new Date(at.getTime() + ttlMs),
         })
         .returning();
       await tx
@@ -1037,8 +1079,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     reportedCost?: number;
     gatewayUsage?: VercelUsage;
     vercelRouting?: VercelRouting;
-    /** `image`: pictures (ADR 0197), recorded at the image model asked for; absent: a model call (`agent`). */
-    kind?: "agent" | "image";
+    /**
+     * `image`: pictures (ADR 0197) and `video`: clips (ADR 0293), recorded at the model asked for; absent: a model call
+     * (`agent`).
+     */
+    kind?: "agent" | "image" | "video";
     requestedModel?: string;
   }) {
     const { agent, usage } = input;
@@ -1178,6 +1223,30 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         "images.reference",
       );
     return { ...request, prompt, count, size, ...(references.length ? { references } : { references: undefined }) };
+  }
+
+  /** A clip within what the model takes: its lengths, shapes and resolutions, frames where taken, sound where it is. */
+  function checkedVideoRequest(info: VideoModelInfo, request: VideoCall["request"]): VideoCall["request"] {
+    const prompt = request.prompt.trim();
+    if (!prompt) throw new ValidationError("Say what the video should show");
+    if (prompt.length > MAX_VIDEO_PROMPT_CHARS)
+      throw new ValidationError(`The prompt is over ${MAX_VIDEO_PROMPT_CHARS} characters`);
+    if (!info.seconds.includes(request.seconds))
+      throw new ValidationError(`${info.label} makes clips of ${info.seconds.join(", ")} seconds`);
+    if (!info.aspects.includes(request.aspect))
+      throw new ValidationError(`${info.label} doesn't make ${request.aspect} videos`);
+    if (!info.resolutions.includes(request.resolution))
+      throw new ValidationError(`${info.label} doesn't make ${request.resolution} videos`);
+    if ((request.firstFrame && !info.firstFrame) || (request.lastFrame && !info.lastFrame))
+      throw new ValidationError(`${info.label} doesn't start or end on a picture`, "videos.frame");
+    if (request.lastFrame && !request.firstFrame)
+      throw new ValidationError("A clip ends on a picture only when it starts on one too", "videos.frame");
+    if (request.firstFrame && request.lastFrame && info.framedSecondsMax && request.seconds > info.framedSecondsMax)
+      throw new ValidationError(
+        `${info.label} goes from one picture to another in at most ${info.framedSecondsMax} seconds`,
+        "videos.frame",
+      );
+    return { ...request, prompt, audio: info.audioOptional ? request.audio : info.audio };
   }
 
   return {
@@ -1427,8 +1496,16 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       let result: ImageResult;
       try {
         await checkModelSource(call, false, true);
+        // A model whose API takes no resolution gets none (`noSize`).
+        const { size, ...sized } = request;
         result = await provider.generateImage(
-          { ...request, model: info.apiModel, perCall: info.perCall, ...(call.signal ? { signal: call.signal } : {}) },
+          {
+            ...sized,
+            ...(info.noSize ? {} : { size }),
+            model: info.apiModel,
+            perCall: info.perCall,
+            ...(call.signal ? { signal: call.signal } : {}),
+          },
           {
             apiKey: key.apiKey,
             workspaceId: key.workspaceId,
@@ -1528,6 +1605,176 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           const row = await usableCredentialRow(db, orgId, parsed.credentialId);
           if (row?.provider === "custom" && row.options?.endpoint?.style === "openai") out.push(id);
         }
+      }
+      return out;
+    },
+
+    /**
+     * A clip handed to its provider (ADR 0293), mirroring `generateImages`: the workspace's standing (and the agent's
+     * hold), the model checked against the video catalog, the key for its provider (`imageKey`: a workspace's own
+     * endpoint makes none), the person's limit, the agent's budget reserved at the clip's worst case for as long as a
+     * job may run (`VIDEO_RESERVATION_TTL_MS`), then the call. Nothing is recorded yet: `settleVideo` does when the
+     * job ends. A call the provider refuses releases the reservation and throws, masked like every failure.
+     */
+    async startVideo(call: VideoCall): Promise<VideoStarted> {
+      await assertCanWork(db, call.orgId, call.agentId);
+      const model = call.request.model;
+      const info = videoModelInfo(model);
+      if (!info) throw new ValidationError(`Video model ${model} is not in the catalog`, "videos.model_unavailable");
+      const request = checkedVideoRequest(info, call.request);
+      const provider = providerFor(info.provider);
+      if (!provider.startVideo || !provider.checkVideo)
+        throw new ValidationError(`${label(info.provider)} makes no videos here`, "videos.model_unavailable");
+      const row =
+        call.agent && call.agent.id === call.agentId && call.agent.orgId === call.orgId
+          ? call.agent
+          : await getAgent(db, call.orgId, call.agentId);
+      if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
+      const agent = await withEffectiveBudget(db, row);
+      // As pictures: a personal source never thinks on a workspace key it isn't lent, nor reads a confidential thread.
+      const key =
+        (await checkModelSource(call)) && agent.scope !== "personal"
+          ? await personalWorkspaceKey(call.orgId, info.provider, model)
+          : await imageKey(call.orgId, info.provider, model, agent);
+      if (key.endpoint) throw new ValidationError("This endpoint makes no videos", "videos.model_unavailable");
+      const personId = call.personId ?? null;
+      if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      const worst = maxVideoCostNanoUsd(model, request);
+      const { reservation } = await reserveBudget(
+        agent,
+        { amount: worst, fit: (left) => (left >= worst ? { amount: worst, maxTokens: 0 } : null) },
+        0,
+        VIDEO_RESERVATION_TTL_MS,
+      ).catch(async (error: unknown) => {
+        if (error instanceof BudgetExceededError && !error.byReservations)
+          await budgetExhausted(agent, error.spentNanoUsd).catch(() => {});
+        throw error;
+      });
+      try {
+        await checkModelSource(call);
+        const job = await provider.startVideo(
+          { ...request, model: info.apiModel, ...(call.signal ? { signal: call.signal } : {}) },
+          { apiKey: key.apiKey },
+        );
+        return {
+          jobId: job.jobId,
+          model,
+          provider: info.provider,
+          credentialId: key.credentialId,
+          reservationId: reservation?.id ?? null,
+          request,
+        };
+      } catch (error) {
+        await db.transaction((tx) => settle(tx, reservation, 0, agent));
+        throw masked(error, label(info.provider), key);
+      }
+    },
+
+    /**
+     * Where a clip's job stands (ADR 0293), asked with the key it was made with (the same rule as `startVideo` picks
+     * it again). A failure the provider reports comes back masked like one it throws.
+     */
+    async checkVideo(call: {
+      orgId: string;
+      agentId: string;
+      model: string;
+      jobId: string;
+      signal?: AbortSignal;
+    }): Promise<VideoCheck> {
+      const info = videoModelInfo(call.model);
+      if (!info)
+        throw new ValidationError(`Video model ${call.model} is not in the catalog`, "videos.model_unavailable");
+      const provider = providerFor(info.provider);
+      if (!provider.checkVideo)
+        throw new ValidationError(`${label(info.provider)} makes no videos here`, "videos.model_unavailable");
+      const agent = await getAgent(db, call.orgId, call.agentId);
+      const key = await imageKey(call.orgId, info.provider, call.model, agent ?? null);
+      let check: VideoCheck;
+      try {
+        check = await provider.checkVideo(call.jobId, {
+          apiKey: key.apiKey,
+          ...(call.signal ? { signal: call.signal } : {}),
+        });
+      } catch (error) {
+        throw masked(error, label(info.provider), key);
+      }
+      if (check.state !== "failed") return check;
+      const failure = masked(check.error, label(info.provider), key);
+      return { state: "failed", error: failure instanceof ProviderError ? failure : check.error };
+    },
+
+    /**
+     * A clip's job ended (ADR 0293): its reservation released, and when the clip was made, one `usage_records` row of
+     * kind `video` with the cost the provider reported (where it reports one) or the catalog's price of its seconds,
+     * the run, the agent and the person. A clip that wasn't made costs nothing.
+     */
+    async settleVideo(input: {
+      orgId: string;
+      agentId: string;
+      personId: string | null;
+      runId: string | null;
+      model: string;
+      credentialId: string | null;
+      reservationId: string | null;
+      request: Pick<VideoRequest, "seconds" | "resolution" | "audio">;
+      made: boolean;
+      reportedCost?: number;
+    }): Promise<{ usageRecordId: string | null; costNanoUsd: number }> {
+      const info = videoModelInfo(input.model);
+      const [held] = input.reservationId
+        ? await db
+            .select({
+              id: budgetReservations.id,
+              agentId: budgetReservations.agentId,
+              periodStart: budgetReservations.periodStart,
+            })
+            .from(budgetReservations)
+            .where(and(eq(budgetReservations.orgId, input.orgId), eq(budgetReservations.id, input.reservationId)))
+        : [];
+      const row = await getAgent(db, input.orgId, input.agentId);
+      if (!row) return { usageRecordId: null, costNanoUsd: 0 };
+      const agent = await withEffectiveBudget(db, row);
+      if (!input.made || !info) {
+        if (held) await db.transaction((tx) => settle(tx, held, 0, agent));
+        return { usageRecordId: null, costNanoUsd: 0 };
+      }
+      const cost = videoCostNanoUsd(input.model, input.request, info.reportsCost ? input.reportedCost : undefined);
+      const { record, spent, personSpent } = await settleCall({
+        agent,
+        reservation: held ?? null,
+        runId: input.runId,
+        personId: input.personId,
+        credentialId: input.credentialId,
+        provider: info.provider,
+        model: input.model,
+        requestedModel: input.model,
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        reportedCost: cost,
+        kind: "video",
+      });
+      await checkThresholds(agent, spent, record.cost);
+      if (input.personId && personSpent !== null)
+        await personSpendAdded(
+          db,
+          { orgId: input.orgId, personId: input.personId, amountNanoUsd: record.cost, at: now() },
+          personSpent,
+        );
+      return { usageRecordId: record.id, costNanoUsd: record.cost };
+    },
+
+    /**
+     * The video models a workspace can use now (ADR 0293), in the catalog's order (its default first): those whose
+     * provider has a key it would call with (its own or the platform's) and an adapter that makes clips. No key is
+     * decrypted.
+     */
+    async availableVideoModels(orgId: string): Promise<string[]> {
+      const providers = new Map<string, boolean>();
+      const out: string[] = [];
+      for (const id of VIDEO_MODEL_IDS) {
+        const provider = VIDEO_CATALOG[id]?.provider;
+        if (!provider || !deps.providers[provider]?.startVideo) continue;
+        if (!providers.has(provider)) providers.set(provider, await providerHasKey(orgId, provider));
+        if (providers.get(provider)) out.push(id);
       }
       return out;
     },

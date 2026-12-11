@@ -759,6 +759,37 @@ test("an action on a point of the page: the pointer goes along a path, text as k
   expect(t.logged().at(-1)?.args.slice(-3)).toEqual(["keyboard", "inserttext", "oi"]);
 });
 
+test("a gesture with no point of its own shows where the pointer is: a scroll (from the view's middle at first), a wait, a page opening, a drag", async () => {
+  const t = setup();
+  await t.act("open", ["https://shop.example.com"]);
+  t.page({ viewport: [1280, 800] });
+  const said = () =>
+    t.frames.flatMap((f) => {
+      if (f.type !== "browser.pointer") return [];
+      const { x, y, act } = f as { x: number; y: number; act: string };
+      return [{ x, y, act }];
+    });
+  // Opened before the pointer was ever on the page: nothing to show yet.
+  expect(said()).toEqual([]);
+  await t.act("scroll", ["down", "400"]);
+  expect(said()).toEqual([{ x: 640, y: 400, act: "scroll-down" }]);
+  await t.act("mouse", ["move", "900", "300"]);
+  await t.act("mouse", ["wheel", "-300", "0"]);
+  await t.act("wait", ["10"]);
+  await t.act("open", ["https://shop.example.com/cart"]);
+  await t.act("mouse", ["down", "left"]);
+  await t.act("mouse", ["move", "950", "320"]);
+  await t.act("mouse", ["up", "left"]);
+  expect(said().slice(1)).toEqual([
+    { x: 900, y: 300, act: "move" },
+    { x: 900, y: 300, act: "scroll-up" },
+    { x: 900, y: 300, act: "wait" },
+    { x: 900, y: 300, act: "open" },
+    { x: 900, y: 300, act: "click" },
+    { x: 950, y: 320, act: "drag" },
+  ]);
+});
+
 test("fill clicks the field, selects it and types over it with a person's gaps; a date field is filled at once", async () => {
   const t = setup();
   await t.act("open", ["https://shop.example.com"]);

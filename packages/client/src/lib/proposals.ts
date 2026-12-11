@@ -1,6 +1,7 @@
 import { listParts } from "@agenteschat/i18n/format";
 import type { TFunction } from "i18next";
 import type { Memory, MemoryUpdate, OrgSummary, Proposal, ProposalAccessLine, ProposalSettingLine } from "../api/types";
+import { levelWord } from "./access-levels";
 import { effortLevel } from "./brain-advanced";
 import { formatTime, formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
@@ -114,12 +115,22 @@ export function proposalSections(rows: Proposal[]): ProposalSection[] {
  * An app on an access row in the person's language: a built-in scope translated, a connection by its name and, turned
  * on at a level, that level ("Stripe · Ler").
  */
-export const appLabel = (t: TFunction, line: ProposalAccessLine) =>
-  line.id.startsWith("connector:")
-    ? line.on && line.level
-      ? `${line.label} · ${t(`access.level.${line.level}`)}`
-      : line.label
-    : scopeText(t, { id: line.id, label: line.label, description: "", sensitive: false }).label;
+const AREA_LINE = "area:";
+
+export const appLabel = (t: TFunction, line: ProposalAccessLine) => {
+  const level = line.tools?.length
+    ? ` · ${t("access.level.custom")}`
+    : line.on && line.level
+      ? ` · ${t(`access.level.${levelWord(line.id.slice(AREA_LINE.length), line.level)}`)}`
+      : "";
+  if (line.id.startsWith("connector:")) return `${line.label}${level}`;
+  // A built-in area at a level ("Drive · Ler"), named as its Access tab names it.
+  if (line.id.startsWith(AREA_LINE)) {
+    const area = line.id.slice(AREA_LINE.length);
+    return `${(t as unknown as (k: string, o: { defaultValue: string }) => string)(`access.area.${area}`, { defaultValue: line.label })}${level}`;
+  }
+  return scopeText(t, { id: line.id, label: line.label, description: "", sensitive: false }).label;
+};
 
 /** What one proposal changes, after "propõe ·": "instruções da Ada", "função do Theo", "contexto da Acme". */
 export function proposalTarget(
@@ -452,6 +463,22 @@ export function settingLineText(
       // The server stores its department's name: the card shows it as it is.
       case "group":
         return typeof v === "string" ? v : t("rightHand.value.none");
+      case "handle":
+        return typeof v === "string" && v ? `@${v}` : t("rightHand.value.none");
+      case "owner_role": {
+        const o = (v ?? {}) as { userId?: string | null; roleId?: string | null };
+        if (o.roleId) return names.role(o.roleId) ?? label ?? t("rightHand.value.none");
+        return (o.userId ? names.person(o.userId) : undefined) ?? t("rightHand.value.none");
+      }
+      case "editors": {
+        const e = (v ?? {}) as { userIds?: string[]; roleIds?: string[] };
+        const roles = (e.roleIds ?? []).map((id) => names.role(id)).filter((r): r is string => Boolean(r));
+        const people = (e.userIds ?? []).map((id) => names.person(id)).filter((p): p is string => Boolean(p));
+        return [...roles, ...people].join(", ") || t("rightHand.value.ownerOnly");
+      }
+      case "media_replies":
+      case "learns_skills":
+        return v === true ? t("rightHand.value.skillOn") : t("rightHand.value.skillOff");
       case "archive":
         return v === true ? t("rightHand.value.archived") : t("rightHand.value.active");
       case "delete":

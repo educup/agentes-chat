@@ -242,17 +242,11 @@ a.dv-row__detail {
 }
 
 /* ---------- Status line (the device page, under its header) ---------------------------
-   The state's reason as words and its one action, the pill being in the header's chips. Needs-you tints it. */
+   The state's reason as words and its one action, the pill being in the header's chips. */
 .dv-statusline {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-.dv-statusline[data-status="needs"] {
-  min-height: calc(var(--control-h-sm) + 2 * var(--action-clear));
-  box-sizing: border-box;
-  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-3);
-  border-radius: var(--radius-lg);
 }
 /* An OS permission it waits on: who asked it for what, on its own line under the next step. */
 .dv-permission {
@@ -271,11 +265,8 @@ a.dv-row__detail {
   min-width: 0;
   font-size: 14px;
   line-height: 20px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.dv-statusline:not([data-status="needs"]) > .dv-statusline__text {
   color: var(--ink2);
+  overflow-wrap: anywhere;
 }
 .dv-statusline__text > small {
   color: var(--ink-muted);
@@ -283,10 +274,6 @@ a.dv-row__detail {
 }
 .dv-statusline > .ac-btn {
   flex: none;
-}
-.dv-statusline[data-status="needs"] {
-  background: var(--attention-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attention) 22%, transparent);
 }
 
 /* ---------- Live checklist ----------------------------------------------------------

@@ -10,9 +10,11 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { Button, Icon } from "@agenteschat/ui";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { DiffView } from "@/components/artifacts/views";
 import { useOrg } from "@/components/org-context";
+import { CodeRowsLoading } from "./CodeRowsLoading";
 
 /** What the Git tab opened: one change not committed, one commit, or the whole branch since its base. */
 export type GitOpened =
@@ -62,9 +64,19 @@ function splitPath(path: string) {
 /**
  * The session panel's Git tab (ADR 0215): the branch and its base, the whole change since the base, what isn't
  * committed (as `git status` lists it) and the branch's commits, read in the worktree as its agent and again while it
- * works. Any row opens its diff in a tab beside the conversation (`onOpen`).
+ * works. Any row opens its diff in a tab beside the conversation (`onOpen`). In a section, its refresh stands in the
+ * section's header (`acts`).
  */
-export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (opened: GitOpened) => void }) {
+export function GitPane({
+  session,
+  onOpen,
+  acts,
+}: {
+  session: CodeSession;
+  onOpen: (opened: GitOpened) => void;
+  /** Where the section's own buttons go, in its header; left out, the refresh stays on the branch's row. */
+  acts?: HTMLElement | null;
+}) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const ready = session.worktree.state === "ready";
@@ -83,6 +95,18 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
       : sha && session.baseFrom === "checkout"
         ? t("codeSessions.gitTab.startedCheckout", { branch: from, sha })
         : null;
+  const refresh = (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="refresh"
+      iconOnly
+      aria-label={t("codeSessions.gitTab.refresh")}
+      title={t("codeSessions.gitTab.refresh")}
+      loading={log.isFetching}
+      onClick={() => void log.refetch()}
+    />
+  );
   return (
     <div className="code-vcs">
       <div className="code-fhead">
@@ -96,23 +120,13 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
             {ahead > 0 && ` · ${t("codeSessions.gitTab.ahead", { count: ahead, more: data?.more ? "+" : "" })}`}
           </span>
         </span>
-        <span className="code-fhead__r">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="refresh"
-            iconOnly
-            aria-label={t("codeSessions.gitTab.refresh")}
-            title={t("codeSessions.gitTab.refresh")}
-            loading={log.isFetching}
-            onClick={() => void log.refetch()}
-          />
-        </span>
+        {acts === undefined && <span className="code-fhead__r">{refresh}</span>}
       </div>
+      {acts && createPortal(refresh, acts)}
       {started && <p className="code-vcs__started">{started}</p>}
       <div className="code-dscroll code-vcs__scroll">
         {log.isPending ? (
-          <p className="code-empty">{t("codeSessions.gitTab.reading")}</p>
+          <CodeRowsLoading label={t("codeSessions.gitTab.reading")} />
         ) : log.error ? (
           <p className="code-empty">{errorText(t, log.error)}</p>
         ) : data ? (
@@ -129,7 +143,7 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
               {data.changes.length > 0 && <span className="code-vcs__count tabular">{data.changes.length}</span>}
             </h3>
             {data.changes.length === 0 ? (
-              <p className="code-vcs__none">{t("codeSessions.gitTab.clean")}</p>
+              <p className="code-empty">{t("codeSessions.gitTab.clean")}</p>
             ) : (
               <ul className="code-vcs__list">
                 {data.changes.map((c) => {
@@ -154,7 +168,7 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
                 })}
               </ul>
             )}
-            {data.changesMore && <p className="code-vcs__none">{t("codeSessions.gitTab.changesMore")}</p>}
+            {data.changesMore && <p className="code-empty">{t("codeSessions.gitTab.changesMore")}</p>}
 
             <h3 className="code-vcs__h">
               {t("codeSessions.gitTab.commits")}
@@ -166,7 +180,7 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
               )}
             </h3>
             {data.commits.length === 0 ? (
-              <p className="code-vcs__none">{t("codeSessions.gitTab.noCommits", { base })}</p>
+              <p className="code-empty">{t("codeSessions.gitTab.noCommits", { base })}</p>
             ) : (
               <ol className="code-vcs__list code-vcs__graph">
                 {data.commits.map((c) => (
@@ -188,7 +202,7 @@ export function GitPane({ session, onOpen }: { session: CodeSession; onOpen: (op
                 ))}
               </ol>
             )}
-            {data.more && <p className="code-vcs__none">{t("codeSessions.gitTab.more")}</p>}
+            {data.more && <p className="code-empty">{t("codeSessions.gitTab.more")}</p>}
           </>
         ) : null}
       </div>

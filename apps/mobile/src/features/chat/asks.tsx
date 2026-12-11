@@ -668,7 +668,7 @@ export function AskCard({
               // Who asks and what, in one line: the agent's face (where the row has none beside the card), the
               // message's name in bubbles, then what it asks in words. No time: the card reads as a message. When they
               // don't fit one line, the words go under the name, never cut.
-              <View style={styles.head}>
+              <View style={[styles.head, face && !headless ? null : styles.onBaseline]}>
                 {face && !headless ? <AgentFace agentId={agentId} size={ASK_FACE} live={false} /> : null}
                 {who ? <View style={styles.who}>{who}</View> : null}
                 {headless ? null : (
@@ -1350,6 +1350,8 @@ const styles = StyleSheet.create({
     rowGap: 4,
     minHeight: ASK_FACE,
   },
+  // Words alone (no face in the line): the name and what it asks share one baseline, though their sizes differ.
+  onBaseline: { alignItems: "baseline" },
   // Only a name wider than the whole line ends in "…" (its own `numberOfLines`).
   who: { flexShrink: 1, minWidth: 0 },
   // The agent's words outside a conversation: the body's size on a message's line.

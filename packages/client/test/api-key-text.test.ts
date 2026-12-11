@@ -86,4 +86,9 @@ describe("withoutApiKeys", () => {
     expect(withoutApiKeys("o sk-learn fica")).toBe("o sk-learn fica");
     expect(withoutApiKeys(`@ada guarda ${GITHUB} e ${STRIPE}`)).toBe("@ada guarda e");
   });
+
+  test("with a mark, each key is put as the mark and nothing else changes", () => {
+    expect(withoutApiKeys(`guarda essa ${OPENAI} pra mim`, "•••")).toBe("guarda essa ••• pra mim");
+    expect(withoutApiKeys("o sk-learn fica", "•••")).toBe("o sk-learn fica");
+  });
 });

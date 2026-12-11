@@ -1,9 +1,8 @@
-import { isMediaKind, MESSAGES_PAGE, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
+import { isMediaKind, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
 import { workIsOver } from "@agenteschat/client/lib/long-work";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { CodeConversation } from "@agenteschat/client/lib/work-context";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import {
   type ComponentRef,
@@ -25,6 +24,7 @@ import { holdOpenConversation } from "@/lib/push";
 import { usePush } from "@/providers/push";
 import { useToast } from "@/ui";
 import { createComposerFloat } from "@/ui/Composer";
+import { EdgeBlur } from "@/ui/EdgeBlur";
 import { usePane } from "@/ui/pane";
 import { ToastAnchorInView } from "@/ui/Toast";
 import { AgentSetupIntro } from "../agents/setup/SetupCard";
@@ -38,8 +38,10 @@ import { FirstUse } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useMyHandle, useOrgId, useWhen } from "../shared/hooks";
 import { FocusLive } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { MAX_PENDING } from "./AttachmentStrip";
 import { AskStore } from "./ask-store";
 import { AskProbes, AskStoreProvider, useAwayAsk } from "./asks";
+import { AttachPanel } from "./attach/AttachPanel";
 import { ChannelHello } from "./ChannelHello";
 import { ChatSkeleton } from "./ChatSkeleton";
 import { ChatWallpaper, WallpaperBand } from "./ChatWallpaper";
@@ -68,7 +70,6 @@ import { useKeepPlace } from "./screen/useKeepPlace";
 import { HereReturns, type WorkLine } from "./screen/work-line";
 import { createSelecting } from "./selecting";
 import { ThreadLanding, useMarkThreadOpen } from "./thread-open";
-import { withOpacity } from "./turn";
 
 /** How far from its end a list that follows it may rest (rounding) before it is taken there. */
 const END_SLACK = 2;
@@ -102,6 +103,11 @@ const LIST_UP_FRAME_MS = 50;
  * tall as the bar, under its clear header. iOS's bar stays clear, the conversation fading under it.
  */
 const OPAQUE_BAR = Platform.OS === "android";
+/**
+ * How far under the floating header the conversation's soft edge reaches (`EdgeBlur`): past the bar's glass, so a
+ * message comes out of the blur clear before it reaches the first line read under the bar.
+ */
+const TOP_EDGE_REACH = 44;
 const ANDROID = Platform.OS === "android";
 
 /** The window's size: what an iPhone's pushed conversation fills, its bar clear over it. */
@@ -208,6 +214,7 @@ function Chat({
   const data = useChatData({ channelId, threadId, orgId, meId, api, dir });
   const {
     admin,
+    atStart,
     backdrop,
     canStop,
     channel,
@@ -230,7 +237,6 @@ function Chat({
     member,
     mission,
     notices,
-    olderDone,
     olderFailed,
     org,
     peeking,
@@ -347,6 +353,8 @@ function Chat({
   if (PERF_BENCH) markChatOpening("follow");
   const {
     afterVoice,
+    attachFromPanel,
+    attachLink,
     canAttach,
     captionBack,
     channelAgents,
@@ -368,6 +376,8 @@ function Chat({
     openNewMission,
     openRemind,
     pending,
+    pickFromPanel,
+    plusAnchor,
     plusFromField,
     quote,
     quoteInsert,
@@ -620,9 +630,10 @@ function Chat({
   // header there to measure: read without `useHeaderHeight`, which throws where there is none).
   const barHeight = useContext(HeaderHeightContext) ?? 0;
   const headerHeight = peeking ? 0 : barHeight;
-  // iOS: how far down the fade under the header stays solid: through the status bar and the bar (a message scrolled up
-  // showed through the bar's pill and between its buttons), fading out in the 28 points under it.
-  const topFadeSolid = headerHeight > 0 ? Math.min(1, headerHeight / (headerHeight + 28)) : 0;
+  // iOS: the soft edge under the header (`EdgeBlur`), down to `TOP_EDGE_REACH` under it; its wash stays strong behind
+  // the status bar, so a message passing there never reads between the clock and the indicators.
+  const topBand = headerHeight + TOP_EDGE_REACH;
+  const topHold = headerHeight > 0 ? insets.top / topBand : 0;
   // Android: the bar's own band, exactly its height, the same over a background, a pinned card or the conversation.
   const barBand = OPAQUE_BAR ? (
     <View pointerEvents="none" style={[styles.topFade, { height: headerHeight, backgroundColor: c.chrome }]} />
@@ -690,8 +701,6 @@ function Chat({
   // is one, already holds that room). iOS's automatic inset made keyboard moves land short at the end.
   const hasPin = pinned !== null || codePlan !== null;
   band.current = { top: hasPin ? 0 : headerHeight, lift };
-  // The conversation's first message is loaded (a thread loads whole): what sits above it can show.
-  const atStart = isThread || olderDone || (top.data?.length ?? 0) < MESSAGES_PAGE;
   const listPad = useMemo(
     () => (hasPin ? styles.listPad : [styles.listPad, { paddingTop: headerHeight + 8 }]),
     [hasPin, headerHeight],
@@ -718,6 +727,34 @@ function Chat({
     });
   const openPinsHere = useLatest(openPins);
   const goToPinHere = useLatest(goToPin);
+  // iOS: the conversation dissolves under the floating header, as it does under the box: it passes under the bar's
+  // glass blurred more and more toward the top (`EdgeBlur`), so the glass shows its colors and no message is cut there
+  // by a band of the page's color. Over a background it fades into the background itself, never into a band of the
+  // page's color. Under the list's floating day, which stays sharp over it: drawn by the list while it shows, here
+  // while the list is away or its shape stands in for it (the skeleton draws over the list).
+  const skeleton = loading || (showList && !placed);
+  const edgeInList = !loading && listUp && !skeleton;
+  const topEdge = OPAQUE_BAR ? null : walled && wallSize ? (
+    <>
+      <EdgeBlur edge="top" color={c.bg} hold={topHold} wash={false} style={{ top: 0, height: topBand }} />
+      <WallpaperBand
+        wallpaper={backdrop.wallpaper}
+        strength={backdrop.strength}
+        width={wallSize.width}
+        height={wallSize.height}
+        band={topBand}
+        solid={topHold}
+      />
+    </>
+  ) : (
+    <EdgeBlur edge="top" color={c.bg} hold={topHold} style={{ top: 0, height: topBand }} />
+  );
+  // Over the conversation, under the header: the soft edge (`topEdge`) while the list doesn't draw it. Not under a
+  // pinned bar or card: the list already starts below them, and a header-tall edge there was a dark band over the first
+  // messages (the pinned bar's own hairline is the edge). On Android the bar is opaque instead: its own band, exactly
+  // its height, over a background too, and no edge under it.
+  const underBar = hasPin ? null : OPAQUE_BAR ? barBand : edgeInList ? null : topEdge;
+
   if (PERF_BENCH) markChatOpening("hooks");
 
   return (
@@ -883,6 +920,7 @@ function Chat({
                     listEnd={listEnd}
                     listPad={listPad}
                     hasPin={hasPin}
+                    topEdge={edgeInList && !hasPin ? topEdge : null}
                   />
                 ) : null}
                 {showList ? null : (
@@ -946,38 +984,12 @@ function Chat({
               </>
             )}
             {/* The messages on their way, or the list still placing itself at its end: their shape, never a blank screen. */}
-            {loading || (showList && !placed) ? (
+            {skeleton ? (
               <DockRoom dock={dock}>
                 {(dockHeight) => <ChatSkeleton look={rowLook} top={hasPin ? 0 : headerHeight} bottom={dockHeight} />}
               </DockRoom>
             ) : null}
-            {!hasPin ? (
-              // The conversation fades under the floating header, as it does under the box. Not under a pinned bar
-              // or card: the list already starts below them, and a header-tall fade there was a dark band over the
-              // first messages (the pinned bar's own hairline is the edge). Solid behind the status bar: a message
-              // passing there showed through the clock and the indicators, its words cut by them. Over a background
-              // it fades into the background itself, never into a band of the page's color. On Android the bar is
-              // opaque instead: its own band, exactly its height, over a background too, and no fade under it.
-              OPAQUE_BAR ? (
-                barBand
-              ) : walled && wallSize ? (
-                <WallpaperBand
-                  wallpaper={backdrop.wallpaper}
-                  strength={backdrop.strength}
-                  width={wallSize.width}
-                  height={wallSize.height}
-                  band={headerHeight + 28}
-                  solid={topFadeSolid}
-                />
-              ) : (
-                <LinearGradient
-                  pointerEvents="none"
-                  colors={[c.bg, c.bg, withOpacity(c.bg, 0)]}
-                  locations={[0, topFadeSolid, 1]}
-                  style={[styles.topFade, { height: headerHeight + 28 }]}
-                />
-              )
-            ) : null}
+            {underBar}
             {channel && !dm && !isThread && member && showList && settled ? (
               // The channel greets you under the bar, as the web's: a newcomer's #general, or the first channel of a day.
               // It drops in, over the list, after the push.
@@ -1044,6 +1056,7 @@ function Chat({
                 sendFromField={sendFromField}
                 working={working}
                 plusFromField={plusFromField}
+                plusAnchor={plusAnchor}
                 composerMedia={composerMedia}
                 channelId={channelId}
                 prefill={prefill}
@@ -1081,6 +1094,15 @@ function Chat({
             ) : null}
           </DockGestureArea>
           <TeamFlight barHeight={headerHeight} />
+          {/* The "+"'s panel over the keyboard (iOS): it grows out of the composer's "+". */}
+          {peeking ? null : (
+            <AttachPanel
+              link={attachLink}
+              room={MAX_PENDING - pending.length}
+              onAdd={attachFromPanel}
+              onPick={pickFromPanel}
+            />
+          )}
           {PERF_BENCH ? <OpeningMark at="renderEnd" /> : null}
         </View>
       </AskStoreProvider>

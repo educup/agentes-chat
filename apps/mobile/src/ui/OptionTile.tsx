@@ -11,8 +11,9 @@ const ANDROID = Platform.OS === "android";
  * The web's `OptionCard` (`.ac-option`): a raised choice that, chosen, sinks into the page in both themes (the sunken
  * face and an inner shadow, the web's `--chosen-*`), with the ink check in its corner, never a thick ring. A new choice
  * ticks as the system's pickers do (`haptics.selection`); the one already chosen gives nothing. On Android it is a
- * Material selectable card: its 12 corner (CornerMedium), Material's ripple over it in place of the scale, and no tick
- * (Material's cards play none).
+ * Material selectable card: its 12 corner (CornerMedium), its 1 dp edge in the separator's tone (an outlined card's, as
+ * `Card` draws it: the elevations there have no ring, and a white tile on the light page had no edge), Material's
+ * ripple over it in place of the scale, and no tick (Material's cards play none).
  */
 export function OptionTile({
   pressed,
@@ -48,7 +49,7 @@ export function OptionTile({
       android_ripple={rippleOf(colors.ripple, { foreground: true })}
       style={({ pressed: down }) =>
         ANDROID
-          ? [styles.tile, styles.material, face, style]
+          ? [styles.tile, styles.material, { borderWidth: 1, borderColor: colors.separator }, face, style]
           : [styles.tile, face, down && !pressed && styles.down, style]
       }
     >

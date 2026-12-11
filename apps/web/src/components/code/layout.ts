@@ -34,11 +34,14 @@ export type { PhoneMediaRef, SessionPanel } from "@/components/browser/screen-pa
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A section of a session's overview: its changes, its computer's screen, each phone's, its files, its terminal. */
-export type SectionKey = "changes" | "files" | "terminal" | "screen:computer" | `screen:phone:${string}`;
+/**
+ * A section of a session's overview: its changes, its computer's screen, the commands its agent runs there, each
+ * phone's screen, its files, its terminal.
+ */
+export type SectionKey = "changes" | "commands" | "files" | "terminal" | "screen:computer" | `screen:phone:${string}`;
 
 /** What a section shows. */
-export type SectionKind = "changes" | "computer" | "phone" | "files" | "terminal";
+export type SectionKind = "changes" | "computer" | "commands" | "phone" | "files" | "terminal";
 
 const PHONE_PREFIX = "screen:phone:";
 
@@ -53,7 +56,7 @@ export const sectionPhoneId = (key: SectionKey): string | null =>
 export const isScreenSection = (key: SectionKey) => key.startsWith("screen:");
 
 export function sectionKind(key: SectionKey): SectionKind {
-  if (key === "changes" || key === "files" || key === "terminal") return key;
+  if (key === "changes" || key === "commands" || key === "files" || key === "terminal") return key;
   return key === "screen:computer" ? "computer" : "phone";
 }
 
@@ -61,12 +64,13 @@ export function sectionKind(key: SectionKey): SectionKind {
  * Each kind's default, the same for everyone until they change it: open or folded, its share of the height (the
  * flex-grow it gets while open) and the least its body takes (px). A phone opens for whoever added it and when the
  * agent turns to it; the Terminal opens in a session only once it was opened there. The least heights keep Changes'
- * branch, whole change and first file in sight, and let Changes, the computer and a phone, open together, fit a window
- * 800 high.
+ * branch, whole change and first file in sight, and let Changes, the computer and its commands, open together, fit a
+ * window 800 high (a phone opened too scrolls the stack). The commands open, as the agent's work is followed live there.
  */
 export const SECTION_DEFAULTS: Readonly<Record<SectionKind, { expanded: boolean; weight: number; min: number }>> = {
   changes: { expanded: true, weight: 1, min: 184 },
   computer: { expanded: true, weight: 1.5, min: 160 },
+  commands: { expanded: true, weight: 0.8, min: 96 },
   phone: { expanded: false, weight: 1.2, min: 180 },
   files: { expanded: false, weight: 1, min: 140 },
   terminal: { expanded: false, weight: 0.8, min: 120 },
@@ -76,7 +80,7 @@ export const SECTION_DEFAULTS: Readonly<Record<SectionKind, { expanded: boolean;
 export const SECTION_HEAD = 37;
 
 /** The sections every session has, in their default order. Its phones go after the last screen. */
-const FIXED_SECTIONS: readonly SectionKey[] = ["changes", "screen:computer", "files", "terminal"];
+const FIXED_SECTIONS: readonly SectionKey[] = ["changes", "screen:computer", "commands", "files", "terminal"];
 
 /** The phones an arrangement keeps: another session's come back where they were, but not forever. */
 const MAX_PHONES = 24;

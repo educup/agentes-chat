@@ -76,7 +76,7 @@ describe("Pin (ADR 0135 §3)", () => {
       schedule: "manual",
       routineId: null,
       sourceMessageId: m.id,
-      layout: { position: 0, w: 1, h: 1 },
+      layout: { position: 0, w: 2, h: 2 },
       spec: { kind: "kpi", value: 18420, prefix: "R$", delta: { text: "+12%", up: true }, note: "vs yesterday" },
       createdBy: { kind: "person", id: f.owner.id },
     });
@@ -89,13 +89,13 @@ describe("Pin (ADR 0135 §3)", () => {
       messageId: m.id,
       block: BARS,
       schedule: "manual",
-      size: "l",
+      size: "8x4",
       title: "Regions",
     });
     expect(bars).toMatchObject({
       title: "Regions",
       kind: "bars",
-      layout: { position: 1, w: 2, h: 2 },
+      layout: { position: 1, w: 8, h: 4 },
       spec: { kind: "bars", labels: ["North", "South"], values: [12, 8] },
     });
     expect(bars.prompt).toContain("This week");

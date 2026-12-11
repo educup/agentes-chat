@@ -42,7 +42,7 @@ const card = (spec: WidgetSpec | null, over: Partial<Parameters<typeof WidgetCar
       spec={spec}
       status="ok"
       color="amber"
-      size={{ w: 2, h: 1 }}
+      size={{ w: 4, h: 2 }}
       locale="pt-BR"
       agent={{ face: <span className="face">T</span>, name: "Theo" }}
       when="há 12 min"
@@ -102,15 +102,15 @@ describe("a widget's body, by kind", () => {
   test("a number's trend takes the card's free height; its dither is cut on the curve; its last point ringed", () => {
     const { container } = withWidth(300, () => card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }));
     const spark = container.querySelector(".wg__bleed .wk-spark") as HTMLElement;
-    // As tall as its room (the card's free height), 56 at least: no height of its own.
-    expect(spark.style.minHeight).toBe("56px");
+    // As tall as its room (the card's free height), 40 at least: no height of its own.
+    expect(spark.style.minHeight).toBe("40px");
     expect(spark.style.height).toBe("");
     // The dither starts in the line's own cell and its canvas is cut on the curve, level out to the card's sides.
     const clip = spark.querySelector(".ac-dline__area")?.getAttribute("style") ?? "";
     expect(clip).toContain("clip-path");
     expect(clip).toContain("path(");
     expect(clip).toContain("M0,");
-    expect(clip).toContain("L300,56 L0,56 Z");
+    expect(clip).toContain("L300,40 L0,40 Z");
     // The last point's square stands out of the line in a ring of the card's color.
     expect(spark.querySelector("svg rect.ac-dline__on")).toBeTruthy();
   });
@@ -136,7 +136,7 @@ describe("a widget's body, by kind", () => {
         spec={{ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }}
         status="ok"
         color="sky"
-        size={{ w: 1, h: 1 }}
+        size={{ w: 2, h: 2 }}
         locale="en"
       />,
     );
@@ -170,7 +170,7 @@ describe("a widget's body, by kind", () => {
         spec={{ kind: "bars", labels: ["A"], values: [1], note: "Só um." }}
         status="ok"
         color="sky"
-        size={{ w: 2, h: 1 }}
+        size={{ w: 4, h: 2 }}
         locale="pt-BR"
       />,
     );
@@ -282,7 +282,7 @@ describe("a widget's body, by kind", () => {
     );
     if (!read) throw new Error("not a chart");
     const { container } = render(
-      <WidgetBody spec={read.spec} status="ok" color="sky" size={{ w: 2, h: 1 }} locale="pt-BR" />,
+      <WidgetBody spec={read.spec} status="ok" color="sky" size={{ w: 4, h: 2 }} locale="pt-BR" />,
     );
     expect([...container.querySelectorAll(".wk-bar__v")].map((v) => v.textContent)).toEqual(["41", "26"]);
   });
@@ -531,7 +531,7 @@ describe("a widget's states", () => {
         spec={{ kind: "kpi", value: 140 }}
         status="ok"
         color="amber"
-        size={{ w: 2, h: 1 }}
+        size={{ w: 4, h: 2 }}
         locale="pt-BR"
         agent={{ face: <span>T</span>, name: "Theo" }}
       />,
@@ -545,18 +545,74 @@ describe("a widget's states", () => {
         spec={{ kind: "kpi", value: 140 }}
         status="failed"
         color="amber"
-        size={{ w: 2, h: 1 }}
+        size={{ w: 4, h: 2 }}
         locale="pt-BR"
         agent={{ face: <span>T</span>, name: "Theo" }}
-        footer={<span className="wg__warn">Não atualizou</span>}
+        failure={{ line: "Não consegui atualizar" }}
       />,
     );
     expect(article.getAttribute("data-state")).toBe("failed");
     expect(article.querySelector(".wk-num")).toBeTruthy();
-    // Its foot says why in place of what the agent says.
-    expect(article.querySelector(".wg__foot--note")?.textContent).toBe("Não atualizou");
-    expect(article.querySelector(".wg__say")).toBeNull();
+    // Its agent says it in its balloon (ADR 0135 §22), in place of its note; no foot.
+    expect(article.querySelector(".wg__say .wg__line")?.textContent).toBe("Não consegui atualizar");
+    expect(article.querySelector(".wg__foot--note")).toBeNull();
     expect(article.querySelector(".wg__rest")).toBeNull();
+  });
+
+  test("a failure: one short line in the agent's balloon, the reason on hover, the way out beside it", () => {
+    const reason =
+      "O Stripe continua sem acesso para mim: precisa ser reconectado e um admin precisa ativar as ferramentas.";
+    let resolved = 0;
+    const view = card(
+      { kind: "kpi", value: 55203, note: "Estável." },
+      {
+        status: "failed",
+        failure: {
+          line: "Não consegui atualizar",
+          detail: reason,
+          action: (
+            <button type="button" onClick={() => resolved++}>
+              Resolver
+            </button>
+          ),
+        },
+      },
+    );
+    const say = view.getByRole("status");
+    expect(say.classList.contains("wg__say")).toBe(true);
+    // The short line, never the reason's paragraph; the whole reason only as the balloon's hover text.
+    expect(say.querySelector(".wg__line")?.textContent).toBe("Não consegui atualizar");
+    expect(say.textContent).not.toContain("reconectado");
+    expect(say.querySelector(".wg__saybub")?.getAttribute("title")).toBe(reason);
+    // The note it had gives way; the way out sits beside the balloon.
+    expect(view.container.textContent).not.toContain("Estável.");
+    fireEvent.click(view.getByRole("button", { name: "Resolver" }));
+    expect(resolved).toBe(1);
+    expect(view.getByRole("button", { name: "Resolver" }).closest(".wg__sayact")).toBeTruthy();
+    expect(view.container.querySelector(".wg__foot")).toBeNull();
+  });
+
+  test("a failure with no detail: its line is the hover text; a wait's foot wins over it", () => {
+    const view = card({ kind: "kpi", value: 1 }, { status: "failed", failure: { line: "Não consegui atualizar" } });
+    expect(view.container.querySelector(".wg__saybub")?.getAttribute("title")).toBe("Não consegui atualizar");
+    expect(view.container.querySelector(".wg__sayact")).toBeNull();
+    view.rerender(
+      <WidgetCard
+        title="Vendas hoje"
+        spec={{ kind: "kpi", value: 1 }}
+        status="failed"
+        color="amber"
+        size={{ w: 4, h: 2 }}
+        locale="pt-BR"
+        agent={{ face: <span>T</span>, name: "Theo" }}
+        failure={{ line: "Não consegui atualizar" }}
+        footer={<span>Esperando o plano do Theo voltar às 13:00</span>}
+      />,
+    );
+    expect(view.container.querySelector(".wg__say")).toBeNull();
+    expect(view.container.querySelector(".wg__foot--note")?.textContent).toBe(
+      "Esperando o plano do Theo voltar às 13:00",
+    );
   });
 
   test("under a mouse the agent peeks over the card's top edge (drawn from the first time, then risen)", async () => {
@@ -584,7 +640,7 @@ describe("a widget's states", () => {
 });
 
 describe("Organize on a widget", () => {
-  test("the size, remove and the grip take the actions' place; the grip's arrows move it", () => {
+  test("the size menu, remove and the grip take the actions' place; the grip's arrows move it", () => {
     const calls: string[] = [];
     const view = card(
       { kind: "kpi", value: 1 },
@@ -592,23 +648,36 @@ describe("Organize on a widget", () => {
         actions: <button type="button">Mais</button>,
         organize: {
           sizeLabel: "Tamanho",
-          sizeText: "M",
+          size: "4x2",
+          sizeText: "4 × 2",
+          sizes: [
+            { value: "4x2", label: "4 × 2", w: 4, h: 2 },
+            { value: "4x3", label: "4 × 3", w: 4, h: 3 },
+          ],
           removeLabel: "Tirar do Início",
           dragLabel: "Arraste para mover",
-          onSize: () => calls.push("size"),
+          onSize: (size) => calls.push(`size ${size}`),
           onRemove: () => calls.push("remove"),
           onMove: (d) => calls.push(`move ${d}`),
         },
       },
     );
     expect(view.queryByRole("button", { name: "Mais" })).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: "Tamanho: M" }));
+    // The size opens its menu (ADR 0135 §23): each size drawn on the board, the one it has checked.
+    const size = view.getByRole("button", { name: "Tamanho: 4 × 2" });
+    size.focus();
+    fireEvent.keyDown(size, { key: "Enter" });
+    fireEvent.keyUp(size, { key: "Enter" });
+    const menu = view.getByRole("menu");
+    expect(menu.querySelectorAll(".ac-wglyph--size")).toHaveLength(2);
+    expect(view.getByRole("menuitemradio", { name: "4 × 2" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(view.getByRole("menuitemradio", { name: "4 × 3" }));
     fireEvent.click(view.getByRole("button", { name: "Tirar do Início" }));
     const grip = view.getByRole("button", { name: "Arraste para mover" });
     fireEvent.keyDown(grip, { key: "ArrowRight" });
     fireEvent.keyDown(grip, { key: "ArrowUp" });
     fireEvent.keyDown(grip, { key: "a" });
-    expect(calls).toEqual(["size", "remove", "move 1", "move -1"]);
+    expect(calls).toEqual(["size 4x3", "remove", "move 1", "move -1"]);
     // The title doesn't open while organizing.
     expect(view.queryByRole("button", { name: "Vendas hoje" })).toBeNull();
   });

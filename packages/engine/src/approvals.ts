@@ -36,6 +36,7 @@ import {
   REACH_COLUMNS,
 } from "./audience";
 import { recordAudit } from "./audit";
+import { runAuthorityById } from "./authority";
 import { approvalCardVia } from "./card-via";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { toolPrefixOfConnection } from "./connectors/connections";
@@ -58,7 +59,7 @@ import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
-import type { ApprovalOrigin } from "./tools/run-policy";
+import { type ApprovalOrigin, outsideWrite } from "./tools/run-policy";
 
 const {
   approvalCovers,
@@ -1434,7 +1435,8 @@ const RELEASED = {
  * The agents' or a connection's tools changed so that requests still waiting would no longer ask (an agent set to
  * "Nunca perguntar", a tool moved off "Pede sua aprovação"): each is canceled, nothing is done, and its run wakes and
  * reads that it may call it again, now without a card. Never auto-approved: the agent redoes the call as things are
- * now. `agentIds`: runs' requests of those agents, if they now never ask, except a tool whose job is asking.
+ * now. `agentIds`: runs' requests of those agents, if they now never ask, except a tool whose job is asking and a
+ * write outside text asked for (`outsideWrite`: refused at "never", so the card stays).
  * `connectionId`: a person's runs' requests of those tools (`tools`, under the connection's `prefix`) whose agent asks
  * only for what is marked to ask, except one sensitive by its name.
  */
@@ -1467,13 +1469,18 @@ export async function releaseUnasked(
               ),
         ),
       );
-    const free = waiting
-      .map((r) => r.approval)
-      .filter((a) => {
-        const tool = { name: a.tool, scope: a.scope, connectionId: a.connectionId };
-        return byAgent ? !asksByChoice(tool) : !isSensitive({ ...tool, sensitive: false });
-      })
-      .map((a) => a.id);
+    const free: string[] = [];
+    for (const { approval: a } of waiting) {
+      const tool = { name: a.tool, scope: a.scope, connectionId: a.connectionId };
+      if (!byAgent) {
+        if (!isSensitive({ ...tool, sensitive: false })) free.push(a.id);
+        continue;
+      }
+      // A write outside text asked for is refused at "never" (`outsideWrite`), not run: a person's yes on this card
+      // is still the only way it runs, so it stays.
+      if (asksByChoice(tool) || (a.runId && outsideWrite(await runAuthorityById(tx, orgId, a.runId), tool))) continue;
+      free.push(a.id);
+    }
     if (free.length === 0) return [];
     const canceled = await tx
       .update(approvals)

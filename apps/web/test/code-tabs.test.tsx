@@ -3,7 +3,8 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CodeSession, CodeTerminal, CodeTerminals } from "@agenteschat/client";
+import type { CodeConversation, CodeSession, CodeTerminal, CodeTerminals } from "@agenteschat/client";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { type CodeSessionTabs, overviewTerminalKeep, useSessionTabs } from "@/components/code/layout";
 import { SessionTabs } from "@/components/code/SessionTabs";
@@ -122,7 +123,7 @@ const terminal = (over: Partial<CodeTerminal> & Pick<CodeTerminal, "id" | "n">):
 });
 
 describe("the row", () => {
-  test("its conversations first, by number and never closable, then what was opened, each by its own name", async () => {
+  test("its conversations first, by number, the added ones closable, then what was opened, each by its own name", async () => {
     const session = codeSession({
       conversations: [
         { rootId: "m3", n: 3, createdBy: "u-joao", createdAt: "2026-12-01T10:03:00Z", work: "waiting" },
@@ -160,12 +161,12 @@ describe("the row", () => {
     expect(three.querySelector(".rq-wait")).not.toBeNull();
     expect(three.textContent).toContain(t("codeSessions.state.waiting"));
     expect(tabNamed(t("codeSessions.tabs.talk")).dataset.work).toBeUndefined();
-    // Only what was opened closes: an ✕ each, none on a conversation.
+    // What was opened and the added conversations close: an ✕ each, none on the main one.
     const closes = [...document.querySelectorAll(".code-tabs__x")].map((x) => x.getAttribute("aria-label"));
-    expect(closes).toHaveLength(5);
-    expect(closes[1]).toBe(t("codeSessions.tabs.close", { name: "login.ts" }));
-    for (const conversation of [two, three])
-      expect(conversation.closest("[data-tab]")?.querySelector(".code-tabs__x")).toBeNull();
+    expect(closes).toHaveLength(7);
+    expect(closes[0]).toBe(t("codeSessions.tabs.close", { name: t("codeSessions.tabs.conversationN", { n: 2 }) }));
+    expect(closes[3]).toBe(t("codeSessions.tabs.close", { name: "login.ts" }));
+    expect(tabNamed(t("codeSessions.tabs.talk")).closest("[data-tab]")?.querySelector(".code-tabs__x")).toBeNull();
   });
 
   test("an older server's session has one conversation, whose work is the session's", async () => {
@@ -294,20 +295,125 @@ describe("the keys", () => {
     expect(tabNamed("a.ts").querySelector(".code-tabs__dot")).not.toBeNull();
   });
 
-  test("Shift+F10 opens a tab's menu with Close; a conversation's has none", async () => {
+  test("Shift+F10 opens a tab's menu with Close; the main conversation's only renames it", async () => {
     let opened: OpenMenu | null = null;
     setMenuHost((menu) => {
       opened = menu;
     });
     const { t } = await mount({ kept: { open: ["src/a.ts"], active: "src/a.ts" } });
     await act(async () => void fireEvent.keyDown(tabEls()[0] as Element, { key: "F10", shiftKey: true }));
-    expect(opened).toBeNull();
+    const main = opened as OpenMenu | null;
+    expect(main?.entries.map((e) => ("label" in e ? e.label : e.kind))).toEqual([t("codeSessions.tabs.rename")]);
+    opened = null;
     await act(async () => void fireEvent.keyDown(tabNamed("a.ts"), { key: "F10", shiftKey: true }));
     const menu = opened as OpenMenu | null;
     const close = menu?.entries.find((e) => e.kind === "item");
     expect(close && "label" in close ? close.label : null).toBe(t("codeSessions.tabs.close", { name: "a.ts" }));
     await act(async () => close && "run" in close && close.run());
     expect(tabsNow().open).toEqual([]);
+  });
+});
+
+describe("a conversation's name, closing it", () => {
+  const conversation = (rootId: string, n: number, over: Partial<CodeConversation> = {}): CodeConversation => ({
+    rootId,
+    n,
+    createdBy: "u-walter",
+    createdAt: `2026-12-01T10:0${n}:00Z`,
+    work: "idle",
+    ...over,
+  });
+
+  test("named by its title, else its first message; a double click or F2 names it in place, Escape gives it up", async () => {
+    const session = codeSession({
+      conversations: [
+        conversation("m-code-root-1", 1, { firstLine: "Fix the login" }),
+        conversation("m2", 2, { title: "Colors", firstLine: "Make it blue" }),
+        conversation("m3", 3),
+      ],
+    });
+    const { t, calls } = await mount({ session });
+    expect(tabNames()).toEqual(["Fix the login", "Colors", t("codeSessions.tabs.conversationN", { n: 3 })]);
+
+    await act(async () => void fireEvent.doubleClick(tabNamed("Colors")));
+    const field = screen().getByRole("textbox", { name: t("codeSessions.tabs.nameLabel") }) as HTMLInputElement;
+    expect(field.value).toBe("Colors");
+    expect(document.activeElement).toBe(field);
+    await act(async () => void fireEvent.change(field, { target: { value: "Login colors" } }));
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    await settle(3);
+    expect(calls.filter((c) => c.method === "renameConversation").map((c) => c.args)).toEqual([
+      [ORG_ID, session.id, "m2", "Login colors"],
+    ]);
+    expect(screen().queryByRole("textbox")).toBeNull();
+    // Kept with Enter: the keys are back on its tab (named again once the session is read again).
+    expect(document.activeElement).toBe(tabNamed("Colors"));
+
+    // F2 on the main one; Escape leaves its name as it was, and the keys go back to its tab.
+    tabNamed("Fix the login").focus();
+    await act(async () => void fireEvent.keyDown(tabNamed("Fix the login"), { key: "F2" }));
+    const again = screen().getByRole("textbox", { name: t("codeSessions.tabs.nameLabel") });
+    await act(async () => void fireEvent.change(again, { target: { value: "Something else" } }));
+    await act(async () => void fireEvent.keyDown(again, { key: "Escape" }));
+    expect(screen().queryByRole("textbox")).toBeNull();
+    expect(document.activeElement).toBe(tabNamed("Fix the login"));
+    expect(calls.filter((c) => c.method === "renameConversation")).toHaveLength(1);
+  });
+
+  test("an added one closes from its ✕; one at work asks first, at the ✕; the closed ones open again from '+'", async () => {
+    let opened: OpenMenu | null = null;
+    setMenuHost((menu) => {
+      opened = menu;
+    });
+    const session = codeSession({
+      conversations: [
+        conversation("m-code-root-1", 1),
+        conversation("m2", 2, { title: "Colors" }),
+        conversation("m3", 3, { title: "Tests", work: "working" }),
+        conversation("m4", 4, { title: "Old idea", closed: true }),
+      ],
+    });
+    const { t, calls } = await mount({ session, onNew: () => {} });
+    expect(tabNames()).toEqual([t("codeSessions.tabs.talk"), "Colors", "Tests"]);
+    // The ✕ is the mouse's (out of the Tab order and hidden from screen readers): found by its label.
+    const xOf = (name: string) => {
+      const x = document.querySelector<HTMLElement>(
+        `.code-tabs__x[aria-label="${t("codeSessions.tabs.close", { name })}"]`,
+      );
+      if (!x) throw new Error(`no ✕ for ${name}`);
+      return x;
+    };
+    const closes = () => calls.filter((c) => c.method === "closeConversation").map((c) => c.args);
+
+    await act(async () => void fireEvent.click(xOf("Colors")));
+    await settle(3);
+    expect(closes()).toEqual([[ORG_ID, session.id, "m2", false]]);
+    expect(opened).toBeNull();
+
+    // At work there: nothing closes until the person says to stop it.
+    await act(async () => void fireEvent.click(xOf("Tests")));
+    expect(closes()).toHaveLength(1);
+    const menu = opened as OpenMenu | null;
+    expect(menu?.entries.map((e) => ("label" in e ? e.label : e.kind))).toEqual([
+      t("codeSessions.tabs.closeWorking", agentGrammar("Ada")),
+      t("codeSessions.tabs.stopAndClose"),
+    ]);
+    const stop = menu?.entries.find((e) => e.kind === "item");
+    await act(async () => stop && "run" in stop && stop.run());
+    await settle(3);
+    expect(closes()).toEqual([
+      [ORG_ID, session.id, "m2", false],
+      [ORG_ID, session.id, "m3", true],
+    ]);
+
+    const add = await openAdd(t("codeSessions.tabs.add"));
+    expect(add.getByText(t("codeSessions.tabs.closedTalks"))).toBeTruthy();
+    await act(async () => void fireEvent.click(add.getByRole("menuitem", { name: "Old idea" })));
+    await settle(3);
+    expect(calls.filter((c) => c.method === "reopenConversation").map((c) => c.args)).toEqual([
+      [ORG_ID, session.id, "m4"],
+    ]);
+    expect(tabsNow().active).toBe(":talk:m4");
   });
 });
 

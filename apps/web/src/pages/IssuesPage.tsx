@@ -53,6 +53,7 @@ import {
   MenuItem,
   MenuSeparator,
   MoreMenu,
+  Notice,
   PageHeader,
   Refreshing,
   ResizeHandle,
@@ -804,38 +805,37 @@ function StalledLine({ issues, onOpen }: { issues: Issue[]; onOpen: (n: number) 
   return (
     <>
       {left.length === 0 ? (
-        <div className="issues-stalled is-sent" role="status">
-          <Icon name="play" size={16} className="issues-stalled__icon" />
-          <span className="issues-stalled__text">{t("issues.now.sent", { count: groups.length, names })}</span>
-        </div>
+        <Notice icon="play" className="issues-stalled">
+          {t("issues.now.sent", { count: groups.length, names })}
+        </Notice>
       ) : (
-        <div className="issues-stalled">
-          <Icon name="pause" size={16} className="issues-stalled__icon" />
-          <span className="issues-stalled__text">
-            <b>{t("issues.now.stalledCount", { count: left.length })}</b>
-            <span className="issues-stalled__who">
-              <AvatarStack>
-                {groups.slice(0, 4).map((g) => (
-                  <AgentAvatar key={g.agent.id} agentId={g.agent.id} name={g.name} size="sm" expression="closed" />
-                ))}
-              </AvatarStack>
-              {names}
+        <Notice
+          icon="pause"
+          className="issues-stalled"
+          title={t("issues.now.stalledCount", { count: left.length })}
+          action={
+            <span className="ac-acts">
+              <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+                {t("issues.now.viewStalled")}
+              </Button>
+              <Button
+                size="sm"
+                icon="play"
+                loading={left.length > 0 && left.every(resume.isBusy)}
+                onClick={() => resume.send(left)}
+              >
+                {t("issues.now.continueAll")}
+              </Button>
             </span>
-          </span>
-          <span className="issues-stalled__acts">
-            <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-              {t("issues.now.viewStalled")}
-            </Button>
-            <Button
-              size="sm"
-              icon="play"
-              loading={left.length > 0 && left.every(resume.isBusy)}
-              onClick={() => resume.send(left)}
-            >
-              {t("issues.now.continueAll")}
-            </Button>
-          </span>
-        </div>
+          }
+        >
+          <AvatarStack>
+            {groups.slice(0, 4).map((g) => (
+              <AgentAvatar key={g.agent.id} agentId={g.agent.id} name={g.name} size="xs" expression="closed" />
+            ))}
+          </AvatarStack>
+          {names}
+        </Notice>
       )}
       <StalledDialog
         open={open}

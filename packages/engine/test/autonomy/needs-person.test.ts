@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { askVerdict, HOW_YOU_WORK, type Judge, type ToolSource, turnMeans } from "../../src";
 import { continuationVerdict, decideTurnEnd, type TurnEnd, untriedNudge } from "../../src/continuation";
-import { HAND_OVER_STEP } from "../../src/tools/directory";
+import { HAND_OVER_STEP, handOverStep } from "../../src/tools/directory";
 import { closeWorlds, type World, world } from "./harness";
 import { assertInvariants } from "./invariants";
 import { scenario } from "./known";
@@ -158,12 +158,34 @@ describe("a step that needs the person is never a blocker", () => {
       mission: false,
       wakesLater: async () => false,
       verdict: async () => "untried",
-      evidence: { means: turnMeans(new Set(["browser_do", "browser_ask_person"])), tried: [] },
+      evidence: {
+        means: turnMeans(new Set(["browser_do", "browser_ask_person"])),
+        tried: [],
+        tools: ["browser_do", "browser_ask_person", "ask_user"],
+      },
     };
     const d = await decideTurnEnd(t);
     expect(d).toMatchObject({ outcome: "continue", rule: "untried" });
-    expect(d.nudge).toContain(HAND_OVER_STEP);
-    expect(d.nudge).toContain("`browser_ask_person`");
+    expect(d.nudge).toContain(
+      "hand it over with its request (on a page or app: `browser_ask_person` once at that step; else `ask_user`), then go on.",
+    );
+  });
+
+  test("the untried nudge names only the requests the run has, and nothing it didn't see", () => {
+    // A routine fed by a webhook: its policy held back request_secret, request_permission and ask_user.
+    const nudge = untriedNudge([], [], new Set(["web_search", "run_code", "product_help"]));
+    for (const held of ["request_secret", "request_permission", "request_approval", "ask_user", "browser_ask_person"])
+      expect(nudge).not.toContain(held);
+    expect(nudge).toContain("do everything up to it, then say in one line the one step they must do.");
+    expect(nudge).toContain(
+      "Never name a connector, setting, button or menu you didn't see in a tool result or `product_help`.",
+    );
+    expect(untriedNudge([], [], new Set())).toContain("you didn't see in a tool result.");
+    expect(handOverStep(new Set(["ask_user"]))).toContain("hand it over with its request (`ask_user`), then go on.");
+    // The prompt's rule names every request, as before.
+    expect(HAND_OVER_STEP).toContain(
+      "(on a page or app: `browser_ask_person` or `desktop_ask_person` once at that step; a key, or a password or code for a page in your browser: `request_secret`; an approval only someone else can give: `request_approval`; a permission: `request_permission`; else `ask_user`), then go on.",
+    );
   });
 
   const capture = () => {
@@ -201,7 +223,7 @@ describe("a step that needs the person is never a blocker", () => {
     expect(criteria.done).toContain("Not done: work asked as a question");
     expect(criteria.done).toContain("without looking in the workspace");
     expect(criteria.untried).toContain("without first looking in the workspace");
-    expect(untriedNudge([], [])).toContain("Look in the workspace first");
+    expect(untriedNudge([], [], new Set())).toContain("Look in the workspace first");
   });
 
   test("the turn-end judge: one step's report with steps left goes on, or asks for what the next step needs", async () => {

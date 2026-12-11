@@ -255,6 +255,20 @@ export async function ownWords(
   return (await steeredByOthers(ctx.db, ctx.orgId, person, [ctx.runId])) ? null : person;
 }
 
+/**
+ * Whether what the run itself read is why `ownWords` found nobody: outside content, or others' words read in the
+ * workspace. A next message the person types works then, if the run reads nothing first; any other cause (a message
+ * not typed by them, someone else's words in the run) is no such promise.
+ */
+export async function ownReadsBlockOwnWords(
+  ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId"> & { db: Database },
+): Promise<boolean> {
+  if (!ctx.runId) return false;
+  if ((await learnTrust(ctx, false)).outside) return true;
+  const calls = await runCalls(ctx.db, { id: ctx.runId, orgId: ctx.orgId });
+  return calls.some((c) => OTHERS_WORDS.has(c.name) || c.name === "read_agent");
+}
+
 // ── At turn end ──────────────────────────────────────────────────────────────
 
 /** Tool calls that already wrote memory: the run kept what it learned itself. */

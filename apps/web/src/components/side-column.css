@@ -1,10 +1,11 @@
 /*
  * A conversation's right column (SideColumn.tsx), a DM's details and a channel's members: its header (`SideHead`, a
  * panel's), then its sections (`SideSection`): a header that folds the section and stays on top while its body scrolls
- * by, a hairline from edge to edge between two. The column keeps one margin of 16, its header's title, the sections'
- * headers and their bodies' text, pictures and buttons on it; a row's plate reaches 8 past it, its words stay on it.
- * Two sizes: 14 for the thing, 13 for what is said about it, wrapping whole but a file's name, which keeps its one
- * line. The column is the scroller's container, so a scrollbar's room comes back out of its end (threads.css).
+ * by, a hairline on the margins between two. The column keeps one margin of 16: its header's title and ×, the sections'
+ * titles and actions, its rows' faces and files and what ends them all start or end on it; a row's plate reaches 8 past
+ * it. Its words in three steps: the title (16/600), what the column lists (14, ink), what is said about it (13, gray):
+ * a section's title is one of those, as the sidebar's parts' are. The column is the scroller's container, so a
+ * scrollbar's room comes back out of its end (threads.css).
  */
 .side-col__head.channel__header {
   flex: none;
@@ -17,12 +18,25 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.side-col__head > .side-col__title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.005em;
+}
+/* The ×'s glyph on the margin, as a section's chevron and its action end on it: its square's air goes past it. */
+.side-col__head > .side-col__close {
+  flex: none;
+  margin-inline-end: calc((var(--space-4) - var(--control-h-sm)) / 2);
+}
 .side-col__scroll {
   box-sizing: border-box;
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--space-2) 0 var(--space-6);
+  /* None on top: the first section's header keeps its own 8 under the column's header line, as every other one under
+     its hairline. */
+  padding: 0 0 var(--space-6);
 }
 /* Its sections wait unseen for every read above the members (MembersColumn.tsx), then show at once. */
 .side-col__scroll[data-pending] {
@@ -33,33 +47,41 @@
   min-height: 0;
   height: auto;
 }
-.side-col__scroll .side-sec + .side-sec {
-  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+/* Between two sections a hairline on the margins: 12 under the rows before it, 8 over the next header's words (and
+   8 under a folded one's). */
+.side-col__scroll .side-sec + .side-sec::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin: 0 var(--space-4);
+  background: color-mix(in srgb, var(--line) 80%, transparent);
 }
-/* Its header, 36 tall on one line: its icon, title and quiet count from the margin, its ⓘ after the title, its action
-   and the chevron at the row's end on the same margin. A long title wraps and the rest keeps to its first line (the
-   16 glyphs 2 down on its 20). The toggle's plate is the whole row, behind what else is in it, inset 8 and 4: a press
-   anywhere but on the ⓘ and the action folds the section. */
+/* Its header, 36 tall on one line, as the sidebar's parts (layout.css `.sidebar__section--part`): its title and count
+   from the margin, quiet (13, gray, the title 600), the chevron right after them (or after the ⓘ), its action alone at
+   the row's end on the margin. A long title wraps and the rest keeps to its first line. The toggle's hit area is the
+   whole row, under the ⓘ and the action, inset 8 and 4 as a row's plate: hovering it brightens the words and the
+   chevron, never a plate. */
 .side-sec__head {
   position: sticky;
   top: 0;
   z-index: var(--z-lifted);
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-1);
   padding: var(--space-2) var(--space-4);
   background: var(--pane);
+  font-size: var(--text-sm);
   line-height: 20px;
 }
-/* The toggle is the kit's ghost button laid out as the header's words: their size, weight and wrap, no box of its own
-   (its plate is the row's, below), held still when pressed. */
+/* The toggle is the kit's ghost button laid out as the header's words: their size, weight and wrap, no box of its own,
+   held still when pressed. */
 .side-sec__toggle {
   flex: 0 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: flex-start;
   justify-content: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-1);
   height: auto;
   padding: 0;
   border: 0;
@@ -67,7 +89,7 @@
   font: inherit;
   letter-spacing: inherit;
   white-space: normal;
-  color: inherit;
+  color: var(--muted);
   text-align: start;
   cursor: pointer;
 }
@@ -84,8 +106,10 @@
   z-index: -1;
   border-radius: 8px;
 }
-.side-sec__toggle:is(button):hover::before {
-  background: var(--side-hover);
+.side-sec__toggle:is(button):hover,
+html:not([data-pointer]) .side-sec__toggle:is(button):focus-visible {
+  background: none;
+  color: var(--ink);
 }
 html:not([data-pointer]) .side-sec__toggle:focus-visible {
   outline: none;
@@ -94,25 +118,16 @@ html:not([data-pointer]) .side-sec__toggle:focus-visible {
 html:not([data-pointer]) .side-sec__toggle:focus-visible::before {
   box-shadow: var(--focus-ring);
 }
-/* The kit's ⓘ is placed from its line's top, as here: 5 after the title's last letter. */
+/* The kit's ⓘ is placed from its line's top, as here: 5 after the title's last letter (its own air, the head's gap
+   taken back). */
 .side-sec__head > .ac-hint {
-  margin-inline-start: calc(-1 * var(--space-2));
+  margin-inline-start: calc(-1 * var(--space-1));
 }
-.side-sec__icon,
 .side-sec__chev {
   flex: none;
-  translate: 0 calc((20px - 16px) / 2);
-}
-.side-sec__icon {
-  color: var(--muted);
-}
-.side-sec__chev {
-  margin-left: auto;
+  translate: 0 calc((20px - 14px) / 2);
   color: var(--faint);
   pointer-events: none;
-}
-.side-sec__action + .side-sec__chev {
-  margin-left: 0;
 }
 .side-sec__head:has(> .side-sec__toggle:hover) > .side-sec__chev {
   color: var(--ink);
@@ -121,6 +136,7 @@ html:not([data-pointer]) .side-sec__toggle:focus-visible::before {
   rotate: -90deg;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .side-sec__toggle,
   .side-sec__chev {
     transition:
       rotate var(--dur-fast) ease,
@@ -130,26 +146,24 @@ html:not([data-pointer]) .side-sec__toggle:focus-visible::before {
 .side-sec__title {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 14px;
   font-weight: 600;
-  color: var(--ink);
 }
 .side-sec__count {
   flex: none;
-  font-size: 14px;
   color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 .side-sec__action {
   flex: none;
   margin-left: auto;
-  font-size: var(--text-sm);
+  padding-left: var(--space-3);
 }
-/* What it shows, on the margin, 16 over the next hairline. */
+/* What it shows, on the margin, 12 over the next hairline. */
 .side-sec__body {
-  padding: var(--space-1) var(--space-4) var(--space-4);
+  padding: 0 var(--space-4) var(--space-3);
 }
 .side-sec__all {
-  font-weight: 500;
+  font-weight: 400;
   color: var(--muted);
   text-decoration: none;
 }
@@ -163,13 +177,12 @@ html:not([data-pointer]) .side-sec__all:focus-visible {
 }
 /* A figure at the header's end ("$0.75 of $50"): the header's size, in ink. */
 .side-sec__value {
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink);
 }
 .side-sec__empty {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -180,9 +193,10 @@ html:not([data-pointer]) .side-sec__all:focus-visible {
   padding: 0;
   list-style: none;
 }
-/* A lead mark (20, a side list's, as `ListRow`'s) on the title's line, what is said about it under the title. A row
-   that opens is the kit's ghost button, laid out as the row: its words' size, weight and wrap, its own plate, held
-   still when pressed. */
+/* A face (or a file in small: `DrivePreview`'s `xs`) in the faces' place, as a member's row (members.css): the words
+   12 after it, the title's capitals on its top (`.ac-captop` on the title's line), what is said about it under the
+   title. A row that opens is the kit's ghost button, laid out as the row: its words' size, weight and wrap, its own
+   plate, held still when pressed. */
 .side-row {
   display: flex;
   align-items: flex-start;
@@ -198,6 +212,7 @@ html:not([data-pointer]) .side-sec__all:focus-visible {
   background: none;
   font: inherit;
   font-size: 14px;
+  font-weight: 400;
   line-height: 20px;
   letter-spacing: inherit;
   white-space: normal;
@@ -217,8 +232,10 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.side-row > .ac-kindmark {
+.side-row > :is(.ac-avatar, .drive-pv) {
   flex: none;
+  width: var(--name-face);
+  height: var(--name-face);
 }
 .side-row__text {
   flex: 1;
@@ -226,8 +243,8 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   display: flex;
   flex-direction: column;
 }
-/* A file's name keeps its one line, cut with an ellipsis (the person's call: a list of files is read down its names),
-   and when it changed ends that line on the same baseline. */
+/* A name keeps its one line, cut with an ellipsis (the person's call: a list is read down its names), and when it
+   changed ends that line on the same baseline, quieter than what is said under it. */
 .side-row__line {
   display: flex;
   align-items: baseline;
@@ -237,9 +254,6 @@ html:not([data-pointer]) .side-row--press:focus-visible {
 .side-row__title {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   font-size: 14px;
   line-height: 20px;
   color: var(--ink);
@@ -248,17 +262,24 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   flex: none;
   font-size: var(--text-sm);
   line-height: 18px;
-  color: var(--muted);
+  color: var(--faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* What is said about it wraps whole (a routine's schedule), never cut. */
 .side-row__sub {
   overflow-wrap: anywhere;
-}
-.side-row__sub {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
+}
+/* A name keeps its one line, cut with an ellipsis, whole on hover: the title, and under a file who changed it (an
+   agent's name can be a sentence long), so the words beside the file's preview stay two lines. */
+.side-row__title,
+.side-row__sub--name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /*

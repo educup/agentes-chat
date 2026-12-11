@@ -217,9 +217,10 @@ export const oauthClients = pgTable(
 );
 
 /**
- * Tools of a custom MCP server and how an admin classified each one:
- * `read`, `write`, or `approval` (write that always asks a person). Null =
- * not classified yet: never shown to agents.
+ * Tools of a custom MCP server and the level agents get each at: `read`,
+ * `write`, `approval` (write that always asks a person) or `off`. A tool comes
+ * in with one (ADR 0016 addendum of 2026-12-09); null only on a row stored
+ * before that and not listed since: never shown to agents.
  */
 export const customTools = pgTable(
   "custom_tools",
@@ -234,7 +235,7 @@ export const customTools = pgTable(
     readOnlyHint: boolean(),
     /** The server's `destructiveHint` annotation, when it sends one. */
     destructiveHint: boolean(),
-    /** What we suggest before an admin decides: `read`, `write` or `approval`. */
+    /** What the classifier says: `read`, `write` or `approval`. */
     suggestedAccess: text(),
     access: text(),
     /** Shown to people (approval cards, permissions), in pt-BR. */
@@ -253,7 +254,7 @@ export const customTools = pgTable(
     suggestionReason: text(),
     /** Deletes, sends, pays, publishes…: may only ask for approval or be off. */
     sensitive: boolean().notNull().default(false),
-    /** A person confirmed the level of an ambiguous tool (until then it waits in "needs your decision"). */
+    /** A person set the level of an ambiguous tool (until then the apps mark it new). */
     confirmedAt: timestamp({ withTimezone: true }),
   },
   (t) => [unique().on(t.connectionId, t.name), index().on(t.orgId)],

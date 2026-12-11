@@ -15,6 +15,9 @@ export function createFakeAuth(
     oneTime?: AuthResult;
     /** What `signInCode` answers ("Have a code?"). */
     code?: AuthResult;
+    /** What `sendEmailCode` and `signInEmailCode` answer (an account with no password). */
+    sendEmailCode?: AuthResult;
+    emailCode?: AuthResult;
     claim?: AuthResult;
     verification?: AuthResult;
     updateName?: AuthResult;
@@ -61,6 +64,16 @@ export function createFakeAuth(
     requestPasswordReset: async (input, humanCheck) => {
       calls.push({ method: "requestPasswordReset", args: withToken(input, humanCheck) });
       return { ok: true };
+    },
+    sendEmailCode: async (email, humanCheck) => {
+      calls.push({ method: "sendEmailCode", args: withToken(email, humanCheck) });
+      return options.sendEmailCode ?? { ok: true };
+    },
+    signInEmailCode: async (input) => {
+      calls.push({ method: "signInEmailCode", args: [input] });
+      const result = options.emailCode ?? { ok: true };
+      if (result.ok) options.onSignIn?.();
+      return result;
     },
     resetPassword: async (input) => {
       calls.push({ method: "resetPassword", args: [input] });

@@ -818,7 +818,8 @@ export function RequestChoices({
   other,
   words = (text) => text,
 }: {
-  choices: readonly { label: string; description?: string; busy?: boolean; picked?: boolean }[];
+  /** `id`: where two may read the same. */
+  choices: readonly { id?: string; label: string; description?: string; busy?: boolean; picked?: boolean }[];
   onPick: (index: number) => void;
   disabled?: boolean;
   /** The last line, writing an answer of one's own; none while that field is open. */
@@ -845,7 +846,7 @@ export function RequestChoices({
       })}
     >
       {choices.map((c, i) => (
-        <li key={c.label}>
+        <li key={c.id ?? c.label}>
           <button
             type="button"
             className="rq__choice"

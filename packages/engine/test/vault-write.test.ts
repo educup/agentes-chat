@@ -264,7 +264,7 @@ describe("a password manager connected read-only", () => {
     expect(refused.message).toContain(
       'This FakePass token can only read, so nothing was saved or changed in FakePass · "Agents"',
     );
-    expect(refused.message).toContain("reconnects it in Settings, Vault, Connections");
+    expect(refused.message).toContain("reconnects it in [Settings › Vault › Connections](/settings/vault)");
     expect(writes(source)).toBe(1);
     expect(await storedValue(v, saved.item.id)).toBe(MADE);
 

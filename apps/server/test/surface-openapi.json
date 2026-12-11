@@ -129,9 +129,13 @@
           "expiresAt": {
             "type": "string",
             "description": "The digits stop working then."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Opaque, the same kind of answer for every address: hand it to `POST /link-requests/code` in place of the address, so a chat with no form keeps nothing it can read of it. It holds the address sealed with this server's key, for this sender alone."
           }
         },
-        "required": ["digits", "expiresAt"]
+        "required": ["digits", "expiresAt", "requestId"]
       },
       "SurfaceLinkRequest": {
         "type": "object",
@@ -187,11 +191,18 @@
           },
           "ready": {
             "type": "boolean",
-            "description": "False while the workspace waits for its plan: its assistant can't answer yet. Say that the account is ready and that its workspace is set up in the app, with `appUrl`."
+            "description": "False while the workspace waits for its plan: its assistant can't answer yet. Say that the account is ready, and send `views` when there is one: the person chooses a plan there. With none, say that its workspace is set up in the app, with `appUrl`."
           },
           "appUrl": {
             "type": "string",
             "description": "Where the person signs in with their address."
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SurfaceViewLink"
+            },
+            "description": "With `ready` false, while the workspace waits on its billing hold: one `plan` view, where the person chooses a plan and pays on the billing service's page, then comes back to it. Send it as a link button. Empty otherwise."
           },
           "accounts": {
             "type": "integer",
@@ -201,7 +212,26 @@
             "$ref": "#/components/schemas/SurfaceSpeaker"
           }
         },
-        "required": ["linkId", "orgId", "orgName", "locale", "ready", "appUrl", "accounts"]
+        "required": ["linkId", "orgId", "orgName", "locale", "ready", "appUrl", "views", "accounts"]
+      },
+      "SurfaceViewLink": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["screen", "board", "task", "plan", "secret", "connect_ai", "connect", "approval"],
+            "description": "`screen`: an agent's live screen. `board`: the workspace's tasks. `task`: one task. `plan`: where the workspace's plan is chosen and paid for, while it waits for one (only with `plans=true` on a delivery). `secret` (only with `secrets=true`): a field where the person types a password or key, which goes into the Vault or to the agent that asked for it and never through the chat. Label its button as a private way to type, never with the view's words alone. Only with `pages=true`: `connect_ai`, where the person signs in with their AI plan or adds an API key; `connect`, where they sign in to an app, a mailbox or a calendar, or type a database's connection string; `approval`, one request they decide, as the app's card shows it."
+          },
+          "title": {
+            "type": "string",
+            "description": "The view's name in the person's language: the button's label."
+          },
+          "url": {
+            "type": "string",
+            "description": "Opens the page in the chat app's own browser, with no sign-in. Its secret is the part after `#`: never fetch, shorten, log or preview it."
+          }
+        },
+        "required": ["kind", "title", "url"]
       },
       "SurfaceSpeaker": {
         "allOf": [
@@ -219,7 +249,7 @@
             "required": ["current"]
           }
         ],
-        "description": "Only when the sender is linked to several accounts: the one this is from."
+        "description": "The account this is from, with one account too: name it on the lines that confirm a link or a sign-up, so the person reads which account their chat is linked to. Left out only when the link is gone."
       },
       "SurfaceAccount": {
         "type": "object",
@@ -263,7 +293,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 320,
-            "description": "The same address as in the `POST /link-requests` before it, from the form's own memory."
+            "description": "The same address as in the `POST /link-requests` before it, from the form's own memory. Give it or `requestId`, not both."
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The `requestId` of the `POST /link-requests` before it, in place of the address: for a chat with no form to remember the address."
           },
           "code": {
             "type": "string",
@@ -272,7 +308,7 @@
             "description": "The six digits from the email, as typed. Spaces don't matter."
           }
         },
-        "required": ["externalId", "display", "profileName", "email", "code"],
+        "required": ["externalId", "display", "profileName", "code"],
         "additionalProperties": false
       },
       "SurfaceUnlinked": {
@@ -495,6 +531,11 @@
           },
           "account": {
             "$ref": "#/components/schemas/SurfaceSpeaker"
+          },
+          "keyHidden": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "A key in `text` was taken out before core kept the message. Keep nothing of the text either (no digest, no copy): the person's own chat still shows it. Absent: none was."
           }
         },
         "required": ["status", "messageId", "voiceAsFile", "orgId", "orgName", "locale", "workspaces", "accounts"]
@@ -545,6 +586,11 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "description": "Required with `voice`."
+          },
+          "nudge": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only for the words a tap on a nudge's own button stands for (its summary): that `nudge` delivery's id. The message goes to the nudge's place, its account's link and the workspace it was sent for, instead of the current one, and the sender's choice of place stays as it was. `surface.no_workspace` when that place can't take it (the nudge is gone or another sender's, its link ended, or the person can't be answered there now)."
           }
         },
         "required": ["externalId", "inboundId"],
@@ -778,7 +824,7 @@
               },
               "title": {
                 "type": "string",
-                "description": "The whole question, as the agent asked it or, for an event, in the person's language with its day and time. Show all of it over the options."
+                "description": "The whole question, as the agent asked it or, for an event, in the person's language with its day and time. When the reply's own words already ask it, they are the title and `text` is empty, so the question reads once. Show all of it over the options."
               },
               "options": {
                 "type": "array",
@@ -806,25 +852,13 @@
           "views": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "enum": ["screen", "board", "task"],
-                  "description": "`screen`: an agent's live screen. `board`: the workspace's tasks. `task`: one task."
-                },
-                "title": {
-                  "type": "string",
-                  "description": "The view's name in the person's language: the button's label."
-                },
-                "url": {
-                  "type": "string",
-                  "description": "Opens the page in the chat app's own browser, with no sign-in. Its secret is the part after `#`: never fetch, shorten, log or preview it."
-                }
-              },
-              "required": ["kind", "title", "url"]
+              "$ref": "#/components/schemas/SurfaceViewLink"
             },
-            "description": "Only on a reply the right hand sent a page with. Show each as a link button of your chat app under `text` (`title` as its label), or as a line with `title` and `url` where it has none. A link opens once, within 10 minutes of this listing, and only for this person: send it to nobody else, and never keep it. A delivery listed again carries new links. Absent: none."
+            "description": "Only on a reply the right hand sent a page with, on a `planHold` card (only with `plans=true`), on an agent's request for a secret (only with `secrets=true`), on an approval with no `approval` buttons and on a `nudge` while something waits on the person (only with `pages=true`; a nudge's request for a secret only with `secrets=true` too). Show each as a link button of your chat app under `text` (`title` as its label), or as a line with `title` and `url` where it has none. Each link opens as often as needed (a reload, another phone) for 48 hours from this listing, a screen's for 30 minutes, and a page that saves a secret, connects an account or decides an approval stops once that is done. Its path names its kind (`/v/<kind>`), its token is after the `#`: pass the `url` as it is. Each opens as this person for whoever has it: send it to nobody else, and never keep it. A delivery listed again carries new links. Absent: none."
+          },
+          "planHold": {
+            "type": "boolean",
+            "description": "The right hand kept the person's message while the workspace waits for its plan (a billing hold): `text` says so in their language. With `plans=true`, someone who may pay gets the `plan` view in `views`. It is about billing, not use: never hold it back for the workspace's allowance."
           },
           "nudge": {
             "type": ["object", "null"],
@@ -886,6 +920,7 @@
           "media",
           "card",
           "choices",
+          "planHold",
           "nudge"
         ]
       },
@@ -1106,7 +1141,7 @@
       "post": {
         "tags": ["Surface"],
         "summary": "A sender asks, from the surface's own form, to link the account of an email address",
-        "description": "Never makes a link active, and never tells whether the address has an account. The answer is the same for an address with an account, without one, with one that may not link, with a request of this sender already waiting, for a sender linked to 5 accounts already, and past a limit (5 tries an hour per sender, shared with typed codes, and 3 requests a day per sender): digits that may confirm nothing. A sender linked to other accounts adds this one beside them. An address with no account, while anyone may sign up and create a workspace on this server, gets an email with a six-digit code for `POST /link-requests/code`, from the same 3 a day per address. Say the same fixed lines to the person whatever the answer, and take the code in the form's next step: look at your email, if it has a code type it here, if it has a button open the app and type these digits. When an account can be linked, it gets an email (at most 3 a day per address, whoever asks: past them the request still waits in the app), and its signed-in owner confirms in the app with the digits, in one try, within 10 minutes. Keep nothing of the call but this answer, and the answer only until it is shown.",
+        "description": "Never makes a link active, and never tells whether the address has an account. The answer is the same for an address with an account, without one, with one that may not link, with 3 requests waiting already, for a sender linked to 5 accounts already, and past a limit (5 tries an hour per sender, shared with typed codes, and 3 requests a day per sender): digits that may confirm nothing. Asking again while this sender's request waits gives new digits for it, and the earlier ones stop working: show the newest. A sender linked to other accounts adds this one beside them. An address with no account, while anyone may sign up and create a workspace on this server, gets an email with a six-digit code for `POST /link-requests/code`, from the same 3 a day per address, and so does the proven address of an account with no workspace yet. Say the same fixed lines to the person whatever the answer, and take the code in the form's next step: look at your email, if it has a code type it here, if it has a button open the app and type these digits. When an account can be linked, it gets an email (at most 3 a day per address, whoever asks: past them the request still waits in the app), and its signed-in owner confirms in the app with the digits, in one try, within 10 minutes. Keep nothing of the call but this answer, the digits only until they are shown and `requestId` only until the code comes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1165,7 +1200,7 @@
       "post": {
         "tags": ["Surface"],
         "summary": "The code emailed to a new address, typed in the surface's own form: its account is made and linked",
-        "description": "The form's step after `POST /link-requests`, only with the code the sender typed there. The right one makes an agentes.chat account with that address, a workspace of its own, and the sender's link to both. The person later signs in to the app with the address and makes a password there. Every other case is one `surface.code_gone`: a wrong, used or expired code (10 minutes, 5 tries), an address that has an account, sign-up or workspace creation closed to new accounts. So the answer tells nothing of an address until its code is typed right. Typing it creates an account: the form's step shows the server's terms and privacy policy. Keep neither the address nor the code.",
+        "description": "The form's step after `POST /link-requests`, only with the code the sender typed there. The right one makes an agentes.chat account with that address, a workspace of its own, and the sender's link to both: for an account with no workspace yet, the workspace and the link. The person later signs in to the app with the address and makes a password there. Every other case is one `surface.code_gone`: a wrong, used or expired code (10 minutes, 5 tries), an address whose account has a workspace, sign-up or workspace creation closed to new accounts. So the answer tells nothing of an address until its code is typed right. Typing it creates an account: the form's step shows the server's terms and privacy policy. Keep neither the address nor the code.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1436,7 +1471,7 @@
       "post": {
         "tags": ["Surface"],
         "summary": "A linked sender's message, posted as them in their DM with the workspace's right hand",
-        "description": "Posted in the place the sender talks to now (their current account's link and the workspace it answers in), which the answer names: core chooses it, and nothing in the message does. At least one of `text`, `files`, `voice`. A voice note that isn't one core takes (type, size, bytes over 8 KB a second of its length, voice off) goes in as a file named `voice.<ext>`. The DM is marked read up to the message.",
+        "description": "Posted in the place the sender talks to now (their current account's link and the workspace it answers in), which the answer names: core chooses it, and nothing in the message does but `nudge`, which names core's own row. At least one of `text`, `files`, `voice`. A voice note that isn't one core takes (type, size, bytes over 8 KB a second of its length, voice off) goes in as a file named `voice.<ext>`. The DM is marked read up to the message.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1651,6 +1686,42 @@
             "required": false,
             "description": "`true`: list `reaction` deliveries too. Without it none is listed, and none falls back to the app: a reaction is never a notice there.",
             "name": "reactions",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "default": "false",
+              "description": "`true`: a `planHold` card carries the `plan` view for someone who may pay. Without it, no view of that kind is listed."
+            },
+            "required": false,
+            "description": "`true`: a `planHold` card carries the `plan` view for someone who may pay. Without it, no view of that kind is listed.",
+            "name": "plans",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "default": "false",
+              "description": "`true`: list `secret` views. An agent's request for a secret then goes out with its `secret` view and `card` null, in place of a link to the app. Without it, no view of that kind is listed and such a request goes out as any card."
+            },
+            "required": false,
+            "description": "`true`: list `secret` views. An agent's request for a secret then goes out with its `secret` view and `card` null, in place of a link to the app. Without it, no view of that kind is listed and such a request goes out as any card.",
+            "name": "secrets",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "default": "false",
+              "description": "`true`: list `connect_ai`, `connect` and `approval` views. An approval with no `approval` buttons then goes out with its `approval` view and `card` null, and a `nudge` carries a view for each request that waits on the person (at most 3). Without it, no view of those kinds is listed."
+            },
+            "required": false,
+            "description": "`true`: list `connect_ai`, `connect` and `approval` views. An approval with no `approval` buttons then goes out with its `approval` view and `card` null, and a `nudge` carries a view for each request that waits on the person (at most 3). Without it, no view of those kinds is listed.",
+            "name": "pages",
             "in": "query"
           }
         ],

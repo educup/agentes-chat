@@ -18,9 +18,9 @@ const at = (hh: number, mm: number, day = 18) => new Date(2026, 10, day, hh, mm)
 const shape = (rows: ChatRow[]) => rows.map((r) => (r.kind === "day" ? (r.at ? "time" : "day") : r.message.id));
 
 describe("a conversation of bubbles breathes", () => {
-  test("bubbles stand 16 from both edges; someone else's stop 60 from the right", () => {
+  test("bubbles stand 16 from both edges; someone else's stop 40 from the right", () => {
     expect(BUBBLES_EDGE).toBe(16);
-    expect(BUBBLES_END).toBe(60);
+    expect(BUBBLES_END).toBe(40);
     expect(ROW_BODY_INSET.bubbles.right).toBe(BUBBLES_END);
     const look = src("features/chat/look.ts");
     expect(look).toContain("bubblesRow: { paddingLeft: BUBBLES_INSET, paddingRight: BUBBLES_END, gap: 8 },");

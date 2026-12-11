@@ -237,6 +237,8 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                 }}
                 toggle={onlyLent}
                 disabled={!d.mayManage || (!mine && !onlyLent)}
+                // Online and carrying nothing: the agents have no internet, and this switch is the way out.
+                {...(onlyLent && d.shareInternet?.stalled ? { status: t("machines.egress.lenderStalled") } : {})}
                 onPress={() => shareOnly.mutate(!onlyLent, { onError: shareFailed })}
               />
             ) : null}

@@ -1160,6 +1160,110 @@ privacy(
   },
 );
 
+privacy("agents-reach and machine-network count workspace waits and read workspace turns only", async (compare) => {
+  const made = await ownerGet("/agents", {
+    json: { name: "Private reach", handle: "private-reach", scope: "personal" },
+  });
+  expect(made.status).toBe(201);
+  const { id: agentId } = (await made.json()) as { id: string };
+  // A workspace has one managed computer: the earlier diagnostics test may have made it.
+  const [found] =
+    (await db
+      .select()
+      .from(schema.machines)
+      .where(and(eq(schema.machines.orgId, w.orgId), eq(schema.machines.kind, "managed")))) ?? [];
+  const reachMachine =
+    found ??
+    (await db.insert(schema.machines).values({ orgId: w.orgId, name: "Reach", kind: "managed" }).returning())[0];
+  if (!reachMachine) throw new Error("Missing computer");
+  const accountId = crypto.randomUUID();
+  await db.insert(schema.machineAccounts).values({
+    orgId: w.orgId,
+    machineId: reachMachine.id,
+    id: accountId,
+    kind: "claude_code",
+    label: "Reach plan",
+  });
+  await db
+    .update(schema.agents)
+    .set({ machineId: reachMachine.id, brainAccountId: accountId })
+    .where(inArray(schema.agents.id, [w.agentId, agentId]));
+  const since = new Date().toISOString();
+  const cut = { cause: "ours", since, key: "" };
+  const waitOn = async (
+    agent: string,
+    channelId: string,
+    author: { type: "person"; userId: string },
+    on = reachMachine.id,
+  ) => {
+    const message = await insertMessage(db, { orgId: w.orgId, channelId, author, body: "Reach wait" });
+    const [run] = await db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: w.orgId,
+        agentId: agent,
+        channelId,
+        threadRootId: message.id,
+        triggerMessageId: message.id,
+        trigger: "mention",
+        hop: 1,
+        status: "waiting_input",
+        waitingMachineId: on,
+        transcript: {
+          waitingForBrain: {
+            kind: "claude_code",
+            machineId: on,
+            code: "no_internet",
+            waitId: crypto.randomUUID(),
+            at: Date.now(),
+            noInternet: { ...cut, cause: on === reachMachine.id ? "ours" : "own", key: `x:${on}:${since}` },
+          },
+        },
+      })
+      .returning();
+    if (!run) throw new Error("Missing run");
+    return run;
+  };
+  const read = async (path: string) => {
+    const response = await operatorGet(path);
+    expect(response.status).toBe(200);
+    const { generatedAt: _, ...diagnostic } = (await response.json()) as Record<string, unknown>;
+    return diagnostic;
+  };
+  // A second computer only the personal agent waits on: it reads as reaching the internet.
+  const [alone] = await db
+    .insert(schema.machines)
+    .values({ orgId: w.orgId, name: "Reach alone", kind: "connected" })
+    .returning();
+  if (!alone) throw new Error("Missing computer");
+  const paths = [`/orgs/${w.orgId}/agents-reach`, "/machine-network?minutes=60"];
+  const shared = { runId: w.runId, agentId: w.agentId };
+  await touchMachineAccount(db, w.orgId, accountId, shared);
+  await Bun.sleep(5);
+  await noteAccountFailure(db, { orgId: w.orgId, accountId, code: "network", cause: "network", origin: shared });
+  await waitOn(w.agentId, w.generalId, { type: "person", userId: w.ownerId });
+  const before = await Promise.all(paths.map(read));
+  const computers = (before[0] as { computers: { machineId: string; ok: boolean; waitingRuns: number }[] }).computers;
+  expect(computers.find((c) => c.machineId === reachMachine.id)).toMatchObject({ ok: false, waitingRuns: 1 });
+  expect(computers.find((c) => c.machineId === alone.id)).toMatchObject({ ok: true, waitingRuns: 0 });
+  expect(JSON.stringify(before[1])).toContain(reachMachine.id);
+  // The personal agent waits on the same computer, and its turns there succeed and fail after the workspace's.
+  const dm = await openDm(db, w.ownerId, w.orgId, { agentId });
+  const run = await waitOn(agentId, dm.id, { type: "person", userId: w.ownerId });
+  await waitOn(agentId, dm.id, { type: "person", userId: w.ownerId }, alone.id);
+  const origin = { runId: run.id, agentId };
+  await Bun.sleep(5);
+  await touchMachineAccount(db, w.orgId, accountId, origin);
+  const afterSuccess = await Promise.all(paths.map(read));
+  await Bun.sleep(5);
+  await noteAccountFailure(db, { orgId: w.orgId, accountId, code: "network", cause: "network", origin });
+  const afterFailure = await Promise.all(paths.map(read));
+  expect(afterSuccess).toEqual(before);
+  expect(afterFailure).toEqual(before);
+  const mine = await (await ownerGet(`/runs/${run.id}`)).json();
+  for (const diagnostic of [...afterSuccess, ...afterFailure]) compare(mine, diagnostic, run.id);
+});
+
 privacy(
   "automatic limit jobs leave their recipients an inbox notice and stay outside operator diagnostics",
   async (compare) => {

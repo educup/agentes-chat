@@ -17,9 +17,10 @@ install and build never pay for it.
 | The web app inside the desktop app | `apps/web/stories/desktop/<Screen>.stories.tsx`, title `Desktop/Web app/<Screen>` |
 | Desktop window stories | `apps/desktop/stories/<Window>.stories.tsx`, title `Desktop/<Window>` |
 | The harness screens mount in | `apps/web/stories/app.tsx` (`screen()`), `apps/web/stories/english.ts` |
+| The stories' sample data, as one list | `SAMPLE_DATA` in `scripts/catalog/sample-data.ts` |
 | Picture, compare, coverage, seal, report | `scripts/catalog/*.ts` (each file starts with its usage) |
 | Web and phone twins | `scripts/catalog/parity.ts`, `scripts/catalog/twins.json` |
-| CI | `.github/workflows/catalog.yml`, `.github/workflows/catalog-decisions.yml` |
+| CI | `.github/workflows/catalog.yml`, `.github/workflows/catalog-report.yml` |
 
 Stories live outside `src/`, so no app build, test or boundary check sees them.
 
@@ -112,6 +113,45 @@ To picture one area while you write its stories, start the workflow by hand with
 ```
 gh workflow run catalog.yml --ref <your branch> -f only='Web/Settings/**'
 ```
+
+## Sample data
+
+New sample data goes into a new story. An existing story's data changes only when that story is what the change is
+about: one more file in the fake Drive changes every picture the Drive is in, so CI pictures all of them again, and
+where the app changed there too, the picture before is no longer main's own.
+
+Sample data is what only stories and tests read: the stories themselves, the fake workspace and its server, the emails'
+made-up values. `SAMPLE_DATA` in `scripts/catalog/sample-data.ts` lists the files. A file the app reads, itself or
+through another file, is the app's: `scripts/catalog/sample-data.test.ts`, part of "CI result", fails when one is on
+the list.
+
+When a pull request changes sample data, leaves that list alone and pictures changed, the picture jobs take the changed
+stories again with the sample data swapped: main's app with the pull request's sample data, then the pull request's
+app with main's. For each picture that changed:
+
+- **Both apps draw both contents alike.** Only the content is new. The picture does not count as changed and asks
+  nobody: the status says how many stories there are ("12 stories only show new sample content") and the comment lists
+  them.
+- **Main's app draws the new content differently.** The app changed. That picture becomes the `before`, so both sides
+  hold the new content and only what the app changed differs.
+- **Main's app draws the new content alike, the pull request's app draws main's differently.** The app changed, and the
+  new content does not show it (the app now breaks long file names, and the new content's names are all short, say).
+  The pull request's app with main's content becomes the `after`, so both sides hold main's content.
+- **The swap can't tell.** Main's app breaks on the new content, its catalog does not build (it lacks a part the
+  stories import), the pull request's app breaks on main's content, or a take is missing. The picture is compared with
+  main's own, as any other.
+
+The comment says in how many stories each of the last three happened. For a picture that changed, the pull request's
+app with main's stories is what an edit of the sample data can't get around: a story can draw anything, its own copy of
+a button included, and main's story still draws the app's. A story whose picture did not change is not taken with the
+sample data swapped, so a story that draws its own copy of the old button still hides a change of the app, as it does
+when no sample data changed.
+
+The takes add about a minute to a picture job with a few changed stories, and up to about seven minutes near the 375
+changed pictures past which a quarter is not pictured again. At most they add about nine: each take stops after four
+minutes and leaves the comparison as it was. The four jobs run side by side, so that is how much later the pictures'
+result comes, not "CI result". Nothing is added when no sample data or no existing story changed, or when the pull
+request changes the list.
 
 ## Emails
 
@@ -226,6 +266,15 @@ spends at most 25 second tries, so a catalog that is broken as a whole still end
 A picture on a plain page is trimmed to what is drawn, with 24 px of page around it. A story that shows a whole
 window marks any element with `data-whole-window` and is pictured as the window shows it.
 
+The app draws Chinese, Japanese and Korean in the system's own face, so the runner gets one (Noto Sans CJK, pinned
+in `catalog.yml`); `scripts/catalog/fonts.test.ts` fails when a language's own name has no font on the machine.
+
+A picture has no see-through pixel. On the runner, Chrome leaves about 170 undrawn on some screens whose main column
+scrolls, at 1280: just outside the work sheet's right-hand rounded corners, which a desktop browser draws. They take
+the colour the page has there (`overPage` in `capture.ts`), read from the story's own page where the picture is most
+see-through. Inside an email's frame, or below the window in a picture taller than it, the page answers with its body's
+colour (or white) instead of what is drawn there; no picture has see-through pixels there today.
+
 `scripts/catalog/compare.ts` compares the hashes with main's run for the commit the pull request sits on
 (`scripts/catalog/base.ts` finds it), and the summary names that commit ("Compared with main at `<sha>`"). A run that
 could not compare says so ("Not compared", at the end of this file). A pull request says what it meant to change
@@ -250,15 +299,59 @@ of the run's pictures, and more than 5, are unstable in its own takes (the run t
 them). A changed picture never fails it. When a part's props or a screen's words change, fix their stories in the
 same pull request: the check's log names the story and the error.
 
+## While a person looks
+
+Once a review site is set (below), a pull request that touches the shared components (`packages/ui/src`,
+`packages/tokens`) and changes a picture waits for a maintainer: its status `Pictures` says "Waiting for a person." and
+stays pending until the answer, minutes or days later. One that did not opt in (above) has only `Pictures (from main)`,
+with the same words: read it as `Pictures` below. GitHub would let you merge before the answer: wait for it. It turns
+the status and merges nothing, so never leave such a pull request waiting with nobody watching. Whether you are a
+person or an agent, keep this running in the background:
+
+```
+gh pr checks <number> --watch --fail-fast --interval 60
+```
+
+When it ends, read the line named exactly `Pictures` and what it says (`Pictures (1 of 4)` and the like are the
+Catalog's own jobs):
+
+- It ends green (exit code 0) and `Pictures` says "Accepted by a maintainer." or "No picture changed": the other checks
+  passed too. Take main in if it moved, watch the new commit's checks the same way, and merge. The answer holds for
+  exactly those pictures: a commit that changes one of them asks again.
+- It ends green and `Pictures` says "… changed in the shared components": the review site never got this run, so
+  nobody will answer it. Re-run the pull request's Catalog run (`gh run rerun <run id>`, the number after `/runs/` in
+  the Catalog check's link) or push, and watch again. If it says so again, tell a maintainer.
+- It ends green with no `Pictures` line: not done yet. The status comes a minute or two after the Catalog check ends,
+  later when GitHub is busy: start it again a few minutes later. Still none ten minutes after the Catalog check ended:
+  the run that writes it was skipped or failed, so re-run the Catalog run as above, or tell a maintainer. No Catalog
+  check either: the pull request conflicts with main, and GitHub starts no workflow on it until you take main in and
+  push.
+- It ends red (exit code 1) and `Pictures` failed, "Sent back with a note.": read the note on the page the check links
+  to (if that page asks you to sign in, ask a maintainer for the note), fix it, push, and start it again. Another check
+  that failed is yours to fix as always.
+- It ends on an error message: a call to GitHub failed, or the newest commit has no check yet, right after a push. Start
+  it again.
+
+One pending line never ends it: `Pictures` saying "The review site did not take this run: run Catalog again (all
+jobs).". The site was down, refused the run or lacked its pictures, so nobody will answer it. Look at the watch's output
+now and then, not only at its end; on that line re-run the Catalog run (`gh run rerun <run id>` re-runs all of its
+jobs) and watch again. If it says so again, tell a maintainer.
+
+It ends when nothing on the newest commit is pending any more, commit statuses included, or when one check failed
+(`--fail-fast`: without it a red test is told only after the person's answer). A comment does not end it, nor does a
+push, unless a look comes before the new commit has a check (the error above): each look reads the newest commit.
+`--interval 60` looks once a minute: every 10 seconds, the default, takes 360 of the 5,000 calls an hour that
+everything signed in as you shares. Outside a terminal it prints every line at each look: read the end of its output.
+
 ## Pictures stay private
 
 Pictures never leave CI as they are. Four jobs each picture a quarter of the stories. The run uploads text (story
 ids, hashes, counts): the whole run's as the artifact `picture-manifest`, and each quarter's as `shard-1` to `shard-4`
-(its two takes' manifests and the main runs it compared with). The pictures go sealed with
+(its takes' manifests and the main runs it compared with). The pictures go sealed with
 `scripts/catalog/pictures-public.pem` as `pictures-sealed-1` to `pictures-sealed-4`, one per quarter. On a pull request
-only the pictures that changed or were added are sealed, so a quarter with none has no such file, and a run with no
-changed picture has none at all (the download then says no artifact matches). Only the holder of the private key opens
-them:
+only the pictures that changed or were added are sealed (with a `before` or `after` taken with the sample data
+swapped, see "Sample data"), so a quarter with none has no such file, and a run with no changed picture has none at all
+(the download then says no artifact matches). Only the holder of the private key opens them:
 
 ```
 gh run download <run id> -R agentes-chat/agentes-chat -p 'pictures-sealed-*'
@@ -268,13 +361,17 @@ done
 ```
 
 When the repository variable `PICTURES_URL` names a review site, runs of this repository's own branches also send the
-pictures there (`scripts/catalog/report.ts`), the run is reported there from main's code (below), and what a reviewer
-decides comes back to the pull request (`scripts/catalog/decisions.ts`). A call the site may safely get twice is tried four times on no answer, 429 or 5xx; a
+pictures there (`scripts/catalog/report.ts`), the run is reported there from main's code (below), and the site writes
+what a reviewer decides to the pull request. A call the site may safely get twice is tried four times on no answer, 429 or 5xx; a
 picture that still fails does not stop the others, though three that found the site down end the sending. A quarter
 whose pictures did not reach the site says so in the summary, and the run is still compared. The run is reported to the
 site only when it holds every picture the run relies on: otherwise the site keeps what it showed before, the summary
-says so, and a later run sends them. A site that is down never fails a run; a refused token does. Forks get the summary,
-the status and comment with names only, and the sealed pictures.
+says so, and a later run sends them. Main's run also sends the built catalog there, packed as one body
+(`scripts/catalog/pack.ts`) in a step of its own, and a catalog that does not arrive is a warning in the run, never a
+failure. A pull request whose change needs a person's look and whose run the site did not take, for any reason, waits:
+its check stays pending and says to run the Catalog workflow again, all of its jobs (see "While a person looks"). A
+site that is down never fails a run; a refused token does. Forks get the summary, the status and comment with names
+only, and the sealed pictures.
 
 ### An unstable picture's two takes
 
@@ -326,7 +423,9 @@ the default branch, which is all it checks out. `scripts/catalog/from-main.ts` t
   newer one's result. The comment names the Catalog run it speaks for;
 - reads only `manifest.json` from the run's `picture-manifest`, streamed out of the zip with nothing extracted, refuses
   it when it is larger than 32 MB, out of shape or holds a control character in a text, and keeps only the fields
-  `compare.ts` reads. The run's own `diff.json` and `summary.md` are never read;
+  `compare.ts` reads. The run's own `diff.json` and `summary.md` are never read. The takes with the sample data swapped
+  (`main-app.json` and `main-data.json`) are read the same way, and count only when the pull request changes sample
+  data by main's list and leaves that list alone;
 - reads the description and the changed files through the API (the kit flag: a path under `packages/ui/src/` or
   `packages/tokens/`, a rename's old path included; more than the 3,000 files the API lists counts as the kit);
 - finds main's pictures with `base.ts` for the commit the run's test merge sits on (the merge base when the manifest
@@ -346,7 +445,7 @@ the default branch, which is all it checks out. `scripts/catalog/from-main.ts` t
   of the description reports the run again, with the description as it is then;
 - writes the status `Pictures` and the comment when the author opted in, linked to the site's page or else to its job
   summary, which says which of main's runs it compared with. The comment and the job summary show every story name
-  as code, and only a comment of `github-actions[bot]` is ever edited or read back.
+  as code, and only a comment of `github-actions[bot]` is ever edited.
 
 An edit of the description or the base is recomputed in seconds from the last finished Catalog run of the head commit,
 with no new pictures, after the pull request is read again. Every such edit is, not only one that changes the
@@ -366,9 +465,9 @@ GITHUB_EVENT_NAME=workflow_run GITHUB_EVENT_PATH=event.json GITHUB_REPOSITORY=ag
   GITHUB_TOKEN=$(gh auth token) bun scripts/catalog/from-main.ts --out <dir> --dry-run
 ```
 
-What a pull request can still fake: its whole manifest, because its own run writes it. That is the hashes, which
-pictures are marked unstable or broken, the story ids and titles, the environment (another one makes the run not
-compared) and the commit it names. A change can be hidden that way. Each of these takes
+What a pull request can still fake: its whole manifest, because its own run writes it. That is the hashes, those of the
+swapped takes included, which pictures are marked unstable or broken, the story ids and titles, the environment (another
+one makes the run not compared) and the commit it names. A change can be hidden that way. Each of these takes
 an edit to `catalog.yml` or to the picture scripts, which the diff shows to whoever reviews it. What it cannot fake:
 the kit flag, the `Pictures:` line, main's pictures, the comparison and the wording. That is accepted: taking the
 pictures means running the pull request's code, and running it in a job that holds a token able to write is exactly

@@ -192,3 +192,27 @@ Vault's reads), C (everything else, and a test that keeps parity).
    (the MCP answers the billing link, payment stays on Stripe's page); delivering a sealed secret (it is sealed in the
    person's browser). C's parity test lists each of these routes with its reason, and fails on any app route that is in
    neither its covered list nor this one.
+
+## Addendum (2026-12-09): a program on this computer, shown calmly
+
+The consent page showed every program on the computer (Claude Code, VS Code, Gemini CLI) with a red alert saying its
+name wasn't confirmed, plus a notice that any program there could take the access: the most common sign-in looked
+like an attack, which no other app's consent screen does for a program on the person's own computer.
+
+1. **Its name in the title, where it runs under it.** A `loopback` request reads "**Claude Code** wants to access your
+   account", "A program on this computer" under it, with the computer's mark (never a brand). One with no name keeps
+   "A program **on this computer**", and the lines that would name it leave the name out ("Send messages as you", "You
+   can go back to the program"). Nothing can confirm a local program's name: any program on the computer can start a
+   sign-in with a known app's `client_id` and a port of its own. So the name is shown as the program's own, never with
+   a brand's mark, and the note before the buttons (3) names it.
+2. **No reserved-name flag for a program on this computer** (`appIdentity`): it has no address to check the name
+   against. The flag, and its red alert, stay for a site whose unverified name borrows a known one.
+3. **One quiet note, the spec's warning for a program on this computer.** The MCP authorization spec (2025-11-25,
+   Client ID Metadata Document Security, "Localhost Redirect URI Risks") says an authorization server SHOULD display
+   additional warnings for `localhost`-only redirect URIs and MUST clearly display the redirect URI's hostname. A
+   program on this computer gets its own line in place of the general one, naming the program the person should have
+   just used, "Continue only if you just started this in Claude Code", with "Returns to localhost:PORT" under it: a
+   muted line, no box, no red. Any other app reads "Continue only if you started this connection just now", with where
+   the browser returns when the page hasn't already said it (a verified app's host is the address it returns to). The
+   access options carry their titles only, since the "can" list under them says what the chosen one gives, and the
+   line about disconnecting in Settings went: the "App connected" email links to the list.

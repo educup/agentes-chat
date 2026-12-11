@@ -48,11 +48,26 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Titles alone: each row as tall as a main control, the chosen one in its attached card too. */
+const titles: OptionListItem<string>[] = [
+  { value: "read", title: "Read only" },
+  {
+    value: "write",
+    title: "Read and send tasks",
+    children: <p style={{ margin: 0 }}>Messages go out marked with the app's name.</p>,
+  },
+  { value: "manage", title: "Everything you can do" },
+];
+
 export const Rows: Story = {};
 export const RowsAttached: Story = { name: "Rows, attached", args: { attached: true } };
 export const RowsWithTitleIcons: Story = {
   name: "Rows with icons on the title",
   args: { leadingOnTitle: true },
+};
+export const RowsAttachedTitles: Story = {
+  name: "Rows, attached, titles only",
+  args: { attached: true, options: titles, value: "write" },
 };
 export const Cards: Story = { args: { layout: "cards" } };
 export const Tiles: Story = { args: { layout: "tiles" } };

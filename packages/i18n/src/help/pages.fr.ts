@@ -431,7 +431,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "what",
         heading: "Ce qui demande d’abord",
         blocks: [
-          "Quand un agent veut fusionner, déployer, revenir en arrière, envoyer quelque chose à l’extérieur ou supprimer des données, il demande d’abord. C’est le niveau **Seulement ce qui est risqué**, celui de tout nouvel agent. Sur la page de l’agent, dans **Approbations**, **Toujours demander** le fait demander avant de modifier quoi que ce soit, et avec **Ne jamais demander** il ne demande rien, même pour fusionner, déployer, payer ou dans une routine. La demande apparaît dans **Approbations** et dans la conversation, avec l’action exacte et sa raison.",
+          "Quand un agent veut fusionner, déployer, revenir en arrière, envoyer quelque chose à l’extérieur ou supprimer des données, il demande d’abord. C’est le niveau **Seulement ce qui est risqué**, celui de tout nouvel agent. Sur la page de l’agent, dans **Approbations**, **Toujours demander** le fait demander avant de modifier quoi que ce soit, et avec **Ne jamais demander** il ne demande rien, même pour fusionner, déployer ou payer. La seule exception, c’est ce qui vient de l’extérieur : dans une exécution lancée par le webhook d’une routine ou par le message d’une app intégrée, l’agent ne lance pas de commandes sur son ordinateur et ne modifie rien dans les apps connectées au-delà des actions propres à la routine. Si seuls les systèmes de votre équipe appellent ce webhook, la personne qui a créé la routine peut activer **Vient d'un de nos systèmes** dans les réglages du webhook : ses exécutions fonctionnent alors comme celles de toute routine. La demande apparaît dans **Approbations** et dans la conversation, avec l’action exacte et sa raison.",
         ],
       },
       {
@@ -439,7 +439,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Une fois, ou toujours",
         blocks: [
           "Approuver couvre une action exacte, avec ses valeurs. Si l’agent change quoi que ce soit, il redemande.",
-          "**Toujours approuver** laisse l’agent faire ce type d’action à partir de maintenant, avec n’importe quelles valeurs, sans demander. Sur la demande d’une routine, **Toujours dans cette routine** fait de même pour cette routine seulement. **Toujours approuver** est proposé pour tout type d’action, merge et déploiement compris, tant que l’agent est au niveau **Seulement ce qui est risqué**. **Toujours dans cette routine** n’est pas proposé pour un merge, un déploiement, un retour arrière et autres. Pour annuler, allez dans **Outils et accès** sur la page de l’agent, ou dans les réglages de la routine.",
+          "**Toujours approuver** laisse l’agent faire ce type d’action à partir de maintenant, avec n’importe quelles valeurs, sans demander. Sur la demande d’une routine, **Toujours dans cette routine** fait de même pour cette routine seulement. **Toujours approuver** se trouve dans le menu **⋯** de la demande, pas sur la carte elle-même. Il n’est proposé que tant que l’agent est au niveau **Seulement ce qui est risqué**, merge et déploiement compris, mais jamais pour les envois d’une boîte mail (c’est son propriétaire qui décide), pour les demandes que l’agent a choisi d’adresser à quelqu’un, ni quand quelque chose de l’extérieur a lancé l’exécution, comme le webhook d’une routine. **Toujours dans cette routine** n’est pas proposé pour un merge, un déploiement, un retour arrière et autres. Pour annuler, allez dans **Outils et accès** sur la page de l’agent, ou dans les réglages de la routine.",
         ],
       },
       {
@@ -455,7 +455,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Désactivé** : les agents ne l'ont pas.",
             ],
           },
-          "**Ne jamais demander**, sur la page de l'agent, passe avant tout cela : un agent à ce niveau ne demande rien, même pour un outil sur **Demande votre approbation**. Quand un niveau change alors que des demandes attendent, celles qui ne demanderaient plus sont annulées, et l'agent les refait sans carte.",
+          "**Ne jamais demander**, sur la page de l'agent, passe avant tout cela : un agent à ce niveau ne demande rien, même pour un outil sur **Demande votre approbation**. Quand un niveau change alors que des demandes attendent, celles qui ne demanderaient plus sont annulées, et l'agent les refait sans carte. Ce qui vient de l'extérieur, comme expliqué plus haut, est refusé à la place.",
         ],
       },
       {

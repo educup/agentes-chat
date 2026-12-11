@@ -233,6 +233,7 @@ export async function loadAgentStatuses(
         brain: agents.brain,
         brainAccountId: agents.brainAccountId,
         brainAccountPinned: agents.brainAccountPinned,
+        brainAccountLentBy: agents.brainAccountLentBy,
         ownerUserId: agents.ownerUserId,
         machineId: agents.machineId,
         monthlyBudgetNanoUsd: agents.monthlyBudgetNanoUsd,

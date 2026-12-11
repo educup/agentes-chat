@@ -16,6 +16,8 @@ export const JOIN_REASON_MAX = 300;
 export const INVITE_NOTE_MAX = 300;
 /** Digits in an emailed code (the engine's `CODE_LENGTH`): asking to join (ADR 0072) and deleting (ADR 0088). */
 export const CODE_LENGTH = 6;
+/** The wait before another emailed code may go (the engine's `CODE_RESEND_SECONDS`). */
+export const CODE_RESEND_MS = 60_000;
 
 /** A code as typed or pasted: its digits only, at most six ("123 456" and "123-456" both work). */
 export const typedCode = (typed: string) => typed.replace(/\D/g, "").slice(0, CODE_LENGTH);

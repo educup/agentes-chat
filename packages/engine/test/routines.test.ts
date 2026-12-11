@@ -27,11 +27,13 @@ import {
   setRoutineActive,
   updateOrgSettings,
 } from "../src";
+import { recordToolCall } from "../src/agent-audit";
 import { type BrainTurnRequest, CodexBrain } from "../src/brains/codex";
 import { resolveBrain } from "../src/brains/select";
 import { isNoReply } from "../src/context";
 import { BRAIN_IDLE_TIMEOUT_MS } from "../src/machine-hub";
 import { ROUTINE_STALL_MS } from "../src/routine-firing";
+import { OUTSIDE_REFUSAL } from "../src/tools/run-policy";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -872,6 +874,33 @@ test("a run that already handed off holds no slot: the next one starts while its
     ["reported", null],
     ["started", null],
   ]);
+});
+
+test("a reported run with a call that outside text kept from running says so; a routine's usual nudge doesn't", async () => {
+  f = await setup();
+  const { id, leave } = await routineWithRun();
+  await leave("reported");
+  const [rr] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.id, id));
+  const refused = (tool: string, refusal: string) =>
+    recordToolCall(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: rr?.agentRunId ?? null,
+      channelId: null,
+      authority: null,
+      tool,
+      kind: "computer",
+      input: {},
+      outcome: "refused",
+      refusal,
+    });
+  // Told to use hand_off instead: the run still did its job.
+  await refused("say_now", "policy");
+  const [card] = await listRoutines(f.db, f.owner.id, f.org.id);
+  expect(card?.recentRuns[0]?.refused).toBeUndefined();
+  await refused("run_code", OUTSIDE_REFUSAL);
+  const [after] = await listRoutines(f.db, f.owner.id, f.org.id);
+  expect(after?.recentRuns[0]).toMatchObject({ status: "reported", refused: true });
 });
 
 test("a run with nothing moving in it for 20 minutes is let go, and the next slot runs", async () => {

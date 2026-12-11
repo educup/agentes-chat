@@ -1,0 +1,1 @@
+ALTER TABLE "routine_hooks" ADD COLUMN "trusted" boolean DEFAULT false NOT NULL;

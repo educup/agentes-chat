@@ -92,7 +92,26 @@ describe("signing in: the e-mail, then each step the server asks for, on a scree
     // The link went: the screen says so in its place, and back to signing in is the password's screen or the e-mail.
     expect(steps).toContain('onPress={() => (step.from === "password" ? router.back() : step.toEmail())}');
     // Its pass from the e-mail's lookup still stands for the next request (ADR 0075).
-    expect(steps.match(/flow\?\.options\?\.pass,/g)?.length).toBe(3);
+    expect(steps.match(/flow\?\.options\?\.pass,/g)?.length).toBe(4);
+  });
+
+  test("an account with no password: where the server emails, a code to its address signs it in", () => {
+    const steps = flat(`${AUTH}/SignInSteps.tsx`);
+    expect(steps).toContain('authClient().$fetch("/sign-in/email-code/send", {');
+    expect(steps).toContain('if (!refused || refused.code === "reauth.code_wait") return true;');
+    expect(steps).toContain('step.push("emailCode", "noPassword")');
+    expect(steps).toContain('step.push("emailCode", "social")');
+    expect(steps).toContain(
+      'authClient().$fetch("/sign-in/email-code", { method: "POST", body: { email, code: value } })',
+    );
+    // The desktop app's words only where the server sends no email.
+    expect(steps).toContain('if (!canReset) return ( <AuthScaffold title={t("auth.flow.noPassword")}');
+  });
+
+  test("an invitation for an account with no password and no provider: the web's words, never the desktop app's", () => {
+    const steps = flat(`${AUTH}/EmailSteps.tsx`);
+    expect(steps).not.toContain("auth.flow.noPasswordLead");
+    expect(steps).toContain('[calledYou, t("auth.flow.socialLead")]');
   });
 });
 

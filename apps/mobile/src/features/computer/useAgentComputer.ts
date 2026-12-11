@@ -27,9 +27,9 @@ const HANDOFF_POLL_MS = 30_000;
  * What the entry and the full-screen view know of an agent's computer, as on the web: the edition (from the
  * workspace's computer setup), its screen as this person may see it (`GET …/desktop`: a 403 means they may not
  * watch it, and see no entry), its computer, browser, open request and whether it works now. `poll`: how often
- * the screen's state is asked again.
+ * the screen's state is asked again. `wake`: the view opens the computer (`useDesktopStatus`).
  */
-export function useAgentComputer(agentId: string, poll: number | false = false) {
+export function useAgentComputer(agentId: string, poll: number | false = false, wake = false) {
   const orgId = useOrgId();
   const meId = useMeId();
   const { org } = useOrg();
@@ -37,7 +37,7 @@ export function useAgentComputer(agentId: string, poll: number | false = false) 
   const setupQ = useComputerSetup(orgId);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const desktopQ = useDesktopStatus(orgId, agentId, { poll });
+  const desktopQ = useDesktopStatus(orgId, agentId, { poll, wake });
   const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
   const watches = desktopQ.isSuccess;
   const machines = useMachines(orgId);

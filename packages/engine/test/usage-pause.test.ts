@@ -994,7 +994,7 @@ test("one catch-up per conversation: a later ask joins the waiting run, its Não
   expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
 });
 
-test("two people asking in a channel share one catch-up and one note: only who asked first, the owner or an admin stops it", async () => {
+test("two people asking in a channel each get a catch-up and a note of their own: neither stops the other's", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
   const resetsAt = later(3600_000).toISOString();
@@ -1011,10 +1011,12 @@ test("two people asking in a channel share one catch-up and one note: only who a
     body: "@dev e eu?",
   });
   await drainOutbox(f.db, handlers);
-  const [a, ...more] = await runs(f);
+  // Her ask never joins the owner's run: the agent waits on the plan for each of them apart.
+  const [a, b, ...more] = await runs(f);
   expect(more).toHaveLength(0);
-  expect(a?.pendingMessageIds).toEqual([asked.id]);
-  expect(await notes(f, "plan_limit_wait")).toHaveLength(1);
+  expect(a?.pendingMessageIds).toEqual([]);
+  expect(b).toMatchObject({ triggerMessageId: asked.id, status: "waiting_input" });
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
   await expect(cancelRun({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, a?.id ?? "")).rejects.toThrow();
   expect((await runs(f))[0]?.status).toBe("waiting_input");
 });
@@ -1399,15 +1401,15 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
     threadId: root.id,
     // "Ver conversa" opens the ask itself.
     messageId: a?.triggerMessageId,
-    // A reply in the thread joins its catch-up: Nina is one more person waiting on it.
-    askers: [f.owner.id, nina.id],
+    // A reply in the thread from someone else never joins it: only who asked waits on it.
+    askers: [f.owner.id],
     state: "queued",
     mayStop: true,
     after: { count: 1, names: ["nina"] },
   });
   expect(q.rows[1]).toMatchObject({ threadId: null, after: { count: 0, names: [] } });
 
-  // Nina joined one catch-up, she didn't start either: she sees the rows, can't stop them, nor all of them.
+  // Nina started neither: she sees the rows, can't stop them, nor all of them.
   const theirs = await usageQueue(f.db, nina.id, f.org.id, f.agent.id);
   expect(theirs.rows.map((r) => r.mayStop)).toEqual([false, false]);
   expect(theirs.mayStopAll).toBe(false);
@@ -1424,7 +1426,7 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
   expect((await runs(f)).map((r) => r.status)).toEqual(["canceled", "canceled"]);
 });
 
-test("who asked stops only their own ask: someone else's that joined the catch-up still gets its answer", async () => {
+test("who asked stops only their own ask: someone else's, in a catch-up of its own, still gets its answer", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
   const { brain } = scripted(() => [
@@ -1442,7 +1444,7 @@ test("who asked stops only their own ask: someone else's that joined the catch-u
   const theirs = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev e eu?" });
   await drainOutbox(f.db, handlers);
   const [a] = await runs(f);
-  expect(a?.pendingMessageIds).toEqual([mine.id, theirs.id]);
+  expect(a?.pendingMessageIds).toEqual([mine.id]);
 
   await cancelRun(deps, ana.id, f.org.id, a?.id ?? "");
   await drainOutbox(f.db, handlers);

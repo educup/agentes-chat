@@ -3,8 +3,10 @@ import { applyFormat, FORMAT_KINDS, type FormatKind } from "@agenteschat/ui/form
 import { Canvas, Group, Path, Skia, vec } from "@shopify/react-native-skia";
 import { BlurView } from "expo-blur";
 import {
+  type ComponentRef,
   memo,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -37,8 +39,10 @@ import Animated, {
   cancelAnimation,
   Easing,
   type EntryExitAnimationFunction,
+  Extrapolation,
   FadeIn,
   FadeOut,
+  interpolate,
   type SharedValue,
   useAnimatedProps,
   useAnimatedStyle,
@@ -53,6 +57,7 @@ import Svg, { Circle } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { PixelStop } from "@/agent/PixelMarks";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
+import { TINT_TEXT } from "./Button";
 import { FADE_OUT, RISE_IN } from "./entrances";
 import { Glass, liquidHere } from "./Glass";
 import { haptics } from "./haptics";
@@ -100,13 +105,32 @@ export interface ComposerWorking {
   };
 }
 
+/**
+ * The "+" as the attachment panel's anchor (iOS, `AttachPanel`): the panel measures its circle to grow out of it, and
+ * its glyph makes way while the panel is open (`out`, 0 → 1).
+ */
+export interface PlusAnchor {
+  ref: RefObject<ComponentRef<typeof View> | null>;
+  out: SharedValue<number>;
+}
+
 export interface ComposerProps {
   placeholder: string;
   onSend: (text: string, how: SendHow) => void;
   /** Someone is working here (null otherwise). */
   working?: ComposerWorking | null;
-  /** The "+" for attachments and actions; left out where there are none (the agent's computer). */
+  /**
+   * The "+" for attachments and actions; left out where there are none (the agent's computer). On iOS a quiet glyph in
+   * the capsule, at its start, so the field is one shape; on Android Material's tonal button beside it.
+   */
   onPlus?: () => void;
+  /**
+   * The send button's own fill under white glyphs: in a conversation with an agent, its color for actions
+   * (`actionTone`, as its requests' main button). The ink when left out.
+   */
+  accent?: string | undefined;
+  /** The "+" as the attachment panel's anchor (`PlusAnchor`). */
+  plusAnchor?: PlusAnchor;
   /**
    * Where the "@"/"#" picker and the formatting bar are drawn when the screen puts them outside the box it measures
    * (`createComposerFloat`, drawn by `ComposerFloat`): they come and go with the keys typed and the words selected, and
@@ -188,8 +212,8 @@ export interface ComposerProps {
 
 const ANDROID = Platform.OS === "android";
 /**
- * iOS 26 and later: the field, the "+" and a voice take's bar are the system's Liquid Glass, as the toolbar's search
- * field is, with what passes under them showing through (`FieldGlass`). On the glass the quiet buttons are plain
+ * iOS 26 and later: the field (the "+" in it) and a voice take's bar are the system's Liquid Glass, as the toolbar's
+ * search field is, with what passes under them showing through (`FieldGlass`). On the glass the quiet buttons are plain
  * glyphs, as the system's own field draws its microphone: no disc. The one that acts (send, stop) stays a filled
  * circle. iOS before it and Android keep their surfaces (`fieldSurface`), and so do wide windows (`useFieldGlass`).
  */
@@ -215,6 +239,8 @@ export const COMPOSER_FIELD = FIELD;
 const SEND = ANDROID ? 40 : 36;
 /** Material's icon in an icon button, 24dp (IconButtonSmallTokens): every glyph of the field's buttons on Android. */
 const ANDROID_GLYPH = 24;
+/** How far the "+"'s glyph slides as the attachment panel takes its place. */
+const PLUS_SLIDE = 12;
 /**
  * Space around the send button inside the pill: it sits centered on the first line. It is also the slop that takes the
  * button to the field's 48 under the finger, up to the pill's own edges.
@@ -445,9 +471,10 @@ function useShake(count: number, reduced: boolean) {
 /**
  * The center of the app: one raised capsule that holds everything, the "+" for attachments and actions at its start,
  * the words, then its round buttons at the end: the quiet ones (stickers, the mic) on a neutral fill, the one that acts
- * (send, stop) in ink, the only ink circle. One line keeps them all on the same center line; longer text grows the
- * capsule upward and everything stays at the bottom. GIFs and stickers (`media`) have their button at the empty field's
- * end: they go as a message of their own, never with words.
+ * (send, stop) in ink, or in the agent's color in a conversation with one (`accent`), the only filled circle. One line
+ * keeps them all on the same center line; longer text grows the capsule upward and everything stays at the bottom.
+ * GIFs and stickers (`media`) have their button at the empty field's end: they go as a message of their own, never
+ * with words.
  * Formatting has no button in the row: while words are selected in the field, a bar of them (bold, italic, lists…)
  * shows right over it and writes Markdown around the selection, which stays selected.
  *
@@ -465,15 +492,17 @@ function useShake(count: number, reduced: boolean) {
  * On Android the pill is Material's text field (a tonal fill, no shadow) and its buttons Material's icon buttons: 40dp
  * in the field's 48, 24dp glyphs, the "+" a 40dp tonal circle in its 48 beside it.
  *
- * On iOS 26 and later, in a phone's window, the pill, the "+" and the formatting bar are the system's Liquid Glass
- * (`useFieldGlass`), as the toolbar's search field, over a blur of what passes behind them (`FieldGlass`): the stickers
- * and the mic are plain glyphs on it, send and stop the one filled circle.
+ * On iOS 26 and later, in a phone's window, the pill and the formatting bar are the system's Liquid Glass
+ * (`useFieldGlass`), as the toolbar's search field, over a blur of what passes behind them (`FieldGlass`): the "+",
+ * the stickers and the mic are plain glyphs on it, send and stop the one filled circle.
  */
 export function Composer({
   placeholder,
   onSend,
   working = null,
   onPlus,
+  plusAnchor,
+  accent,
   float,
   inputNativeID,
   mention,
@@ -800,13 +829,15 @@ export function Composer({
         </Animated.View>
       ) : null}
       <View style={styles.row}>
-        {/* Beside the capsule, a circle on the same surface, on the words' last line. */}
-        {onPlus ? <PlusButton label={t("mobile.a11y.attach")} onPress={onPlus} glass={glass} /> : null}
+        {/* Android: beside the capsule, a circle on the same surface, on the words' last line. */}
+        {onPlus && ANDROID ? (
+          <PlusButton label={t("mobile.a11y.attach")} onPress={onPlus} glass={glass} anchor={plusAnchor} />
+        ) : null}
         <Animated.View
           style={[
             styles.field,
             fieldSurface(colors, glass),
-            { paddingLeft: 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
+            { paddingLeft: onPlus && !ANDROID ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
             shakeStyle,
           ]}
           // The row's height: the field is its tallest (the "+" is one line of it).
@@ -815,6 +846,13 @@ export function Composer({
           <FieldGlass on={glass} radius={FIELD / 2} />
           {/* What goes with the message: a row of its own across the field, over the words and the send button. */}
           {attachments ? <Animated.View style={[styles.attachRow, veil.style]}>{attachments}</Animated.View> : null}
+          {/* iOS: at the capsule's start, on the words' last line, a quiet button as the mic is at its end; under a
+              take held on the glass it goes with the words. */}
+          {onPlus && !ANDROID ? (
+            <Animated.View style={veil.style}>
+              <PlusButton inside label={t("mobile.a11y.attach")} onPress={onPlus} glass={glass} anchor={plusAnchor} />
+            </Animated.View>
+          ) : null}
           {/* The placeholder is ours, on one line (cut with "…"): a long one wrapped and grew the empty field. */}
           <Animated.View style={[styles.inputBox, veil.style]}>
             {!text ? (
@@ -886,6 +924,7 @@ export function Composer({
               label={stopMode && working?.stop ? working.stop.label : t("mobile.a11y.send")}
               onPress={onButton}
               holdHint={holdHint}
+              accent={accent}
               onHold={onHold}
               shown={veil.shown}
             />
@@ -907,33 +946,55 @@ export function Composer({
 }
 
 /**
- * The "+" beside the capsule, on the capsule's surface (`fieldSurface`), so the two read as one pair: on iOS a circle of
- * the capsule's height (a glass one on iOS 26 and later, `FieldGlass`); on Android Material's 40dp tonal icon button
- * centered in the same 48, which its slop fills. A piece of its own, so the keys typed in the field never draw it
- * again.
+ * The "+". On iOS in the capsule (`inside`), at its start: a quiet round button as the mic is at its end, a plain glyph
+ * on the glass, so the field reads as one shape and only the send button is filled. On Android beside the capsule, on
+ * its surface (`fieldSurface`): Material's 40dp tonal icon button centered in the same 48, which its slop fills. A
+ * piece of its own, so the keys typed in the field never draw it again.
  */
 const PlusButton = memo(function PlusButton({
   label,
   onPress,
   glass,
+  anchor,
+  inside = false,
 }: {
   label: string;
   onPress: () => void;
   glass: boolean;
+  anchor?: PlusAnchor | undefined;
+  /** In the capsule (iOS): a quiet round button of the field's own, its glyph in the quiet tone (`quietFill`). */
+  inside?: boolean;
 }) {
   const { colors } = useTheme();
+  const out = anchor?.out;
+  // The glyph makes way for the panel growing out of this circle: right and out, back once it has gone. The circle and
+  // its target stay, so the tap that closes the panel lands where the one that opened it did.
+  const glyph = useAnimatedStyle(() => {
+    const o = out ? out.get() : 0;
+    return {
+      opacity: interpolate(o, [0, 0.75], [1, 0], Extrapolation.CLAMP),
+      transform: [{ translateX: o * PLUS_SLIDE }],
+    };
+  });
   return (
     <PressScale
       to={0.9}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      hitSlop={BOX_SLOP}
-      style={[styles.plus, fieldSurface(colors, glass)]}
+      hitSlop={inside ? INSET : BOX_SLOP}
+      style={
+        inside
+          ? [styles.media, { backgroundColor: quietFill(colors, glass) }]
+          : [styles.plus, fieldSurface(colors, glass)]
+      }
     >
-      <FieldGlass on={glass} radius={FIELD / 2} />
-      <View style={styles.center}>
-        <Icon name="plus" size={ANDROID ? ANDROID_GLYPH : 22} color={colors.ink} />
+      {inside ? null : <FieldGlass on={glass} radius={FIELD / 2} />}
+      {/* Measured where it doesn't move: the glyph inside slides. */}
+      <View ref={anchor?.ref} collapsable={false} style={styles.center}>
+        <Animated.View style={glyph}>
+          <Icon name="plus" size={ANDROID ? ANDROID_GLYPH : 22} color={inside ? colors.muted : colors.ink} />
+        </Animated.View>
       </View>
     </PressScale>
   );
@@ -1004,6 +1065,7 @@ const SendButton = memo(function SendButton({
   holdHint,
   onHold,
   shown,
+  accent,
 }: {
   stop: boolean;
   label: string;
@@ -1016,8 +1078,12 @@ const SendButton = memo(function SendButton({
    * field), crossing with the take as it comes and goes. On the button itself: its box's opacity is its entrance's.
    */
   shown?: SharedValue<number>;
+  /** Its fill under white glyphs (`ComposerProps.accent`); the ink, under the page's color, when left out. */
+  accent?: string | undefined;
 }) {
   const { colors, reducedMotion } = useTheme();
+  const fill = accent ?? colors.ink;
+  const onFill = accent ? TINT_TEXT : colors.bg;
   const hold = holdHint !== null;
   const veilStyle = useAnimatedStyle(() => ({ opacity: shown ? shown.get() : 1 }));
   const mode = useSharedValue(stop ? 1 : 0);
@@ -1086,10 +1152,10 @@ const SendButton = memo(function SendButton({
   const glyphs = (
     <>
       <Animated.View style={[styles.glyph, sendGlyph]}>
-        <Icon name="send" size={ANDROID ? ANDROID_GLYPH : 18} color={colors.bg} />
+        <Icon name="send" size={ANDROID ? ANDROID_GLYPH : 18} color={onFill} />
       </Animated.View>
       <Animated.View style={[styles.glyph, stopGlyph]}>
-        <PixelStop size={13} color={colors.bg} moving={stop} />
+        <PixelStop size={13} color={onFill} moving={stop} />
       </Animated.View>
     </>
   );
@@ -1103,7 +1169,7 @@ const SendButton = memo(function SendButton({
       {holdHint !== null ? (
         <>
           {ANDROID ? (
-            <HoldRing ring={ring} track={colors.line2} ink={colors.ink} />
+            <HoldRing ring={ring} track={colors.line2} ink={fill} />
           ) : (
             <Canvas style={styles.ring} pointerEvents="none">
               <Group origin={vec(RING / 2, RING / 2)} transform={[{ rotate: -Math.PI / 2 }]}>
@@ -1113,7 +1179,7 @@ const SendButton = memo(function SendButton({
                   style="stroke"
                   strokeWidth={2.5}
                   strokeCap="round"
-                  color={colors.ink}
+                  color={fill}
                   start={0}
                   end={ring}
                 />
@@ -1127,7 +1193,7 @@ const SendButton = memo(function SendButton({
               accessibilityLabel={label}
               accessibilityHint={holdHint}
               hitSlop={INSET}
-              style={[styles.send, { backgroundColor: colors.ink }, pressStyle, veilStyle]}
+              style={[styles.send, { backgroundColor: fill }, pressStyle, veilStyle]}
             >
               {glyphs}
             </Animated.View>
@@ -1142,8 +1208,8 @@ const SendButton = memo(function SendButton({
           accessibilityLabel={label}
           hitSlop={INSET}
           // Android: Material's state layer in the glyph's color, on the ink (the theme's ripple vanishes on it).
-          android_ripple={rippleOf(withAlpha(colors.bg, 0.2), { foreground: true })}
-          style={[styles.send, { backgroundColor: colors.ink }, veilStyle]}
+          android_ripple={rippleOf(withAlpha(onFill, 0.2), { foreground: true })}
+          style={[styles.send, { backgroundColor: fill }, veilStyle]}
         >
           {glyphs}
         </PressScale>
@@ -1227,9 +1293,10 @@ const styles = StyleSheet.create({
   format: { flexDirection: "row", height: SEND + 8, padding: 4, gap: FORMAT_GAP, borderRadius: (SEND + 8) / 2 },
   formatButton: { width: SEND, height: SEND, borderRadius: SEND / 2 },
   row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  // The capsule's one-line height: a circle beside it. Android: the send button's 40 centered in that 48.
+  // The capsule's one-line height: a circle beside it. Android: the send button's 40 centered in that 48's height,
+  // its edge on the row's own (the field's other end is), 8 from the field.
   plus: ANDROID
-    ? { width: SEND, height: SEND, borderRadius: SEND / 2, margin: INSET }
+    ? { width: SEND, height: SEND, borderRadius: SEND / 2, marginVertical: INSET }
     : { width: FIELD, height: FIELD, borderRadius: FIELD / 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   field: {

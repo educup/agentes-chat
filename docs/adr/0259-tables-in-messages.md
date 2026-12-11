@@ -26,3 +26,21 @@ A message's text had one gap for everything on the phone (8 points between a par
 - A three-column table reads whole on a phone; a wide one keeps its first column in view, and any table goes to a spreadsheet in one tap.
 - Kinds are read from the cells, so a column of short names written as text stays on one line even when a longer header wraps above it; a column of mixed long and short text wraps as text.
 - The chart's table view keeps its own box (`TableBox` on the web) but, on the phone, shares the fitted columns and the standing column of `Table`.
+
+## Amendment (2026-12-10): reading in a bubble
+
+A long reply in someone else's bubble read badly on a phone. Measured on a 430 pt wide phone: the bubble stopped 60 pt
+from the right edge, so the words had a column of 322 pt (about 40 letters a line), 32 pt from the left edge and 76 pt
+from the right. A table inside it sat on a second gray (the sunken plate) and its links on a third. The line height
+(17 on 24) was fine.
+
+- Someone else's bubbles stop 40 pt from the right edge on the phone (`BUBBLES_END`), and a table or code widens its
+  bubble only to that line. Never to the screen's edge: a bubble there read as a page, not a message.
+- A bubble's face: its own color a step lighter at the top left and a step darker at the bottom right (135°), never as
+  far as white. On the phone `bubbleFace` in `apps/mobile/src/features/chat/logic.ts`; on the web the same mix in
+  `apps/web/src/chat/looks.css` (`--face-up`, `--face-down`). A solid bubble and the dark page move less, so the words
+  keep their contrast; a mention's amber stays flat. The cards that are parts of a bubble take the same face. The
+  phone's gray goes from #efefee to #f1f1f0, so its face runs #f6f6f5 to #ebebea.
+- In a conversation of bubbles a table or code card on the phone is a sheet in the page's color with a hairline
+  (`useWordsCard`), as the web's already was; an address's pill has no plate there (on the web too), but on a solid
+  bubble of mine on the phone, whose dark words a pill keeps on its plate.

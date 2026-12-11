@@ -1,12 +1,18 @@
 import {
-  asksPicture,
   isWaitingHandoff,
   PICTURE_IDLE_MS,
   useBrowserHandoffActions,
   useComputerSetup,
   useDesktopPicture,
 } from "@agenteschat/client";
-import { entryKind, entryLine, entryPortrait, entryState, pictureWhen } from "@agenteschat/client/lib/agent-computer";
+import {
+  entryKind,
+  entryLine,
+  entryPortrait,
+  entryState,
+  pictureWhen,
+  surfaceOf,
+} from "@agenteschat/client/lib/agent-computer";
 import { computerName } from "@agenteschat/client/lib/computer";
 import type { Seat } from "@agenteschat/client/lib/seat";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -37,13 +43,13 @@ export const openComputer = (agentId: string, seat?: Seat) =>
 /**
  * The agent's computer on its profile, one card above its views (it reads first, whichever view is open): a frame on
  * top, and under it a row with its name and the entry's status line ("On · working now"), which a button's
- * one word couldn't carry, with when the picture was taken at its end. The frame holds the last picture of its screen
- * when there is one and this person may see it; until then the computer itself, as the web's entry draws it: its kind
- * (a Mac, a PC, the workspace's server) lit, dimmed or dark with its state, on the agent's own sky, as its screen opens
- * on (no computer yet: the agent at rest, as its screen says it). While its facts load, the card's shape, so nothing
+ * one word couldn't carry, with when the picture was taken at its end. The frame holds the last picture of its computer
+ * when there is one and this person may see it, dimmed while that computer is away; until then the agent itself on its
+ * own sky, or, where nothing can show, the computer as the web's entry draws it: its kind (a Mac, a PC, the workspace's
+ * server) dimmed or dark with its state. One in standby shows as a ready one. While its facts load, the card's shape, so nothing
  * jumps in under the head; nothing for whoever may not watch it, and never one edition's words before the other's.
  * On a request of the agent's for this person the row says "Help" and helps (takes control, then opens): the word is
- * the signal, no dot. The picture is asked for only while the screen is in view; it never opens a stream.
+ * the signal, no dot. The picture is asked for only while the screen is in view; it opens no stream and wakes nothing.
  */
 export function AgentComputerCard({ agentId, style }: { agentId: string; style?: StyleProp<ViewStyle> }) {
   const { t, i18n } = useTranslation();
@@ -58,12 +64,14 @@ export function AgentComputerCard({ agentId, style }: { agentId: string; style?:
   const setupFailed = useComputerSetup(orgId).isError;
   const wait = useSetupWait(view.setup);
   const f = view.facts;
-  const asks = !view.forbidden && asksPicture(focused, view.desktopQ.data ?? null);
-  const shot = useDesktopPicture(orgId, agentId, { enabled: asks, working: Boolean(f?.working) });
+  const shot = useDesktopPicture(orgId, agentId, {
+    enabled: focused && view.ready && !view.forbidden,
+    working: Boolean(f?.working),
+  });
   // A request's minutes left move on too. While the computer is on its way, the time every other line reads.
   const requestNow = useNow(f?.handoff && isWaitingHandoff(f.handoff) ? 15_000 : 60_000);
   // One source per picture, never cached: each picture is shown once and replaced by the next.
-  const shotData = asks ? shot.data?.picture?.data : undefined;
+  const shotData = shot?.data;
   const source = useMemo(() => (shotData ? { uri: `data:image/jpeg;base64,${shotData}` } : null), [shotData]);
   const surface = { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` };
   if (view.forbidden) return null;
@@ -95,7 +103,10 @@ export function AgentComputerCard({ agentId, style }: { agentId: string; style?:
     }
   };
   const press = helps ? () => void help() : open;
-  const picture = asks ? shot.data?.picture : null;
+  const picture = state.kind === "other" ? null : shot;
+  const away = state.kind === "offline" || state.kind === "moving";
+  const shows = f.machine?.standby === true || ["screen", "page"].includes(surfaceOf(f));
+  const face = shows || state.kind === "offline";
   return (
     // The lists' own card (`GroupedList`'s corner and relief), at the page's width as every list under it.
     <View style={[styles.card, surface, style]}>
@@ -107,14 +118,28 @@ export function AgentComputerCard({ agentId, style }: { agentId: string; style?:
             cachePolicy="none"
             contentFit="cover"
             contentPosition="left top"
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, away && styles.away]}
             accessible={false}
           />
         ) : (
-          <View style={[StyleSheet.absoluteFill, styles.still, { backgroundColor: colors.sunken }]}>
+          // Offline with no picture kept: the agent on its sky, dimmed as a kept picture would be.
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.still,
+              { backgroundColor: colors.sunken },
+              state.kind === "offline" && styles.away,
+            ]}
+          >
             <ComputerSky color={agentLook(dir.anyAgent(agentId)).color} style={StyleSheet.absoluteFill} />
-            {state.kind === "noComputer" ? (
-              <AgentFace agentId={agentId} size={44} framed={false} live={false} mode="rest" />
+            {face || state.kind === "noComputer" ? (
+              <AgentFace
+                agentId={agentId}
+                size={face ? 64 : 44}
+                framed={false}
+                live={false}
+                mode={face ? "idle" : "rest"}
+              />
             ) : (
               // One still frame (lit, dimmed or dark): the sky behind it already moves, on the UI thread, and a
               // living portrait would redraw from React all the while the page is read and scrolled.
@@ -174,6 +199,7 @@ const styles = StyleSheet.create({
   // The screen's own proportions (the web's entry too): a picture fills it from its top left corner.
   frame: { width: "100%", aspectRatio: 16 / 10, borderBottomWidth: StyleSheet.hairlineWidth },
   still: { alignItems: "center", justifyContent: "center" },
+  away: { opacity: 0.45 },
   // A row with a small line under its label: the grouped rows' 16 at the sides, 10 above and below.
   shapeRow: {
     flexDirection: "row",

@@ -1,7 +1,8 @@
 /**
  * The ways every story is pictured: each theme on a desktop and on a phone. A story tagged `long-text` is also pictured
  * in German on a phone, the language whose words run longest. One tagged `mid-width` is also pictured in light at 768
- * and 1024: the tablet band (761 to 1199 wide), where the sidebar folds to its rail.
+ * and 1024: the tablet band (761 to 1199 wide), where the sidebar folds to its rail. One tagged `narrow` is also pictured
+ * in light at 320, the narrowest phone, where a row that fits at 390 runs out of room first.
  *
  * A story tagged `fixed-size` draws a window of its own size (the desktop app's), the same picture at every width: it is
  * pictured on a desktop only, and in German there too when it is also `long-text`. A story tagged `one-theme` draws the
@@ -35,6 +36,8 @@ export const MID_WIDTH: Mode[] = [
   { id: "light-1024", theme: "light", ...desktop, width: 1024 },
 ];
 
+export const NARROW: Mode = { id: "light-320", theme: "light", ...phone, width: 320, height: 568 };
+
 export function modesFor(tags: string[]) {
   const fixed = tags.includes("fixed-size");
   const modes = MODES.filter(
@@ -42,5 +45,6 @@ export function modesFor(tags: string[]) {
   );
   if (tags.includes("long-text")) modes.push(fixed ? LONG_TEXT_DESKTOP : LONG_TEXT);
   if (tags.includes("mid-width") && !fixed) modes.push(...MID_WIDTH);
+  if (tags.includes("narrow") && !fixed) modes.push(NARROW);
   return modes;
 }

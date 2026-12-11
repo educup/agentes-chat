@@ -45,6 +45,14 @@ export const EMAILS: Record<string, Sample | ((locale: EmailLocale) => Sample)> 
     support: "help@example.com",
     url: APP,
   },
+  sign_in_code: {
+    kind: "sign_in_code",
+    locale: "en",
+    code: "482913",
+    email: "walter@example.com",
+    support: "help@example.com",
+    url: APP,
+  },
   email_change_link: { kind: "email_change_link", locale: "en", url: `${APP}/api/auth/verify-email?token=${TOKEN}` },
   email_changed: {
     kind: "email_changed",
@@ -401,6 +409,22 @@ export const EMAILS: Record<string, Sample | ((locale: EmailLocale) => Sample)> 
     surface: "Example Chat",
     display: "+1 202 555 0123",
     code: "482913",
+    url: APP,
+  },
+  surface_code_account: {
+    kind: "surface_code",
+    locale: "en",
+    surface: "Example Chat",
+    display: "+1 202 555 0123",
+    code: "482913",
+    url: APP,
+    account: true,
+  },
+  surface_unavailable: {
+    kind: "surface_unavailable",
+    locale: "en",
+    surface: "Example Chat",
+    display: "+1 202 555 0123",
     url: APP,
   },
   surface_shared: {

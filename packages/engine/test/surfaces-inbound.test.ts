@@ -407,3 +407,48 @@ test("after a switch, a message goes to the workspace the link answers in, and q
   const inAcme = await f.db.select({ id: messages.id }).from(messages).where(eq(messages.orgId, f.org.id));
   expect(inAcme.map((r) => r.id)).toEqual([first.messageId ?? ""]);
 });
+
+test("a key pasted in the chat is taken out before the message is kept, and the answer says so", async () => {
+  await link();
+  // Made-up, joined at run time: a scanner reads a literal of this shape as a real key.
+  const key = ["sk", "proj", "4fG7hJ2kL9mN1pQ5rS8tU3vW6xY0zA2bC4dE7fG9hJ1kL3mN5pQ"].join("-");
+  const posted = await post({ text: `guarda essa ${key} no cofre` });
+  expect(posted.keyHidden).toBe(true);
+  const m = await messageOf(posted.messageId);
+  expect(m.body).toBe("guarda essa ••• no cofre");
+  expect(m.meta.keyHidden).toEqual({ name: "MY_OPENAI_API_KEY" });
+  const everything = JSON.stringify(await f.db.select().from(messages));
+  expect(everything).not.toContain(key);
+
+  const plain = await post({ text: "a sk-learn question" });
+  expect(plain.keyHidden).toBeUndefined();
+  const kept = await messageOf(plain.messageId);
+  expect(kept.body).toBe("a sk-learn question");
+  expect(kept.meta.keyHidden).toBeUndefined();
+});
+
+test("a key in a voice note's caption is taken out too, and its message says so once posted", async () => {
+  await link();
+  const key = ["sk", "proj", "4fG7hJ2kL9mN1pQ5rS8tU3vW6xY0zA2bC4dE7fG9hJ1kL3mN5pQ"].join("-");
+  const v = voiceDeps();
+  const posted = await post(
+    {
+      inboundId: "voice-key",
+      text: `guarda ${key}`,
+      voice: { type: "audio/ogg", bytes: bytes(4000), durationMs: 2500 },
+    },
+    { voice: v },
+  );
+  expect(posted).toMatchObject({ status: "queued", keyHidden: true });
+  const [clip] = await f.db.select().from(voiceClips).where(eq(voiceClips.userId, f.owner.id));
+  expect(JSON.stringify(clip)).not.toContain(key);
+  await transcribeVoiceClip(v, clip?.id ?? "", { finalAttempt: false });
+  const [sent] = await f.db
+    .select()
+    .from(voiceClips)
+    .where(eq(voiceClips.id, clip?.id ?? ""));
+  const m = await messageOf(sent?.messageId ?? null);
+  expect(m.body).toStartWith("guarda •••");
+  expect(m.meta.keyHidden).toEqual({ name: "MY_OPENAI_API_KEY" });
+  expect(m.meta.via).not.toHaveProperty("keyHidden");
+});

@@ -121,6 +121,20 @@ export function filesSummary(t: TFunction, count: number | null | undefined, lan
   return summary([{ text: t("codeSessions.files.count", { count, formatted: count.toLocaleString(language) }) }]);
 }
 
+/** Commands: the one running now (its state word, then the command), else how many ran; nothing before the first. */
+export function commandsSummary(
+  t: TFunction,
+  v: { running: string | null; count: number },
+  room: SummaryRoom = {},
+): Summary | null {
+  if (v.running) {
+    const word: SummaryPart = { text: t("codeSessions.summary.running"), tone: "ok" };
+    return summary(room.tight ? [word] : [word, { text: SEP + v.running }]);
+  }
+  if (room.tight || v.count === 0) return null;
+  return summary([{ text: t("codeSessions.commands.count", { count: v.count }) }]);
+}
+
 /** Terminal: what opening it does, until it is opened in the session; then its name and that it is open. */
 export function terminalSummary(
   t: TFunction,

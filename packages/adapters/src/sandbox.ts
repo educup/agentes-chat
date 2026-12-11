@@ -21,6 +21,8 @@ export interface ExecRequest {
   vault?: Extract<MachineRequest, { op: "exec" }>["vault"];
   /** What the computer's Activity says it ran, in place of the command line. */
   label?: string;
+  /** Bytes the computer keeps per stream (head and tail), when the caller reads less than its default. */
+  maxOutputBytes?: number;
 }
 
 export interface ExecResult {

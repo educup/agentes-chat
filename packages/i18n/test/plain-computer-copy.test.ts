@@ -102,7 +102,7 @@ const CLOUD_EXTRA = [
   "desktop.sub.hidden",
   "desktop.takeover",
   "desktop.taking",
-  ...["handBack", "done", "couldnt", "full", "fullExit", "closed", "closedHelp", "offlineCloud", "noComputerCloud"].map(
+  ...["handBack", "done", "couldnt", "full", "fullExit", "offlineCloud", "noComputerCloud"].map(
     (k) => `browser.inCard.${k}`,
   ),
   "desktop.state.busy",

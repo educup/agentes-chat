@@ -250,6 +250,8 @@ export function planMeterText(
   resets(iso: string): string;
   almost: string;
   limited(until: string | null): string;
+  paid(by: "credits" | "extra"): string;
+  credits(c: NonNullable<PlanUsage["credits"]>): { name: string; amount: string } | null;
   updated(iso: string): string;
   ago(iso: string): string;
   stale(iso: string): string;
@@ -272,6 +274,16 @@ export function planMeterText(
       const { day, time } = resetWhen(locale, until, now);
       return t("aiAccounts.usage.limitedUntil", { when: day ? `${day} ${time}` : time });
     },
+    paid: (by) => t(`aiAccounts.usage.paid.${by}`),
+    credits: (c) => {
+      if (!c.left) return null;
+      const amount = c.unlimited
+        ? t("aiAccounts.usage.credits.unlimited")
+        : c.balance
+          ? new Intl.NumberFormat(locale).format(Math.max(1, Math.round(c.balance)))
+          : t("aiAccounts.usage.credits.some");
+      return { name: t("aiAccounts.usage.credits.name"), amount };
+    },
     updated: (iso) => t("aiAccounts.usage.updated", { ago: relativeTime(t, locale, iso, now) }),
     ago: (iso) => t("aiAccounts.usage.ago", { ago: relativeTime(t, locale, iso, now) }),
     stale: (iso) => t("aiAccounts.usage.stale", { ago: relativeTime(t, locale, iso, now) }),
@@ -286,12 +298,12 @@ export function planMeterText(
 export function planWord(
   t: TFunction,
   locale: string,
-  plan: { state: "ok" | "almost" | "limited"; until: string | null } | null,
+  plan: { state: "ok" | "almost" | "limited"; until: string | null; paid?: "credits" | "extra" } | null,
   now = new Date(),
 ) {
   if (!plan || plan.state === "ok") return null;
   const text = planMeterText(t, locale, now);
-  return plan.state === "limited" ? text.limited(plan.until) : text.almost;
+  return plan.state === "limited" ? text.limited(plan.until) : plan.paid ? text.paid(plan.paid) : text.almost;
 }
 
 /** Someone else's plan's state in a few words, said too when it is fine ("Com folga"): nothing else on its row says it. */

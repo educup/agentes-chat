@@ -1,36 +1,65 @@
-import { addDm, keys, meQuery, useApi, useAuthConfig, useTeamTemplates } from "@agenteschat/client";
-import { firstName } from "@agenteschat/client/lib/format";
-import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import type { Agent, FirstAgentOption, Me } from "@agenteschat/client";
+import {
+  addDm,
+  keys,
+  meQuery,
+  useApi,
+  useAuthConfig,
+  useFirstAgents,
+  useFirstDeliveryRow,
+  usePickFirstAgent,
+  useStartFirstAgent,
+} from "@agenteschat/client";
+import { errorCode } from "@agenteschat/client/lib/errors";
+import {
+  areaAgentInput,
+  areasFor,
+  CUSTOM_AREA,
+  CUSTOM_LOOK,
+  FIRST_AREAS,
+  type FirstArea,
+  isFirstArea,
+  nextAreas,
+  openAreaRoutine,
+} from "@agenteschat/client/lib/first-areas";
+import { firstName, toYmd } from "@agenteschat/client/lib/format";
 import { settingUp } from "@agenteschat/client/lib/guards";
-import { landingOf, type PhoneStep, phoneRail } from "@agenteschat/client/lib/onboarding";
+import { landingOf, type OnboardingStepId, type PhoneStep, phoneRail } from "@agenteschat/client/lib/onboarding";
 import { can } from "@agenteschat/client/lib/permissions";
 import { finishOnboarding, isRightHand, RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
-import { aboutOf, type BusinessType, templateFor } from "@agenteschat/client/lib/team-plan";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import * as ImagePicker from "expo-image-picker";
+import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { signOut } from "@/features/account";
+import { markArrival } from "@/features/arrival/marker";
 import { agentLook } from "@/features/shared/logic";
 import { analytics } from "@/lib/analytics";
 import { paysHere } from "@/lib/store";
-import { useOrgGate } from "@/providers/org";
-import { Button, LineIcon, Locked, OptionTile, Text, useTheme } from "@/ui";
-import { AuthField } from "@/ui/auth/AuthField";
+import { SettingUpOrg, useOrgGate } from "@/providers/org";
+import { Button, LineIcon, Text, useTheme } from "@/ui";
 import { AuthLink } from "@/ui/auth/AuthLink";
 import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
+import { type HeaderAction, useHeaderActionOptions } from "@/ui/headerActions";
 import { goBack, router } from "@/ui/navigation";
 import { confirmationSentTo, forgetConfirmationSent } from "../auth/confirmation";
-import { InviteCrew } from "../auth/invite-parts";
+import { ConnectSheet } from "../connectors/ConnectSheet";
+import { ConnectHereContext } from "../connectors/connect-here";
 import { isStill, STILL_PARAM, stillHref } from "../links/landing";
 import { chatHref } from "../links/logic";
 import { openWebPath } from "../links/open-web";
 import { ZoneSheet } from "../me/AccountPage";
+import { PHOTO_MAX_BASE64, photoContentType } from "../me/logic";
 import { chooseAction } from "../settings/parts";
+import { successHaptic } from "../shared/parts";
 import { usePersonPhoto } from "../shared/photo";
+import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { AskMarks, useAskSheet } from "./AskSheet";
+import { type AgentApp, useAgentApps, useAppsState, useConnectMailbox } from "./agent-apps";
 import { ConfirmEmailScreen, sendConfirmationLink } from "./ConfirmEmail";
 import {
   endOnboarding,
@@ -43,27 +72,35 @@ import {
   updateOnboarding,
   useOnboardingDraft,
 } from "./draft";
-import { orgNameFromEmail, PURPOSES, phoneTimezone, stepFailedText, workspaceAnswer, zoneLabel } from "./logic";
-import { PurposeScene } from "./PurposeScene";
-import { BusinessStep, PlanStep, TeamStep } from "./steps";
+import { appsLine, orgNameFromEmail, phoneTimezone, stepFailedText, workspaceAnswer, zoneLabel } from "./logic";
+import {
+  AgentScreen,
+  AreaScreen,
+  agentWords,
+  NameScreen,
+  PlanScreen,
+  PurposeScreen,
+  planWords,
+  stepProgress,
+} from "./screens";
+import type { StepAgent } from "./steps";
 import { UsageNote } from "./UsageNote";
 
 /**
- * The first run on the phone, signed in with no workspace to open yet (ADR 0162), the web's steps on the sign-in's own
- * sky, each step a screen of its own pushed over the one before (the system's back, its button and the edge swipe,
- * goes to the step before). First what the workspace is for (ADR 0159), two cards and Continue: "For me" makes a
- * personal workspace at once, named in the person's language with the phone's time zone, and opens it in its right
- * hand's DM, where its card holds the rest. A company or team goes on: the workspace's name (its time zone from the
- * phone, said in one line; its logo later, in Configurações), the keyboard's return key as the action; what it does;
- * its team, made from a template; and, on agentes.chat Cloud, the plan it waits for, in words only. Its right hand
- * stands on the sky and says one line per step, the team joining it there once picked. Where a visit stands is read
- * from the workspace's data, so one left at any step (here or on the web) resumes there, never a second one, with the
- * steps before it under it. It opens in #general, or in the right hand's DM when the plan was left for the web, and its
- * screens leave with it.
- * Nothing destructive lives here: leaving the account is a quiet line, deleting it stays on the website. The root
- * layout pushes the first page (`/onboarding`) and starts the answers the steps share (`draft.ts`): opened from
- * Add workspace (ADR 0154) the first page's back goes back there, and the workspace the person is still in is
- * named on it; as the app's start it has nothing under it to go back to.
+ * The first run on the phone, signed in with no workspace to open yet (ADR 0162, the web's rail of ADR 0264's
+ * addendum), each step a screen of its own pushed over the one before (the system's back, its button and the edge
+ * swipe, goes to the step before). First what the workspace is for (ADR 0159): "For me" makes a personal workspace at
+ * once, named in the person's language with the phone's time zone; a company or team names it first (its logo beside
+ * the name, its time zone in one line). Then the work its first agent does: one of the areas, "Other" (an agent the
+ * person makes), or the person's own AI suggesting it (or agents brought from another app); meeting that agent, with
+ * the apps it works in to connect; and, on agentes.chat Cloud, the plan it waits for, in words only (App Store
+ * 3.1.1). Where a visit stands is read from the workspace's data, so one left at any step (here or on the web) resumes
+ * there, never a second one, with the steps before it under it. It opens in #general, or in the right hand's DM when
+ * the plan was left for the web, and its screens leave with it.
+ * Nothing destructive lives here: leaving the account is a quiet "Sign out" on the first page's bar, deleting it stays on
+ * the website. The root layout pushes the first page (`/onboarding`) and starts the answers the steps share
+ * (`draft.ts`): opened from Add workspace (ADR 0154) the first page's back goes back there, and the workspace the
+ * person is still in is named on it; as the app's start it has nothing under it to go back to.
  */
 export function OnboardingPage({ step: pushed }: { step?: PushedStep | null }) {
   const first = pushed === undefined;
@@ -109,18 +146,38 @@ export function OnboardingPage({ step: pushed }: { step?: PushedStep | null }) {
     }, [root]),
   );
   if (orphan) return null;
-  return <FirstRun pushed={pushed ?? undefined} />;
+  return <FirstRun pushed={pushed ?? undefined} root={root} />;
 }
 
-/** The first run, after "check your inbox" for an address never confirmed (ADR 0006, addendum 2026-11-22). */
-function FirstRun({ pushed }: { pushed: PushedStep | undefined }) {
-  const user = useQuery(meQuery(useApi())).data?.user;
-  if (user?.emailConfirmation === "required" && !user.workspaceCreationBlocked)
-    return <ConfirmEmailScreen email={user.email} />;
-  return <FirstRunStep pushed={pushed} />;
+/**
+ * The first run, after "check your inbox" for an address never confirmed (ADR 0006, addendum 2026-11-22). The workspace
+ * being set up is the current one for the app's own sheets opened from a step (connecting an app), whose routine is
+ * made for the first agent with its first run left for the first delivery (`ConnectHere`).
+ */
+function FirstRun({ pushed, root }: { pushed: PushedStep | undefined; root: boolean }) {
+  const me = useQuery(meQuery(useApi())).data;
+  const draft = useOnboardingDraft();
+  const orgId = draft?.created?.orgId ?? me?.organizations.find(settingUp)?.id ?? null;
+  const delivery = useFirstDeliveryRow(orgId ?? "", orgId !== null);
+  const agentId = delivery.data?.agentId;
+  const here = useMemo(() => ({ ...(agentId ? { agentId } : {}), firstRunLater: true }), [agentId]);
+  if (me?.user.emailConfirmation === "required" && !me.user.workspaceCreationBlocked)
+    return <ConfirmEmailScreen email={me.user.email} />;
+  return (
+    <SettingUpOrg orgId={orgId}>
+      <ConnectHereContext.Provider value={here}>
+        <SheetHostProvider>
+          <FirstRunStep pushed={pushed} root={root} />
+        </SheetHostProvider>
+      </ConnectHereContext.Provider>
+    </SettingUpOrg>
+  );
 }
 
-function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
+/** What a first page or a step shows. */
+type Shown = "purpose" | PushedStep;
+
+function FirstRunStep({ pushed, root }: { pushed: PushedStep | undefined; root: boolean }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const qc = useQueryClient();
@@ -133,28 +190,24 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
   // Asked again whenever the app comes back: a plan paid on the website meanwhile opens the workspace.
   const me = useQuery({ ...meQuery(api), refetchOnWindowFocus: "always" });
   const authConfig = useAuthConfig().data;
-  // The first question's cards, side by side: each half of the row, less the gap between them.
-  const [cardsWidth, setCardsWidth] = useState(0);
-  const cardWidth = cardsWidth > 0 ? (cardsWidth - CARD_GAP) / 2 : 0;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickingZone, setPickingZone] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  // The area whose agent is being made (its face works on the sky meanwhile).
+  const [making, setMaking] = useState<FirstArea | null>(null);
   // What the steps share (`draft.ts`): a step pushed again finds the answers where the person left them.
   const created = draft?.created ?? null;
   const purpose = draft?.purpose ?? null;
   const name = draft?.name ?? "";
   const suggested = draft?.suggested ?? null;
-  // The zone the person picked on the name's step, if they did; said in one line with Trocar beside it.
+  // The zone the person picked on the name's step, if they did.
   const pickedZone = draft?.zone ?? null;
-  // What the business step picked in this visit, and the template picked on the team's: it starts on the business's.
-  const business = draft?.business ?? null;
-  const template = draft?.template ?? null;
   // The workspace the person is still in meanwhile (Add workspace).
   const another = draft?.another ?? null;
+  const logo = draft?.logo ?? null;
+  const custom = draft?.custom ?? false;
   const setName = (value: string) => updateOnboarding({ name: value });
-  const setZone = (zone: string) => updateOnboarding({ zone });
-  const setTemplate = (id: string | null) => updateOnboarding({ template: id });
-  const setBusiness = (picked: BusinessType | null) => updateOnboarding({ business: picked });
   const orgName = name.trim();
 
   const unfinished = me.data?.organizations.find(settingUp);
@@ -166,8 +219,7 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
       : null);
   const orgId = target?.orgId ?? null;
   const mine = me.data?.organizations.find((o) => o.id === orgId);
-  // Asked again as the app comes back too: a step answered on the web meanwhile moves this one on, so its button never
-  // makes a second team.
+  // Asked again as the app comes back too: a step answered on the web meanwhile moves this one on.
   const settings = useQuery({
     queryKey: keys.settings(orgId ?? ""),
     queryFn: () => api.orgs.settings(orgId ?? ""),
@@ -180,43 +232,62 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
     enabled: orgId !== null,
     refetchOnWindowFocus: "always",
   });
+  // The first delivery the server keeps for this person (ADR 0264): which agent the first run made, from which work.
+  const delivery = useFirstDeliveryRow(orgId ?? "", orgId !== null);
+  // The person's newest first-agent proposal: an agent made from it says its first task and lists its apps.
+  const proposals = useFirstAgents(orgId ?? "");
   const lodi = agents.data?.find(isRightHand);
-  // In the order they were made (the server's), a template's team in its template's order: as every screen lists it.
+  // In the order they were made (the server's).
   const team = (agents.data ?? []).filter((a) => !isRightHand(a));
-  const context = settings.data?.context?.trim() ?? "";
+  const row = delivery.data ?? null;
+  const firstAgent = (row ? team.find((a) => a.id === row.agentId) : undefined) ?? team[0];
+  const area: FirstArea | "custom" | null =
+    row && row.agentId === firstAgent?.id
+      ? isFirstArea(row.area)
+        ? row.area
+        : row.area === CUSTOM_AREA
+          ? "custom"
+          : null
+      : null;
+  // Its first delivery armed (or gone): past the agent step for good, the work never offered again (ADR 0264 addendum).
+  const armed = Boolean(row?.armedAt || row?.firedAt);
+  // A first agent made a moment ago gives its place to the next one picked, so there is one first agent.
+  const replaced = row && !row.firedAt ? row.agentId : null;
+  const latest = proposals.data ?? null;
+  const madeFrom = latest && firstAgent && latest.agentId === firstAgent.id ? latest : null;
+  const option: FirstAgentOption | null =
+    madeFrom && madeFrom.picked !== null ? (madeFrom.options[madeFrom.picked] ?? null) : null;
   // Made here as "For me", or one being set up that is.
   const personal = isPersonal(mine) || (created !== null && purpose === "personal");
   const { steps, at } = phoneRail({
     orgId,
     standing: mine?.standing,
     billingUrl: authConfig?.billingUrl,
-    context,
-    team: team.length,
+    agent: firstAgent !== undefined,
+    armed,
+    passed: mine?.onboarding?.step,
     personal,
   });
   // Read once is enough: a refetch that fails later keeps the step on screen with what it read.
-  const known = orgId === null || (settings.data !== undefined && agents.data !== undefined && mine !== undefined);
+  const known =
+    orgId === null ||
+    (settings.data !== undefined && agents.data !== undefined && mine !== undefined && !delivery.isPending);
   // What this page asks: a pushed step its own; the first page, what the workspace is for while it doesn't exist yet,
   // else the rail's first step (a visit picked up again). Decided once, so the page never turns into another.
-  const [decided, setDecided] = useState<"purpose" | "name" | null>(null);
-  const firstShown = decided ?? (me.data && known ? (orgId === null ? "purpose" : "name") : null);
+  const [decided, setDecided] = useState<Shown | null>(null);
+  const firstShown: Shown | null =
+    decided ?? (me.data && known ? (orgId === null ? "purpose" : (steps[0] ?? "area")) : null);
   if (first && decided === null && firstShown !== null) setDecided(firstShown);
-  const shown = pushed ?? firstShown;
-  // The first question, before the workspace exists.
+  const shown: Shown | null = pushed ?? firstShown;
   const asking = shown === "purpose";
-  const step: PhoneStep = shown === null || shown === "purpose" ? "name" : shown;
-  // Back on step 1, the workspace's own zone (saved on another visit, maybe on the web), never the phone's.
+  const step: PhoneStep = shown === null || shown === "purpose" ? (steps[0] ?? "name") : shown;
+  // Back on the name's step, the workspace's own zone (saved on another visit, maybe on the web), never the phone's.
   const zone = pickedZone ?? settings.data?.timezone ?? phoneTimezone();
-  const kind = business ?? aboutOf(t, context).business;
-  const templates = useTeamTemplates(
-    orgId ?? "",
-    i18n.language,
-    orgId !== null && (step === "business" || step === "team"),
-  );
-  const chosen = templateFor(templates.data ?? [], template, kind);
   // The right hand works while anything saves, the steps' own requests included.
   const mutating = useIsMutating();
   const working = pending || mutating > 0;
+  const start = useStartFirstAgent(orgId ?? "");
+  const pick = usePickFirstAgent(orgId ?? "");
 
   // The address this sign-up was emailed a link to confirm (features/auth/confirmation.ts): the step says where it
   // went, until `me` says it's confirmed.
@@ -252,73 +323,110 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
     }
   };
 
+  /** The furthest step the server keeps, in `me` at once: the rail reads it from there. */
+  const remember = (id: string, saved: { step: OnboardingStepId } | null) => {
+    const now = qc.getQueryData<Me>(keys.me);
+    if (!saved || !now) return;
+    const organizations = now.organizations.map((o) =>
+      o.id === id && o.onboarding ? { ...o, onboarding: { ...o.onboarding, step: saved.step } } : o,
+    );
+    qc.setQueryData<Me>(keys.me, { ...now, organizations });
+  };
+
   /**
    * Finishes it and opens it where the app starts, the first run's screens leaving with it: #general, the right hand's
    * DM when the plan was left for the website, or the workspace's import.
    */
-  const open = (how: "done" | "skipped" | "import") =>
-    run(async () => {
-      if (!target || onboardingNow()?.finishing) return;
-      // From here the workspace takes the screens down: none of them is a way back to where the first run was opened.
-      updateOnboarding({ finishing: true });
-      try {
-        const { orgId: id, generalChannelId } = target;
-        const done = await finishOnboarding(api, id);
-        analytics.track("onboarding_finished", { how });
-        const landing = how === "import" ? null : landingOf(how, personal);
-        const dm =
-          landing === "rightHand" && done.agentId
-            ? await api.dms.open(id, { agentId: done.agentId }).catch(() => null)
-            : null;
-        forgetConfirmationSent();
-        // The answer that finished it says who the person is now: nothing is asked again.
-        if (done.me) qc.setQueryData(keys.me, done.me);
-        else await qc.invalidateQueries({ queryKey: keys.me });
-        gate.choose(id);
-        // The conversation finds its DM in the lists for its header, from the open's own answer. An older self-hosted
-        // server doesn't send it: the list is read again, without waiting for it.
-        if (dm?.dm) addDm(qc, id, dm.dm);
-        else if (dm) void qc.invalidateQueries({ queryKey: keys.dms(id) });
-        // The whole first run leaves at once, down to where the app starts, and the workspace opens over it.
-        router.dismissTo("/");
-        if (how === "import") router.push("/settings/import");
-        else router.push(chatHref(dm?.channelId ?? generalChannelId));
-      } catch (e) {
-        updateOnboarding({ finishing: false });
-        throw e;
+  const finish = async (how: "done" | "skipped" | "import") => {
+    if (!target || onboardingNow()?.finishing) return;
+    // From here the workspace takes the screens down: none of them is a way back to where the first run was opened.
+    updateOnboarding({ finishing: true });
+    try {
+      const { orgId: id, generalChannelId } = target;
+      const done = await finishOnboarding(api, id);
+      analytics.track("onboarding_finished", { how });
+      const landing = how === "import" ? null : landingOf(how, personal);
+      const dm =
+        landing === "rightHand" && done.agentId
+          ? await api.dms.open(id, { agentId: done.agentId }).catch(() => null)
+          : null;
+      forgetConfirmationSent();
+      // The answer that finished it says who the person is now: nothing is asked again.
+      if (done.me) qc.setQueryData(keys.me, done.me);
+      else await qc.invalidateQueries({ queryKey: keys.me });
+      // The app's welcome then runs in it (ADR 0264's addendum): the photo stands the first agent beside the person.
+      if (me.data) {
+        markArrival(me.data.user.id, id, {
+          from: "created",
+          ...(firstAgent ? { agentId: firstAgent.id } : {}),
+          ...(area && area !== "custom" ? { area } : {}),
+        });
       }
-    });
+      gate.choose(id);
+      // The conversation finds its DM in the lists for its header, from the open's own answer. An older self-hosted
+      // server doesn't send it: the list is read again, without waiting for it.
+      if (dm?.dm) addDm(qc, id, dm.dm);
+      else if (dm) void qc.invalidateQueries({ queryKey: keys.dms(id) });
+      // The whole first run leaves at once, down to where the app starts, and the workspace opens over it.
+      router.dismissTo("/");
+      if (how === "import") router.push("/new-agent/import");
+      else router.push(chatHref(dm?.channelId ?? generalChannelId));
+    } catch (e) {
+      updateOnboarding({ finishing: false });
+      throw e;
+    }
+  };
+  const open = (how: "done" | "skipped" | "import") => run(() => finish(how));
 
-  /** The step after this one, pushed over it (the system's back comes back here). */
-  const advance = () => {
-    const next = nextStep(steps, step);
+  /** The step after `from`, pushed over it (the system's back comes back to it). */
+  const advance = (from: PhoneStep) => {
+    const next = nextStep(steps, from);
     if (next) router.push(stepHref(next));
+  };
+
+  /** The logo picked on the name's step, sent once the workspace exists; a failure says so and leaves it out. */
+  const sendLogo = async (id: string) => {
+    if (!logo || logo.sent) return true;
+    try {
+      await api.orgs.setLogo(id, { imageBase64: logo.imageBase64, contentType: logo.contentType });
+      updateOnboarding({ logo: { ...logo, sent: true } });
+      void qc.invalidateQueries({ queryKey: keys.org(id) });
+      return true;
+    } catch {
+      updateOnboarding({ logo: null });
+      setLogoFailed(true);
+      return false;
+    }
   };
 
   /** Makes the workspace (or renames it, back on its name's step later), then `then`. */
   const save = (then?: () => void) =>
     run(async () => {
-      if (!orgId) {
+      let id = orgId;
+      if (!id) {
         // "For me" asks no name: the word for it in the person's language; a company or team, the name typed.
         // Its zone, the owner's own too, in the same call.
         const res = await api.orgs.create({
           ...workspaceAnswer(t, purpose ?? "team", orgName),
           ...(zone ? { timezone: zone, memberTimezone: zone } : {}),
         });
-        const id = res.organization.id;
+        id = res.organization.id;
+        const made = id;
         // The next step's data first, then the workspace among mine: it shows at once, with no wait between.
         await Promise.all([
-          qc.prefetchQuery({ queryKey: keys.settings(id), queryFn: () => api.orgs.settings(id) }),
-          qc.prefetchQuery({ queryKey: keys.agents(id), queryFn: () => api.agents.list(id) }),
+          qc.prefetchQuery({ queryKey: keys.settings(made), queryFn: () => api.orgs.settings(made) }),
+          qc.prefetchQuery({ queryKey: keys.agents(made), queryFn: () => api.agents.list(made) }),
+          qc.prefetchQuery({ queryKey: keys.firstDelivery(made), queryFn: () => api.firstAgents.delivery(made) }),
         ]);
         if (res.me) qc.setQueryData(keys.me, res.me);
         else await qc.invalidateQueries({ queryKey: keys.me });
-        updateOnboarding({ created: { orgId: id, generalChannelId: res.generalChannelId } });
-      } else {
-        await api.orgs.updateSettings(orgId, { name: orgName, ...(pickedZone ? { timezone: pickedZone } : {}) });
+        updateOnboarding({ created: { orgId: made, generalChannelId: res.generalChannelId } });
+      } else if (!personal) {
+        await api.orgs.updateSettings(id, { name: orgName, ...(pickedZone ? { timezone: pickedZone } : {}) });
         await qc.invalidateQueries({ queryKey: keys.me });
       }
-      then?.();
+      // A logo that didn't go keeps the person on the step, the note saying so; Continue then goes on without it.
+      if (await sendLogo(id)) then?.();
     });
 
   // Everything answered and no plan to wait for (a server of one's own, or paid on the website meanwhile): it opens.
@@ -331,37 +439,139 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
   // A visit picked up at a later step: the steps before it go under it, in place, so the system's back walks them as
   // it does on a first visit.
   useEffect(() => {
-    if (!first || firstShown !== "name" || !focused || !draft || draft.resumed) return;
+    if (!first || firstShown === null || firstShown === "purpose" || !focused || !draft || draft.resumed) return;
     updateOnboarding({ resumed: true });
-    for (const later of stepsBetween(steps, "name", at)) router.push(stillHref(stepHref(later)));
+    for (const later of stepsBetween(steps, firstShown, at)) router.push(stillHref(stepHref(later)));
   });
 
-  const loadFailed = settings.error ?? agents.error;
-  const lodiName = lodi?.name ?? RIGHT_HAND_DEFAULT.name;
+  /** The first agent kept elsewhere meanwhile (another device won, 409 `first_agents.kept`): read again, move on. */
+  const keptElsewhere = async (e: unknown) => {
+    if (!orgId || errorCode(e) !== "first_agents.kept") return false;
+    const [kept] = await Promise.all([
+      qc.fetchQuery({
+        queryKey: keys.firstDelivery(orgId),
+        queryFn: () => api.firstAgents.delivery(orgId),
+        staleTime: 0,
+      }),
+      qc.invalidateQueries({ queryKey: keys.agents(orgId) }),
+    ]);
+    return kept !== null;
+  };
+  /** The first agent made (or kept elsewhere): its data read again, then its step. */
+  const madeFirstAgent = async () => {
+    if (!orgId) return;
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) }),
+      qc.invalidateQueries({ queryKey: keys.agents(orgId) }),
+    ]);
+    updateOnboarding({ custom: false });
+    advance("area");
+  };
+  const firstAgentRun = (work: () => Promise<void>) =>
+    run(async () => {
+      try {
+        await work();
+      } catch (e) {
+        if (await keptElsewhere(e)) return madeFirstAgent();
+        throw e;
+      }
+    });
+
+  const workspace = (mine?.name ?? orgName).trim();
+  /** An area's agent: made (replacing the one made a moment ago from another work), with its routine, then met. */
+  const startArea = (a: FirstArea) => {
+    if (!orgId || pending) return;
+    // The same work again (back from its agent), or the agent kept already: the agent made stays.
+    if (armed || (row?.area === a && firstAgent?.id === row.agentId)) {
+      updateOnboarding({ custom: false });
+      return advance("area");
+    }
+    analytics.track("onboarding_area_picked", { area: a });
+    setMaking(a);
+    void firstAgentRun(async () => {
+      try {
+        const made = await start.mutateAsync({ ...areaAgentInput(t, a, workspace), replace: replaced });
+        analytics.track("onboarding_agent_created", { from: "area", area: a });
+        // Work that starts with no app starts with its routine; its first run is the first delivery.
+        const routine = openAreaRoutine(t, a, {
+          agentId: made.agentId,
+          timezone: zone ?? "UTC",
+          today: toYmd(new Date()),
+        });
+        if (routine) await api.routines.create(orgId, routine).catch(() => undefined);
+        await madeFirstAgent();
+      } finally {
+        setMaking(null);
+      }
+    });
+  };
+  /** "Other": its agent's step asks its name and what it does, and makes it there. */
+  const startCustom = () => {
+    if (pending) return;
+    analytics.track("onboarding_area_picked", { area: "custom" });
+    if (armed) return advance("area");
+    updateOnboarding({ custom: true });
+    router.push(stepHref("agent"));
+  };
+  const ask = useAskSheet({
+    orgId: orgId ?? "",
+    variant: personal ? "personal" : "team",
+    org: workspace,
+    onProposal: (p, client) => {
+      if (!orgId) return;
+      void firstAgentRun(async () => {
+        await pick.mutateAsync({ proposalId: p.id, index: 0, replace: replaced });
+        analytics.track("onboarding_agent_created", { from: "ai", ai: client.id });
+        await madeFirstAgent();
+      });
+    },
+    onApp: (card) => {
+      analytics.track("onboarding_area_picked", { area: "import", ...(card ? { app: card } : {}) });
+      void open("import");
+    },
+  });
+
   const lodiLook = { ...agentLook(lodi ?? RIGHT_HAND_DEFAULT), id: lodi?.id ?? "right-hand" };
   // Nothing destroys on screen: until a workspace is set up these are the only screens, so the way out of the account
-  // is one quiet "Sair", which offers Sair and, in red, Apagar conta in the system's list (a person must always reach
+  // is one quiet "Sign out", which offers Sign out and, in red, Delete account in the system's list (a person must always reach
   // deleting their account, App Store 5.1.1(v); the web's first run takes it from there).
-  const leaveAccount = (
-    <AuthLink
-      label={t("mobile.org.signOut")}
-      onPress={() =>
-        chooseAction(
-          email,
-          [
-            { icon: "out", label: t("mobile.org.signOut"), onPress: () => void signOut() },
+  const leave = () =>
+    chooseAction(
+      email,
+      [
+        { icon: "out", label: t("mobile.org.signOut"), onPress: () => void signOut() },
+        {
+          icon: "trash",
+          label: t("deleteAccount.menu"),
+          destructive: true,
+          onPress: () => openWebPath("/onboarding?account=delete"),
+        },
+      ],
+      t("mobile.common.cancel"),
+    );
+  const leaveAccount = <AuthLink label={t("mobile.org.signOut")} onPress={leave} />;
+  // The app's start: "Sign out" on the bar's left, where the back would be (set once: it reads the e-mail as it's pressed).
+  const leaving = useRef(leave);
+  leaving.current = leave;
+  const leaveAction = useMemo<HeaderAction[] | undefined>(
+    () =>
+      root
+        ? [
             {
-              icon: "trash",
-              label: t("deleteAccount.menu"),
-              destructive: true,
-              onPress: () => openWebPath("/onboarding?account=delete"),
+              icon: "out",
+              sf: "rectangle.portrait.and.arrow.right",
+              label: t("mobile.org.signOut"),
+              text: true,
+              onPress: () => leaving.current(),
             },
-          ],
-          t("mobile.common.cancel"),
-        )
-      }
-    />
+          ]
+        : undefined,
+    [root, t],
   );
+  const bar = useHeaderActionOptions({ leftActions: leaveAction });
+  const barOptions = useMemo(() => (root ? bar : null), [root, bar]);
+  const barScreen = barOptions ? <Stack.Screen options={barOptions} /> : null;
+
   if (!orgId && me.data?.user.workspaceCreationBlocked === "owner_only") {
     return (
       <AuthScaffold
@@ -369,14 +579,16 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
         title={t("apps.consent.error.noWorkspace")}
         subtitle={t("onboarding.workspace.inviteOnly")}
         footer={leaveAccount}
-      />
+      >
+        {barScreen}
+      </AuthScaffold>
     );
   }
   // Reading where a visit left off (or a visit that only has to open now): the steps' own sky with the right hand at
-  // work on it and the question still being read, never a bare screen between the launch splash and the sky. While a
-  // step opens it, that step stays on screen with its button working; a failure to open says so here, with the way to
-  // try again and the way out.
-  if (!me.data || !known || shown === null || (at === "open" && (error || (first && firstShown === "name")))) {
+  // work on it and the question still being read, never a bare screen between the launch splash and the sky. A
+  // failure to open says so here, with the way to try again and the way out.
+  const loadFailed = settings.error ?? agents.error;
+  if (!me.data || !known || shown === null || (at === "open" && (error || first))) {
     const failed = error ?? (loadFailed ? stepFailedText(t, loadFailed, i18n.language) : null);
     return (
       <AuthScaffold
@@ -386,6 +598,7 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
         agentMode={failed ? "idle" : "run"}
         {...(failed && me.data ? { footer: leaveAccount } : {})}
       >
+        {barScreen}
         {failed ? (
           <Button
             variant="secondary"
@@ -403,253 +616,390 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
     );
   }
 
-  const submit = () => {
-    if (orgName && !pending) void save(advance);
-  };
-  // Back on the first question once the workspace exists, its answer stands: the cards keep it, Continue goes on.
+  // Back on the first question once the workspace exists, its answer stands: the tiles keep it, Continue goes on.
   const answered = orgId !== null;
   // Continue on the first question: "For me" makes the workspace now; a company or team names it first, a step on.
   const next = () => {
     if (!purpose || pending) return;
-    if (purpose === "team" || answered) router.push(stepHref("name"));
-    else void save();
+    if (purpose === "team" && !personal) return router.push(stepHref("name"));
+    if (answered) return router.push(stepHref("area"));
+    void save(() => router.push(stepHref("area")));
+  };
+  const submitName = () => {
+    if (orgName && !pending) void save(() => advance("name"));
+  };
+  const pickLogo = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+    const a = res.canceled ? null : res.assets[0];
+    if (!a?.base64 || a.base64.length > PHOTO_MAX_BASE64) return;
+    setLogoFailed(false);
+    updateOnboarding({
+      logo: {
+        uri: a.uri,
+        imageBase64: a.base64,
+        contentType: photoContentType(a.mimeType, a.fileName, a.base64),
+        sent: false,
+      },
+    });
   };
 
-  const say = t(`onboarding.flow.lodi.${step}`, { first: firstName(me.data.user.name), ...agentGrammar(lodiName) });
-  const workspace = (mine?.name ?? orgName).trim();
-  // Where this step stands on the rail ("2 de 4 · Sobre"): a step a payment took off the rail meanwhile counts last.
-  const at0 = steps.indexOf(step);
-  const n = at0 >= 0 ? at0 + 1 : steps.length + 1;
-  const total = Math.max(steps.length, n);
-  // The team joins the right hand on the sky once it is picked, and sleeps there until its plan.
-  const crew =
-    step === "team" || step === "plan"
-      ? [
-          { id: lodiLook.id, appearance: lodiLook, ...(working ? { mode: "run" as const } : {}) },
-          ...(team.length > 0 ? team : (chosen?.team.agents ?? [])).map((a) => ({
-            id: a.handle,
-            appearance: a.appearance,
-            ...(step === "plan" ? { mode: "sleep" as const } : {}),
-          })),
-        ]
-      : null;
+  // Where this step stands ("Passo 3 de 5"), what it is for first; the agent's and the plan's name it too. A step a
+  // payment took off the rail meanwhile counts last.
+  const progress = asking ? undefined : stepProgress(t, steps, step);
   const failedLine = error ? (
     <Text variant="small" tone="danger" accessibilityLiveRegion="polite" style={CENTER}>
       {error}
     </Text>
   ) : null;
+  const confirmation = unconfirmed ? <ConfirmationNote email={email} /> : null;
+  const agentMode = working ? "run" : "idle";
+  // The first page also says usage data is on, with the way to turn it off (ADR 0274).
+  const footer = first && !pending ? <UsageNote /> : null;
 
   return (
     // Each step is a screen of its own: the push is its motion, so the question doesn't fade in again over it.
     <LayoutAnimationConfig skipEntering>
-      <AuthScaffold
-        sky="low"
-        progress={
-          asking ? undefined : `${t("onboarding.flow.stepOf", { n, total })} · ${t(`onboarding.flow.steps.${step}`)}`
-        }
-        title={
-          asking
-            ? another
-              ? t("mobile.onb.anotherPurpose")
-              : t("onboarding.purpose.title")
-            : step === "name"
-              ? another
-                ? t("mobile.onb.anotherTitle")
-                : t("onboarding.workspace.title")
-              : step === "business"
-                ? t("agentSetup.firstRun.about.title", { org: workspace })
-                : step === "team"
-                  ? t("onboarding.flow.team.title")
-                  : t("onboarding.flow.plan.title")
-        }
-        // The right hand's line for the step; the name's step says first what the e-mail suggested, or where this
-        // workspace goes beside the one the person is in.
-        subtitle={
-          asking
-            ? another
+      {asking ? (
+        <PurposeScreen
+          title={another ? t("mobile.onb.anotherPurpose") : t("onboarding.purpose.title")}
+          subtitle={
+            another
               ? t("mobile.onb.anotherLead", { org: another })
-              : t("onboarding.purpose.lead")
-            : step !== "name"
-              ? say
-              : another
-                ? t("mobile.onb.anotherLead", { org: another })
-                : suggested && name === suggested
-                  ? t("mobile.onb.suggested", { domain: email.split("@")[1] ?? "", org: suggested })
-                  : say
-        }
-        stepKey={asking ? "purpose" : step}
-        agent={lodiLook}
-        agentMode={working ? "run" : "idle"}
-        {...(crew ? { hero: <InviteCrew agents={crew} /> } : {})}
-        footer={
-          pending ? null : first ? (
-            // The first page also says usage data is on, with the way to turn it off (ADR 0274).
-            <>
-              <UsageNote />
-              {leaveAccount}
-            </>
-          ) : (
-            leaveAccount
-          )
-        }
-      >
-        {asking ? (
-          // The first question (ADR 0159): two cards side by side, as the web's, the picked one sunk with its check: on
-          // top who would be there (you amid your agents, or a small org chart), the words under it; then Continue.
-          <>
-            <Locked when={pending} style={styles.purposes}>
-              <Locked when={answered} readable>
-                <View style={styles.cards} onLayout={(e) => setCardsWidth(e.nativeEvent.layout.width)}>
-                  {PURPOSES.map((mode) => {
-                    const on = purpose === mode;
-                    const title = t(`onboarding.purpose.${mode}`);
-                    const text = t(`onboarding.purpose.${mode}Text`);
-                    return (
-                      <OptionTile
-                        key={mode}
-                        pressed={on}
-                        label={`${title}. ${text}`}
-                        style={styles.card}
-                        onPress={() => {
-                          updateOnboarding({ purpose: mode });
-                          setError(null);
-                        }}
-                      >
-                        {cardWidth > 0 ? (
-                          <PurposeScene kind={mode} chosen={on} width={cardWidth} you={{ name: youName, photo }} />
-                        ) : null}
-                        <View style={styles.words}>
-                          <Text variant="subhead" tone="ink" style={styles.bold}>
-                            {title}
-                          </Text>
-                          <Text variant="small" tone="muted">
-                            {text}
-                          </Text>
-                          <Text variant="caption" tone="faint" style={styles.examples}>
-                            {t(`onboarding.purpose.${mode}Examples`)}
-                          </Text>
-                        </View>
-                      </OptionTile>
-                    );
-                  })}
-                </View>
-              </Locked>
-              <Button
-                variant="primary"
-                wide
-                label={t("onboarding.actions.continue")}
-                loading={pending}
-                disabled={!purpose}
-                onPress={next}
-              />
-            </Locked>
-            {failedLine}
-            {unconfirmed ? <ConfirmationNote email={email} /> : null}
-          </>
-        ) : step === "name" ? (
-          <>
-            <Locked when={pending} keepKeyboard style={{ gap: 8 }}>
-              <AuthField
-                // Mounted again once the suggestion lands, so its focus selects it (`selectTextOnFocus`).
-                key={suggested ? "suggested" : "empty"}
-                value={name}
-                onChangeText={(value) => {
-                  setName(value);
-                  setError(null);
-                }}
-                placeholder={t("onboarding.workspace.namePlaceholder")}
-                accessibilityLabel={t("onboarding.workspace.name")}
-                autoCapitalize="words"
-                autoCorrect={false}
-                // The keyboard's blue key is the action ("continuar"); gray until a name is typed.
-                returnKeyType="go"
-                enablesReturnKeyAutomatically
-                onSubmitEditing={submit}
-                // The suggested name comes selected: one keystroke replaces it, the blue key keeps it.
-                selectTextOnFocus={Boolean(suggested)}
-                autoFocus
-              />
-            </Locked>
-            {failedLine}
-            {/* The keyboard's blue key is the only action, as on the sign-in; the agent above works while it saves. */}
-            {zone ? (
-              <Pressable
-                onPress={() => setPickingZone(true)}
-                disabled={pending}
-                accessibilityRole="button"
-                accessibilityLabel={`${t("mobile.onb.zone", { zone: zoneLabel(zone, i18n.language) })}. ${t("mobile.onb.zoneChange")}`}
-                hitSlop={12}
-                style={({ pressed }) => [styles.zone, pressed && styles.pressed]}
-              >
-                <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>
-                  {`${t("mobile.onb.zone", { zone: zoneLabel(zone, i18n.language) })} · `}
-                </Text>
-                <Text variant="footnote" tone="ink2" style={styles.bold}>
-                  {t("mobile.onb.zoneChange")}
-                </Text>
-              </Pressable>
-            ) : null}
-            {/* The zones come in the app's sheet, over the step: the app's zone screens are the workspace's, under
-                the first run's screens until a workspace opens. */}
-            <ZoneSheet
-              open={pickingZone}
-              onClose={() => setPickingZone(false)}
-              title={t("mobile.onb.zoneTitle")}
-              value={zone}
-              onPick={(picked) => {
-                setZone(picked);
-                setPickingZone(false);
-              }}
-            />
-            {unconfirmed ? <ConfirmationNote email={email} /> : null}
-          </>
-        ) : step === "business" && orgId ? (
-          <BusinessStep
-            orgId={orgId}
-            context={context}
-            business={kind}
-            onDone={(picked) => {
-              // Another business starts the team step on its own template again; the same keeps the one picked.
-              if (picked !== kind) setTemplate(null);
-              setBusiness(picked);
-              advance();
+              : me.data.user.name
+                ? t("mobile.onb.purposeLead", { first: firstName(me.data.user.name) })
+                : t("onboarding.purpose.lead")
+          }
+          agent={lodiLook}
+          agentMode={agentMode}
+          purpose={purpose}
+          onPick={(mode) => {
+            updateOnboarding({ purpose: mode });
+            setError(null);
+          }}
+          you={{ name: youName, photo }}
+          answered={answered}
+          pending={pending}
+          onContinue={next}
+          footer={footer}
+        >
+          {barScreen}
+          {failedLine}
+          {confirmation}
+        </PurposeScreen>
+      ) : step === "name" ? (
+        <NameScreen
+          progress={progress}
+          title={another ? t("mobile.onb.anotherTitle") : t("onboarding.workspace.title")}
+          subtitle={another ? t("mobile.onb.anotherLead", { org: another }) : t("mobile.onb.nameSeen")}
+          agent={lodiLook}
+          agentMode={agentMode}
+          name={name}
+          onName={(value) => {
+            setName(value);
+            setError(null);
+          }}
+          onSubmit={submitName}
+          onContinue={submitName}
+          placeholderSelected={Boolean(suggested)}
+          logo={logo?.uri ?? null}
+          onLogo={() => void pickLogo()}
+          zone={zone ? zoneLabel(zone, i18n.language) : null}
+          onZone={() => setPickingZone(true)}
+          hint={
+            logoFailed
+              ? t("mobile.onb.logoFailed")
+              : suggested && name === suggested
+                ? t("mobile.onb.nameFrom", { domain: email.split("@")[1] ?? "" })
+                : null
+          }
+          pending={pending}
+          footer={footer}
+        >
+          {barScreen}
+          {failedLine}
+          {/* The zones come in the app's sheet, over the step: the app's zone screens are the workspace's, under
+              the first run's screens until a workspace opens. */}
+          <ZoneSheet
+            open={pickingZone}
+            onClose={() => setPickingZone(false)}
+            title={t("mobile.onb.zoneTitle")}
+            value={zone}
+            onPick={(picked) => {
+              updateOnboarding({ zone: picked });
+              setPickingZone(false);
             }}
           />
-        ) : step === "team" && orgId ? (
-          <>
-            <TeamStep
-              orgId={orgId}
-              team={team}
-              templates={templates.data ?? []}
-              chosen={chosen}
-              listFailed={templates.isError}
-              onRetryList={() => void templates.refetch()}
-              reviewer={lodiName}
-              onPick={setTemplate}
-              // With no plan to wait for, the workspace opens once its team shows (the effect above).
-              onCreated={advance}
-              onContinue={advance}
-              onImport={() => void open("import")}
-              leaving={pending}
-            />
-            {failedLine}
-          </>
-        ) : step === "plan" && orgId ? (
-          <>
-            <PlanStep
-              orgId={orgId}
-              team={team}
-              mayPay={paysHere(can(mine, "manage_billing"))}
-              leaving={pending}
-              onEnter={() => void open("skipped")}
-            />
-            {failedLine}
-          </>
-        ) : null}
-      </AuthScaffold>
+          {confirmation}
+        </NameScreen>
+      ) : step === "area" || !orgId ? (
+        <AreaScreen
+          progress={progress}
+          areas={areasFor(personal)}
+          working={making}
+          onAsk={ask}
+          onArea={startArea}
+          onOther={startCustom}
+          busy={pending}
+          askMarks={<AskMarks />}
+          footer={footer}
+        >
+          {barScreen}
+          {failedLine}
+        </AreaScreen>
+      ) : step === "agent" ? (
+        <AgentStep
+          orgId={orgId}
+          org={workspace}
+          // "Other" makes its agent on this step, unless the first agent is kept already.
+          agent={custom && !armed ? null : (firstAgent ?? null)}
+          area={area}
+          option={option}
+          task={row?.task ?? null}
+          zone={zone ?? "UTC"}
+          progress={progress}
+          pending={pending}
+          failedLine={failedLine}
+          replaced={replaced}
+          run={run}
+          onCreated={async () => {
+            await Promise.all([
+              qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) }),
+              qc.invalidateQueries({ queryKey: keys.agents(orgId) }),
+            ]);
+            updateOnboarding({ custom: false });
+          }}
+          keptElsewhere={keptElsewhere}
+          onDone={async (agentId) => {
+            try {
+              await api.firstAgents.keepDelivery(orgId, agentId);
+            } catch (e) {
+              if (!(await keptElsewhere(e))) throw e;
+            }
+            void qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) });
+            analytics.track("onboarding_agent_done");
+            remember(orgId, await api.orgs.saveOnboarding(orgId, { step: "agents" }));
+            if (steps.includes("plan")) router.push(stepHref("plan"));
+            else await finish("done");
+          }}
+        />
+      ) : firstAgent ? (
+        <PlanStep
+          orgId={orgId}
+          org={workspace}
+          agent={firstAgent}
+          area={area}
+          personal={personal}
+          mayPay={paysHere(can(mine, "manage_billing"))}
+          progress={progress}
+          pending={pending}
+          failedLine={failedLine}
+          onEnter={() => {
+            analytics.track("onboarding_plan_skipped");
+            void open("skipped");
+          }}
+        />
+      ) : null}
     </LayoutAnimationConfig>
   );
 }
+
+/** The agent met (or "Other"'s to make), as the steps draw it. */
+const stepAgentOf = (a: Pick<Agent, "id" | "name" | "appearance">): StepAgent => ({
+  id: a.id,
+  name: a.name,
+  look: agentLook(a),
+});
+
+/**
+ * Meeting the first agent (ADR 0264's addendum): its portrait on its own sky, what it does, and the apps it works in,
+ * each with Connect (the app's own connect sheet; Gmail's sign-in in one tap). "Other" (`agent` null) asks its name
+ * and what it does first, and makes it on its first Connect or on Continue. Continue never waits for an app.
+ */
+function AgentStep({
+  orgId,
+  org,
+  agent,
+  area,
+  option,
+  task,
+  zone,
+  progress,
+  pending,
+  failedLine,
+  replaced,
+  run,
+  onCreated,
+  keptElsewhere,
+  onDone,
+}: {
+  orgId: string;
+  org: string;
+  agent: Agent | null;
+  area: FirstArea | "custom" | null;
+  option: FirstAgentOption | null;
+  /** What "Other" said it does (its first task). */
+  task: string | null;
+  zone: string;
+  progress: string | undefined;
+  pending: boolean;
+  failedLine: ReactNode;
+  replaced: string | null;
+  run: (work: () => Promise<void>) => Promise<void>;
+  onCreated: () => Promise<void>;
+  keptElsewhere: (e: unknown) => Promise<boolean>;
+  onDone: (agentId: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const sheet = useSheet();
+  const start = useStartFirstAgent(orgId);
+  const connectMailbox = useConnectMailbox(orgId, zone);
+  const [customName, setCustomName] = useState("");
+  const [customDoes, setCustomDoes] = useState("");
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const making = agent === null;
+  const madeFor = area && area !== "custom" && agent ? area : null;
+  const ids = madeFor ? FIRST_AREAS[madeFor].apps : (option?.apps ?? []).flatMap((a) => (a.key ? [a.key] : []));
+  const { apps } = useAgentApps(orgId, making ? [] : ids);
+  const { connectedOf, whenOf } = useAppsState(orgId, agent?.id ?? null);
+  const shown: StepAgent = agent
+    ? stepAgentOf(agent)
+    : { id: "new-agent", name: customName.trim() || "?", look: agentLook({ appearance: CUSTOM_LOOK }) };
+  const words = agentWords(t, {
+    area: madeFor,
+    name: shown.name,
+    org,
+    making,
+    does: option?.tasks[0] || agent?.role || task || null,
+  });
+  const ready = !making || (customName.trim() !== "" && customDoes.trim() !== "");
+
+  /** The agent a Connect brings its routine to: "Other" makes it first. */
+  const ensureAgent = async (): Promise<string | null> => {
+    if (agent) return agent.id;
+    if (!ready) return null;
+    try {
+      const made = await start.mutateAsync({
+        area: CUSTOM_AREA,
+        name: customName.trim(),
+        // What it does is a sentence, not a role: it goes in its instructions and its first task.
+        instructions: customDoes.trim(),
+        appearance: CUSTOM_LOOK,
+        task: customDoes.trim().slice(0, 500),
+        replace: replaced,
+      });
+      analytics.track("onboarding_agent_created", { from: "custom" });
+      await onCreated();
+      return made.agentId;
+    } catch (e) {
+      if (await keptElsewhere(e)) {
+        await onCreated();
+        return null;
+      }
+      throw e;
+    }
+  };
+  const connect = (app: AgentApp) =>
+    run(async () => {
+      const agentId = await ensureAgent();
+      if (!agentId) return;
+      analytics.track("onboarding_app_connect", { app: app.mailbox ? "gmail" : app.id });
+      if (!app.mailbox) {
+        if (app.catalog) sheet.open(<ConnectSheet def={app.catalog} fromPage />);
+        return;
+      }
+      setConnecting(app.id);
+      try {
+        if (await connectMailbox(agentId)) successHaptic();
+      } finally {
+        setConnecting(null);
+      }
+    });
+  const rows = apps.map((app) => {
+    const on = connectedOf(app);
+    return { id: app.id, label: app.label, def: app.def, connected: on ? { ...on, when: whenOf(app) } : null };
+  });
+  return (
+    <AgentScreen
+      progress={progress}
+      agent={shown}
+      mode={pending || connecting ? "run" : "idle"}
+      title={words.title}
+      lead={words.lead}
+      making={making}
+      ready={ready}
+      pending={pending}
+      onContinue={() =>
+        void run(async () => {
+          const agentId = await ensureAgent();
+          if (agentId) await onDone(agentId);
+        })
+      }
+      label={words.label}
+      apps={rows}
+      onConnect={(row) => {
+        const app = apps.find((a) => a.id === row.id);
+        if (app) void connect(app);
+      }}
+      connecting={connecting}
+      custom={making ? { name: customName, does: customDoes, onName: setCustomName, onDoes: setCustomDoes } : null}
+    >
+      {failedLine}
+    </AgentScreen>
+  );
+}
+
+/** The plan step with its reads: which of the agent's apps are connected. */
+function PlanStep({
+  orgId,
+  org,
+  agent,
+  area,
+  personal,
+  mayPay,
+  progress,
+  pending,
+  failedLine,
+  onEnter,
+}: {
+  orgId: string;
+  org: string;
+  agent: Agent;
+  area: FirstArea | "custom" | null;
+  personal: boolean;
+  mayPay: boolean;
+  progress: string | undefined;
+  pending: boolean;
+  failedLine: ReactNode;
+  onEnter: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const madeFor = area && area !== "custom" ? area : null;
+  const { apps } = useAgentApps(orgId, madeFor ? FIRST_AREAS[madeFor].apps : []);
+  const { connectedOf } = useAppsState(orgId, agent.id);
+  const on = apps.filter((a) => connectedOf(a) !== null).map((a) => a.label);
+  return (
+    <PlanScreen
+      progress={progress}
+      agent={stepAgentOf(agent)}
+      places={nextAreas(personal, madeFor).slice(0, PLAN_PLACES)}
+      words={planWords(t, { area: madeFor, name: agent.name, org, personal, mayPay })}
+      appsLine={appsLine(t, i18n.language, on)}
+      pending={pending}
+      onEnter={onEnter}
+    >
+      {failedLine}
+    </PlanScreen>
+  );
+}
+
+/** The places on the plan's night band beside the sleeping agent. */
+const PLAN_PLACES = 4;
 
 /**
  * The note that the sign-up's confirmation link went to the person's address, with a new link a tap away; gone once
@@ -694,22 +1044,10 @@ function ConfirmationNote({ email }: { email: string }) {
   );
 }
 
-/** Between the first question's two cards. */
-const CARD_GAP = 10;
-
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
-  // The first question's cards, then Continue under them on the same rhythm.
-  purposes: { gap: 12 },
-  cards: { flexDirection: "row", gap: CARD_GAP, alignItems: "stretch" },
-  // Edge to edge for the drawing; the words keep the card's own padding.
-  card: { flex: 1, padding: 0, overflow: "hidden" },
-  words: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12, gap: 2 },
-  examples: { marginTop: 6 },
   note: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingTop: 8 },
-  zone: { flexDirection: "row", alignItems: "center", justifyContent: "center", paddingTop: 8, maxWidth: "100%" },
-  shrink: { flexShrink: 1 },
-  linkButton: { alignSelf: "flex-start", marginTop: 2 },
+  linkButton: { alignSelf: "flex-start", marginTop: 4 },
   pressed: { opacity: 0.6 },
 });

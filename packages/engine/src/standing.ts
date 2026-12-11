@@ -4,7 +4,7 @@ import { en } from "@agenteschat/i18n/en";
 import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
-import { caches } from "./cache";
+import { caches, STANDING_CACHE_MS } from "./cache";
 import { confidentialThreadSql } from "./confidential";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
@@ -14,6 +14,7 @@ import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notifica
 import { enqueue } from "./outbox";
 import { productEvent, productEventsOn } from "./product-events";
 import { RIGHT_HAND } from "./right-hand";
+import { surfaceOn } from "./surfaces/config";
 import { unlinkAllFor } from "./surfaces/links";
 import { isAgentesCloud } from "./telemetry";
 
@@ -474,6 +475,12 @@ export const TEAM_HELLO_JOB = "team.hello";
 export const FIRST_DELIVERY_JOB = "first_delivery.check";
 
 /**
+ * Tells the workspace's people on the outside chat that its plan started, and answers the message each had kept
+ * there (`surfacePlanStarted` in surfaces/deliveries.ts). Kept here beside the hello for the same reason.
+ */
+export const SURFACE_PLAN_JOB = "surface.plan_started";
+
+/**
  * Puts the billing service's hold on a workspace, moves it to another code, or lifts it (`null`), through the same
  * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello; lifting any of them looks at the
  * first deliveries waiting (`FIRST_DELIVERY_JOB`). A suspension or any other hold is never replaced nor lifted from here: `applied` false,
@@ -499,6 +506,16 @@ export async function setBillingHold(
     // The work its people's first deliveries waited for can start now (the first plan, above all): looked at at once,
     // not at the sweep's next turn.
     if (written && hold === null) await enqueue(tx, { orgId, kind: FIRST_DELIVERY_JOB, payload: {}, maxAttempts: 3 });
+    // Once: a line said twice is worse than none, and the page they paid on already said it. Run only once every
+    // process's cached standing has seen the lift, or the answer it restarts meets the hold again.
+    if (written && hold === null && surfaceOn())
+      await enqueue(tx, {
+        orgId,
+        kind: SURFACE_PLAN_JOB,
+        payload: { first: before.reason === "payment" },
+        maxAttempts: 1,
+        runAt: new Date(Date.now() + STANDING_CACHE_MS + 1_000),
+      });
     return { before, written };
   });
   if (!done) return null;

@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import * as React from "react";
 import { createFakeApi, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
+import { layOutRows } from "./fake-layout";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -91,6 +93,127 @@ describe("conversations load fast", () => {
     await settle(8);
     expect(document.body.textContent).not.toContain("Mensagem antiga");
     expect(document.querySelector(".ac-empty__title")?.textContent).toBe("Diga oi em #general");
+  }, 15_000);
+
+  test("scrolled up before the rows above the last ones came, the person gets them at once, still reading the same row", async () => {
+    const state = seedState();
+    state.messages = [...history(130), ...state.messages];
+    const api = createFakeApi(state);
+    // The first page waits, so the rows above its last ones are asked for in their transition only once it comes.
+    let release: (m: Message[]) => void = () => {};
+    const real = api.chat.messages;
+    let first = true;
+    api.chat.messages = (orgId, channelId, options) => {
+      if (first && channelId === GENERAL_ID && !options?.threadId) {
+        first = false;
+        return new Promise((r) => {
+          release = r;
+        });
+      }
+      return real(orgId, channelId, options);
+    };
+    // The list rests at its very top, where Chromium doesn't anchor (and Safari never does).
+    const ownLayout = layOutRows();
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
+    await settle(4);
+    // That transition held from here, as a busy machine holds it for seconds (the router's own are done by now).
+    const held: (() => void)[] = [];
+    const transitions = spyOn(React, "startTransition").mockImplementation((run) => void held.push(run));
+    try {
+      await act(async () => release(await real(ORG_ID, GENERAL_ID, { limit: 100 })));
+      await settle(6);
+      const list = screen().getByRole("region", { name: "Mensagens" });
+      const ids = () => [...list.querySelectorAll<HTMLElement>(".ac-msg")].map((row) => row.dataset.messageId);
+      expect(held).toHaveLength(1);
+      expect(ids().length).toBeLessThanOrEqual(30);
+      list.scrollTop = 0;
+      const top = list.querySelector<HTMLElement>(".ac-msg");
+      const stood = top?.getBoundingClientRect().top;
+      await act(async () => fireEvent.wheel(list, { deltaY: -60 }));
+      await settle(4);
+      const drawn = ids().length;
+      expect(drawn).toBeGreaterThan(30);
+      expect(top?.getBoundingClientRect().top).toBe(stood as number);
+      // The transition lands after all: nothing more, nothing moves, and no message is drawn twice.
+      await act(async () => {
+        for (const run of held.splice(0)) run();
+      });
+      await settle(4);
+      expect(ids().length).toBe(drawn);
+      expect(new Set(ids()).size).toBe(drawn);
+      expect(top?.getBoundingClientRect().top).toBe(stood as number);
+    } finally {
+      transitions.mockRestore();
+      ownLayout();
+    }
+  }, 15_000);
+
+  test("Safari: an older page still on its way at the first scroll up lands above the same row too", async () => {
+    const state = seedState();
+    state.messages = [...history(130), ...state.messages];
+    const api = createFakeApi(state);
+    // The first page and the older one wait, each answered in turn.
+    const waiting: ((m: Message[]) => void)[] = [];
+    const real = api.chat.messages;
+    let first = true;
+    api.chat.messages = (orgId, channelId, options) => {
+      if (channelId === GENERAL_ID && !options?.threadId && (first || options?.before)) {
+        first = false;
+        return new Promise((r) => void waiting.push(r));
+      }
+      return real(orgId, channelId, options);
+    };
+    // No scroll anchoring anywhere, so every landing is held by hand. The test DOM's CSS.supports says yes to all, on a
+    // new `CSS` at each read.
+    const supports = spyOn(Object.getPrototypeOf(CSS) as typeof CSS, "supports").mockImplementation(
+      (property: string) => property !== "overflow-anchor",
+    );
+    const ownLayout = layOutRows();
+    const held: (() => void)[] = [];
+    let transitions: ReturnType<typeof spyOn> | undefined;
+    try {
+      await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
+      await settle(4);
+      // Transitions held from here, as a busy machine holds them for seconds: the rest of the rows' first.
+      transitions = spyOn(React, "startTransition").mockImplementation((run) => void held.push(run));
+      await act(async () => waiting.shift()?.(await real(ORG_ID, GENERAL_ID, { limit: 100 })));
+      await settle(6);
+      const list = screen().getByRole("region", { name: "Mensagens" });
+      const ids = () => [...list.querySelectorAll<HTMLElement>(".ac-msg")].map((row) => row.dataset.messageId);
+      expect(ids().length).toBeLessThanOrEqual(30);
+      // A scroll near the top by a gesture that is no scroll up (a wheel with no delta) asks for the older page; its
+      // answer comes, and its rows wait in their own transition.
+      await act(async () => {
+        fireEvent.wheel(list);
+        fireEvent.scroll(list, { target: { scrollTop: 0 } });
+      });
+      await settle(2);
+      await act(async () =>
+        waiting.shift()?.(await real(ORG_ID, GENERAL_ID, { before: history(130)[30]?.createdAt, limit: 50 })),
+      );
+      await settle(2);
+      expect(held).toHaveLength(2);
+      list.scrollTop = 0;
+      const top = list.querySelector<HTMLElement>(".ac-msg");
+      const stood = top?.getBoundingClientRect().top;
+      // The person's first scroll up draws the rest at once; the older page's rows land after, above what they read.
+      await act(async () => fireEvent.wheel(list, { deltaY: -60 }));
+      await settle(2);
+      expect(ids().length).toBeGreaterThan(30);
+      expect(ids()).not.toContain("h-0");
+      expect(top?.getBoundingClientRect().top).toBe(stood as number);
+      await act(async () => {
+        for (const run of held.splice(0)) run();
+      });
+      await settle(4);
+      expect(ids()).toContain("h-0");
+      expect(new Set(ids()).size).toBe(ids().length);
+      expect(top?.getBoundingClientRect().top).toBe(stood as number);
+    } finally {
+      transitions?.mockRestore();
+      supports.mockRestore();
+      ownLayout();
+    }
   }, 15_000);
 
   test("opening lands at the latest message (also after the skeleton); layout scrolls never unpin", async () => {

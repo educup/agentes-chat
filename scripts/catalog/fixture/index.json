@@ -144,6 +144,22 @@
       "importPath": "./fixture/hang.stories.tsx",
       "tags": ["dev", "test"],
       "type": "story"
+    },
+    "fixture-pointer--device": {
+      "id": "fixture-pointer--device",
+      "title": "Fixture/Pointer",
+      "name": "Device",
+      "importPath": "./fixture/pointer.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-pointer--again": {
+      "id": "fixture-pointer--again",
+      "title": "Fixture/Pointer",
+      "name": "Again",
+      "importPath": "./fixture/pointer.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
     }
   }
 }

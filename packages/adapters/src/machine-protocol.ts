@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 109;
+export const MACHINE_PROTOCOL_VERSION = 111;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -1009,14 +1009,33 @@ export const WORKTREE_SAVE_PROTOCOL = 107;
  * counts terminals by agent alone.
  */
 export const TERMINAL_GROUP_PROTOCOL = 107;
-/** Codex reports its model's effort levels and accepts a negotiated Codex effort on brain turns (ADR 0032). */
+/**
+ * Codex reports its model's effort levels and accepts a negotiated Codex effort on brain turns (ADR 0032). EducUp fork:
+ * its runners at 108 have it; upstream's 108 and 109 runners report no Codex models, so they keep their own range.
+ */
 export const CODEX_EFFORT_PROTOCOL = 108;
+/**
+ * From this protocol on (ADR 0040 §22): `browser.picture` answers a small JPEG of the page the agent's browser is on,
+ * for its computer's card, or null: nothing open, a person's turn, a private window, or a page that shows a secret's
+ * field or a frame it can't check. It never starts a browser. The server asks no computer below it.
+ */
+// EducUp fork: 108 is also the fork's Codex-effort protocol (`CODEX_EFFORT_PROTOCOL`), whose runners have no
+// `browser.picture`, so pictures start at 109 here (upstream: 108). See DIVERGENCE.md.
+export const BROWSER_PICTURE_PROTOCOL = 109;
+/**
+ * From this protocol on: `exec` takes `maxOutputBytes`, and a process a command leaves running in the background
+ * outlives it (its output pipes are drained, no longer closed). An older runner keeps `MAX_OUTPUT_BYTES` per stream,
+ * and a background process that prints after the command ends dies there.
+ */
+export const EXEC_BACKGROUND_PROTOCOL = 109;
+/** `browser.picture`: its width, its JPEG quality, and the most bytes it takes (a larger one isn't sent). */
+export const BROWSER_PICTURE = { width: 640, quality: 50, maxBytes: 64 * 1024 } as const;
 /**
  * From this protocol on, a request whose `agent.quiet` is set leaves the runner's own log its op alone, none of what
  * the run chose (a path, a command, an app): a personal agent's run (ADR 0283, fifteenth round), whose words reach no
- * one outside its audience, the computer's people included.
+ * one outside its audience, the computer's people included. EducUp fork: 111, after upstream's 109 and 110.
  */
-export const QUIET_LOG_PROTOCOL = 109;
+export const QUIET_LOG_PROTOCOL = 111;
 /** Most servers a computer reports, most Vault keys one server takes, and most tools reported or hidden per server. */
 export const LOCAL_MCP_LIMITS = { servers: 40, keys: 10, needs: 20, tools: 200 } as const;
 /** A server's name as `claude mcp add` takes it, and a variable's name. */
@@ -1847,6 +1866,10 @@ export interface PlanUsage {
   limited?: boolean;
   source: "turn" | "probe";
   at: string;
+  /** A ChatGPT plan's credits. Absent: its runner doesn't read them, or nothing said yet. */
+  credits?: PlanCredits;
+  /** Server-side: its sign-in's owner turned on going on into the credits (`withCreditsSwitch`); never the runner's. */
+  creditsOn?: true;
   /**
    * The models at a limit of their own (`PlanModelLimit`), by model id: the usage views show it to people, and the
    * engine uses it so "Automático" and its own turns don't pick an exhausted model (never a switch on its own).
@@ -1854,6 +1877,18 @@ export interface PlanUsage {
   models?: Record<string, PlanModelLimit>;
   /** Server side only, on a plan whose models have their own limits: the model that last answered with this key. */
   answered?: string;
+}
+
+/**
+ * A ChatGPT plan's credits (Codex's `rateLimits.credits`), which OpenAI spends by itself once a window is full.
+ * `left`: a turn can use them now (some left, no workspace spend cap reached). `ended`: they ran out with the plan's
+ * window full. `balance` only where OpenAI says it, and only for the account's owner (`usageFor`).
+ */
+export interface PlanCredits {
+  left: boolean;
+  unlimited?: true;
+  balance?: number;
+  ended?: true;
 }
 
 /**
@@ -2471,8 +2506,24 @@ export type BrowserInputEvent =
   /** Whole text into the focused field (CDP `Input.insertText`): accents, paste, the app's own text field. */
   | { kind: "text"; text: string };
 
-/** What the agent's pointer does where it arrives: `type` stays there while the keys go in. */
-export const AGENT_POINTER_ACTS = ["move", "click", "double", "type"] as const;
+/**
+ * What the agent's pointer does where it arrives: `type` stays there while the keys go in, a scroll says its way,
+ * `drag` moves with the button held, `wait` and `open` stay on its last point while a page loads. An app that doesn't
+ * know an act drops that gesture.
+ */
+export const AGENT_POINTER_ACTS = [
+  "move",
+  "click",
+  "double",
+  "type",
+  "scroll-up",
+  "scroll-down",
+  "scroll-left",
+  "scroll-right",
+  "drag",
+  "wait",
+  "open",
+] as const;
 export type AgentPointerAct = (typeof AGENT_POINTER_ACTS)[number];
 
 /** A point the agent's pointer goes to, in the pixels of a surface `width`×`height` (the page's viewport). */
@@ -3087,6 +3138,12 @@ export type WireBrainEvent =
    */
   | { type: "tool_started"; id: string; name: string; input?: unknown }
   /**
+   * What a command of the brain's own prints while it runs (Codex's), by its call's id, redacted, in pieces sent at
+   * most every `BRAIN_OUTPUT_EVERY_MS` and at most `BRAIN_LIMITS.toolOutput` for one call: a code session shows it
+   * under the command's line (ADR 0215). An older server drops it.
+   */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
+  /**
    * A file a tool of the brain's own made (Codex's image generation), kept in the agent's folder (`path`, relative
    * to it): the server sends it to the Drive and its card goes with the reply. An older server drops the event.
    */
@@ -3298,12 +3355,17 @@ export const ASKS_PROTOCOL = 59;
 export const BRAIN_LIMITS = {
   delta: 16_000,
   toolText: 4000,
+  /** What one command's live output may add up to (`tool_output`): the rest is in its result. */
+  toolOutput: 64 * 1024,
   toolName: 128,
   doneText: 100_000,
   message: 2000,
   evidenceLines: 60,
   evidenceLine: 300,
 } as const;
+
+/** How often a command's live output goes out (`tool_output`): a burst of lines is one event. */
+export const BRAIN_OUTPUT_EVERY_MS = 250;
 
 /**
  * From this protocol on (ADR 0074): `brain.route`, a person's own Claude or
@@ -3831,7 +3893,7 @@ export interface AgentScope {
    * leaving the rest of those folders where they are: the shared seat's, once, when the only person takes the folder.
    */
   mergeNotes?: string[];
-  /** Protocol 109 (`QUIET_LOG_PROTOCOL`): the runner's own log keeps this request's op alone, none of its arguments. */
+  /** Protocol 111 (`QUIET_LOG_PROTOCOL`): the runner's own log keeps this request's op alone, none of its arguments. */
   quiet?: boolean;
 }
 
@@ -3859,6 +3921,8 @@ export type MachineRequest = (
       vault?: ExecVault;
       /** What the person's Activity says it ran, in place of the command line (run_code: its language and first line). */
       label?: string;
+      /** `EXEC_BACKGROUND_PROTOCOL`: bytes kept per stream (head and tail), in place of the runner's default. */
+      maxOutputBytes?: number;
     }
   | { op: "read"; path: string; maxBytes: number }
   /** `internal`: the platform's own file (the script run_code writes before running it), kept out of the Activity. */
@@ -3984,6 +4048,8 @@ export type MachineRequest = (
   | { op: "browser.layout"; request: PageLayoutRequest; desktop?: boolean }
   /** Protocol 106 (ADR 0276): the agent's tab as markup, when its page is on the allowed sites (as `browser.capture`). */
   | { op: "browser.snapshot"; allowedDomains?: string[] }
+  /** Protocol 107 (ADR 0040 §22): a small picture of the agent's page, or null; never starts its browser. */
+  | { op: "browser.picture"; allowedDomains?: string[] }
   /** Protocol 34: stops a browser profile's Chrome and removes its folder (the profile was deleted). */
   | { op: "browser.profile.delete" }
   /** Protocol 18: starts the agent's desktop; when it runs already, only marks it used (idempotent). */
@@ -4149,6 +4215,7 @@ export const MACHINE_OPS: readonly MachineOp[] = [
   "browser.warm",
   "browser.layout",
   "browser.snapshot",
+  "browser.picture",
   "browser.profile.delete",
   "desktop.session.start",
   "desktop.session.stop",
@@ -4324,6 +4391,8 @@ export interface MachineReplies {
   "browser.layout": { layout: PageLayout };
   /** Protocol 106: the agent's tab as markup (ADR 0276 §3). */
   "browser.snapshot": { snapshot: PageSnapshot };
+  /** Protocol 107: base64. Null when there is nothing to show, or nothing that may be kept (ADR 0040 §22). */
+  "browser.picture": { picture: { data: string; width: number; height: number } | null };
   /** `started`: it wasn't running (a fresh desktop: whatever the agent saw on it before is gone). */
   "desktop.session.start": { display: number; width: number; height: number; startedAt: string; started: boolean };
   /** `false`: it wasn't running. */
@@ -5010,6 +5079,17 @@ export function parseAccounts(v: unknown[]): RunnerAccountInfo[] {
 const isoOf = (v: unknown) =>
   isString(v) && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined;
 
+function parsePlanCredits(v: unknown): PlanCredits | undefined {
+  if (!isObject(v) || typeof v.left !== "boolean") return undefined;
+  const balance = finite(v.balance);
+  return {
+    left: v.left,
+    ...(v.unlimited === true ? { unlimited: true as const } : {}),
+    ...(balance !== undefined && balance >= 0 ? { balance } : {}),
+    ...(v.ended === true && !v.left ? { ended: true as const } : {}),
+  };
+}
+
 /** A usage snapshot (protocol 19), checked: known window kinds only, percentages 0–100, short labels. */
 export function parsePlanUsage(v: unknown): PlanUsage | undefined {
   if (!isObject(v) || !Array.isArray(v.windows)) return undefined;
@@ -5037,9 +5117,11 @@ export function parsePlanUsage(v: unknown): PlanUsage | undefined {
       ...(read && read < at ? { at: read } : {}),
     });
   }
+  const credits = parsePlanCredits(v.credits);
   return {
     windows,
     ...(v.limited === true ? { limited: true } : {}),
+    ...(credits ? { credits } : {}),
     source: v.source === "probe" ? "probe" : "turn",
     at,
   };
@@ -5187,6 +5269,10 @@ export function parseBrainEvent(v: unknown): WireBrainEvent | null {
             name: v.name.slice(0, BRAIN_LIMITS.toolName),
             ...(v.input !== undefined ? { input: cutJson(v.input, BRAIN_LIMITS.toolText) } : {}),
           }
+        : null;
+    case "tool_output":
+      return isString(v.id) && v.id && isString(v.text) && v.text && (v.stream === "stdout" || v.stream === "stderr")
+        ? { type: "tool_output", id: v.id.slice(0, 128), stream: v.stream, text: v.text.slice(0, BRAIN_LIMITS.delta) }
         : null;
     case "file":
       return isString(v.path) && v.path.length > 0 && v.path.length <= 1024 ? { type: "file", path: v.path } : null;

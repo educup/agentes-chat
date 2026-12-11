@@ -333,6 +333,31 @@ test("Lodi's page has five tabs: its settings, its instructions, what it may use
   expect(document.getElementById("mem-known")).toBeTruthy();
 });
 
+test("on a phone, Lodi's tabs that don't fit its bar go into More, and the chosen one stays whole", async () => {
+  await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}?tab=memory`, { api: createFakeApi(withRightHand(seedState())) });
+  await settle(8);
+  // The tests' DOM lays nothing out: a 300px bar, tabs 100px wide and More 60.
+  const bar = screen().getByRole("tablist", { name: "Seções do Lodi" });
+  Object.defineProperty(bar, "clientWidth", { value: 300, configurable: true });
+  const more = within(bar).getByRole("button", { name: "Mais" });
+  more.getBoundingClientRect = () => ({ width: 60 }) as DOMRect;
+  for (const tab of within(bar).getAllByRole("tab")) tab.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
+  await act(async () => fireEvent.mouseDown(within(bar).getByRole("tab", { name: "Skills" }), { button: 0 }));
+  await settle(4);
+  expect(
+    within(bar)
+      .getAllByRole("tab")
+      .filter((tab) => !tab.hasAttribute("data-over"))
+      .map((tab) => tab.textContent),
+  ).toEqual(["Configurações", "Skills"]);
+  await act(async () => fireEvent.pointerDown(more, { button: 0, ctrlKey: false }));
+  await settle(2);
+  const held = within(screen().getByRole("menu", { name: "Mais" })).getAllByRole("menuitem");
+  expect(held.map((row) => row.textContent)).toEqual(["Instruções", "Ferramentas e acesso", "Memória"]);
+  // Each with its mark, as in the other agents' More.
+  expect(held.every((row) => row.querySelector(".ac-icon"))).toBe(true);
+});
+
 test("the worst case keeps its shape: a very long account and owner name stay under the row's name, whole", async () => {
   const state = withRightHand(seedState(), { brain: { kind: "claude_code", model: "Sonnet" } });
   const long = "Assinatura corporativa compartilhada do time de operações e atendimento da América Latina";

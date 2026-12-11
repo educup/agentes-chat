@@ -37,6 +37,7 @@ import {
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
 import { fencedSend, quietAgent, workspaceRefusal } from "./personal-agents/computer";
+import { place, placeName } from "./places";
 import { isRightHand } from "./right-hand";
 import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
 import { runnerUpdateWay } from "./runner-update";
@@ -55,6 +56,8 @@ export const SANDBOX_LIMITS = {
   machineMaxTimeoutSeconds: 3600,
   stdoutChars: 20_000,
   stderrChars: 8_000,
+  /** What a computer sends back per stream of a command whose result is cut to the two above (head and tail). */
+  outputBytes: 128 * 1024,
   fileReadChars: 40_000,
   maxFileBytes: 5 * 1024 * 1024,
   codeChars: 100_000,
@@ -79,8 +82,7 @@ export interface SandboxDeps {
 }
 
 /** Told when the agent has no computer. */
-export const NO_COMPUTER_MESSAGE =
-  "You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (Settings › Devices).";
+export const NO_COMPUTER_MESSAGE = `You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (${place("devices")}).`;
 
 /** Told instead while the workspace's own computer is still being prepared (ADR 0056 §10). */
 export const PREPARING_COMPUTER_MESSAGE =
@@ -753,7 +755,7 @@ export async function setAgentOwnMcp(
       const unshared = added.find((k) => !keys.includes(k));
       if (unshared) {
         throw new ValidationError(
-          `No Vault key named ${unshared} is shared with this agent. Share it in Settings, Vault, then pick it.`,
+          `No Vault key named ${unshared} is shared with this agent. Share it in ${placeName("vault")}, then pick it.`,
           "machine.own_mcp_vault_key",
         );
       }

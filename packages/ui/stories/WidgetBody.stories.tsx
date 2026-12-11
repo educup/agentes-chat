@@ -7,7 +7,7 @@ const words: WidgetWords = { went: (pct) => `${pct} went on`, fewer: "fewer", mo
 const base = {
   status: "ok",
   color: "sky",
-  size: { w: 2, h: 1 },
+  size: { w: 4, h: 2 },
   locale: "en-US",
   words,
   buildingText: "Atlas is building the widget and the routine that will update it…",
@@ -134,7 +134,7 @@ export const Days: Story = { args: { spec: specs.days } };
 export const Status: Story = { args: { spec: specs.status } };
 export const Funnel: Story = { args: { spec: specs.funnel } };
 export const Share: Story = { args: { spec: specs.share } };
-export const SmallNumber: Story = { name: "Small card", args: { size: { w: 1, h: 1 } }, decorators: [frame(170)] };
+export const SmallNumber: Story = { name: "Small card", args: { size: { w: 2, h: 2 } }, decorators: [frame(170)] };
 export const SparkApart: Story = { name: "Number, trend apart", args: { sparkApart: true } };
 export const NoNote: Story = { name: "Number, no note", args: { withNote: false } };
 export const Euro: Story = {

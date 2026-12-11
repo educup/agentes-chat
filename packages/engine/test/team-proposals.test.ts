@@ -320,6 +320,12 @@ describe("the team card", () => {
     expect(made.card.created?.skillIds).toHaveLength(1);
     expect(made.card.created?.skipped).toEqual([]);
     expect(await activeAgents(f)).toEqual(expect.arrayContaining(["iara", "caio", "ada"]));
+    // The right hand hears each agent named once, for its reply to repeat.
+    const told = (await f.db.select().from(schema.messages).where(eq(schema.messages.orgId, f.org.id)))
+      .map((m) => (m.meta as { notice?: { kind: string; text: string } }).notice)
+      .find((n) => n?.kind === "proposal_result");
+    expect(told?.text).toContain("Ada in #general");
+    expect(told?.text).not.toContain("(Ada)");
     const iara = (await f.db.select().from(schema.agents).where(eq(schema.agents.handle, "iara")))[0];
     expect(iara?.ownerUserId).toBe(f.owner.id);
     const [atendimento] = await f.db.select().from(schema.channels).where(eq(schema.channels.name, "atendimento"));

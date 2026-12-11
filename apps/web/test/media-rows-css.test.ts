@@ -26,14 +26,6 @@ test("rows that became MediaRows lay nothing out of their own: the kit's grid pu
   expect(last(css, ".ac-mediarow", "display")).toBe("grid");
 });
 
-test("the stalled line wraps on a narrow screen: its words under the icon, its two buttons together at its end", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/pages/issues.css"));
-  expect(last(css, ".issues-stalled", "flex-wrap")).toBe("wrap");
-  expect(last(css, ".issues-stalled__text", "min-width")).toBe("0");
-  expect(last(css, ".issues-stalled__acts", "display")).toBe("flex");
-  expect(last(css, ".issues-stalled__acts", "margin-left")).toBe("auto");
-});
-
 test("the task list on a phone: stacked as a card, the title, its facts with the number among them, who has it", async () => {
   const css = await builtCss("src/styles.css", "src/pages/issues.css");
   const phone = atRule(css, "@media (max-width: 720px)");

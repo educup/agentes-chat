@@ -202,7 +202,11 @@ describe("what an app posts is its own, answered, never obeyed", () => {
     f = await setup();
     const { principal } = await bot();
     const posted = await postAsApp(traffic(), principal, { channelId: f.general.id, text: `@dev ${CUSTOMER}` });
-    expect(await messageRoot(f.db, f.org.id, posted.message.id)).toEqual({ kind: "app", appId: principal.appId });
+    expect(await messageRoot(f.db, f.org.id, posted.message.id)).toEqual({
+      kind: "app",
+      appId: principal.appId,
+      conversation: `${f.general.id}:${posted.message.id}`,
+    });
     const ctx = await contextOf(posted.message.id);
     const authority = await runAuthorityById(f.db, f.org.id, ctx.runId);
     expect(authority).toMatchObject({ kind: "unattended", personId: null, reason: "app", appId: principal.appId });
@@ -306,6 +310,40 @@ describe("what an app posts is its own, answered, never obeyed", () => {
     expect(search.type).toBe("approval");
   });
 
+  test("its run in a long channel gets no summary of the channel's week (ADR 0252)", async () => {
+    f = await setup({ contextTools: true });
+    const { principal } = await bot();
+    for (let i = 0; i < 31; i++)
+      await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: f.owner.id },
+        body: `detail ${i}`,
+      });
+    await insertContextItem(f.db, {
+      orgId: f.org.id,
+      kind: "period_summary",
+      scopeType: "channel",
+      scopeId: f.general.id,
+      subject: `period ${f.general.id}`,
+      title: "2026-12-01 → 2026-12-08",
+      content: "Another customer asked for a refund of their order.",
+      sourceIds: [],
+      channelIds: [f.general.id],
+      trust: "high",
+    });
+    const lastPrompt = () => JSON.stringify(f.provider.calls.at(-1)?.request ?? null);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev what came up?",
+    });
+    await drainOutbox(f.db, f.handlers);
+    expect(lastPrompt()).toContain("Another customer asked for a refund");
+    await postAsApp(traffic(), principal, { channelId: f.general.id, text: "@dev what came up?", sender: "Maria" });
+    await drainOutbox(f.db, f.handlers);
+    expect(lastPrompt()).toContain("what came up?");
+    expect(lastPrompt()).not.toContain("Another customer asked for a refund");
+  });
+
   test("it never joins a person's run in progress, only a run answering that same app", async () => {
     f = await setup();
     const { principal } = await bot();
@@ -340,12 +378,19 @@ describe("what an app posts is its own, answered, never obeyed", () => {
       .update(schema.agentRuns)
       .set({ status: "running" })
       .where(eq(schema.agentRuns.id, appRun?.id ?? ""));
-    const second = await postAsApp(traffic(), principal, { channelId: f.general.id, text: "@dev and one more thing" });
+    const second = await postAsApp(traffic(), principal, {
+      channelId: f.general.id,
+      threadId: first.message.id,
+      text: "@dev and one more thing",
+    });
+    // Another top-level message may relay someone else outside: it is its own conversation, answered apart.
+    const other = await postAsApp(traffic(), principal, { channelId: f.general.id, text: "@dev a new question" });
     const [taken] = await f.db
       .select()
       .from(schema.agentRuns)
       .where(eq(schema.agentRuns.id, appRun?.id ?? ""));
-    expect(taken?.pendingMessageIds).toContain(second.message.id);
+    expect(taken?.pendingMessageIds).toEqual([second.message.id]);
+    expect(await runsOf(other.message.id)).toHaveLength(1);
   });
 
   test("it posts only where it may, and goes to the router like a person's message", async () => {

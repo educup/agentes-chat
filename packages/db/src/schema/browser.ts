@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -84,6 +85,29 @@ export const browserHandoffs = pgTable(
       .on(t.agentId, t.screen, sql`coalesce(${t.seatUserId}, '')`)
       .where(sql`${t.status} in ('pending', 'active')`),
   ],
+);
+
+/**
+ * The last picture of an agent's browser (ADR 0040 §22), what its computer's card shows when nothing is live: one row
+ * per agent, replaced each time, never of a page with a secret on it. UNLOGGED (by hand in its migration): a crash
+ * loses the pictures and nothing else, and they take no room in the WAL or a physical backup.
+ */
+export const agentPictures = pgTable(
+  "agent_pictures",
+  {
+    agentId: uuid().primaryKey(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** The computer it was taken on: an agent on another one now has no picture. */
+    machineId: uuid().notNull(),
+    /** A JPEG, base64, as the apps take it. */
+    data: text().notNull(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    capturedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade")],
 );
 
 /**

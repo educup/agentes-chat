@@ -173,6 +173,98 @@ describe("the worktree's write, through the executor", () => {
   });
 });
 
+describe("its commands' output, live (the overview's Commands)", () => {
+  type Output = { type: "agent.tool.output"; toolUseId?: string; stream: string; text: string };
+  const outputs = (events: { type: string }[]) =>
+    (events as Output[]).filter((e) => e.type === "agent.tool.output").map((e) => [e.toolUseId, e.stream, e.text]);
+
+  test("what a command prints as it runs, by its call, masked; one that streamed nothing, what its result printed", async () => {
+    f = await setup();
+    const machineId = await computerAgent();
+    const row = await codeSession(f, { machineId });
+    const { brain } = scriptedBrain(() => [
+      { type: "tool_started", id: "s1", name: "Bash", input: { command: "bun test" } },
+      { type: "tool_output", id: "s1", stream: "stdout", text: "3 pass\n" },
+      { type: "tool_output", id: "s1", stream: "stderr", text: "key sk-ant-abcdefghijklmnopqrstuv\n" },
+      { type: "tool_call", id: "s1", name: "Bash", input: { command: "bun test" }, executed: { content: "3 pass" } },
+      // Claude Code: nothing while it runs, its result once it ended.
+      { type: "tool_started", id: "s2", name: "Bash", input: { command: "git status" } },
+      { type: "tool_call", id: "s2", name: "Bash", input: { command: "git status" }, executed: { content: "clean" } },
+      // Not a command: never under a line.
+      { type: "tool_call", id: "r1", name: "Read", input: { file_path: "a.ts" }, executed: { content: "1\tx" } },
+      { type: "done", text: "Tested." },
+    ]);
+    const events = f.listen(row.channelId);
+    await say(row.channelId, "@dev run the tests", row.rootMessageId);
+    await drainOutbox(f.db, handlersWith(brain));
+    expect(outputs(events)).toEqual([
+      ["s1", "stdout", "3 pass\n"],
+      ["s1", "stderr", "key ••••\n"],
+      ["s2", "stdout", "clean"],
+    ]);
+  });
+
+  test("none outside a code session", async () => {
+    f = await setup();
+    await computerAgent();
+    const { brain } = scriptedBrain(() => [
+      { type: "tool_started", id: "s1", name: "Bash", input: { command: "ls" } },
+      { type: "tool_output", id: "s1", stream: "stdout", text: "a\n" },
+      { type: "tool_call", id: "s1", name: "Bash", input: { command: "ls" }, executed: { content: "a" } },
+      { type: "done", text: "Done." },
+    ]);
+    const events = f.listen(f.general.id);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev ls" });
+    await drainOutbox(f.db, handlersWith(brain));
+    expect(outputs(events)).toEqual([]);
+  });
+});
+
+describe("its own calls outside a code session", () => {
+  test("its calls of work are kept as steps without their output, never its reads, searches or plan", async () => {
+    f = await setup();
+    await computerAgent();
+    const { brain } = scriptedBrain(() => [
+      { type: "tool_call", id: "r1", name: "Read", input: { file_path: "notes.md" }, executed: { content: "x" } },
+      { type: "tool_call", id: "g1", name: "Grep", input: { pattern: "audience" }, executed: { content: "a.md" } },
+      PLAN_CALL,
+      {
+        type: "tool_call",
+        id: "s1",
+        name: "Bash",
+        input: { command: "ads upload audience.csv" },
+        executed: { content: "uploaded 1200 rows" },
+      },
+      {
+        type: "tool_call",
+        id: "e1",
+        name: "Edit",
+        input: { file_path: "list.csv", old_string: "a", new_string: "b" },
+        executed: { content: "ok" },
+      },
+      { type: "done", text: "Uploaded." },
+    ]);
+    const asked = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev upload the audience list",
+    });
+    await drainOutbox(f.db, handlersWith(brain));
+    const run = await runOf(asked.id);
+    const steps = await f.db
+      .select()
+      .from(schema.agentRunSteps)
+      .where(and(eq(schema.agentRunSteps.runId, run.id), eq(schema.agentRunSteps.kind, "context")));
+    const kept = steps.flatMap((s) => {
+      const cli = (s.data as { cliTool?: { name: string; target?: string; output?: string } }).cliTool;
+      return cli ? [cli] : [];
+    });
+    expect(kept.map((c) => [c.name, c.target])).toEqual([
+      ["Bash", "ads upload audience.csv"],
+      ["Edit", "list.csv"],
+    ]);
+    expect(kept.some((c) => c.output !== undefined)).toBe(false);
+  });
+});
+
 describe("where the work was left off, through the executor", () => {
   const PLAN = {
     items: [

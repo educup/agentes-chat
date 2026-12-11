@@ -360,7 +360,8 @@ export function AgentScreen({
     return () => clearTimeout(id);
   }, [opening, fresh]);
   const words = askControlWords(status, Boolean(f?.browser), Boolean(run));
-  // Watching, a tap on the screen asks before control and reaches nothing there; the question stays until Cancelar.
+  // Watching the agent work, a tap on the screen asks before control and reaches nothing there; the question stays until
+  // Cancelar.
   const offer = live && !inControl && !switching && !status?.controllerUserId && !waiting && canTakeOver;
   useEffect(() => {
     if (!offer) setAsking(false);
@@ -614,11 +615,13 @@ export function AgentScreen({
       moveCamera(e.changeX, e.changeY);
     },
   });
+  // Idle, nothing is interrupted: the tap takes control with no question.
+  const tapScreen = () => (mayTake && !run && !f?.working ? void take() : setAsking(true));
   const askTap = useTapGesture({
     enabled: offer,
     onDeactivate: (e) => {
       "worklet";
-      if (!e.canceled) scheduleOnRN(setAsking, true);
+      if (!e.canceled) scheduleOnRN(tapScreen);
     },
   });
   // A tap on the screen brings the cursor there; the trackpad clicks. Typing, the trackpad is under the keyboard: the

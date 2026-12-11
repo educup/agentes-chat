@@ -2,11 +2,13 @@ import type { PubSub } from "@agenteschat/adapters";
 import type { Database, schema } from "@agenteschat/db";
 import type {
   WidgetFormat,
+  WidgetHeight,
   WidgetKind,
   WidgetSchedule,
   WidgetSize,
   WidgetSpec,
   WidgetStatus,
+  WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
 import type { AiStatusDeps } from "../ai-status";
 import type { ModelScope } from "../brains/select";
@@ -18,7 +20,16 @@ import type { ContextDeps } from "../context/summaries";
  * and its rules live in `@agenteschat/ui/widgets/spec`, shared by every package.
  */
 
-export type { WidgetFormat, WidgetKind, WidgetSchedule, WidgetSize, WidgetSpec, WidgetStatus };
+export type {
+  WidgetFormat,
+  WidgetHeight,
+  WidgetKind,
+  WidgetSchedule,
+  WidgetSize,
+  WidgetSpec,
+  WidgetStatus,
+  WidgetWidth,
+};
 
 export type DashboardRow = typeof schema.dashboards.$inferSelect;
 export type WidgetRow = typeof schema.dashboardWidgets.$inferSelect;
@@ -39,19 +50,22 @@ export const DASHBOARD_AUDIENCES: readonly DashboardAudience[] = ["workspace", "
 export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export const DASHBOARD_EDIT_POLICIES: readonly DashboardEditPolicy[] = ["viewers", "owner", "roles"];
 
-/** A home board's fixed tiles. */
+/** A home board's fixed tiles, sized in the board's cells as a widget is (ADR 0135 §23). */
 export type HomeTileKey = "waiting" | "working";
 export interface HomeTile {
   key: HomeTileKey;
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
-/** Where a new home board puts "Waiting on you" and "Working now": first, and after the first two widgets. */
+/**
+ * Where a new home board puts "Waiting on you" and "Working now": first, and after the first two widgets, each half the
+ * board wide and 3 rows tall.
+ */
 export const DEFAULT_HOME_TILES: readonly HomeTile[] = [
-  { key: "waiting", position: 0, w: 2, h: 1 },
-  { key: "working", position: 3, w: 2, h: 1 },
+  { key: "waiting", position: 0, w: 4, h: 3 },
+  { key: "working", position: 3, w: 4, h: 3 },
 ];
 
 /** Most roles a board's audience may name (as a channel's, ADR 0125). */
@@ -184,7 +198,7 @@ export interface DashboardSummaryView {
   mine: boolean;
   widgetCount: number;
   /** Its first widgets, for the list's thumbnail: whose tones and how wide. */
-  thumbs: { agentId: string; w: 1 | 2 }[];
+  thumbs: { agentId: string; w: WidgetWidth }[];
   /** Members who see it now. */
   viewerCount: number;
   canEdit: boolean;
@@ -215,7 +229,7 @@ export interface WidgetView {
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
   sources: string[];
-  layout: { position: number; w: 1 | 2; h: 1 | 2 };
+  layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
@@ -373,7 +387,7 @@ export interface ShareDashboardInput {
 }
 
 export interface DashboardLayoutInput {
-  widgets: { id: string; position: number; w: 1 | 2; h: 1 | 2 }[];
+  widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
   /** Home only. */
   tiles?: HomeTile[];
 }

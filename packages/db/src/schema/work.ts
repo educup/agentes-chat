@@ -355,6 +355,11 @@ export const routineHooks = pgTable("routine_hooks", {
    * after another, in order; different values run side by side. Null: one line for every call.
    */
   groupBy: text(),
+  /**
+   * The workspace's own systems call this address (ADR 0106 addendum): its runs are not fed by a webhook
+   * (`RoutineBrief.webhook` unset), so they act as any routine's run. Only its creator turns it on.
+   */
+  trusted: boolean().notNull().default(false),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

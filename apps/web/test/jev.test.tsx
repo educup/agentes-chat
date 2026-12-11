@@ -289,7 +289,7 @@ describe("Jev's key in Configurações › IA e uso", () => {
     await click(within(card()).getByRole("button", { name: "Trocar a chave" }));
     await type(field(), "ts_half_typed");
     await click(within(card()).getByRole("button", { name: "Apagar" }));
-    const ask = screen().getByRole("dialog", { name: "Remover a chave do Jev?" });
+    const ask = screen().getByRole("dialog", { name: "Apagar a chave do Jev?" });
     expect(ask.textContent).toContain("Os agentes continuam trabalhando sem ele.");
     expect(calls(state, "system.removeJev")).toEqual([]);
     await click(within(ask).getByRole("button", { name: "Apagar" }), 6);

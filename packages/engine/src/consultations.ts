@@ -31,7 +31,7 @@ import {
   speakerFor,
   viaAgent,
 } from "./audience";
-import { runAuthorityById, runChain } from "./authority";
+import { messagePrincipal, runAuthorityById, runChain, runPrincipal } from "./authority";
 import { routineBriefOfRun } from "./background";
 import { type BrakeOutcome, brakeWakes, callableAgents, LATER_JOB, notCallableText } from "./brakes";
 import { canceledBy, stopRun } from "./cancel";
@@ -2214,6 +2214,42 @@ async function endedWhy(
 }
 
 /**
+ * What a run read for another principal than its own (ADR 0053 §9, addendum of 2026-12-10) is never answered by its
+ * reply: each such question or note goes to a run of the target agent for its own principal, which answers it alone.
+ * Joins already keep them apart (`mayJoin`); this holds for any that got here anyway. Returns the rows sent on.
+ */
+async function answerApart(db: Database, run: { id: string; orgId: string }, rows: AgentConsultationRow[]) {
+  const apart = new Set<string>();
+  if (rows.length === 0) return apart;
+  const [own] = await db
+    .select({ trigger: agentRuns.triggerMessageId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id)));
+  const mine = await runPrincipal(db, run.orgId, run.id, { origin: true });
+  for (const row of rows) {
+    if (row.messageId === own?.trigger) continue;
+    if (mine !== null && (await messagePrincipal(db, run.orgId, row.messageId, { origin: true })) === mine) continue;
+    const message = await getMessage(db, run.orgId, row.messageId);
+    if (!message) continue;
+    await db.transaction(async (tx) => {
+      const started = await startOrJoinRun(tx, message, row.targetAgentId, "dm");
+      await tx
+        .update(agentConsultations)
+        .set({ targetRunId: started ? ("created" in started ? started.created.id : started.joined) : null })
+        .where(
+          and(
+            eq(agentConsultations.id, row.id),
+            eq(agentConsultations.targetRunId, run.id),
+            eq(agentConsultations.status, "open"),
+          ),
+        );
+    });
+    apart.add(row.id);
+  }
+  return apart;
+}
+
+/**
  * Closes what a run in an agents' DM owes now that it ended (ADR 0095), only what it read: a question or note still
  * unread in its inbox goes to the run that answers it (`handOn`). Done: once nothing it asked or handed on is out,
  * each with its reply, then what came back (`handBack`); a note's bare acknowledgement (the judge reads nothing in it
@@ -2250,7 +2286,9 @@ async function settleOwed(
     const reply = (said ? said.body : ending?.reply)?.trim() || null;
     return { rows: rows.filter((r) => !ending?.pending.includes(r.messageId)), reply };
   };
-  const first = await owed();
+  const read = await owed();
+  const apart = await answerApart(deps.db, run, read.rows);
+  const first = { ...read, rows: read.rows.filter((r) => !apart.has(r.id)) };
   if (first.rows.length === 0) return null;
   const closed: AgentConsultationRow[] = [];
   if (status !== "done") {

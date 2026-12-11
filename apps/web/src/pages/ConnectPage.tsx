@@ -12,6 +12,7 @@ import {
   Card,
   ComputerPortrait,
   EmptyState,
+  FactLine,
   Field,
   Input,
   Locked,
@@ -207,8 +208,7 @@ export function ConnectPage({ code }: { code: string }) {
     <CenteredLayout narrow>
       <Card padded as="div" className="connect-page">
         <form
-          className="stack-4"
-          style={{ gap: 16 }}
+          className="ac-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (!org || busy) return;
@@ -239,8 +239,8 @@ export function ConnectPage({ code }: { code: string }) {
             );
           }}
         >
-          <div className="stack-4" style={{ gap: 4 }}>
-            <h1 className="page-title" style={{ margin: 0 }}>
+          <div className="stack-4">
+            <h1 className="page-title">
               {reconnect ? t("connect.reconnectTitle", { name: reconnect.name }) : t("connect.title")}
             </h1>
             <span className="small muted">{reconnect ? t("connect.reconnectLead") : t("connect.lead")}</span>
@@ -248,20 +248,32 @@ export function ConnectPage({ code }: { code: string }) {
           <p className="connect-page__code" role="img" aria-label={`${t("connect.code")}: ${code}`}>
             {formatUserCode(code)}
           </p>
-          <div className="connect-page__computer">
-            <ComputerPortrait kind={computerKind(request.os)} state="online" />
-            <span className="list-col" style={{ minWidth: 0 }}>
-              <span className="machine-row__name">{request.name}</span>
-              <span className="small muted">
-                {t(`machines.os.${osOf(request.os)}`)} · {request.hostname}
-              </span>
-              {place && <span className="small muted">{t("connect.near", { place })}</span>}
-              <span className="small muted">
-                {t("connect.asked", { when: relativeTime(t, i18n.language, request.createdAt) })}
-              </span>
+          {/* As a computer's row in the list: its face and name on one line, the facts under them at full width. */}
+          <div className="connect-page__computer ac-mediarow">
+            <span className="machine-row__pic ac-mediarow__face">
+              <ComputerPortrait kind={computerKind(request.os)} state="online" />
+            </span>
+            <span className="ac-mediarow__head">
+              <b className="machine-row__name">{request.name}</b>
+            </span>
+            <span className="ac-mediarow__body">
+              <FactLine
+                facts={[
+                  {
+                    key: "os",
+                    icon: "computer",
+                    text: `${t(`machines.os.${osOf(request.os)}`)} · ${request.hostname}`,
+                  },
+                  ...(place ? [{ key: "place", icon: "pin", text: t("connect.near", { place }) }] : []),
+                  {
+                    key: "asked",
+                    icon: "clock",
+                    text: t("connect.asked", { when: relativeTime(t, i18n.language, request.createdAt) }),
+                  },
+                ]}
+              />
             </span>
           </div>
-          <Alert tone="neutral">{t("connect.warning")}</Alert>
           {/* One runner connection serves one workspace: confirming it in another takes it from the one it is in. */}
           {request.connected && request.connected.orgId !== (reconnect?.orgId ?? orgId) && (
             <Alert tone="neutral" icon="computer">
@@ -269,13 +281,9 @@ export function ConnectPage({ code }: { code: string }) {
             </Alert>
           )}
           {reconnect ? (
-            <p className="small muted" style={{ margin: 0 }}>
-              {t("connect.reconnectIn", { org: reconnect.orgName })}
-            </p>
+            <p className="small muted">{t("connect.reconnectIn", { org: reconnect.orgName })}</p>
           ) : orgs.length === 0 ? (
-            <p className="small muted" style={{ margin: 0 }}>
-              {t("connect.noOrgs")}
-            </p>
+            <p className="small muted">{t("connect.noOrgs")}</p>
           ) : (
             <Locked when={busy}>
               <Field
@@ -311,6 +319,8 @@ export function ConnectPage({ code }: { code: string }) {
             </Locked>
           )}
           {error && <Alert>{error}</Alert>}
+          {/* Pairing can be phished from afar: one quiet line before the buttons, as the consent page's. */}
+          <p className="connect-page__note small muted">{t("connect.warning")}</p>
           <div className="connect-page__actions">
             <Button
               type="button"

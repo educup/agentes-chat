@@ -192,6 +192,8 @@ switch (command) {
       });
       break;
     }
+    // Connects to a Chrome that only runs (`browser.warm`), which `stream status` never does.
+    state.open = true;
     // `tab t2`: switch to a tab that is on `tabTo` (a link that opened a new tab).
     if (args[0] === "t2" && state.tabTo) state.url = state.tabTo;
     // `tab t1`: the tab it holds comes to the front. `tab`: its tabs.

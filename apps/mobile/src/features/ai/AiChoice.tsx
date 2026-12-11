@@ -35,6 +35,10 @@ export interface ChoiceExtra {
 
 const GROUP_NAMES = { workspace: null, yours: "yours", others: "others", keys: "keys" } as const;
 
+/** The rows a caller draws (the web's `parts`): an agent's own screen lists its accounts itself, then Modelo and Esforço. */
+export type ChoicePart = "account" | "model" | "effort";
+const ALL_PARTS: readonly ChoicePart[] = ["account", "model", "effort"];
+
 /**
  * The one "Quem pensa" choice on the phone (the web's `<AiChoice>`): Conta, Modelo and Esforço one under the other,
  * each opening its list in the app's sheet (Conta and Modelo searchable, the one in use lit, no column of checks).
@@ -52,6 +56,7 @@ export function AiChoiceFields({
   ask,
   disabled = false,
   lockAccount = false,
+  parts = ALL_PARTS,
 }: {
   target: AiChoiceTarget;
   /** A choice the caller keeps (several agents, a new agent): shown, and changed through `onChange`. */
@@ -65,6 +70,8 @@ export function AiChoiceFields({
   disabled?: boolean;
   /** The account (a mission's brain after Start) stays; the model still changes. */
   lockAccount?: boolean;
+  /** Which rows show (all three by default). */
+  parts?: readonly ChoicePart[];
 }) {
   const { t, i18n } = useTranslation();
   const { orgId } = useOrg();
@@ -192,17 +199,19 @@ export function AiChoiceFields({
   return (
     <>
       <GroupedList>
-        <GroupedRow
-          label={t("mobile.aiHub.choice.account")}
-          value={extraOn?.option.label ?? account?.label ?? ""}
-          {...(partial ? { hint: partial } : {})}
-          {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
-          menu={!lockAccount}
-          disabled={locked || lockAccount || state.loading}
-          onPress={() => void pickAccount()}
-        />
+        {parts.includes("account") ? (
+          <GroupedRow
+            label={t("mobile.aiHub.choice.account")}
+            value={extraOn?.option.label ?? account?.label ?? ""}
+            {...(partial ? { hint: partial } : {})}
+            {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
+            menu={!lockAccount}
+            disabled={locked || lockAccount || state.loading}
+            onPress={() => void pickAccount()}
+          />
+        ) : null}
         {/* While the accounts load, Modelo and Esforço hold their rows (read-only), so nothing under them jumps. */}
-        {models.length > 0 || state.loading ? (
+        {parts.includes("model") && (models.length > 0 || state.loading) ? (
           <GroupedRow
             label={t("mobile.aiHub.choice.model")}
             value={model?.label ?? ""}
@@ -212,7 +221,9 @@ export function AiChoiceFields({
           />
         ) : null}
         {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
-        {target.kind !== "mission" && (models.length > 0 || efforts === null || efforts.length > 0 || state.loading) ? (
+        {parts.includes("effort") &&
+        target.kind !== "mission" &&
+        (models.length > 0 || efforts === null || efforts.length > 0 || state.loading) ? (
           <EffortRow
             value={current?.effort}
             onChange={(effort) => current && apply({ ...current, effort })}

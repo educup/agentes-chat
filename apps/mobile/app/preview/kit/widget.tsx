@@ -60,7 +60,7 @@ const WIDGET: WidgetDetail = {
     spark: [82, 90, 88, 97, 104, 111, 118, 128],
   },
   sources: [],
-  layout: { position: 0, w: 2, h: 1 },
+  layout: { position: 0, w: 4, h: 2 },
   schedule: "day",
   alert: { enabled: false, condition: "" },
   status: "ok",

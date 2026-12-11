@@ -102,6 +102,27 @@ export const DialogFromScratch: StoryObj = screen(`/org/${ORG_ID}/team`, {
   },
 });
 
+/** QA picked in the dialog: its agent wears the headset on the card's cover, whose glow is light in either theme. */
+export const DialogQa: StoryObj = screen(`/org/${ORG_ID}/team`, {
+  play: async () => {
+    const [button] = await body().findAllByRole("button", { name: "Create agent" }, { timeout: 5000 });
+    await userEvent.click(button as HTMLElement);
+    const dialog = await body().findByRole("dialog", {}, { timeout: 5000 });
+    await userEvent.click(await within(dialog).findByRole("option", { name: /^Iris/ }, { timeout: 5000 }));
+    await pause(200);
+    await expect(dialog).toBeVisible();
+  },
+});
+
+/** Created: the new agent (QA, in its headset) on the halo of its own sky. */
+export const Created: StoryObj = screen(NEW, {
+  play: async () => {
+    await stepsIn(6)();
+    await userEvent.click(await body().findByRole("button", { name: /^Create Iris/ }, { timeout: 5000 }));
+    await expect(await body().findByRole("heading", { name: /joined the team/ }, { timeout: 8000 })).toBeVisible();
+  },
+});
+
 /** The dialog's "Bring agents from another app" link opens the import dialog. */
 export const ImportDialog: StoryObj = screen(`/org/${ORG_ID}/team`, {
   play: async () => {

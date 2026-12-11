@@ -2,6 +2,8 @@
 
 /** Every thumbnail is this tall; a photo or video is as wide as its shape says, within `MIN_W`–`MAX_W`. */
 export const TILE_H = 72;
+/** Their corners. */
+export const TILE_RADIUS = 12;
 const MIN_W = 54;
 const MAX_W = 128;
 /** A file: its type's tile, its name and its size, on a card wider than a photo. */

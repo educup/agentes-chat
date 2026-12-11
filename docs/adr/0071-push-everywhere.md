@@ -63,3 +63,36 @@ waiting on the person, and each one added a line to the phone's list.
    digits and `:._-`). A relay from before this drops them, and its pushes ring and stack as before. Android takes
    none of them.
 
+
+## Amendment (2026-12-10): the sender's face, not the app's icon
+
+A push from an agent or a person showed the app's icon, the same for every one of them: the person read the title to
+know who it was from.
+
+1. **Who it is from** (`pushFrom`, `PushMessage.from`). A phone's push whose title names its actor (an agent or a
+   person) carries them: their id, `agent` or `person`, their name, and a person's photo when it lives at an outside
+   address (a sign-in provider's; an upload is behind the session). A title that names nobody (a routine, a computer,
+   a summary of what waits) carries none, and the push keeps the app's icon.
+2. **The name is the title; the rest goes over the text** (`line`). The phones show the name as the title, so what
+   the title said besides it ("Ana precisa da sua aprovação" → "Precisa da sua aprovação") goes as a line over the
+   text, worded by the server in the device's language: the title without the name when it starts with it, else the
+   whole title. A message (a DM, a mention, a thread reply, an agent's answer) speaks for itself and gets no line.
+3. **iPhone: a communication notification.** The APNs payload carries `from` beside `body`, with `mutable-content`.
+   The app's notification service extension (`apps/mobile/notification-service`, added by
+   `plugins/with-notification-service.js`) finds the face, donates the message as an incoming `INSendMessageIntent`
+   and updates the notification from it: the face takes the app icon's place, with the app's icon small in its corner.
+   An agent's message is the conversation the share sheet already suggests for it (ADR 0213, `<workspace>/<agent>`);
+   a person's has none, so the share sheet never offers a person it can't send to. The app has the Communication
+   Notifications entitlement; the extension shares the app group with the app.
+4. **Android: a conversation.** FCM's data message carries `from` as JSON. The app's receiver
+   (`modules/push-faces`, ahead of expo-notifications' own by its intent filter's priority) builds expo-notifications'
+   notification and turns it into a `MessagingStyle` one, the sender a `Person` with the face, backed by a long-lived
+   shortcut per sender so Android shows it as a conversation, with the face in the app icon's place. Tapping it opens
+   what it always opened.
+5. **The faces are the app's.** The app writes them where both read them (`modules/push-faces`: the app group on
+   iPhone, the app's files on Android): each agent's still face on its night sky, as the share sheet's, drawn again
+   when its look changes, and each person's photo, read with the session. A face the app hasn't saved yet: a person's
+   outside photo, else their initial on the app's neutral tile. Signing out deletes them.
+6. **Through the relay.** `from` travels with both platforms' messages; the relay checks it (`pushFromOf`) and drops
+   it, never the push, when it doesn't check out or the message would no longer fit in 4 KB. A relay from before
+   this drops it, and its pushes keep the app's icon.

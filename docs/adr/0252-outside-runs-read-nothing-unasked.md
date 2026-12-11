@@ -107,3 +107,21 @@ the locked turn's MCP config kept only our bridge, so the owner's MCP servers th
    message started loads none of them, whatever the approvals level (`ownMcpFields`), as before this addendum: a
    person outside the workspace never drives the owner's servers. A `plan` turn loads none. The Access screen shows the
    servers as a row of their own, linking to where they are picked.
+
+## Addendum (2026-12-09): a webhook's run is locked to our tools too
+
+`turnLock` locked a computer turn to `chat` for a run an app's message started (`fromApp`) but not for one a plain
+webhook's calls feed (`fedByWebhook`), so text anyone holding the address wrote could have the agent, or a teammate it
+asks or mentions (which inherits the root), run commands on the computer. The lock now follows `outsideFed` (either
+one): every turn outside text feeds gets our tools only. A person's own runs and a routine's run with no outside input
+are unchanged.
+
+The rest of what such a run reaches follows `outsideFed` too:
+
+- **The owner's MCP servers** (`ownMcpFields`): a run a webhook's calls feed loads none of them, as an app's run, and
+  the run's work says why (`chat.work.leftOut.why.webhook`).
+- **Code on the computer** (`run_code`, `start_task`, `run_skill_script`, and `desktop_do` and `apps_act`, which can
+  type a command into a terminal window): like a write to a connected app
+  (`outsideWrite`), each call asks a person at "risky" and "always", no "Aprovar sempre" rule covers it, a routine's
+  own actions never include it, and at "never" it is refused (`REFUSALS.outsideCode`) instead of run. A webhook
+  routine's prompt says so instead of pointing it at `run_code`.

@@ -157,16 +157,22 @@ test("Android 13 and later confirm a copy themselves: a command's toast is copyT
 });
 
 describe("over art, on Android", () => {
-  test("Conectar uma IA's first page: white back arrow and clock over its night, the theme's once the band is in", () => {
-    const flow = src("features/ai/ConnectAi.tsx");
-    expect(flow).toContain("() => y.value < SCENE_HEIGHT,");
-    expect(flow).toContain(
-      "const tint = useMemo(() => ({ headerTintColor: night ? NIGHT_INK : c.ink }), [night, c.ink]);",
+  test("Conectar uma IA's first page and an agent's sign-in and key: white back arrow and clock over the night, the theme's once the band is in", () => {
+    // One cover for all three (`CoverStep`), which sets its own tint.
+    const cover = src("features/ai/CoverStep.tsx");
+    expect(cover).toContain("() => y.value < COVER_SCENE,");
+    expect(cover).toContain(
+      "const tint = useMemo(() => ({ headerTintColor: overNight ? NIGHT_INK : c.ink }), [overNight, c.ink]);",
     );
-    expect(flow).toContain('const NIGHT_INK = "#ffffff";');
-    // Set on every page of the flow: the bar keeps the last one set.
-    expect(flow.match(/\{barTint\}/g)).toHaveLength(2);
-    expect(flow).toContain('{focused && (ANDROID ? night : !titled) ? <StatusBar style="light" /> : null}');
+    expect(cover).toContain('const NIGHT_INK = "#ffffff";');
+    expect(cover).toContain('{focused && (ANDROID ? overNight : !titled) ? <StatusBar style="light" /> : null}');
+    expect(cover).toContain("{ANDROID ? <Stack.Screen options={tint} /> : null}");
+    // The flow's other pages set the theme's: the bar keeps the last one set.
+    const flow = src("features/ai/ConnectAi.tsx");
+    expect(flow).toContain("const tint = useMemo(() => ({ headerTintColor: c.ink }), [c.ink]);");
+    expect(flow.match(/\{barTint\}/g)).toHaveLength(1);
+    for (const screen of ["AgentSignInScreen", "AgentKeyScreen"])
+      expect(src(`features/ai/${screen}.tsx`)).toContain("<CoverStep");
   });
 
   test("a connection's head starts under the bar the navigator reports on Android", () => {

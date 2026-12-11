@@ -1,7 +1,7 @@
 import { useAgentStatuses } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
 import { budgetPausedIds, budgetStalledText } from "@agenteschat/client/lib/team-watch";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, Notice } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -30,22 +30,22 @@ export function TeamStalledBanner() {
         })
       : void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
   return (
-    <div className="noai-banner ac-actline" role="status">
-      <span className="noai-banner__text ac-iconline">
-        <Icon name="pause" size={16} />
-        <span>
-          <b>{t("channel.teamStalled")}</b>{" "}
-          {budgetStalledText(
-            t,
-            paused.map((a) => a.name),
-          )}
-        </span>
-      </span>
-      {can(org, "manage_agents") && (
-        <Button size="sm" onClick={raise}>
-          {t("notifications.teamWatch.act.budget")}
-        </Button>
+    <Notice
+      icon="pause"
+      className="noai-banner"
+      title={t("channel.teamStalled")}
+      action={
+        can(org, "manage_agents") && (
+          <Button size="sm" onClick={raise}>
+            {t("notifications.teamWatch.act.budget")}
+          </Button>
+        )
+      }
+    >
+      {budgetStalledText(
+        t,
+        paused.map((a) => a.name),
       )}
-    </div>
+    </Notice>
   );
 }

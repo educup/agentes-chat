@@ -733,7 +733,11 @@ for (const on of [false, true]) {
   test(`a notice for a run that ended, after the channel was turned ${on ? "off" : "on"}, goes on where it answered`, async () => {
     const { asking, ended } = await answeredThenSwitched(on);
     const { runs: woken } = await f.db.transaction((tx) =>
-      deliverNoticeToRun(tx, ended, { kind: "follow_up", text: "Hora de conferir de novo." }),
+      deliverNoticeToRun(tx, ended, {
+        kind: "follow_up",
+        text: "Hora de conferir de novo.",
+        refs: { runId: ended.id },
+      }),
     );
     await wentOnWhereItAnswered(on, asking, woken[0]);
   });

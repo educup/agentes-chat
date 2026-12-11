@@ -22,7 +22,7 @@ import { agentLook } from "../shared/logic";
 import { tapHaptic } from "../shared/parts";
 import { agentIntro, firstAskKind, firstAsks, isNewAgent } from "./intent";
 import { useKeyboardRoom } from "./keyboard-room";
-import { CHAT_TEXT_MAX_SCALE, chatNameOf, chatTimeOf, MSG_AVATAR, MSG_GAP, MSG_INSET } from "./logic";
+import { bubbleFace, CHAT_TEXT_MAX_SCALE, chatNameOf, chatTimeOf, MSG_AVATAR, MSG_GAP, MSG_INSET } from "./logic";
 import { lookRows, useConversationLook } from "./look";
 
 /** The agents whose first message already arrived while the app runs: it wakes and lands once, then just is. */
@@ -209,7 +209,7 @@ export function FirstDay({
                     lookRows.bubble,
                     look.wallpaper
                       ? { backgroundColor: WALLPAPER_LIFT[scheme], boxShadow: shadows.e1 }
-                      : { backgroundColor: c.bubble },
+                      : { backgroundColor: c.bubble, backgroundImage: bubbleFace(c.bubble, scheme === "dark") },
                   ]}
                 >
                   {body}

@@ -22,6 +22,7 @@ import {
 import { sha256Hex } from "./machines";
 import { notifyDeviceJoinRequest, resolveDeviceJoinRequest } from "./notification-producers";
 import { can, requireActiveMembership } from "./organizations";
+import { placeName } from "./places";
 import { withoutTrailingSlashes } from "./url-text";
 
 const { machineConnectLinks, machineDeviceCodes, organizations, users } = schema;
@@ -38,7 +39,7 @@ export type ConnectLinkRow = typeof machineConnectLinks.$inferSelect;
 export const CONNECT_LINK_TTL_MS = 10 * 60_000;
 export const CONNECT_CODE_LENGTH = 8;
 
-export const LINK_INVALID = "This link expired or was already used. Make a new one under Settings › Devices.";
+export const LINK_INVALID = `This link expired or was already used. Make a new one under ${placeName("devices")}.`;
 
 export interface ConnectLink {
   id: string;
@@ -254,7 +255,7 @@ async function pendingRequest(db: Database, orgId: string, requestId: string, no
     );
   if (!row) {
     throw new NotFoundError(
-      "This computer's request is gone or expired. Make a new link under Settings › Devices.",
+      `This computer's request is gone or expired. Make a new link under ${placeName("devices")}.`,
       "device.request_not_found",
     );
   }

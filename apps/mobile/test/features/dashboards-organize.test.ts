@@ -46,9 +46,9 @@ describe("Organize on the phone (ADR 0135)", () => {
     ]);
   });
 
-  test("a size is drawn as the room it takes on the phone's two columns", () => {
-    expect(footprint("s")).toEqual({ cols: 1, rows: 1 });
-    expect(footprint("m")).toEqual({ cols: 2, rows: 1 });
-    expect(footprint("l")).toEqual({ cols: 2, rows: 2 });
+  test("a size is drawn as the room it takes on the board: its share of the columns and of the tallest's rows", () => {
+    expect(footprint("2x2")).toEqual({ wide: 0.25, tall: 0.5 });
+    expect(footprint("4x3")).toEqual({ wide: 0.5, tall: 0.75 });
+    expect(footprint("8x4")).toEqual({ wide: 1, tall: 1 });
   });
 });

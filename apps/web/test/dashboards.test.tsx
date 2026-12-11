@@ -96,7 +96,7 @@ describe("Dashboards: in the sidebar's More, and the list (ADR 0135 §14)", () =
         canManage: false,
       });
       const mine = fake.addBoard({ title: "Minhas metas", audience: "private" });
-      fake.addWidget(mine.id, { agentId: ATLAS_ID, title: "Meta", layout: { position: 0, w: 2, h: 1 } });
+      fake.addWidget(mine.id, { agentId: ATLAS_ID, title: "Meta", layout: { position: 0, w: 4, h: 2 } });
     });
     const home = within(section("Meu Início")).getByRole("link", { name: /Meu Início/ });
     expect(home.getAttribute("href")).toBe(`/org/${ORG_ID}/home`);
@@ -109,10 +109,10 @@ describe("Dashboards: in the sidebar's More, and the list (ADR 0135 §14)", () =
     expect(comercial.getAttribute("href")).toMatch(new RegExp(`^/org/${ORG_ID}/dashboards/`));
     const mine = within(section("Só seus")).getByRole("link", { name: "Minhas metas" });
     expect(mine.textContent).toContain("1 widget");
-    // The thumbnail: one tile per widget, as wide as the widget.
+    // The thumbnail: one tile per widget, as wide as the widget (half the board here).
     const tiles = mine.querySelectorAll(".db-thumb__tile");
     expect(tiles).toHaveLength(1);
-    expect((tiles[0] as HTMLElement).style.gridColumn).toBe("span 2");
+    expect((tiles[0] as HTMLElement).style.gridColumn).toBe("span 4");
     expect(document.querySelector(".db-group__only")).toBeNull();
   });
 
@@ -302,7 +302,7 @@ describe("a board in a workspace being deleted (ADR 0088 §7)", () => {
         `/org/${ORG_ID}/dashboards/dash-m`,
         (fake) => {
           fake.addBoard({ id: "dash-m", title: "Metas", owner: { kind: "person", id: "u-walter", name: "Walter" } });
-          fake.addWidget("dash-m", { agentId: ATLAS_ID, title: "Receita hoje", layout: { position: 0, w: 1, h: 1 } });
+          fake.addWidget("dash-m", { agentId: ATLAS_ID, title: "Receita hoje", layout: { position: 0, w: 2, h: 2 } });
         },
         state,
       );
@@ -337,7 +337,7 @@ describe("a board in a workspace being deleted (ADR 0088 §7)", () => {
 describe("a board on Início (ADR 0135 §18)", () => {
   const metas = (fake: FakeDashboards) => {
     fake.addBoard({ id: "dash-m", title: "Metas", owner: { kind: "person", id: "u-walter", name: "Walter" } });
-    fake.addWidget("dash-m", { agentId: ATLAS_ID, title: "Receita hoje", layout: { position: 0, w: 1, h: 1 } });
+    fake.addWidget("dash-m", { agentId: ATLAS_ID, title: "Receita hoje", layout: { position: 0, w: 2, h: 2 } });
   };
 
   test("Use on Home in the board's menu, for whoever sees it", async () => {

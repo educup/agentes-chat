@@ -39,9 +39,15 @@
   flex-direction: column;
   gap: 2px;
 }
-/* A group's heading is a section's (`GroupHeading`), its count apart: "Owner 1", on the rows' words. */
+/* A group's heading is a section's (`GroupHeading`), its count apart: "Owner 1", on the rows' words. One step under
+   the column's section it is in ("Members 6", 600): the same 13 and gray, at 400. */
 .members-side__head.ac-grouphead {
   padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+.members-side__head .ac-grouphead__count {
+  font-weight: 400;
 }
 /* Its mark leads the words, on their capitals' middle, as the kit's heading places an icon. */
 .members-side__head .ac-grouphead__title > .ac-rolemark:first-child {

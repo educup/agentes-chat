@@ -97,6 +97,24 @@ describe("APNs request", () => {
     expect(odd.body.aps).toEqual({ alert: { title: "Dev", body: "Tudo certo?" }, sound: "default" });
   });
 
+  test("a push from someone carries them beside the data, for the app's extension to draw their face", () => {
+    const now = 1_800_000_000_000;
+    const from = { id: "agent-1", kind: "agent" as const, name: "Ada", line: "Precisa da sua aprovação" };
+    const { body } = apnsRequest(msg(1, { from }), APP, now);
+    expect(body.aps).toEqual({
+      alert: { title: "Dev", body: "Tudo certo?" },
+      sound: "default",
+      "mutable-content": 1,
+    });
+    expect(body.from).toEqual(from);
+    expect(body.body).toEqual({ orgId: "o", kind: "mention", notificationId: "n1" });
+    // One the phone couldn't read goes without it: the app's icon, as before.
+    const odd = apnsRequest(msg(1, { from: { ...from, photo: "http://example.com/a.png" } }), APP, now).body;
+    expect(odd.from).toBeUndefined();
+    expect(odd.aps).not.toHaveProperty("mutable-content");
+    expect(apnsRequest(msg(1), APP, now).body).not.toHaveProperty("from");
+  });
+
   test("the shapes of a device token and of an app's id", () => {
     expect(APNS_PUSH_TOKEN.test(token(1))).toBe(true);
     expect(APNS_PUSH_TOKEN.test("ABCDEF".repeat(11))).toBe(true);

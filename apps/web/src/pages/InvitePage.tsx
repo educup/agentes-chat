@@ -920,7 +920,6 @@ function FullWorkspace({ preview }: { preview: InvitationPreview }) {
       lead={t("invite.fullLead")}
       step="full"
     >
-      <p className="auth__fine">{t("invite.fullFine")}</p>
       <WayOut />
     </InviteScreen>
   );

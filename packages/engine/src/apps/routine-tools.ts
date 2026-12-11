@@ -77,6 +77,12 @@ const triggerFields = {
   text: text(200).optional().describe("Words the mail contains"),
   methods: z.array(z.enum(HOOK_METHODS)).min(1).max(HOOK_METHODS.length).optional(),
   group_by: text(200).optional().describe("Dot path into each call's data"),
+  trusted: z
+    .boolean()
+    .optional()
+    .describe(
+      "Webhook: its calls come from the workspace's own systems, so its runs act with its creator's access. Only its creator turns it on",
+    ),
   connection_id: ID.optional(),
   inbox_id: ID.optional(),
   to: text(320).optional(),
@@ -140,6 +146,7 @@ export function routineTriggerOf(a: TriggerArgs, editing: boolean): RoutineTrigg
         type,
         methods: a.methods,
         ...(a.group_by !== undefined ? { groupBy: a.group_by.trim() || null } : {}),
+        ...(a.trusted !== undefined ? { trusted: a.trusted } : {}),
       };
     case "millionsend_email":
       needFields("A millionsend_email trigger", { connection_id: a.connection_id });
@@ -211,6 +218,7 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       address: h.url,
       methods: h.methods,
       group_by: h.groupBy,
+      trusted: h.trusted,
       signed: h.signed,
       calls: h.calls.slice(0, 5).map((c) => ({ at: c.at, outcome: c.outcome, status: c.status, run_id: c.runId })),
     };
@@ -309,7 +317,7 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
     {
       scope: "manage",
       title: "Create a routine",
-      description: `Creates a routine: an agent works on its own for ${person}. By trigger (default schedule): schedule, once (at), event, email (mailbox_id; folder, from, subject, text), webhook (methods, group_by; signature generate answers the secret once, paste takes secret), millionsend_email (connection_id; inbox_id, to, from, subject). It posts in channel_id, else in the direct conversation. The same name for the same agent comes back as existing: true, unchanged.`,
+      description: `Creates a routine: an agent works on its own for ${person}. By trigger (default schedule): schedule, once (at), event, email (mailbox_id; folder, from, subject, text), webhook (methods, group_by, trusted; signature generate answers the secret once, paste takes secret), millionsend_email (connection_id; inbox_id, to, from, subject). It posts in channel_id, else in the direct conversation. The same name for the same agent comes back as existing: true, unchanged.`,
       input: z
         .object({
           agent: AGENT_REF,
@@ -498,7 +506,7 @@ export function registerRoutineTools(deps: AppsToolDeps, p: AppPrincipal, tool: 
       scope: "manage",
       title: "Routine webhook",
       description:
-        "A webhook routine's address. get: address, methods, group_by, signed, latest calls. new_address, new_secret (answered once) and test (a sample call) need idempotency_key; paste_secret takes the service's secret; remove_secret: no signature needed. new_address, remove_secret and replacing a secret need confirm true.",
+        "A webhook routine's address. get: address, methods, group_by, trusted, signed, latest calls. new_address, new_secret (answered once) and test (a sample call) need idempotency_key; paste_secret takes the service's secret; remove_secret: no signature needed. new_address, remove_secret and replacing a secret need confirm true.",
       input: z
         .object({
           routine_id: ID,

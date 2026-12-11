@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { previewOf } from "./consultations";
-import { firstName } from "./format";
+import { firstName, formatTime } from "./format";
 import { autoUpdateText, talkerStatusText, workEndBody } from "./long-work";
 import { mediaKindOf, mediaWord } from "./media";
 import { RIGHT_HAND_PLAN_LINES } from "./no-ai";
@@ -8,7 +8,7 @@ import { githubLineKey } from "./notices";
 import { brainName } from "./outages";
 import { usageWhen } from "./plan-usage";
 import { weekDay } from "./team-week";
-import { closedNoteText, usageWaitOf, usageWindowText } from "./usage-pause";
+import { closedNoteText, creditsEnded, usageWaitOf, usageWindowText } from "./usage-pause";
 import { isVoiceMeta, voiceLength, voiceOf, voiceWord } from "./voice";
 
 /** Notes of an agent waiting on its plan's limit or its budget (`meta.usageWait`): `{{when}}` from its reset. */
@@ -32,6 +32,43 @@ const USAGE_NOTES = new Set([
 
 type Meta = Record<string, unknown> | undefined;
 
+/** `meta.noInternet` of an agent's no-internet line (`bodyCode` `no_internet`, `agentsReach`). */
+export interface NoInternetLine {
+  cause: "lent_offline" | "lent_stalled" | "ours" | "own";
+  key: string;
+  /** The computer cut off: the one lent "only" for a lent cause, else the agent's own. */
+  computerId: string | null;
+  agentId: string | null;
+  /** A turn went through since: the line is an ended card ("Back online"). */
+  backAt: string | null;
+}
+
+const CUT_CAUSES: ReadonlySet<string> = new Set(["lent_offline", "lent_stalled", "ours", "own"]);
+
+/** The no-internet line in a message's meta, when it is one. */
+export function noInternetOf(meta: Record<string, unknown> | null | undefined): NoInternetLine | null {
+  const raw = meta?.bodyCode === "no_internet" ? meta.noInternet : null;
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.cause !== "string" || !CUT_CAUSES.has(o.cause) || typeof o.key !== "string") return null;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    cause: o.cause as NoInternetLine["cause"],
+    key: o.key,
+    computerId: str(o.computerId),
+    agentId: str(o.agentId),
+    backAt: str(o.backAt),
+  };
+}
+
+/** The footer of a no-internet line that ended: "Back online · 15:17". Null while it still waits. */
+export const noInternetBack = (t: TFunction, line: Pick<NoInternetLine, "backAt">, locale: string) =>
+  line.backAt ? t("chat.noInternet.back", { time: formatTime(locale, line.backAt) }) : null;
+
+/** A server-written line (`bodyCode`): the apps mark it "Automatic", since the agent's AI didn't write it. */
+export const isServerLine = (meta: Record<string, unknown> | null | undefined) =>
+  typeof meta?.bodyCode === "string" && meta.bodyCode !== "";
+
 /**
  * A computer brain's wait (`meta.brainUnavailable.code`) that isn't its computer gone or busy, by the words that say
  * it: paused by whoever connected it, its CLI or commands off there, a program to update, a plan not the owner's, its
@@ -49,6 +86,8 @@ const WAIT_CAUSES: Record<string, string> = {
   shared_login_off: "shared_login",
   // ADR 0237: its agents use only a person's computer's internet, offline now.
   lent_offline: "lent_offline",
+  // Online, but it passes nothing on.
+  lent_stalled: "lent_stalled",
 };
 const waitCauseOf = (code: unknown) =>
   typeof code === "string" && Object.hasOwn(WAIT_CAUSES, code) ? WAIT_CAUSES[code] : null;
@@ -87,6 +126,16 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
   }
   const code = typeof m.bodyCode === "string" ? m.bodyCode : null;
   if (!code) return body;
+  // No internet (`agentsReach`): one line for both lent causes, so a lender going from offline to stalled reads the same.
+  const cutOff = code === "no_internet" ? noInternetOf(m) : null;
+  if (cutOff) {
+    const computer = (m.bodyParams as { computer?: unknown } | undefined)?.computer;
+    const key = cutOff.cause === "lent_offline" || cutOff.cause === "lent_stalled" ? "lent" : cutOff.cause;
+    return t(`chat.body.no_internet_${key}`, {
+      computer: typeof computer === "string" ? computer : "",
+      defaultValue: body,
+    });
+  }
   if (code === "memory") {
     const updates = Array.isArray(m.memoryUpdates) ? (m.memoryUpdates as { action?: unknown; text?: unknown }[]) : [];
     const lines = updates.flatMap((u) =>
@@ -149,7 +198,8 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     }
     const resetsAt = (m.usageWait as { resetsAt?: unknown } | undefined)?.resetsAt;
     const when = typeof resetsAt === "string" ? usageWhen(t, locale, resetsAt) : "";
-    const text = t(`chat.body.${code}`, { ...params, when, defaultValue: body });
+    const said = t(`chat.body.${code}`, { ...params, when, defaultValue: body });
+    const text = creditsEnded(t, m.usageWait, params.plan, said);
     // Someone said not to run it, or its agent was archived: the promise above no longer holds.
     const wait = m.usageWait as { canceled?: unknown; reason?: unknown } | undefined;
     if (wait?.canceled !== true) return text;
@@ -162,7 +212,7 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
   // Long work paused near a limit (ADR 0118): its window in the reader's words.
   if (code === "usage_paused" || code === "usage_paused_budget") {
     const window = typeof params.window === "string" && params.window ? usageWindowText(t, params.window) : "";
-    return t(`chat.body.${code}`, { ...params, window, defaultValue: body });
+    return creditsEnded(t, m.usageWait, params.plan, t(`chat.body.${code}`, { ...params, window, defaultValue: body }));
   }
   // Lodi's weekly card (ADR 0137 §9): its week in the reader's words; a list without the locale keeps the body, which
   // the server wrote in the person's language.

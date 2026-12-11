@@ -11,13 +11,16 @@ import {
 import {
   ACCOUNT_NOT_LINKED,
   authErrorText,
+  cancelledReturn,
   EARLY_ACCESS_OTHER_EMAIL,
+  emailCodeRefusalText,
   errorText,
   signInCodeErrorText,
   signInRefusalText,
 } from "@agenteschat/client/lib/errors";
 import { signInFor } from "@agenteschat/client/lib/guards";
 import { type HumanAction, isHumanCheckRefusal, withHumanCheck } from "@agenteschat/client/lib/human-check";
+import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
 import { normalizeUserCode } from "@agenteschat/client/lib/machines";
 import { SIGN_IN_CODE_LENGTH, serverHost } from "@agenteschat/client/lib/server";
 import {
@@ -65,7 +68,8 @@ import { inAppPath } from "@/lib/web-push";
  * waits for the sign-in to come back ("browser", ADR 0036). On the server the
  * app runs on this computer, its owner has no password: "Continue on this Mac"
  * asks the app, which signs them in (ADR 0060 §6). "Have a code?" takes the one-time sign-in another device of
- * the person's shows (Open on another device › Computer).
+ * the person's shows (Open on another device › Computer). An account with no password signs in with a code emailed
+ * to it, where the server sends email.
  */
 type Step =
   | "email"
@@ -83,7 +87,9 @@ type Step =
   | "browser"
   | "ownerWaits"
   /** "Have a code?": the code another signed-in device shows. */
-  | "code";
+  | "code"
+  /** The code emailed to an account with no password. */
+  | "emailCode";
 
 /** The steps that send something a bot could flood, and what their bot check is for (ADR 0075). */
 const STEP_ACTIONS: Partial<Record<Step, HumanAction>> = {
@@ -91,6 +97,10 @@ const STEP_ACTIONS: Partial<Record<Step, HumanAction>> = {
   password: "sign-in",
   newPassword: "sign-up",
   forgot: "password-reset",
+  // Each sends the code to the address (`sendEmailCode`).
+  noPassword: "sign-in",
+  social: "sign-in",
+  emailCode: "sign-in",
 };
 
 /** How often the Mac app's window asks whether the browser finished, and for how long. */
@@ -108,13 +118,16 @@ export const isBrowserStartProvider = (v: unknown): v is BrowserStartProvider =>
 const ownerRefusal = (e: unknown) =>
   e === "owner_gone" ? "auth.desktopOwner.gone" : e === "owner_none" ? "auth.desktopOwner.none" : undefined;
 
-/** Help under a new password, live: what's missing, or "Senha ok." */
+/**
+ * Help under a new password, live: what's missing, or "Senha ok." Too short is a step on the way, never an error (the
+ * button waits for it): only too long is.
+ */
 export function passwordHelp(t: TFunction, password: string) {
   const state = passwordState(password);
   if (state === "empty") return { text: t("auth.passwordHelp"), invalid: false };
   if (state === "ok") return { text: t("auth.passwordOk"), invalid: false };
   if (state === "long") return { text: t("auth.passwordTooLong"), invalid: true };
-  return { text: t("auth.passwordMissing", { count: 8 - password.length }), invalid: true };
+  return { text: t("auth.passwordMissing", { count: 8 - password.length }), invalid: false };
 }
 
 /** A new password's help: one pixel per character up to the 8 needed, then "Senha ok." */
@@ -228,9 +241,12 @@ export function AuthPage({
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [mailed, setMailed] = useState("");
+  const [resent, setResent] = useState(false);
   const [options, setOptions] = useState<SignInOptions | null>(null);
   const canReset = config.data?.passwordReset === true;
-  const refusal = refused ? signInRefusalText(t, refused, canReset) : null;
+  // Cancelled at the provider (`access_denied`): the person chose it, so the page comes back as it was, with no alert.
+  const refusal = refused && !cancelledReturn(refused) ? signInRefusalText(t, refused, canReset) : null;
   const [error, setError] = useState<string | null>(refusal);
   const [wrong, setWrong] = useState(false);
   const [pending, setPending] = useState(false);
@@ -437,6 +453,44 @@ export function AuthPage({
     await enter(redirect ?? "/");
   };
 
+  /**
+   * Emails the account its code: a code that went out a moment ago is no refusal, the step to type it opens. On that
+   * step, with no countdown, it is: Mandar outro never says another went.
+   */
+  const sendEmailCode = async () => {
+    setPending(true);
+    setError(null);
+    const again = step === "emailCode";
+    const result = await withHumanCheck(human.check, (token) => auth.sendEmailCode(email.trim(), token), options?.pass);
+    setPending(false);
+    if (!result.ok && (again || result.code !== "reauth.code_wait")) {
+      setError(emailCodeRefusalText(t, result) ?? authErrorText(t, result));
+      return;
+    }
+    if (again) {
+      setError(null);
+      setResent(true);
+      return;
+    }
+    setMailed("");
+    setResent(false);
+    go("emailCode");
+  };
+
+  const signInWithEmailCode = async () => {
+    setPending(true);
+    setError(null);
+    setResent(false);
+    const result = await auth.signInEmailCode({ email: email.trim(), code: mailed });
+    setPending(false);
+    if (!result.ok) {
+      setError(emailCodeRefusalText(t, result) ?? authErrorText(t, result));
+      return;
+    }
+    rememberSignIn("email");
+    await enter(redirect ?? "/");
+  };
+
   const sendReset = async () => {
     setPending(true);
     setError(null);
@@ -469,7 +523,9 @@ export function AuthPage({
             ? passwordState(password) === "ok"
             : step === "code"
               ? normalizeUserCode(code).length === SIGN_IN_CODE_LENGTH
-              : false;
+              : step === "emailCode"
+                ? mailed.length === CODE_LENGTH
+                : false;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -485,6 +541,7 @@ export function AuthPage({
     } else if (step === "newPassword") void signUp();
     else if (step === "forgot") void sendReset();
     else if (step === "code") void signInWithCode();
+    else if (step === "emailCode") void signInWithEmailCode();
   };
 
   /** The Mac app: the provider in the browser; this window keeps the verifier, shows the code and waits. */
@@ -567,7 +624,9 @@ export function AuthPage({
     email: start === "up" ? [t("auth.flow.emailUp")] : [t("auth.flow.email"), purpose ?? t("auth.flow.emailLead")],
     password: wrong ? [t("auth.flow.wrong")] : [t("auth.flow.password"), purpose ?? t("auth.flow.passwordLead")],
     social: [t("auth.flow.social", { providers: providerNames }), t("auth.flow.socialLead")],
-    noPassword: [t("auth.flow.noPassword"), local ? t("auth.desktopOwner.text") : t("auth.flow.noPasswordLead")],
+    noPassword: canReset
+      ? [t("auth.flow.noPasswordEmail"), t("auth.flow.noPasswordEmailLead")]
+      : [t("auth.flow.noPassword"), local ? t("auth.desktopOwner.text") : t("auth.flow.noPasswordLead")],
     name: [t("auth.flow.name"), t("auth.flow.nameLead")],
     newPassword: [first ? t("auth.flow.newPasswordNamed", { name: first }) : t("auth.flow.newPassword")],
     closed: [t("auth.flow.closed"), t("auth.flow.closedLead")],
@@ -590,6 +649,7 @@ export function AuthPage({
         ],
     ownerWaits: [t("auth.flow.ownerWaits"), t("auth.flow.ownerWaitsLead")],
     code: [t("auth.code.title"), t("auth.code.lead")],
+    emailCode: [t("auth.flow.emailCode"), t("auth.flow.emailCodeLead")],
   };
   // No account yet, and only the installer's owner link makes the first one: nothing to sign in to here.
   const shown: Step = config.data?.ownerClaim ? "ownerWaits" : step;
@@ -697,6 +757,7 @@ export function AuthPage({
     newPassword: t("auth.createAccount"),
     forgot: t("auth.flow.sendLink"),
     code: t("auth.signIn"),
+    emailCode: t("auth.signIn"),
   };
 
   return (
@@ -813,7 +874,30 @@ export function AuthPage({
                 </div>
               )}
 
-              {submitLabel[step] && human.slot}
+              {step === "emailCode" && (
+                <div className="auth__field">
+                  <Input
+                    className="auth__big ac-input--code"
+                    aria-label={t("auth.flow.emailCodeLabel")}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={mailed}
+                    onChange={(e) => {
+                      setMailed(typedCode(e.target.value));
+                      setResent(false);
+                    }}
+                    invalid={error !== null}
+                    autoFocus
+                  />
+                  {resent && !error && (
+                    <span className="auth__help" role="status">
+                      {t("auth.flow.codeResent")}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {(submitLabel[step] || step === "noPassword" || step === "social") && human.slot}
 
               {error && (
                 <p className="auth__error ac-iconline" role="alert">
@@ -887,10 +971,40 @@ export function AuthPage({
                     providers={linkedProviders}
                     onSocial={desktop ? (p) => void signInInBrowser(p) : undefined}
                   />
+                  {canReset && (
+                    <Button type="button" variant="link" className="auth__quiet" onClick={() => void sendEmailCode()}>
+                      {t("auth.flow.codeInstead")}
+                    </Button>
+                  )}
                   <button type="button" className="auth__quiet" onClick={() => go(canReset ? "forgot" : "forgotHere")}>
                     {t("auth.flow.createPassword")}
                   </button>
                 </>
+              )}
+
+              {step === "noPassword" && canReset && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={pending}
+                  onClick={() => void sendEmailCode()}
+                >
+                  {t("auth.flow.sendCode")}
+                </Button>
+              )}
+
+              {step === "emailCode" && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="auth__quiet"
+                  loading={pending}
+                  onClick={() => void sendEmailCode()}
+                >
+                  {t("auth.flow.resendCode")}
+                </Button>
               )}
 
               {step === "browser" && browserExpired && browser && (

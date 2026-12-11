@@ -1,29 +1,42 @@
 /*
  * Widgets and boards (ADR 0135). A widget is a neutral card (the cut corner, no tint) in its agent's tones: the
  * stroke `--wg-s` and the 1px dither tile `--wg-tile` (`widgetTileVars`). Numbers in the app's font, bold and
- * tabular; charts as the chat draws them. A board is a 4-column mosaic: S one column, M and L two; every card as tall
- * as what it holds, in steps of 24 (the web's `useMosaic` sets each cell's span over 1px rows).
+ * tabular; charts as the chat draws them. A board is a grid of fixed cells (ADR 0135 §23): 8 columns and rows 120 high,
+ * each widget `w` × `h` of them (2, 4 or 8 wide, 2 to 4 tall). A card is as big as its cells, never as what it holds:
+ * its chart takes the free height, content past it fades out under "See more", so cards side by side always line up.
  */
 
 /* ── The board ──────────────────────────────────────────────────────────── */
+/* 8 columns, rows 120 high, 12 between cells both ways (`BOARD_COLUMNS`, `BOARD_ROW`, `BOARD_GAP` in the spec). A
+   narrow window halves the columns (a whole-width widget takes 4), a phone-sized one has 2: every widget takes the row. */
 .wgrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: 120px;
   grid-auto-flow: row dense;
-  gap: 12px;
+  gap: var(--space-3);
 }
-/* Once its cards are measured (`data-mosaic`): 1px rows, each cell spanning its card's step and the gap under it. The
-   last row's gap isn't the board's: what follows it starts from the cards. */
-.wgrid[data-mosaic] {
-  grid-auto-rows: 1px;
-  row-gap: 0;
-  margin-bottom: -12px;
+.wgrid > :is(.wb-cell, .wb-spot) {
+  grid-column: span 2;
+  grid-row: span 2;
+  min-width: 0;
+  min-height: 0;
 }
-/* The card keeps its own height (the mosaic stretches it to its step); the 12px under it is the row's gap. */
+.wgrid > :is(.wb-cell, .wb-spot)[data-w="4"] {
+  grid-column: span 4;
+}
+.wgrid > :is(.wb-cell, .wb-spot)[data-w="8"] {
+  grid-column: span 8;
+}
+.wgrid > :is(.wb-cell, .wb-spot)[data-h="3"] {
+  grid-row: span 3;
+}
+.wgrid > :is(.wb-cell, .wb-spot)[data-h="4"] {
+  grid-row: span 4;
+}
+/* The card fills its cells, whatever it holds. */
 .wgrid > .wb-cell {
   display: flex;
-  align-items: flex-start;
-  min-width: 0;
 }
 .wgrid > .wb-cell[hidden] {
   display: none;
@@ -31,21 +44,22 @@
 .wgrid > .wb-cell > * {
   flex: 1;
   min-width: 0;
-}
-.wgrid > :is(.wb-cell, .wb-spot)[data-w="2"] {
-  grid-column: span 2;
+  min-height: 0;
 }
 @media (max-width: 980px) {
   .wgrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .wgrid > :is(.wb-cell, .wb-spot)[data-w="8"] {
+    grid-column: span 4;
   }
 }
 @media (max-width: 640px) {
   .wgrid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .wgrid > :is(.wb-cell, .wb-spot)[data-w="2"] {
-    grid-column: auto;
+  .wgrid > :is(.wb-cell, .wb-spot):is([data-w="4"], [data-w="8"]) {
+    grid-column: span 2;
   }
 }
 
@@ -177,8 +191,8 @@ html:not([data-pointer]) button.wg__title:focus-visible {
  * What the agent says about the data (ADR 0135 §22): a balloon right after the block, in the chat's bubble tone, its
  * face in its tile inside, one line and the rest in "…" (the whole sentence on hover). Under a number it sits right
  * under it and how it moved, its corner by the number tight, and the trend takes the rest of the card; after any other
- * block it closes the card. With nothing to say, its face and name close the card; a failure or a wait says why in the
- * same place. No hairline: the card is one surface.
+ * block it closes the card. After a failure it says why in the same balloon, the way out beside it. With nothing to
+ * say, its face and name close the card; a wait says what for in the same place. No hairline: the card is one surface.
  */
 .wg__say {
   /* The chat's bubble on the card: the ink at 6% (10% on dark), as `--own-bubble` takes it on the page. */
@@ -233,12 +247,23 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* After a failure, the way out beside the balloon (Resolve, Connect) on its words' line, never wrapping: the balloon
+   gives way first. */
+.wg__sayact {
+  flex: none;
+  /* At the balloon's foot, its words' middle as high as the balloon's: 4 + half of 20 = its 5 + half of 18. */
+  align-self: flex-end;
+  margin-left: var(--space-2);
+  padding-bottom: var(--space-1);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
 /* At work, the step opens the balloon ("Reading GitHub"): its words are written to follow the agent's name. */
 .wg__say[data-busy] .wg__line::first-letter {
   text-transform: uppercase;
 }
-/* Nothing to say: its face and its name close the card. A failure (with Resolve) or a wait in the same place, as tall
-   as its words need. */
+/* Nothing to say: its face and its name close the card. A wait in the same place, as tall as its words need. */
 .wg__rest,
 .wg__foot--note {
   flex: none;
@@ -314,20 +339,16 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   color: var(--faint);
 }
 /*
- * A failure's reason and Resolve, in the attention tone; what a refresh waits for (and Continue now on a pause), in
- * the calm one: an `.ac-iconline`, its icon on the first line.
+ * What a refresh waits for (and Continue now on a pause), in the calm tone: an `.ac-iconline`, its icon on the first
+ * line.
  */
-.wg__warn,
 .wg__wait {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
-  color: var(--warn);
-  line-height: 17px;
-}
-.wg__wait {
   color: var(--muted);
+  line-height: 17px;
 }
 .wg__resolve {
   padding: 0;
@@ -649,11 +670,25 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   height: 96px;
   padding-top: 20px;
 }
-.wg[data-h="2"] .wk-bars {
+.wg[data-h="4"] .wk-bars {
   height: 210px;
 }
-.wg[data-w="1"] .wk-bars,
-.wg[data-w="1"] .wk-axis {
+/* On a board a line or bars take the card's free height (its rows are fixed): the body stacks its unit, the chart and
+   its axis, and the chart grows into what is left. */
+.wg[data-capped]:is([data-kind="line"], [data-kind="bars"]) > .wg__body {
+  display: flex;
+  flex-direction: column;
+}
+.wg[data-capped] > .wg__body > .wk-bars {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 72px;
+}
+.wg[data-capped] > .wg__body > .wk-line {
+  flex: 1 1 auto;
+}
+.wg[data-w="2"] .wk-bars,
+.wg[data-w="2"] .wk-axis {
   gap: 4px;
 }
 .wk-bar {
@@ -894,15 +929,15 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   font-size: 14px;
   line-height: 18px;
 }
-.wg[data-w="1"] .wk-rank li {
+.wg[data-w="2"] .wk-rank li {
   grid-template-columns: minmax(0, 1fr) 3.2em;
   row-gap: 4px;
 }
-.wg[data-w="1"] .wk-rank__bar {
+.wg[data-w="2"] .wk-rank__bar {
   grid-row: 2;
   grid-column: 1 / -1;
 }
-.wg[data-w="1"] .wk-rank__d {
+.wg[data-w="2"] .wk-rank__d {
   display: none;
 }
 .wk-rank__l {
@@ -1153,7 +1188,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   font-size: 14px;
   line-height: 18px;
 }
-.wg[data-w="1"] .wk-share__legend {
+.wg[data-w="2"] .wk-share__legend {
   grid-template-columns: minmax(0, 1fr);
 }
 .wk-share__legend li {
@@ -1255,7 +1290,6 @@ body.wb-dragging * {
 .wb-spot {
   box-sizing: border-box;
   min-width: 0;
-  min-height: 156px;
   border-radius: var(--radius-section) var(--radius-section) var(--radius-section) 4px;
   background:
     repeating-conic-gradient(color-mix(in srgb, var(--ink) 12%, transparent) 0 25%, transparent 0 50%) 0 0 / 4px 4px,
@@ -1357,20 +1391,16 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
 }
 
 /*
- * On a board a card is as tall as what it holds up to a cap (S and M 400, L twice that): past it the body cuts, fades
- * out and "See more" opens it whole (`CardMore`). A fixed tile's horizon (`CardHorizon`) sits under the text, so the
- * card is its own stacking context.
+ * On a board a card is as tall as its cells (ADR 0135 §23), whatever it holds: past them the body cuts, fades out and
+ * "See more" opens it whole (`CardMore`). A fixed tile's horizon (`CardHorizon`) sits under the text, so the card is
+ * its own stacking context.
  */
 .wg {
-  --wg-max: 400px;
   --card-more-bg: var(--wg-bg);
   isolation: isolate;
 }
-.wg[data-capped] {
-  max-height: var(--wg-max);
-}
-.wg[data-capped][data-h="2"] {
-  max-height: calc(var(--wg-max) * 2 + 12px);
+.wgrid .wg {
+  min-height: 0;
 }
 .wg[data-capped] > .wg__head,
 .wg[data-capped] > .wg__foot,
@@ -1392,18 +1422,21 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   margin-inline: calc(-1 * var(--dialog-pad));
 }
 
-/* ── A preview (New widget, Pin): the card alone, at the size chosen ───── */
+/* ── A preview (New widget, Pin): the card alone, at the size chosen, as tall as its rows on a board ───── */
 .wg--preview {
   width: 100%;
-  min-height: 170px;
+  min-height: 252px;
 }
-.wg--preview[data-w="1"] {
-  width: 184px;
+.wg--preview[data-w="2"] {
+  width: 240px;
 }
-.wg--preview[data-h="2"] {
-  min-height: 300px;
+.wg--preview[data-h="3"] {
+  min-height: 384px;
 }
-.wg--preview[data-h="2"] .wk-bars {
+.wg--preview[data-h="4"] {
+  min-height: 516px;
+}
+.wg--preview[data-h="4"] .wk-bars {
   height: 170px;
 }
 

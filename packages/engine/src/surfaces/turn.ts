@@ -33,6 +33,9 @@ const CARD_TOOLS = new Set([
 /** Whether the tool shows a card, which a surface can't. */
 export const surfaceRefuses = (tool: Pick<ToolDefinition, "name">) => CARD_TOOLS.has(tool.name);
 
+/** Card tools that, on the surface turn itself, send a page of ours with the reply instead (`surfaceConnectView`). */
+const PAGE_TOOLS = new Set(["offer_connect_ai", "offer_connect_app"]);
+
 /**
  * Card tools that, on the surface's own turn, make what the person asked for in their own words at once instead, with
  * Undo (`surfaces/setup-words.ts`). An agent the turn asked or told still can't: it answers in words.
@@ -75,13 +78,8 @@ export async function surfaceRefusal(ctx: ToolContext, tool: Pick<ToolDefinition
   const surface = surfaceOn();
   if (!surface || !surfaceRefuses(tool)) return null;
   const own = await surfaceOfRun(ctx.db, ctx.orgId, ctx.runId);
-  if (own && SET_UP_BY_WORDS.has(tool.name)) return null;
+  if (own && (PAGE_TOOLS.has(tool.name) || SET_UP_BY_WORDS.has(tool.name))) return null;
   const turn = own ?? (await surfaceTurnBehind(ctx.db, ctx.orgId, ctx.runId));
   if (!turn) return null;
-  const [person] = await ctx.db
-    .select({ name: schema.users.name })
-    .from(schema.users)
-    .where(eq(schema.users.id, turn.userId));
-  const who = person?.name ?? "the person";
-  return `${surface.name} can't show this card. Say it in words instead, or tell ${who} in one line that it is done in the agentes.chat app. Don't try another way.`;
+  return `${surface.name} can't show this card. Say it in words instead, or tell them in one line that it is done in the agentes.chat app. Don't try another way.`;
 }

@@ -19,10 +19,12 @@ import {
   askEmailChange,
   baseUrlFor,
   CODE_LIMITS,
+  CODE_RESEND_SECONDS,
   ConflictError,
   caches,
   changeAsked,
   clearPassword,
+  codeRefusal,
   countUsers,
   deriveSecret,
   EARLY_ACCESS_HEADER,
@@ -34,6 +36,7 @@ import {
   feedbackDestination,
   finishEmailChange,
   generateConnectCode,
+  hasPassword,
   holdsInvitation,
   hostLook,
   hostOrigin,
@@ -236,6 +239,7 @@ export function createAuth(deps: {
       multiSession({ maximumSessions: MAX_DEVICE_ACCOUNTS }),
       deviceAccounts,
       deviceSignIn({ db, config, log, rateLimiter, pubsub: deps.pubsub }),
+      ...(emailEnabled ? [emailCodeSignIn({ db, config, rateLimiter })] : []),
       phoneBrowserSignIn(),
       desktopSignIn(),
       ownerSignIn({ db, config, log, mint: (adapter, userId) => mintSignIn(adapter, `${FOR_USER}${userId}`) }),
@@ -399,6 +403,8 @@ export function createAuth(deps: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 15 * 60, max: 10 },
         "/request-password-reset": { window: 15 * 60, max: 3 },
+        "/sign-in/email-code/send": { window: 15 * 60, max: 5 },
+        "/sign-in/email-code": { window: 60, max: 10 },
         // The app opens one hand-over request per sign-in; keep it cheap for an unauthenticated caller.
         "/desktop/open": { window: 60, max: 10 },
         "/desktop/request": { window: 60, max: 30 },
@@ -1168,6 +1174,7 @@ const HUMAN_ACTIONS: Record<string, HumanAction> = {
   "/sign-in/email": "sign-in",
   "/sign-up/email": "sign-up",
   "/request-password-reset": "password-reset",
+  "/sign-in/email-code/send": "sign-in",
 };
 
 /** Wrong passwords for one address from one network in 15 minutes (ADR 0075). */
@@ -1489,6 +1496,110 @@ function deviceSignIn(deps: { db: Database; config: Config; log: Logger; rateLim
           const pointer = await ctx.context.internalAdapter.consumeVerificationValue(signInCodeKey(typed));
           if (!pointer?.value.startsWith("phone-sign-in:")) throw refuse();
           return trade(ctx, pointer.value, "code");
+        },
+      ),
+    },
+  } satisfies BetterAuthPlugin;
+}
+
+/** Sign-in codes one network may ask for, or type, in 15 minutes: each ask emails someone, each try is a guess. */
+const EMAIL_CODE_PER_NETWORK = { limit: 10, windowMs: 15 * 60_000 };
+
+/** An emailed code's refusal (`reauth.code_*`) as Better Auth answers, its code kept for the apps. */
+function emailCodeRefusal(error: unknown): unknown {
+  if (error instanceof TooManyError) {
+    const retryIn = typeof error.params?.retryIn === "number" ? error.params.retryIn : undefined;
+    return new APIError(
+      "TOO_MANY_REQUESTS",
+      { code: error.code, message: error.message, ...(retryIn ? { retryIn } : {}) },
+      retryIn ? { "Retry-After": String(retryIn) } : undefined,
+    );
+  }
+  if (error instanceof ValidationError)
+    return new APIError("BAD_REQUEST", { code: error.code, message: error.message });
+  if (error instanceof ConflictError) return new APIError("CONFLICT", { code: error.code, message: error.message });
+  return error;
+}
+
+/**
+ * Signing in with a code emailed to the account's own address, for an account with no password (one made from an
+ * outside chat, ADR 0187 §11, or by a provider). Only where the server sends email, with the rules of every emailed
+ * code (`sendProofCode`): it works for 10 minutes, one a minute, `CODE_LIMITS` an hour and a day, 5 wrong tries.
+ * - `POST /api/auth/sign-in/email-code/send { email }`: the code, behind the bot check (`HUMAN_ACTIONS`). An address
+ *   with no account, with a password, or blocked, gets the same answer and no email: a password's way back is its
+ *   reset link, which also takes away the password of whoever made an account with someone else's address (ADR 0006).
+ * - `POST /api/auth/sign-in/email-code { email, code }`: the session. The code reached the mailbox, so the address
+ *   counts as confirmed, as after a reset.
+ */
+function emailCodeSignIn(deps: { db: Database; config: Config; rateLimiter: RateLimiter }) {
+  const { db, config, rateLimiter } = deps;
+  type Ctx = Parameters<typeof setSessionCookie>[0];
+  const perNetwork = async (ctx: Ctx, kind: "send" | "try") => {
+    const network = requestLimitIp(ctx.headers ?? new Headers(), config.TRUSTED_PROXIES);
+    const count = await rateLimiter.consume(`email-code-${kind}:net:${network}`, EMAIL_CODE_PER_NETWORK);
+    if (count.allowed) return;
+    const retryIn = retryInSeconds(count.resetAt);
+    throw new APIError(
+      "TOO_MANY_REQUESTS",
+      { message: "Too many requests. Try again later.", retryIn },
+      { "Retry-After": String(retryIn) },
+    );
+  };
+  const passwordless = async (ctx: Ctx, email: string) => {
+    const found = await ctx.context.internalAdapter.findUserByEmail(email.trim().toLowerCase());
+    return found && !(await hasPassword(db, found.user.id)) ? found.user : null;
+  };
+  const body = z.object({ email: z.email().max(254) });
+  return {
+    id: "email-code-sign-in",
+    endpoints: {
+      sendEmailSignInCode: createAuthEndpoint(
+        "/sign-in/email-code/send",
+        { method: "POST", body, use: [formCsrfMiddleware] },
+        async (ctx) => {
+          await perNetwork(ctx, "send");
+          const user = await passwordless(ctx, ctx.body.email);
+          if (user) {
+            // Bound to the address it goes to: after a change of address, or This wasn't me, it signs nobody in.
+            await sendProofCode({ db, rateLimiter }, user.id, "sign-in", {
+              bound: user.email,
+              template: (code, account) => ({
+                kind: "sign_in_code",
+                locale: account.locale,
+                code,
+                email: account.email,
+                support: config.SUPPORT_EMAIL ?? null,
+                url: config.PUBLIC_URL.replace(/\/$/, ""),
+              }),
+            }).catch((error: unknown) => {
+              // A blocked account gets every other address's answer: signing in says it's blocked, after a right code.
+              if (!(error instanceof ForbiddenError)) throw emailCodeRefusal(error);
+            });
+          }
+          return ctx.json({ resendIn: CODE_RESEND_SECONDS });
+        },
+      ),
+      signInEmailCode: createAuthEndpoint(
+        "/sign-in/email-code",
+        {
+          method: "POST",
+          body: body.extend({ code: z.string().min(1).max(32) }),
+          use: [formCsrfMiddleware],
+        },
+        async (ctx) => {
+          await perNetwork(ctx, "try");
+          const user = await passwordless(ctx, ctx.body.email);
+          const typed = ctx.body.code.replace(/\D/g, "");
+          // No such account: refused as a wrong code, so the answer tells nothing the code doesn't.
+          if (!user) throw emailCodeRefusal(codeRefusal("reauth", "wrong"));
+          await spendProofCode({ db }, user.id, "sign-in", typed, user.email).catch((error: unknown) => {
+            throw emailCodeRefusal(error);
+          });
+          if (!user.emailVerified)
+            await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, user.id));
+          const session = await ctx.context.internalAdapter.createSession(user.id);
+          await setSessionCookie(ctx, { session, user: { ...user, emailVerified: true } });
+          return ctx.json({ user: { id: user.id, name: user.name, email: user.email } });
         },
       ),
     },

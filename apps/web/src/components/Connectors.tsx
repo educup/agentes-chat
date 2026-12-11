@@ -148,7 +148,7 @@ interface Linked {
  * Back from OAuth: `?connected=github` (or `custom:{id}`) and `?outcome` say what
  * came in; a new account reopens the flow at "O que faz" for it (a numbered one
  * asks its name there first); `?review=1` (older returns) opens the newest
- * server waiting for review. Back from Gmail/Outlook:
+ * server. Back from Gmail/Outlook:
  * `?mail=connected&account={id}` opens "O que faz" for that mailbox (older
  * returns without `account`: the newest); `?mail=failed` says it didn't work.
  * Each flow ends on who can use it. Mailboxes (ADR 0038) are rows of the same list.
@@ -286,7 +286,7 @@ export function ConnectorsSection({
       ? all.find((i) => i.custom && i.id === connected.slice("custom:".length))
       : connected
         ? latest(all.filter((i) => !i.custom && i.def?.id === connected))
-        : latest(all.filter((i) => i.custom && i.needsReview));
+        : latest(all.filter((i) => i.custom));
     const done = outcome === "reconnected" || outcome === "same_account" ? outcome : "connected";
     // Signing in elsewhere ends here: say what happened, as connecting with a key does (a toast, or the confirmation).
     const confirms = Boolean(item && connectionActs(item, me.user.id, admin).change) && done === "connected";
@@ -373,7 +373,6 @@ export function ConnectorsSection({
     const sent = item.server?.headerNames ?? [];
     const reconnectLabel = t("connectors.detail.reconnect");
     const reconnectName = t("connectors.reconnectName", { name });
-    const reviewName = t("connectors.reviewName", { name });
     return {
       key: `on:${item.id}`,
       icon: <ConnectorIcon def={item.def} image={item.image} label={name} />,
@@ -385,16 +384,7 @@ export function ConnectorsSection({
           ? { text: adds, label: reconnectLabel, name: reconnectName, run: signIn }
           : item.toolsError
             ? { text: t("connectors.noToolsNow") }
-            : item.pending > 0 && item.server?.reviewedAt
-              ? {
-                  text: t("connectors.toReview", { count: item.pending }),
-                  label: t("connectors.review"),
-                  name: reviewName,
-                  run: tools,
-                }
-              : item.needsReview
-                ? { text: t("connectors.notReviewed"), label: t("connectors.review"), name: reviewName, run: tools }
-                : null,
+            : null,
       using: list,
       mayChange: acts.change,
       lines: [

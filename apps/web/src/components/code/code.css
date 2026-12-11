@@ -634,22 +634,7 @@
 }
 .code-failed {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 8px 10px 0;
-  padding: 10px 12px;
-  border-radius: 12px 12px 12px 4px;
-  background: color-mix(in srgb, var(--danger) 9%, var(--pane));
-  color: var(--ink);
-  font-size: 13px;
-}
-.code-failed > .ac-icon {
-  color: var(--danger);
-}
-.code-failed__t {
-  flex: 1;
-  min-width: 0;
+  margin: var(--space-2) var(--space-2h) 0;
 }
 .code-panes {
   flex: 1;
@@ -765,8 +750,26 @@ span.code-tabs__tab {
 }
 /* A conversation that waits on the person: its name in the waiting color, beside the requests' mark. */
 .code-tabs__tab[data-work="waiting"],
-.code-tabs__tab[data-work="waiting"]:hover {
+.code-tabs__tab[data-work="waiting"]:hover,
+.code-tabs__open[data-work="waiting"] {
   color: var(--warn);
+}
+/*
+ * A conversation's name written in place (ADR 0215 §16): the field takes the name's place, in the tab's own type, the
+ * icon where it was. Over a file's tab rule (also a span), so it keeps a tab's room.
+ */
+.code-tabs__tab.code-tabs__naming {
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  cursor: default;
+}
+/*
+ * The kit's name field (`InlineName`): as wide as the name, never wider than a tab. Without the kit's pull to the
+ * side, so its 4 px ring clears the icon and the tab's edge.
+ */
+.code-tabs__naming > .code-tabs__field {
+  max-width: 220px;
+  margin-inline: 0;
 }
 .code-tabs__name {
   min-width: 0;
@@ -1007,22 +1010,49 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   color: var(--ink);
   font-weight: 600;
 }
+/*
+ * A section's or a tab's state in words (not ready yet, nothing there, all committed, a list cut short, an error), one
+ * look everywhere, as the details column's empty lines (side-column.css): 13 in gray on the 16 margin, right under the
+ * header (or the heading) it belongs to. A first load is a skeleton of the rows instead (`CodeRowsLoading`).
+ */
 .code-empty {
-  margin: 24px 16px;
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
+  line-height: 18px;
 }
+/* In a list that scrolls, its own margin already stands in. */
+.code-dscroll > .code-empty {
+  padding-inline: var(--space-1);
+}
+.code-fscroll > .code-empty,
+.code-vcs__scroll > .code-empty {
+  padding-inline: var(--space-2);
+}
+:is(.code-tree__list, .code-vcs__list) + .code-empty {
+  padding-top: var(--space-2);
+}
+/* A first load: the rows' shapes where the rows will be, their icon and name on the same margin. */
+.code-skel__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
+}
+/* A row of facts over a pane (a branch and its base), its words on the margin and its buttons' glyphs ending on it. */
 .code-fhead {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   height: 36px;
-  padding: 0 6px 0 10px;
+  padding: 0 var(--space-2) 0 var(--space-4);
 }
 .code-fhead__n {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 /* Its icon buttons stand 8 apart, as the kit's buttons side by side do. */
@@ -1181,7 +1211,7 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
 }
 .code-sstage:not(.is-full) .cmp-body .dsk-line:not(.dsk-line--hint),
 .code-sstage:not(.is-full) .cmp-body:has(> .dsk) > .cmp-steps-row:has(> .cmp-steps) {
-  margin: 12px -20px -20px;
+  margin: var(--space-3) calc(-1 * var(--cmp-pad)) calc(-1 * var(--cmp-pad));
   padding: 9px 16px;
   height: auto;
   min-height: 0;
@@ -1192,6 +1222,33 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
 }
 .code-sstage .cmp-body:has(> .dsk) > .cmp-steps-row > .cmp-steps {
   margin-top: 0;
+}
+/*
+ * In control, handing back is the panel's foot: the bar on the panel's own ground from side to side, a hairline over
+ * it, never on the sky. Where its agents' internet goes out has no room here (the computer's dialog says it), so the
+ * keys' line shows only what the clipboard just did, as one foot with the bar under it. The page's own feet (the bar,
+ * why it couldn't be done, someone else helping) sit the same way.
+ */
+.code-sstage:not(.is-full) .cmp-body .dsk.is-control .dsk-egress {
+  display: none;
+}
+.code-sstage:not(.is-full) .cmp-body .dsk.is-control > .dsk-line:not(:has(> :not(.dsk-egress))) {
+  display: none;
+}
+.code-sstage:not(.is-full) .cmp-body .dsk.is-control > .brw-ac__back,
+.code-sstage:not(.is-full) .cmp-body > .brw-ac.is-surface > .brw-ac__foot {
+  margin: var(--space-3) calc(-1 * var(--cmp-pad)) calc(-1 * var(--cmp-pad));
+  padding: var(--space-2) var(--space-4);
+  background: var(--pane);
+  box-shadow: 0 -1px 0 var(--line);
+}
+.code-sstage:not(.is-full) .cmp-body .dsk.is-control > .dsk-line:has(+ .brw-ac__back) {
+  margin-bottom: 0;
+}
+.code-sstage:not(.is-full) .cmp-body .dsk.is-control > .dsk-line + .brw-ac__back {
+  margin-top: calc(-1 * var(--space-2));
+  padding-top: 0;
+  box-shadow: none;
 }
 .code-sstage.is-full {
   position: fixed;
@@ -1347,7 +1404,7 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   text-overflow: ellipsis;
 }
 .code-vcs__scroll {
-  padding: 0 6px 160px;
+  padding: 0 var(--space-2) 160px;
 }
 .code-vcs__list,
 .code-tree__list {
@@ -1362,18 +1419,13 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin: 16px 6px 4px;
+  margin: var(--space-4) var(--space-2) var(--space-1);
   color: var(--faint);
   font-size: 12.5px;
   font-weight: 600;
 }
 .code-vcs__count {
   font-weight: 500;
-}
-.code-vcs__none {
-  margin: 2px 6px 4px;
-  color: var(--muted);
-  font-size: 13px;
 }
 /* A row as the session list's: the cut corner, the plate on hover. */
 .code-vcs__row,
@@ -1383,7 +1435,7 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: 10px 10px 10px 3px;
   background: none;
@@ -1558,13 +1610,13 @@ html:not([data-pointer]) .code-tree__row:focus-visible {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 6px 24px;
+  padding: 0 var(--space-2) var(--space-6);
 }
 .code-tree__row {
   --depth: 0;
   gap: 6px;
   height: 30px;
-  padding: 0 10px 0 calc(6px + var(--depth) * 16px);
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--depth) * var(--space-4));
   border-radius: 8px 8px 8px 3px;
 }
 .code-tree__chev {
@@ -1588,11 +1640,6 @@ html:not([data-pointer]) .code-tree__row:focus-visible {
 }
 .code-tree__row > .code-vcs__letter {
   margin-left: auto;
-}
-.code-tree__note {
-  margin: 10px;
-  color: var(--muted);
-  font-size: 12.5px;
 }
 
 /* The beta notice (`CodeBetaDialog`): the home's sky and its title's block at the top, then what the mode is as a

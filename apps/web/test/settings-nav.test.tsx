@@ -356,9 +356,10 @@ describe("the sections' strip on a phone", () => {
       const i = [...strip.querySelectorAll(".settings__link")].indexOf(this);
       return box(16 + i * (wide + 4) - strip.scrollLeft, wide) as DOMRect;
     };
-    // The strip is only ever asked with options. happy-dom's own scroll lands a smooth one on the next timer tick.
+    // The strip is only ever asked with options (a section's own tabs centre theirs too: not counted). happy-dom's own
+    // scroll lands a smooth one on the next timer tick.
     Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions) {
-      asked.push(options?.behavior);
+      if (this.classList.contains("settings__groups")) asked.push(options?.behavior);
       Reflect.apply(real.scrollTo, this, [options]);
     } as typeof Element.prototype.scrollTo;
   }

@@ -160,10 +160,20 @@ const Computer = z
     maintenance: MaintenanceView.nullable().optional().openapi({
       description: "What we do to the workspace's own computer now, away (`status` says it too) or while it works.",
     }),
-    shareInternet: z.object({ on: z.boolean(), inUse: z.boolean(), only: z.boolean() }).nullable().openapi({
-      description:
-        "A person's computer where computers lend their internet (ADR 0237, `lendsInternet`): whether its owner lends it, whether it carried agents' web traffic in the last five minutes, and whether the workspace's agents use only its internet, AI calls included, never their usual way (`only`). Null: nothing to lend to.",
-    }),
+    shareInternet: z
+      .object({
+        on: z.boolean(),
+        inUse: z.boolean(),
+        only: z.boolean(),
+        stalled: z.boolean().optional().openapi({
+          description: "Online, but its lent connections fail: it carries nothing now. Absent from an older server.",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "A person's computer where computers lend their internet (ADR 0237, `lendsInternet`): whether its owner lends it, whether it carried agents' web traffic in the last five minutes, and whether the workspace's agents use only its internet, AI calls included, never their usual way (`only`). Null: nothing to lend to.",
+      }),
     systemMode: z.boolean().openapi({ description: "Each agent works as its own OS user there (a server install)." }),
     audience: Audience,
     status: Status,

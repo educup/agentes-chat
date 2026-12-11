@@ -101,6 +101,7 @@ export function useConversationActions({
     | "dmAgent"
     | "dmAgentId"
     | "isThread"
+    | "keepShown"
     | "linkThreads"
     | "member"
     | "mission"
@@ -119,6 +120,7 @@ export function useConversationActions({
     dmAgent,
     dmAgentId,
     isThread,
+    keepShown,
     linkThreads,
     member,
     mission,
@@ -179,6 +181,8 @@ export function useConversationActions({
     if (index >= 0) {
       if (!listUp) return;
       setSeek(null);
+      // Found in a saved copy being read again: its rows stay, or the message would leave with them.
+      if (!isThread && seekRefreshing) keepShown();
       letGo();
       if (quietSeek.current === seek) {
         quietSeek.current = null;
@@ -243,6 +247,7 @@ export function useConversationActions({
     orgId,
     channelId,
     showAround,
+    keepShown,
     letGo,
     aimAt,
     t,

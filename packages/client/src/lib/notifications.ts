@@ -217,6 +217,10 @@ export function workspaceHeadline(n: Pick<AppNotification, "kind" | "latest">) {
   if (n.kind === "composio_limit") return "connectors.composio.limitNotice" as const;
   if (n.kind === "computer_disk_full") return "machines.shared.diskFullNotice" as const;
   if (n.kind === "computer_no_chrome") return "machines.chromeMissingNotice" as const;
+  if (n.kind === "agents_no_internet")
+    return n.latest.reason === "lent_offline" || n.latest.reason === "lent_stalled"
+      ? (`machines.noInternetNotice.${n.latest.reason}` as const)
+      : ("machines.noInternetNotice.own" as const);
   if (n.kind === "computer_down") return "machines.outage.down" as const;
   if (n.kind === "computer_back") return "machines.outage.back" as const;
   if (n.kind === "skill_update") {
@@ -566,7 +570,8 @@ export function openTarget(n: AppNotification): OpenTarget | null {
     n.kind === "computer_disk_full" ||
     n.kind === "computer_no_chrome" ||
     n.kind === "computer_down" ||
-    n.kind === "computer_back"
+    n.kind === "computer_back" ||
+    n.kind === "agents_no_internet"
   )
     return s.machineId
       ? { to: "/org/$orgId/settings/computers/$machineId", params: { machineId: s.machineId } }

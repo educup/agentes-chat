@@ -15,6 +15,7 @@ import { personAgentDmKey } from "./dms";
 import { ForbiddenError } from "./errors";
 import { cutText, stringsOf } from "./format";
 import { watchesFor } from "./mail/watches";
+import { place } from "./places";
 import { relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
 import { readLodiPrefs } from "./right-hand-prefs";
@@ -41,7 +42,7 @@ import {
   type RoutineTriggerInput,
   type RoutineView,
   routineTimezone,
-  runRoutineNow,
+  startRoutineNow,
   updateRoutine,
 } from "./routines";
 import { timezoneName } from "./rrule";
@@ -353,7 +354,10 @@ function needsText(r: RoutineView) {
 function runText(run: RoutineRunView, zone: string, readsRecords: boolean) {
   const at = localDateTimeOf(new Date(run.at), zone).replace("T", " ");
   const by = run.codeParams?.by ? ` by ${run.codeParams.by}` : "";
-  const line = `${at} ${run.status}${run.code ? ` (${run.code}${by})` : ""}`;
+  const status = run.refused
+    ? "reported, but text from outside the team started it and a call of it was refused: not everything ran"
+    : run.status;
+  const line = `${at} ${status}${run.code ? ` (${run.code}${by})` : ""}`;
   const { brain, detail } = run.codeParams ?? {};
   if (!readsRecords || run.status !== "failed" || run.code !== "cli_failed" || !brain) return line;
   const meaning = `${line}: the ${brain} program on the agent's computer stopped with an error`;
@@ -459,12 +463,10 @@ async function onlyReaderHere(ctx: ToolContext, userId: string) {
   return row?.ok === true;
 }
 
-/** Where a person connects a mailbox (agents can't), in the apps' words and the Portuguese they show. */
-const CONNECT_HOW =
-  "a person who manages connectors does it. On the web or the desktop app: Settings › Connectors and MCPs › Browse connectors › Email, then the mailbox (Gmail, Outlook, iCloud or another), and its step Who can use it lets you read it (in Portuguese, Configurações › Conectores e MCPs › Ver conectores › Email, then Quem pode usar). Tell the person exactly this.";
+/** Where a person connects a mailbox (agents can't). */
+const CONNECT_HOW = `a person who manages connectors does it, on the web or the desktop app: ${place("connectors_browse")}, under Email, then the mailbox (Gmail, Outlook, iCloud or another), where they also pick you as one who reads it. Tell the person exactly this.`;
 /** Where a person lets an agent read a mailbox that is connected. */
-const GIVE_HOW =
-  "a person who manages agents must let you. On the web or the desktop app: Settings › Connectors and MCPs › Who uses it, on the mailbox's row (in Portuguese, Configurações › Conectores e MCPs › Quem usa). On the phone app: You › Connectors and MCPs, then the mailbox (in Portuguese, Você › Conectores e MCPs). Tell the person exactly this.";
+const GIVE_HOW = `a person who manages agents must let you, on the mailbox's row in ${place("connectors_who")}. Tell the person exactly this.`;
 
 /** No mailbox in the workspace: where a person connects one. */
 export const NO_MAILBOX_TEXT = `You can't read any mailbox yet, and you can't connect one yourself: ${CONNECT_HOW}`;
@@ -525,6 +527,7 @@ async function triggerOf(
       type: "webhook",
       ...(methods.length > 0 ? { methods } : {}),
       ...(typeof raw.group_by === "string" || raw.group_by === null ? { groupBy: raw.group_by } : {}),
+      ...(typeof raw.trusted === "boolean" ? { trusted: raw.trusted } : {}),
     };
   }
   if (raw.type === "email") {
@@ -722,7 +725,7 @@ export const SCHEDULE_INPUT = {
 const TRIGGER_SCHEMA = {
   type: "object",
   description:
-    'Instead of a schedule: run when something happens. `type: "email"` with `mailbox` (its address; left out, the only one you can read), `folder` (default the inbox) and optional filters `from` (addresses or @domains), `subject` and `text` (words). `type: "webhook"`: the routine gets an address of its own that another service calls to start it, with what it sends as the run\'s data; `methods` the HTTP methods it answers (default POST; with GET the query string is the data); `group_by` a dot path into each call\'s data (`conversation.id`, `contact.id`) when calls are about separate conversations: calls with the same value there run one after another, in order, and different ones run side by side ("" turns it off: every call waits in one line). Set it only from what the calls really carry, a value every call about one conversation has. `type: "event"` with `event`. For `chat.message`/`chat.reaction` (something said or reacted here): `channels` (1 to 20 channel names; never a DM; the routine hears only channels you and the person who asked are both in), `authors` (whose: "person" by default, "agent", "app" or "any"; agents only when asked, and never you), `people` (@handles: only theirs), and for messages `contains` (words, any of them), `starts_with`, `regex` (at most 200 characters, no repeat inside a repeat), `mentions` (@handles of people, agents or roles) and `mentions_you`; for reactions `emojis` (one at least) and `on_your_messages`. At most 60 runs an hour: what comes faster is gathered into the next run.',
+    'Instead of a schedule: run when something happens. `type: "email"` with `mailbox` (its address; left out, the only one you can read), `folder` (default the inbox) and optional filters `from` (addresses or @domains), `subject` and `text` (words). `type: "webhook"`: the routine gets an address of its own that another service calls to start it, with what it sends as the run\'s data; `methods` the HTTP methods it answers (default POST; with GET the query string is the data); `group_by` a dot path into each call\'s data (`conversation.id`, `contact.id`) when calls are about separate conversations: calls with the same value there run one after another, in order, and different ones run side by side ("" turns it off: every call waits in one line). Set it only from what the calls really carry, a value every call about one conversation has. `trusted` true only when the person says the calls come from their own team\'s systems (their monitoring, their servers), never a service or form outsiders write into: its runs then act as any routine\'s, with its creator\'s access, instead of for nobody. Only who created the routine can turn it on. `type: "event"` with `event`. For `chat.message`/`chat.reaction` (something said or reacted here): `channels` (1 to 20 channel names; never a DM; the routine hears only channels you and the person who asked are both in), `authors` (whose: "person" by default, "agent", "app" or "any"; agents only when asked, and never you), `people` (@handles: only theirs), and for messages `contains` (words, any of them), `starts_with`, `regex` (at most 200 characters, no repeat inside a repeat), `mentions` (@handles of people, agents or roles) and `mentions_you`; for reactions `emojis` (one at least) and `on_your_messages`. At most 60 runs an hour: what comes faster is gathered into the next run.',
   properties: {
     type: { type: "string", enum: ["email", "webhook", "event"] },
     event: {
@@ -752,6 +755,7 @@ const TRIGGER_SCHEMA = {
     mentions_you: { type: "boolean" },
     emojis: { type: "array", items: { type: "string", maxLength: 16 }, maxItems: 20 },
     on_your_messages: { type: "boolean" },
+    trusted: { type: "boolean" },
   },
   required: ["type"],
   additionalProperties: false,
@@ -795,6 +799,11 @@ function routineOwnActions(input: Record<string, unknown>, current: readonly str
 async function ownActionsText(ctx: ToolContext, r: RoutineView) {
   const level = await approvalsLevelOf(ctx.db, ctx.orgId, r.agentId);
   if (level === "never") {
+    // A plain webhook's caller writes what feeds each run (`outsideWrite`): the level lifts asking, not that.
+    if (r.trigger.type === "webhook" && !r.trigger.trusted) {
+      const own = r.ownActions.filter((a) => !vaultKeyOf(a));
+      return ` Its agent is set to never ask, but anyone holding this routine's webhook address writes what feeds its runs: ${own.length > 0 ? `they do ${own.join(", ")} with no approval, and ` : ""}code or commands on its computer and ${own.length > 0 ? "other " : ""}changes in connected apps are refused, not run. If only the team's own systems call it (an alert, a deploy), its creator can turn on "Vem de um sistema nosso" in its webhook's settings: every run then does what its instructions say with no approval. Tell the person exactly this.`;
+    }
     return " Its agent is set to never ask: every run does what its instructions say, in connected apps too, with no approval. Tell the person exactly this.";
   }
   if (level === "always") return " Its agent is set to always ask: every change a run makes asks a person first.";
@@ -1217,6 +1226,8 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               now.methods = hookAfter.methods;
               was.groupBy = hookBefore.groupBy;
               now.groupBy = hookAfter.groupBy;
+              was.trusted = hookBefore.trusted;
+              now.trusted = hookAfter.trusted;
             }
             const fields = Object.keys(now).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
             if (fields.length > 0) {
@@ -1236,7 +1247,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
                       "groupBy",
                     ].includes(f)
                       ? "schedule"
-                      : f === "ownActions"
+                      : f === "ownActions" || f === "trusted"
                         ? "access"
                         : f,
                   ),
@@ -1325,10 +1336,11 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           // The right hand deletes or runs any agent's routine the person may manage (checked as them).
           const own = await ownRoutine(ctx, id, isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId)));
           if (!own.row) return { content: own.error, isError: true };
-          const routine = await runRoutineNow(routineDeps(ctx), requester, ctx.orgId, id);
+          const { view: routine, runId } = await startRoutineNow(routineDeps(ctx), requester, ctx.orgId, id);
           return {
             content: `Started a run of routine ${id} "${routine.name}": it works in the background and ${reportText(routine)}, in ${await whereOf(ctx, routine)}. Tell the person it's running; don't wait for it.`,
-            data: { routine: { id } },
+            // The run rides on the reply (`meta.routineRuns`): its card under it shows it working, then how it ended.
+            data: { routine: { id }, ...(runId ? { routineRun: { routineId: id, runId } } : {}) },
           };
         } catch (error) {
           return failed(error);

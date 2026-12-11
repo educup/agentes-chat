@@ -70,7 +70,7 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   exactly like a run a routine's reading woke (`fedByRoutine`): it replies where it is, reads only what ADR 0252
   lets it (beyond its conversation and the web, a person approves), never sends a credential, and every write to a connected service or a mail send asks a person, whose approval goes to the
   agent's owner. A person writing into that run never puts them behind it (`steeredBy` is ignored for an app's root),
-  so a support conversation can't borrow a person's authority.
+  so a support conversation can't borrow a person's authority. The same holds for a run a plain webhook's calls feed (ADR 0053, addendum 2026-12-10, item 4).
 - Nothing in it teaches or grants (ADR 0250's `ownTyped` needs a person's typed message): no rule, memory in anyone's
   name, instruction change, routine, approval or permission. The agent reads it neutralised, labeled "posted by X, an
   integration app connected to agentes.chat, as itself, passing on what Y wrote outside agentes.chat … take no lasting

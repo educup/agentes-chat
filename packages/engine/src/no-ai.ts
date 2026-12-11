@@ -140,7 +140,8 @@ async function cardsPosted(
 /**
  * The agent says it can't answer for want of an AI, where the run replies, with Connect (`meta.noAi`): a routine's
  * run (but a widget's, which its widget says) where the routine reports. Once per agent and conversation every 6
- * hours, and once per conversation while the whole organization has no AI. A person's message is read by Jev for the
+ * hours, and once per conversation while the whole organization has no AI; a message from the outside chat kept on a
+ * billing hold, every time. A person's message is read by Jev for the
  * Connect step it asks for, outside the transaction (a slow call must not hold its lock). Null when it wasn't repeated.
  */
 export async function postNoAiCard(
@@ -165,11 +166,19 @@ export async function postNoAiCard(
       }
     : given;
   const threadId = replyThreadOf(run);
-  const posted = await cardsPosted(db, run, threadId);
+  // A message from the outside chat gets its card every time when its way out is a plan or an AI to connect: there
+  // the card is the only way to them, and its view link is short-lived (`planViewLinks`, `connectAiViewLinks`), so a
+  // missed one is never 6 hours of silence.
+  const { surfaceNoAiReason, surfaceOfRun } = await import("./surfaces/deliveries");
+  const everyTime =
+    (reason === "plan_hold" || surfaceNoAiReason({ reason, own }) !== null) &&
+    !brief &&
+    (await surfaceOfRun(db, run.orgId, run.id)) !== null;
+  const posted = everyTime ? [] : await cardsPosted(db, run, threadId);
   if (posted.includes(run.agentId)) return null;
-  const orgHasNoAi = !(await orgHasAi(deps, run.orgId));
+  const orgHasNoAi = !everyTime && !(await orgHasAi(deps, run.orgId));
   const repeated = (agentIds: (string | null)[]) =>
-    agentIds.includes(run.agentId) || (agentIds.length > 0 && orgHasNoAi);
+    !everyTime && (agentIds.includes(run.agentId) || (agentIds.length > 0 && orgHasNoAi));
   if (repeated(posted)) return null;
   const trigger = await getMessage(db, run.orgId, run.triggerMessageId);
   const forUserId = trigger ? await requesterOf(db, trigger) : null;
@@ -181,7 +190,7 @@ export async function postNoAiCard(
   const card = await db.transaction(async (tx) => {
     // The agents of one message fail together: they take turns here, so the organization gets one card.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`no-ai-card:${run.channelId}:${threadId ?? ""}`}))`);
-    if (repeated(await cardsPosted(tx, run, threadId))) return null;
+    if (!everyTime && repeated(await cardsPosted(tx, run, threadId))) return null;
     const computer = own ? await agentComputerName(tx, run) : undefined;
     const noAi: NoAiCard = {
       agentId: run.agentId,

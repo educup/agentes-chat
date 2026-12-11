@@ -163,6 +163,7 @@ export function AgentFace({
   radius,
   aura = mode === "run" || mode === "think",
   auraSize,
+  ground,
 }: {
   agentId: string | null | undefined;
   size: number;
@@ -189,10 +190,12 @@ export function AgentFace({
    * its badge keep their frame as the aura comes and goes (`inAura`).
    */
   auraSize?: number | undefined;
+  /** Unframed, what it stands on when that is not the screen (see `AgentAvatar`). */
+  ground?: "light" | "dark" | undefined;
 }) {
   const dir = useRowDirectory();
   const look = agentLook(agentId ? dir.anyAgent(agentId) : undefined);
-  const moment = { gaze, expression, bodyless, radius };
+  const moment = { gaze, expression, bodyless, radius, ground };
   if (presence && agentId)
     return (
       <PresentAgentFace
@@ -218,6 +221,7 @@ export function AgentFace({
       {...(gaze ? { gaze } : {})}
       {...(expression ? { expression } : {})}
       {...(bodyless ? { bodyless } : {})}
+      {...(ground ? { ground } : {})}
       radius={radius}
     />
   );
@@ -250,6 +254,7 @@ function PresentAgentFace({
     expression?: Expression | undefined;
     bodyless?: boolean | undefined;
     radius?: number | undefined;
+    ground?: "light" | "dark" | undefined;
   };
 }) {
   // Its own row of the statuses: the face draws again when this agent changes, not when any other does.
@@ -265,6 +270,7 @@ function PresentAgentFace({
       {...(moment.gaze ? { gaze: moment.gaze } : {})}
       {...(moment.expression ? { expression: moment.expression } : {})}
       {...(moment.bodyless ? { bodyless: true } : {})}
+      {...(moment.ground ? { ground: moment.ground } : {})}
       radius={moment.radius}
     />
   );

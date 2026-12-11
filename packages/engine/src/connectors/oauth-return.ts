@@ -13,6 +13,17 @@ export const APP_OAUTH_RETURN = "app:connectors";
 export const APP_OAUTH_REDIRECT = "agenteschat://connectors/oauth";
 
 /**
+ * The phone app's deep link for a mailbox connected on its first run (ADR 0264's addendum): the app's own sign-in
+ * session hands it back to the step it started on, with `mail` (`connected` or `failed`) and `account`. Nothing else
+ * opens it: the app follows it to no screen.
+ */
+export const APP_MAIL_REDIRECT = "agenteschat://first-run/return";
+
+/** The first run's mailbox return, as the phone app reads it (`APP_MAIL_REDIRECT`). */
+export const appMailRedirect = (ok: boolean, accountId: string) =>
+  `${APP_MAIL_REDIRECT}?mail=${ok ? "connected" : "failed"}&account=${encodeURIComponent(accountId)}`;
+
+/**
  * The start of the state's `returnTo` when the desktop app's window started the authorization (ADR 0036): the
  * path on our site to land on follows (`desktop:/org/…/settings/connectors`).
  */
@@ -24,12 +35,19 @@ export const DESKTOP_OAUTH_RETURN = "desktop:";
  */
 export const DESKTOP_OAUTH_REDIRECT = "agenteschat://desktop/connectors/oauth";
 
+/**
+ * Stored as the state's `returnTo` when a `connect` page of the outside chat (ADR 0187 §12) started the authorization:
+ * the browser there has no session of ours either, so the callback hands the code and state to `/v`, whose tab holds
+ * the page's session and finishes with it (`POST /view/connect/complete`).
+ */
+export const VIEW_OAUTH_RETURN = "view:";
+
 const sitePath = (input: string | undefined): input is string =>
   Boolean(input?.startsWith("/") && !input.startsWith("//") && !input.startsWith("/\\"));
 
 /** A safe `returnTo`: an app's marker, or a path on our site (never another host); "/" otherwise. */
 export function oauthReturnTo(input: string | undefined): string {
-  if (input === APP_OAUTH_RETURN) return APP_OAUTH_RETURN;
+  if (input === APP_OAUTH_RETURN || input === VIEW_OAUTH_RETURN) return input;
   if (input?.startsWith(DESKTOP_OAUTH_RETURN)) {
     const path = input.slice(DESKTOP_OAUTH_RETURN.length);
     return DESKTOP_OAUTH_RETURN + (sitePath(path) ? path : "/");
@@ -39,6 +57,21 @@ export function oauthReturnTo(input: string | undefined): string {
 
 /** The authorization was started by the phone app. */
 export const isAppReturn = (returnTo: string) => returnTo === APP_OAUTH_RETURN;
+
+/** The authorization was started by a `connect` page of the outside chat. */
+export const isViewReturn = (returnTo: string) => returnTo === VIEW_OAUTH_RETURN;
+
+/**
+ * The page's address with what the provider sent back (or why it refused), in the fragment, which reaches no server
+ * and no log.
+ */
+export function viewOAuthRedirect(base: string, input: { state?: string; code?: string; error?: string }): string {
+  const params = new URLSearchParams();
+  if (input.error) params.set("oauth_error", input.error);
+  if (input.state) params.set("oauth_state", input.state);
+  if (input.code) params.set("oauth_code", input.code);
+  return `${base.replace(/\/$/, "")}/v/connect#${params}`;
+}
 
 /** The authorization was started by the desktop app's window. */
 export const isDesktopReturn = (returnTo: string) => returnTo.startsWith(DESKTOP_OAUTH_RETURN);

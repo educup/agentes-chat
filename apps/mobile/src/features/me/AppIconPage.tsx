@@ -66,7 +66,7 @@ function agentOf(icon: MadeIcon) {
 
 /** A made icon as the home screen will show it: its sky's picture and the agent drawn over it by the agent engine. */
 function MadeIconPicture({ icon, size }: { icon: MadeIcon; size: number }) {
-  const { color, look, pose } = icon;
+  const { sky, color, look, pose } = icon;
   // By the colors it resolves to: `sky` follows the workspace's accent.
   const drawn = drawnKey(color);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what `color` draws as now
@@ -92,12 +92,14 @@ function MadeIconPicture({ icon, size }: { icon: MadeIcon; size: number }) {
         ...(leans ? { look: [...LEAN.look] as [number, number] } : {}),
         ...(agent.expression ? { expression: agent.expression } : {}),
       },
-      after: wears ? (ctx, side, frame) => drawAccessory(ctx, side, agent.accessory, frame) : undefined,
+      after: wears
+        ? (ctx, side, frame) => drawAccessory(ctx, side, agent.accessory, frame, 0, false, sky === "night")
+        : undefined,
     });
     if (leans) rec.restore();
     const frame = compile(rec.commands);
     return createPicture((canvas) => replay(canvas, frame), { width: size, height: size });
-  }, [color, drawn, look, pose, size]);
+  }, [sky, color, drawn, look, pose, size]);
   return (
     <View style={{ width: size, height: size, borderRadius: Math.round(size * CORNER), overflow: "hidden" }}>
       <Image

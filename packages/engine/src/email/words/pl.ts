@@ -379,6 +379,20 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} to Twój kod do logowania w ${brand.name}`,
+    preheader: "Wpisz go na stronie logowania. Działa przez 10 minut.",
+    headline: "Twój kod do logowania",
+    body: (email) => ["Wpisz ten kod na stronie logowania, aby zalogować się na konto ", { b: email }, "."],
+    support: (address) => [
+      "Działa przez 10 minut. Jeśli to nie Ty, nikomu go nie podawaj i napisz na ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "Działa przez 10 minut. Jeśli to nie Ty, nikomu go nie podawaj i daj znać osobom, które prowadzą ten serwer.",
+    why: `Dostajesz tę wiadomość, bo ktoś poprosił o kod do logowania na Twoje konto ${brand.name}.`,
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} to twój kod do zmiany adresu e-mail`,
@@ -802,6 +816,33 @@ export const words: EmailWords = {
       small: "Działa przez 10 minut. Jeśli to nie Ty, zignoruj tego e-maila. Żadne konto nie powstanie.",
       why: (surface) =>
         `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} wpisał ten adres, aby utworzyć konto ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Wpisz go na czacie, aby połączyć konto. Działa przez 10 minut.",
+      body: (surface, display) => [
+        { b: display },
+        ` w ${surface} prosi o rozmowę z Twoim asystentem w Twoim imieniu. Jeśli to Ty, wpisz ten kod w tamtym czacie. Powstanie Twoja przestrzeń robocza, a czat zostanie z nią połączony.`,
+      ],
+      onlyYou: "To nie Ty? Nie podawaj nikomu tego kodu. Kto go wpisze, rozmawia z Twoim asystentem w Twoim imieniu.",
+      small: "Działa przez 10 minut. Jeśli to nie Ty, zignoruj tego e-maila. Nic nie zostanie połączone.",
+      why: (surface) =>
+        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta ${brand.name}.`,
+    },
+    unavailable: {
+      subject: (surface) => `Twój asystent nie może jeszcze rozmawiać z Tobą w ${surface}`,
+      preheader: "Nic nie zostało połączone. Administrator Twojej przestrzeni roboczej może to zmienić.",
+      headline: (surface) => `${surface} nie został połączony`,
+      body: (surface, display) => [
+        { b: display },
+        ` w ${surface} prosi o rozmowę z Twoim asystentem w Twoim imieniu. W Twoich przestrzeniach roboczych asystent nie jest dla Ciebie otwarty, więc nic nie zostało połączone.`,
+      ],
+      askAdmin:
+        "Aby z niego korzystać, poproś administratora swojej przestrzeni roboczej, żeby pozwolił asystentowi rozmawiać z Tobą. Potem poproś ponownie z czatu.",
+      button: `Otwórz ${brand.name}`,
+      small: "Jeśli to nie Ty, zignoruj tego e-maila.",
+      why: (surface) =>
+        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta ${brand.name}.`,
+      picture: "Twój asystent, jeszcze nie w Twoim telefonie",
     },
   },
   supportReply: {

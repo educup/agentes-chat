@@ -348,6 +348,7 @@ describe("OpenRouter (Images API)", () => {
         model: "openai/gpt-image-2",
         count: 2,
         aspect: "3:2",
+        size: "1K",
         references: [{ mediaType: "image/png", data: "AAAA" }],
       }),
       { apiKey: "sk-or-test" },

@@ -28,21 +28,20 @@ people than asked.
    `warn`) and `text` (a few sentences). The spec is data only, checked by one function every package shares
    (`validateWidgetSpec` in `@agenteschat/ui/widgets/spec`): the kind's fields, text trimmed and clipped at a word's
    end, numbers finite, one value per label, at most 24 points, 8 rows, 6 sentences, half a year of days; a `note` is
-   one short sentence on one line, at most 72 characters, 28 on a 1-column card (§17).
+   one short sentence on one line, at most 72 characters, 28 on a card a quarter of the board wide (§17, §23).
    The person asks for a kind or `auto` (the agent picks). A chat chart reads as a widget (`chartBlockToWidgetSpec`:
    `number` → kpi, `bar` and `pie` → bars, `line` → line). Big numbers use the app's sans font, bold, tabular figures;
    charts are the chat's own drawing (a clean stroke in the agent's deep tone over a 2-pixel dither in its light tone).
-2. **A dashboard is a board of widgets.** Four columns on the web, two on the phone; a widget is S (one column), M (two)
-   or L (two, its charts drawn taller), and its place is one order on the board (`position`), packed by the grid as a
-   mosaic (§21): every card as tall as what it holds, never stretched to its row. "Organize" drags to reorder and
-   changes sizes; the phone shows a 2-wide widget across the row. A board holds at most 24 widgets; a workspace at most
+2. **A dashboard is a board of widgets.** A grid of fixed cells on the web, two columns on the phone; a widget's size
+   is cells, width × height (§23), and its place is one order on the board (`position`), packed by the grid.
+   "Organize" drags to reorder and changes sizes; the phone shows a widget half the board wide or more across the row. A board holds at most 24 widgets; a workspace at most
    200 boards (people's home boards apart).
 3. **Where a widget comes from.** "+ Widget" (beside "Organize", small buttons in the page header: Início's and a board's): the dialog is the
    widget itself, and the card is the form. What to follow is written in its body (with three suggestions per agent,
    asked once a day of the workspace's cheap model from the agent's role and the connections it may read); the
    agent's face in its footer opens a dialog of the agents the person can talk to (each with its role and the
    connectors it reads with); beside it how often it updates; the bell in its head an alert on or off with its
-   condition ("drops 20% below yesterday"); S/M/L its size; the format a dropdown; the board under the card. Nothing
+   condition ("drops 20% below yesterday"); its size in cells (§23); the format a dropdown; the board under the card. Nothing
    shows example data: Test builds the card in place (§16). "Pin" on a chart an agent sent (on the chart in the message, or "Pin from chat" in the dialog): the
    widget keeps the chart's data as it was and the message's agent looks after it; updating it is optional ("No, just
    pin" is `manual`). Agents make widgets too (§10).
@@ -156,7 +155,7 @@ people than asked.
     yet, one card asks for a widget), and at its end "Add" (for who edits that board) beside "See all", which pushes the list, `/dashboards`. The tab bar is unchanged (Chats, Threads,
     Agents, Activity and Search): a sixth tab would push search out of Android's bar, which holds five at most. The
     list shows "My Home" first, then the same groups. Everything is a pushed screen with a back button, never a sheet:
-    the list, a board (two columns, a 2-wide widget across the row), a widget (big, how it updates, history, remove,
+    the list, a board (two columns, a widget half the board wide or more across the row), a widget (big, how it updates, history, remove,
     ask for a change), a new widget (the card on top holds only its title and the ask with its suggestions; agent,
     format, size, schedule, alert and board are rows under it, each a finger's target, and Test, then Add, sit at the
     screen's foot over the keyboard: a form squeezed inside the card left 24-point controls on a phone),
@@ -188,7 +187,7 @@ people than asked.
     it again only on a change request, and never once a person named it (`dashboard_widgets.title_set_by_user`: a title
     given on create, a different title on confirm, or Rename). Until it is named the apps show a generic "New widget".
     A `note` is what the agent says about the data, on one line of the card's foot beside its name: longer than its
-    card allows (72 characters, 28 on a 1-column card: `noteLimitFor`, the refresh run is told which) is a tool error
+    card allows (72 characters, 28 on a card 2 cells wide: `noteLimitFor`, the refresh run is told which) is a tool error
     the agent fixes, never cut. A card narrowed later ends it in "…" and shows it whole on hover and in the panel;
     text the server keeps is clipped only at a word's end.
 18. **A board on Início.** "Use on Home" in any board's menu shows that board on the person's Início instead of My
@@ -250,9 +249,8 @@ people than asked.
     The time, the numbers and the bars' ends close on one edge. Building or updating, a light in the agent's tone runs round the card's
     edge and the foot says what the agent is doing (`step`, else building/updating), its face in its aura (ADR 0084 §25); a
     first build shows the agent's dither wave, an update keeps the last data readable and only its trend breathes.
-    Under the pointer the card stays put and its agent, on its own with no tile, peeks over the top edge. A board is a mosaic: each card as
-    tall as what it holds up to a cap (then "See more"), heights in steps of 24 so cards that nearly match side by
-    side share one foot line and a taller card is taller by a step at least. The newer kinds draw in the agent's
+    Under the pointer the card stays put and its agent, on its own with no tile, peeks over the top edge. The board
+    was first a mosaic of cards as tall as what they held (in steps of 24); §23 replaced it. The newer kinds draw in the agent's
     tones: `stats` (each number with its move and trend), `rank` (fixed columns, so every bar starts and ends at the
     same x), `days` (a column per week, months and weekdays in the reader's language, today outlined), `status` (one
     grid for every row, the checks as ticks, the state in words in the attention tone), `funnel` (each step's bar the
@@ -271,6 +269,25 @@ people than asked.
     bottom; the line is 1.5 on a card (1.8 in the chat, 2.25 big), the bars' tile 1 px and their edge 1. On the phone a trend that closes the card (under the balloon, or on a card with no foot of the agent's) runs into
     the card's bottom edge with its dither held solid the last two rows and its end columns filled, so no empty band
     is left under it; only over the agent at rest does it end 6 over it, thinned out by then.
+
+    Addendum (2026-12-09): a failure is the agent's word too, in the same balloon, never a warning line in the foot.
+    The balloon says one short line, on a card and on the widget's own screen alike: "I couldn't update this", or "I
+    need an AI to update this" while its agent has none; the way out stands beside it (Resolve, or Connect for the AI,
+    or nothing for whoever can't). The reason, often a paragraph the agent wrote, never goes in the balloon: on the web
+    it is the balloon's hover text and the panel's history line; on the phone, the history on the widget's screen. A
+    wait (a plan's reset, a paused budget) still says why in the foot, as before.
+23. **Sizes are cells (2026-12-09).** The mosaic of §21 let a card's height follow what it held: a two-line wait, a
+    balloon or none moved a card by a step, and the cards around it broke out of line by a few pixels. A board is now a
+    grid of fixed cells: 8 columns (4 on a narrow window, 2 on a phone-sized one) and rows 120 high, 12 between cells
+    both ways (`BOARD_COLUMNS`, `BOARD_ROW`, `BOARD_GAP`). A widget's size is `w` × `h` cells: 2 wide (a quarter of the
+    board), 4 (half) or 8 (all of it), and 2, 3 or 4 rows tall, nine sizes written "4 × 3" (`WIDGET_SIZES`, `"4x3"` in
+    the API and the agents' tools). A card is exactly as big as its cells, whatever it holds: a number's trend, a line
+    and bars take the free height; content past the cells fades out under "See more", which opens the widget whole.
+    Organize changes a size from a menu on the card's size (each size drawn on the board's cells), not by cycling. A
+    new widget starts at its kind's size (`defaultSize`): a number or a goal 2 × 2; a list, a ranking, checks, a funnel,
+    text or days 4 × 3; charts and the rest 4 × 2; Home's fixed tiles 4 × 3. The old sizes became cells (migration): S is
+    2 × 2, M 4 × 2 (4 × 3 for the tall kinds above), L 4 × 4. The phone keeps its two columns with heights from the
+    content: a widget 4 or more cells wide takes the row. The short note limit (§1, §17) goes with the 2-wide card.
 
 ## Consequences
 

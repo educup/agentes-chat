@@ -259,6 +259,22 @@ The other settings people ask for in words already had a way: who may use a comp
 computers row), an agent's model and AI account (`propose_settings_change`), a routine on or off (`update_routine`
 `active`), their own notifications (`set_notifications`).
 
+## Addendum 2026-12-08: an agent's level and "Aprovar sempre" apply when the person says so
+
+Amends 1 of the addendum of 2026-11-26 for one agent's level, under the rule that what a person who may decide asks
+in their own words is made at once with Undo, and text others wrote waits for their click. Product decision, confirmed
+by the product owner on 2026-12-09: this reversal of the 2026-11-26 confirm card stands, for an agent's approvals
+level, "Aprovar sempre" and creating an agent in the app (`propose_agent`, Undo archives it).
+
+1. `set_agent_approvals_level` and `approve_always` are `mode: "now"`. A new catalog action, `approve_always_off`,
+   takes an "Aprovar sempre" back (`removeApprovalRule`, as the agent page's list of approved actions); its Undo keeps
+   the same rules again.
+2. `propose_settings_change` and `request_settings_change` (`approvals`, `always_approve`, `always_approve_off`) run
+   these actions through `workspace_action`'s own flow: made at once with Undo when the run answers the person's own
+   message (`askedFor`) and the screen's rule lets them, else the card for whoever may. 3 still holds: only the
+   person's own typed words put either in front of anyone (`levelRefusal`).
+3. The workspace's level (`set_approvals_level`) and the action check stay cards.
+
 ## Addendum 2026-12-02: on the phone, a request's own screen holds when its agent asks
 
 The phone's approval card in a conversation now says only what it asks (ADR 0273): no kind line, and no "Change when

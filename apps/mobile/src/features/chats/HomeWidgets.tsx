@@ -1,4 +1,5 @@
 import { frozenBoard, useHomeBoard, type Widget } from "@agenteschat/client";
+import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -15,13 +16,13 @@ import { CollapsibleSection, type SectionHold } from "./HomeSection";
 const GAP = 12;
 
 /**
- * A widget's width on the strip (ADR 0135 §15): a small one takes a column (two show whole and the third peeks past
- * the edge, so it reads as one that scrolls); a medium or large one takes two columns and the gap between them, as on
- * a board, so its rows and sentences show whole.
+ * A widget's width on the strip (ADR 0135 §15): one a quarter of the board wide takes a column (two show whole and the
+ * third peeks past the edge, so it reads as one that scrolls); one half the board wide or more takes two columns and
+ * the gap between them, as on a board, so its rows and sentences show whole.
  */
 const STRIP_WIDGET = 162;
 const STRIP_WIDE = STRIP_WIDGET * 2 + GAP;
-const isWide = (w: Widget) => w.layout.w === 2;
+const isWide = (w: Widget) => phoneSpan(w.layout.w) === 2;
 
 /** Where each card starts on the strip: its stops when a swipe lets go. */
 function stripStops(widgets: readonly Widget[]): number[] {

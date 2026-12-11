@@ -588,7 +588,7 @@ describe("a routine's own job (routines.own_actions)", () => {
     expect(mcp.calls).toHaveLength(1);
   });
 
-  test("an answer to a person's question, or the end of a task the report's run started, still asks", async () => {
+  test("an answer to a person's question still asks; the end of a task the report's run started does the job", async () => {
     f = await setup();
     const qa = await teammate(f);
     const { mcp, gateway } = await world(f);
@@ -600,7 +600,7 @@ describe("a routine's own job (routines.own_actions)", () => {
         why: WHY,
       }),
     );
-    // A task the run the report woke started ends: its chain roots in the report, but the end is not an answer.
+    // A task the run the report woke started ends: the job's own work comes back to it (ADR 0053, addendum 2026-12-10).
     const report = await reportRun(f, routine.runId);
     const ended = await insertMessage(f.db, {
       orgId: f.org.id,
@@ -623,13 +623,13 @@ describe("a routine's own job (routines.own_actions)", () => {
       })
       .returning();
     if (!run) throw new Error("no run");
-    asked(
+    answered(
       await invoke(gateway, { ...report, runId: run.id, threadRootId: ended.id, triggerMessageId: ended.id }, EXEC, {
         ...exec("SLACK_SEND_MESSAGE"),
         why: WHY,
       }),
     );
-    expect(mcp.calls).toEqual([]);
+    expect(mcp.calls).toHaveLength(1);
   });
 
   test("the Vault keys its commands use are its own too (`keys`), kept apart from its actions", async () => {

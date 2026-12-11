@@ -276,6 +276,7 @@ function ProfileView({
     setFull,
     watching: "",
     say: (text) => say(text, true),
+    last: null,
     picture,
   };
   // Opened from "Assistir" while an agent has it, else from "Fazer login".

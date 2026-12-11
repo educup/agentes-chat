@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { accountLabel, setServer, useServer, useServerToReturn } from "@/lib/server";
 import { router } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
-import { Icon } from "../Icon";
+import { LineIcon } from "../LineIcon";
 import { Text } from "../Text";
 import { AuthLink } from "./AuthLink";
 
@@ -43,7 +43,8 @@ export function AuthFootLine() {
         hitSlop={12}
         style={({ pressed }) => [styles.line, pressed && styles.pressed]}
       >
-        <Icon name={onCloud ? "cloud" : "globe"} size={14} color={colors.faint} />
+        {/* On the words' line, where the eye reads the letters (a bare icon centred on the row sat off them). */}
+        <LineIcon variant="footnote" name={onCloud ? "cloud" : "globe"} size={14} color={colors.faint} />
         {/* A team's host is cut in the middle (its end says which team); the action never. */}
         <Text variant="footnote" tone="faint" numberOfLines={1} ellipsizeMode="middle" style={styles.host}>
           {` ${where} · `}

@@ -367,6 +367,20 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} est ton code pour te connecter à ${brand.name}`,
+    preheader: "Saisis-le sur la page de connexion. Il est valable 10 minutes.",
+    headline: "Ton code de connexion",
+    body: (email) => ["Saisis ce code sur la page de connexion pour te connecter au compte ", { b: email }, "."],
+    support: (address) => [
+      "Il est valable 10 minutes. Si ce n'était pas toi, ne le donne à personne et écris à ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "Il est valable 10 minutes. Si ce n'était pas toi, ne le donne à personne et préviens les personnes qui gèrent ce serveur.",
+    why: `Tu reçois cet e-mail parce que quelqu'un a demandé un code pour se connecter à ton compte ${brand.name}.`,
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} est votre code pour changer votre e-mail`,
@@ -755,6 +769,33 @@ export const words: EmailWords = {
       small: "Il est valable 10 minutes. Si ce n'était pas toi, ignore cet e-mail. Aucun compte n'est créé.",
       why: (surface) =>
         `Tu reçois cet e-mail parce que quelqu'un sur ${surface} a saisi cette adresse pour créer un compte ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Saisis-le dans la conversation pour lier ton compte. Il est valable 10 minutes.",
+      body: (surface, display) => [
+        { b: display },
+        ` sur ${surface} a demandé à parler à ton assistant en ton nom. Si c'est toi, saisis ce code dans la conversation là-bas. Ton espace de travail est créé et la conversation y est liée.`,
+      ],
+      onlyYou: "Ce n'est pas toi ? Ne donne ce code à personne. Qui le saisit parle à ton assistant en ton nom.",
+      small: "Il est valable 10 minutes. Si ce n'était pas toi, ignore cet e-mail. Rien n'est lié.",
+      why: (surface) =>
+        `Tu reçois cet e-mail parce que quelqu'un sur ${surface} a demandé à lier ton compte ${brand.name}.`,
+    },
+    unavailable: {
+      subject: (surface) => `Ton assistant ne peut pas encore te parler sur ${surface}`,
+      preheader: "Rien n'a été lié. Un admin de ton espace de travail peut changer cela.",
+      headline: (surface) => `${surface} n'a pas été lié`,
+      body: (surface, display) => [
+        { b: display },
+        ` sur ${surface} a demandé à parler à ton assistant en ton nom. Dans tes espaces de travail, l'assistant ne t'est pas ouvert, donc rien n'a été lié.`,
+      ],
+      askAdmin:
+        "Pour l'utiliser, demande à un admin de ton espace de travail de laisser l'assistant te parler. Puis redemande depuis la conversation.",
+      button: `Ouvrir ${brand.name}`,
+      small: "Si ce n'était pas toi, ignore cet e-mail.",
+      why: (surface) =>
+        `Tu reçois cet e-mail parce que quelqu'un sur ${surface} a demandé à lier ton compte ${brand.name}.`,
+      picture: "Ton assistant, pas encore sur ton téléphone",
     },
   },
   supportReply: {

@@ -30,6 +30,7 @@ import { can, type Membership, requireActiveMembership } from "./organizations";
 import { maySql } from "./permissions";
 import {
   enqueueIndex,
+  MIN_TEXT_RANK,
   type QueryEmbedding,
   registerDocumentBuilder,
   registerReindexSource,
@@ -2864,7 +2865,7 @@ export async function createPageFromSource(
  * Wiki pages relevant to the trigger message, for the run's prompt (a trusted
  * source written by the team). The message's `[[…]]`, then the channel topic's,
  * then pages marked "Sempre no contexto" come first, then the search's matches that
- * pass `WIKI_MIN_RANK`. An org without a wiki costs one cached lookup.
+ * pass `MIN_TEXT_RANK`. An org without a wiki costs one cached lookup.
  */
 export async function retrieveWikiForRun(
   deps: WikiDeps,
@@ -2916,7 +2917,7 @@ export async function retrieveWikiForRun(
         .from(wikiPages)
         .where(and(inArray(wikiPages.id, named), isNull(wikiPages.deletedAt), visibleTo(wide)))
     : [];
-  const hits = await searchPages(deps, wide, input.orgId, input.text, 5, WIKI_MIN_RANK, input.queryEmbedding).catch(
+  const hits = await searchPages(deps, wide, input.orgId, input.text, 5, MIN_TEXT_RANK, input.queryEmbedding).catch(
     () => [] as PageRow[],
   );
   const seen = await visibleIds(db, actor, [...new Set([...namedRows, ...hits].map((p) => p.id))]);
@@ -3000,15 +3001,6 @@ export async function wikiHitsForAgent<T extends { kind: string; sourceId: strin
   const seen = await visibleIds(db, actor, ids);
   return hits.filter((h) => h.kind !== "wiki" || seen.has(h.sourceId));
 }
-
-/**
- * A run's context takes a page only when its matches' density (`SearchQuery.minTextRank`) reaches this, and it matches
- * two of the message's words or one in its title: about one match every 40 words. Measured on a 200-page pt-BR vault
- * (`test/wiki-corpus.ts`): pages about the question pass at 0.003 and up, long pages that mention it in passing stay
- * under 0.002, and a message that shares one word with a page gets nothing.
- */
-// ponytail: one fixed floor calibrated on pt/en pages; make it per-workspace if a wiki needs it looser.
-const WIKI_MIN_RANK = 0.0025;
 
 /** A page the run's message names, or its best match, goes in up to this much (ADR 0043). */
 const WIKI_PAGE_CHARS = 1500;

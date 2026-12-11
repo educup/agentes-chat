@@ -103,8 +103,10 @@ export type CodexBrainEvent =
   | { type: "text_delta"; text: string }
   /** Its reasoning summary: what it is working on, the work's narration (never the reply). */
   | { type: "note"; text: string }
-  /** Grok Build, read with Claude Code's parser: a call of its own as it starts. */
-  | { type: "tool_started"; id: string; name: string }
+  /** A call of its own as it starts: Grok Build's (read with Claude Code's parser), the app-server's commands. */
+  | { type: "tool_started"; id: string; name: string; input?: unknown }
+  /** App-server only: what a command prints while it runs, by its call (`item/commandExecution/outputDelta`). */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
   | {
       type: "tool_call";
       id: string;

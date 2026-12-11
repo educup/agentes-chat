@@ -33,7 +33,7 @@ export function computerTurnPermissions(db: Database) {
     // code session: Claude Code's `files` turn edits by itself and its `plan` turn has a shell with the agent's
     // secrets, which "Files only" never gives, while our file tools refuse that turn's writes (ADR 0215 §15).
     if (lock === "files" && agent?.brain === "claude_code" && !reads) return { mode: "files", ...(await asks()) };
-    // The team's right hand on a plan, a run an app's message started, an agent whose Run code or computer's Commands
+    // The team's right hand on a plan, a run outside text feeds (an app's message or a plain webhook's calls), an agent whose Run code or computer's Commands
     // switch is off, and a held run (ADR 0283 §13): our tools and nothing else (ADR 0137 §4, ADR 0252 and its addendum).
     if (lock) return RIGHT_HAND_TURN;
     if (reads) return { mode: "plan", branchPrefix, ...(await asks()) };

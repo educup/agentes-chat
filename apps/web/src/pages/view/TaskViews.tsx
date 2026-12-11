@@ -66,7 +66,14 @@ function Assignees({ all }: { all: ViewActor[] }) {
 function TaskCard({ task }: { task: ViewBoardTask }) {
   const { t } = useTranslation();
   return (
-    <Link to="/v" search={{ task: task.id }} className="sv-card" data-status={task.status}>
+    <Link
+      to="/v/$kind"
+      params={{ kind: "board" }}
+      search={{ task: task.id }}
+      hash
+      className="sv-card"
+      data-status={task.status}
+    >
       <span className="sv-card__title">{codeAndBold(task.title)}</span>
       <span className="sv-card__facts">
         <span className="tabular">#{task.number}</span>
@@ -233,7 +240,7 @@ export function TaskView({
   return (
     <article className="sv-task">
       {onBoard && (
-        <Link to="/v" search={{}} className="ac-link sv-task__back">
+        <Link to="/v/$kind" params={{ kind: "board" }} search={{}} hash className="ac-link sv-task__back">
           <span className="ac-iconline sv-task__way">
             <Icon name="chevronLeft" size={16} />
             {t("surface.view.task.all")}

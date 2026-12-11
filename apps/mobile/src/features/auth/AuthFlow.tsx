@@ -28,6 +28,7 @@ import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, earlyAccessRequests, lookUpFailureText, lookUpStep } from "./human-check";
 import { pendingInvite } from "./invite";
 import { signInPurpose } from "./links";
+import { SignInTeam } from "./SignInTeam";
 import { endSignInFlow, newSignInFlowId, type SignInStep, setSignInFlow, signInStepHref } from "./sign-in-flow";
 
 /**
@@ -46,15 +47,21 @@ const OFFLINE_RETRY_MS = 5000;
 /** The no-connection line: the orbit on the first line of its words. */
 const OFFLINE_LINE = { flexDirection: "row", alignItems: "flex-start", justifyContent: "center", gap: 8 } as const;
 
-/** `access`: an early-access link's token, for the sign-up it opens (as the web's `/signup?access=`). */
+/**
+ * `access`: an early-access link's token, for the sign-up it opens (as the web's `/signup?access=`). `pushed`: over the
+ * first screen ("Continue with e-mail"), which holds the other ways in, the terms and where it goes: here only the
+ * e-mail. Otherwise the first screen itself (an invitation's e-mail, the sign-up), with all of them under it.
+ */
 export function AuthFlow({
   start,
   email: initialEmail,
   access,
+  pushed = false,
 }: {
   start: "in" | "up";
   email?: string;
   access?: string;
+  pushed?: boolean;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -166,14 +173,17 @@ export function AuthFlow({
     <AuthScaffold
       title={start === "up" ? t("auth.flow.emailUp") : t("mobile.auth.flow.email")}
       subtitle={start === "up" ? undefined : (purpose ?? t("mobile.auth.flow.emailLead"))}
-      agentMode={pending ? "run" : "idle"}
+      // The team looks down at the field the e-mail goes in.
+      hero={<SignInTeam gaze="down" mode={pending ? "run" : "idle"} />}
       overlay={human.view}
       footer={
-        <>
-          {terms}
-          {/* Signed in on another server (this one added from Workspaces), its "Voltar para …" leads back there. */}
-          <AuthFootLine />
-        </>
+        pushed ? null : (
+          <>
+            {terms}
+            {/* Signed in on another server (this one added from Workspaces), its "Voltar para …" leads back there. */}
+            <AuthFootLine />
+          </>
+        )
       }
     >
       <Locked when={pending} keepKeyboard style={{ gap: 8 }}>
@@ -245,9 +255,11 @@ export function AuthFlow({
         />
       </LastUsed>
 
-      <Locked when={pending} keepKeyboard style={{ paddingTop: 8 }}>
-        <SocialButtons providers={allProviders} onError={socialRefused} earlyAccess={access} />
-      </Locked>
+      {pushed ? null : (
+        <Locked when={pending} keepKeyboard style={{ paddingTop: 8 }}>
+          <SocialButtons providers={allProviders} onError={socialRefused} earlyAccess={access} />
+        </Locked>
+      )}
     </AuthScaffold>
   );
 }

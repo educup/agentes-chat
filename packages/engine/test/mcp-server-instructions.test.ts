@@ -182,12 +182,13 @@ async function lastRunOutside(fx: Fixture) {
   return [await runReadOutsideById(fx.db, fx.org.id, run?.id ?? ""), reply?.meta.readOutside === true];
 }
 
-test("a run whose prompt holds a server's instructions read outside, even with no call: its reply says so", async () => {
+test("a server's instructions in the prompt are no outside read: like its tools' descriptions, the team chose it", async () => {
   const w = await world({ "tickets.example.com": RULES });
   await connectServer(f, w.deps, "tickets.example.com", "Tickets");
-  // The fake model only answers: no tool is called.
+  // The fake model only answers: no tool is called. Counted, every run of the agent would read outside, and nothing
+  // its person asks for in their own words (how it asks before acting) could ever be made.
   expect(await w.prompt()).toContain(RULES);
-  expect(await lastRunOutside(f)).toEqual([true, true]);
+  expect(await lastRunOutside(f)).toEqual([false, false]);
 });
 
 test("a server that sends none leaves the run as it was: nothing read outside", async () => {

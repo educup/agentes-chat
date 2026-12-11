@@ -94,6 +94,7 @@ export function SocialButtons({
   callbackURL = "/",
   onSignedIn,
   earlyAccess,
+  stacked = false,
 }: {
   providers: SignInProvider[];
   /** A thin "ou" above (off by default: a 8-point gap under the main answer is enough). */
@@ -106,6 +107,8 @@ export function SocialButtons({
   onSignedIn?: () => void;
   /** An early-access link's token, for the sign-up it opens (as the web's). */
   earlyAccess?: string;
+  /** One provider per row, each saying the whole sentence (the first screen's, which holds only these and the e-mail). */
+  stacked?: boolean;
 }) {
   const { t } = useTranslation();
   const emails = useAuthConfig().data?.passwordReset === true;
@@ -138,7 +141,7 @@ export function SocialButtons({
       const signedIn = !res.error && Boolean((await authClient().getSession()).data);
       const said = socialReturnText(t, res, signedIn, emails);
       if (said) onError(said);
-      else {
+      else if (signedIn) {
         // "Last used" names a way that worked, never one that was only tried.
         rememberSignIn(provider);
         onSignedIn?.();
@@ -233,15 +236,15 @@ export function SocialButtons({
         </LastUsed>
       ) : null}
       {others.length > 0 ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flexDirection: stacked ? "column" : "row", gap: 8 }}>
           {others.map((p) => (
-            <View key={p} style={{ flex: 1 }}>
+            <View key={p} style={stacked ? undefined : { flex: 1 }}>
               <LastUsed on={last === p}>
                 <Button
                   variant="secondary"
                   wide
                   leading={(color) => <SocialMark provider={p} color={color} />}
-                  label={label(p, others.length > 1)}
+                  label={label(p, !stacked && others.length > 1)}
                   disabled={busy && pending !== p}
                   loading={pending === p}
                   onPress={() => void browser(p)}

@@ -23,6 +23,7 @@ import {
   systemText,
   textOf,
 } from "./types";
+import type { VideoCallOptions, VideoCheck, VideoJob, VideoRequest } from "./videos";
 
 export interface FakeReply {
   chunks: string[];
@@ -84,6 +85,22 @@ export interface FakeImageCall {
   endpoint?: Endpoint;
 }
 
+/** A scripted video job (`createFakeProvider`'s `video`): how it goes after `startVideo` took it. */
+export interface FakeVideoReply {
+  /** Checks that answer "working" before it ends (default 0: done on the first check). */
+  workingChecks?: number;
+  /** It ends failed with this instead of a video. */
+  fail?: ProviderError;
+  /** What the provider says the clip cost. */
+  costNanoUsd?: number;
+}
+
+export interface FakeVideoCall {
+  request: Omit<VideoRequest, "signal">;
+  apiKey: string;
+  jobId: string;
+}
+
 /**
  * In-memory provider for tests: no network. By default answers
  * "Echo: <last user message>" in three chunks. Pass `reply` to script answers
@@ -95,22 +112,34 @@ export function createFakeProvider(
   options: {
     /** Scripted image answers (ADR 0197); default: every picture asked for, drawn by `fakeImagePng`. */
     image?: (request: ImageRequest, call: number) => FakeImageReply | Error;
+    /** Scripted video jobs (ADR 0293); default: done on the first check with `fakeVideoMp4`. An error refuses it. */
+    video?: (request: VideoRequest, call: number) => FakeVideoReply | Error;
   } = {},
 ) {
   const calls: FakeCall[] = [];
   const countCalls: ModelRequest[] = [];
   const imageCalls: FakeImageCall[] = [];
+  const videoCalls: FakeVideoCall[] = [];
+  const videoChecks: string[] = [];
+  const videoJobs = new Map<string, FakeVideoReply & { prompt: string; checks: number }>();
   let toolSeq = 0;
   const provider: ModelProvider & {
     calls: FakeCall[];
     countCalls: ModelRequest[];
     imageCalls: FakeImageCall[];
+    videoCalls: FakeVideoCall[];
+    /** The job ids `checkVideo` was asked about, in order. */
+    videoChecks: string[];
     generateImage(request: ImageRequest, options: ImageCallOptions): Promise<ImageResult>;
+    startVideo(request: VideoRequest, options: VideoCallOptions): Promise<VideoJob>;
+    checkVideo(jobId: string, options: VideoCallOptions): Promise<VideoCheck>;
   } = {
     id: "anthropic",
     calls,
     countCalls,
     imageCalls,
+    videoCalls,
+    videoChecks,
     async stream(request, { apiKey, workspaceId, endpoint, session, onDelta, onNote }): Promise<ModelResult> {
       calls.push({
         request: structuredClone({ ...request, signal: undefined }),
@@ -204,8 +233,37 @@ export function createFakeProvider(
         ...(scripted?.error ? { error: scripted.error } : {}),
       };
     },
+    async startVideo(request, { apiKey }): Promise<VideoJob> {
+      const { signal: _signal, ...rest } = request;
+      const scripted = options.video?.(request, videoCalls.length + 1);
+      const jobId = `fake-video-${videoCalls.length + 1}`;
+      videoCalls.push({ request: structuredClone(rest), apiKey, jobId });
+      if (scripted instanceof Error) throw scripted;
+      videoJobs.set(jobId, { ...scripted, prompt: request.prompt, checks: 0 });
+      return { jobId };
+    },
+    async checkVideo(jobId): Promise<VideoCheck> {
+      videoChecks.push(jobId);
+      const job = videoJobs.get(jobId);
+      if (!job) throw new ProviderError("provider rejected the request (404)", false, 404);
+      job.checks++;
+      if (job.checks <= (job.workingChecks ?? 0)) return { state: "working" };
+      if (job.fail) return { state: "failed", error: job.fail };
+      return {
+        state: "done",
+        video: { mediaType: "video/mp4", bytes: fakeVideoMp4(job.prompt) },
+        ...(job.costNanoUsd !== undefined ? { costNanoUsd: job.costNanoUsd } : {}),
+      };
+    },
   };
   return provider;
+}
+
+/** A few bytes that read as an MP4 (an `ftyp` box), then the prompt: enough for a test's video file. */
+export function fakeVideoMp4(prompt: string): Uint8Array {
+  const head = [0, 0, 0, 0x18, ..."ftypisom".split("").map((c) => c.charCodeAt(0)), 0, 0, 2, 0];
+  const brands = "isommp41".split("").map((c) => c.charCodeAt(0));
+  return new Uint8Array([...head, ...brands, ...new TextEncoder().encode(prompt.slice(0, 64))]);
 }
 
 const CRC_TABLE = (() => {

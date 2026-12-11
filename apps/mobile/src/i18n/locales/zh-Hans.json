@@ -26,6 +26,11 @@
       "emailLead": "用于登录或创建账号。",
       "signUp": "很高兴认识你。团队怎么称呼你？"
     },
+    "cover": {
+      "title": "登录你的工作区",
+      "lead": "人与 AI 智能体，一起工作。",
+      "email": "通过邮箱继续"
+    },
     "server": {
       "line": "服务器：{{host}} ·",
       "change": "更改",
@@ -44,6 +49,13 @@
       "footCloud": "正在登录 agentes.chat Cloud",
       "footOn": "登录到 {{host}}",
       "footSwitch": "更改",
+      "menuCloud": "Cloud",
+      "menuTitle": "你的工作区在哪里？",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "我的服务器",
+      "menuOwnSub": "输入它的地址",
+      "menuGet": "搭建自己的服务器",
+      "menuGetSub": "在你的电脑或服务器上",
       "now": "当前在 {{host}}",
       "invalid": "请检查地址，格式类似 agentes.example.com。",
       "unreachable": "无法连接到 {{host}}。请检查地址和网络连接后重试。",

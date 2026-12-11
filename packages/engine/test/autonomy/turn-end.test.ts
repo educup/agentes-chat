@@ -1,6 +1,13 @@
 import { afterEach, expect } from "bun:test";
 import { schema } from "@agenteschat/db";
-import { addChannelMember, createChannel, decideApproval, postPersonMessage, runAuthority } from "../../src";
+import {
+  addChannelMember,
+  createChannel,
+  decideApproval,
+  postPersonMessage,
+  runAuthority,
+  taskManager,
+} from "../../src";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "../tool-fixtures";
 import { closeWorlds, type World, world } from "./harness";
 import { assertInvariants } from "./invariants";
@@ -178,6 +185,8 @@ scenario("S41", "a follow-up waits with no nudge, then wakes the agent for the s
   await w.say("@otto acompanha o deploy 88");
   await w.settle();
   expect(await nudges(w, "promise")).toBe(0);
+  // Its own return is the only thing that brings it back: judged a wait on the deploy, with its note and how far.
+  expect(w.judgedAs("return_pause").map((j) => j.state.returns)).toEqual([["in 30 min: Checar o deploy 88."]]);
   await w.advance(31);
   const runs = await w.runs("otto");
   expect(runs).toHaveLength(2);
@@ -335,3 +344,79 @@ scenario(
     await assertInvariants(w);
   },
 );
+
+scenario(
+  "S69",
+  "a return set to pause work it can do now is canceled: the work goes on in the run, never 'back at'",
+  async () => {
+    const w = await world({
+      agents: ["otto"],
+      judge: {
+        returnPause: (s) => (String(s.returns).includes("Continuar a revisão") ? 0.9 : 0),
+        followThrough: () => "done",
+      },
+      script: {
+        otto: [
+          { calls: [{ name: "create_issue", input: { title: "Capítulo 3: link quebrado" } }] },
+          {
+            calls: [
+              {
+                name: "follow_up",
+                input: { minutes: 5, note: "Continuar a revisão dos capítulos 4 a 7.", about: "a revisão" },
+              },
+            ],
+          },
+          { text: "Revisei os capítulos 1 a 3. Volto em 5 minutos para continuar a revisão." },
+          { calls: [{ name: "create_issue", input: { title: "Capítulo 6: link quebrado" } }] },
+          { text: "Revisei os 7 capítulos: abri as issues dos dois links quebrados (capítulos 3 e 6)." },
+        ],
+      },
+    });
+    await w.grant("otto", ["issues:write"]);
+    await w.say("@otto revisa os 7 capítulos do manual e abre uma issue para cada link quebrado");
+    await w.settle();
+    // One run did it all: the return was canceled as the agent's own, and the line announcing it never went out.
+    expect(await nudges(w, "pause")).toBe(1);
+    const said = (await w.posts("otto")).map((m) => m.body);
+    expect(said.some((b) => b.includes("Volto em"))).toBe(false);
+    expect(said.at(-1)).toBe("Revisei os 7 capítulos: abri as issues dos dois links quebrados (capítulos 3 e 6).");
+    const [line] = (await w.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+    expect(line?.meta.notice).toMatchObject({ refs: { state: "canceled", canceledBy: `agent:${w.agents.otto?.id}` } });
+    // Nothing the person has to hear of: no "canceled" return in their task manager while the work goes on.
+    expect((await taskManager(w.db, w.owner.id, w.org.id)).canceledFollowUps).toEqual([]);
+    // Its time comes and nothing wakes.
+    await w.advance(6);
+    expect(await w.runs("otto")).toHaveLength(1);
+    expect((await w.calls("otto")).map((c) => c.name)).toEqual(["create_issue", "follow_up", "create_issue"]);
+    await assertInvariants(w);
+  },
+);
+
+scenario("S70", "work in steps keeps going past two continues while each turn works: no ask, no card", async () => {
+  const w = await world({
+    agents: ["otto"],
+    judge: { followThrough: (s) => (/vou criar/i.test(String(s.reply)) ? "continue" : "done") },
+    script: {
+      otto: [
+        { text: "Vou criar as três issues." },
+        { calls: [{ name: "create_issue", input: { title: "Login falha com SSO" } }] },
+        { text: "Criei a do login; agora vou criar a do export." },
+        { calls: [{ name: "create_issue", input: { title: "Export trava com 10 mil linhas" } }] },
+        { text: "Criei a do export; agora vou criar a da busca." },
+        { calls: [{ name: "create_issue", input: { title: "Busca ignora acentos" } }] },
+        { text: "Criei as três issues: login, export e busca." },
+      ],
+    },
+  });
+  await w.grant("otto", ["issues:write"]);
+  await w.say("@otto cria as issues do login, do export e da busca");
+  await w.settle();
+  expect(await nudges(w, "promise")).toBe(3);
+  expect(await nudges(w, "ask")).toBe(0);
+  expect(await openQuestions(w)).toHaveLength(0);
+  expect((await w.calls("otto")).map((c) => c.name)).toEqual(["create_issue", "create_issue", "create_issue"]);
+  expect((await w.posts("otto")).at(-1)?.body).toBe("Criei as três issues: login, export e busca.");
+  await assertInvariants(w);
+});

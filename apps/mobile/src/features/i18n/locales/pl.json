@@ -398,8 +398,6 @@
     "threadWith": "Wątek z: {{name}}",
     "closedThreadWith": "Zamknięty wątek z: {{name}}",
     "missionWith": "Misja z: {{name}}",
-    "startedIn": "Rozpoczęty na #{{channel}}",
-    "startedWith": "Rozpoczęty w rozmowie z: {{name}}",
     "replies_one": "{{count}} odpowiedź",
     "replies_few": "{{count}} odpowiedzi",
     "replies_many": "{{count}} odpowiedzi",
@@ -640,7 +638,21 @@
     "summary": "Podsumuj czat",
     "summaryHint": "Co się działo, gdy cię nie było",
     "remind": "Przypomnij mi później",
-    "remindHint": "Agent przypomni ci tutaj"
+    "remindHint": "Agent przypomni ci tutaj",
+    "allPhotos": "Wszystkie zdjęcia",
+    "addPhotos_one": "Dodaj {{count}} zdjęcie",
+    "addPhotos_few": "Dodaj {{count}} zdjęcia",
+    "addPhotos_many": "Dodaj {{count}} zdjęć",
+    "addPhotos_other": "Dodaj {{count}} zdjęcia",
+    "photo": "Zdjęcie",
+    "noPhotos": "Brak dostępu do zdjęć. Zezwól na niego w Ustawieniach telefonu.",
+    "photosEmpty": "Na tym telefonie nie ma jeszcze zdjęć.",
+    "shutter": "Zrób zdjęcie",
+    "cameraOptions": "Opcje aparatu",
+    "hideOptions": "Ukryj opcje aparatu",
+    "flip": "Przełącz aparat",
+    "flashOn": "Włącz lampę błyskową",
+    "flashOff": "Wyłącz lampę błyskową"
   },
   "remind": {
     "title": "Przypomnij mi",
@@ -872,7 +884,6 @@
     "teamSectionPersonal": "Twoi agenci",
     "managerQuiet": "Nic w toku",
     "state": {
-      "waitsYou": "czeka na ciebie",
       "noAi": "Brak połączonego AI",
       "connect": "Połącz",
       "archived": "W archiwum",
@@ -1285,7 +1296,7 @@
       "usage": "koszty, wydatki, plan, tokeny, budżet",
       "connectors": "integracje, MCP, usługi",
       "skills": "umiejętności",
-      "vault": "hasła, klucze, loginy, sekrety",
+      "vault": "hasła, hasło, klucze, loginy, sekrety, vault, cofre, password, login, key, senha",
       "access": "uprawnienia, dostęp agentów",
       "apps": "aplikacje AI, MCP",
       "external": "agenci zewnętrzni, ChatGPT, Grok, webhook",
@@ -1313,10 +1324,10 @@
   "me": {
     "title": "Ty",
     "role": {
-      "owner": "właściciel",
-      "member": "członek",
-      "ownerPersonal": "twój osobisty obszar roboczy",
-      "memberPersonal": "osobisty obszar roboczy udostępniony tobie"
+      "owner": "Właściciel",
+      "member": "Członek",
+      "ownerPersonal": "Twój osobisty obszar roboczy",
+      "memberPersonal": "Osobisty obszar roboczy udostępniony tobie"
     },
     "appearance": "Wygląd",
     "notifications": "Powiadomienia",
@@ -2125,8 +2136,6 @@
       "page": "Strona w przeglądarce. Stuknij, aby kliknąć.",
       "graceF": "Jeśli wyjdziesz, {{name}} poczeka 2 min.",
       "graceM": "Jeśli wyjdziesz, {{name}} poczeka 2 min.",
-      "closedHelpF": "Dane logowania zostaną zapisane na następny raz.",
-      "closedHelpM": "Dane logowania zostaną zapisane na następny raz.",
       "stuckHelpF": "Spróbuj ponownie uruchamia przeglądarkę od nowa. Dane logowania zostają zapisane.",
       "stuckHelpM": "Spróbuj ponownie uruchamia przeglądarkę od nowa. Dane logowania zostają zapisane.",
       "key": {
@@ -2148,12 +2157,8 @@
         "no_computerM": "{{name}} nie ma komputera.",
         "unavailableF": "Przeglądarka agenta {{name}} jest teraz niedostępna.",
         "unavailableM": "Przeglądarka agenta {{name}} jest teraz niedostępna.",
-        "endedF": "Przeglądarka agenta {{name}} została zamknięta.",
-        "endedM": "Przeglądarka agenta {{name}} została zamknięta.",
         "forbiddenF": "Nie masz dostępu do tej przeglądarki.",
         "forbiddenM": "Nie masz dostępu do tej przeglądarki.",
-        "closedF": "Przeglądarka agenta {{name}} jest zamknięta.",
-        "closedM": "Przeglądarka agenta {{name}} jest zamknięta.",
         "offlineCloudF": "Komputer agenta {{name}} teraz nie odpowiada.",
         "offlineCloudM": "Komputer agenta {{name}} teraz nie odpowiada.",
         "stuckF": "Nie udało się otworzyć przeglądarki agenta {{name}}.",
@@ -2457,14 +2462,6 @@
     "mcps": "MCP",
     "mcpsNone": "Tu pojawiają się serwery MCP połączone przez ich adres.",
     "addMcp": "Dodaj MCP",
-    "waitLine_one": "{{count}} narzędzie czeka na ciebie",
-    "waitLine_few": "{{count}} narzędzia czekają na ciebie",
-    "waitLine_many": "{{count}} narzędzi czeka na ciebie",
-    "waitLine_other": "{{count}} narzędzia czeka na ciebie",
-    "toolsWait_one": "{{count}} czeka na ciebie",
-    "toolsWait_few": "{{count}} czekają na ciebie",
-    "toolsWait_many": "{{count}} czeka na ciebie",
-    "toolsWait_other": "{{count}} czeka na ciebie",
     "connectedState": "Połączone",
     "connected": "Połączone",
     "seeAll": "Zobacz wszystkie",
@@ -2553,11 +2550,13 @@
     },
     "review": {
       "stepAbout": "Co może robić",
-      "saving": "Zapisywanie…",
       "saveFailed": "Nie udało się zapisać narzędzi {{name}}. Spróbuj ponownie.",
       "refreshing": "Szukanie…",
       "refreshFailed": "Nie udało się ponownie wyszukać narzędzi. Spróbuj ponownie.",
-      "waiting": "Administrator musi przejrzeć narzędzia tego serwera, zanim agenci zaczną ich używać."
+      "all": "Wszystkie",
+      "newHelp": "Nowe proszą o zatwierdzenie, dopóki nie wybierzesz.",
+      "instructionsOn": "Włączone",
+      "instructionsOff": "Wyłączone"
     }
   },
   "invite": {
@@ -2621,7 +2620,6 @@
     "save": "Zapisz i zaloguj się",
     "done": "Hasło zmienione.",
     "expired": "Ten link wygasł",
-    "expiredLead": "Linki do zmiany hasła są ważne 1 godzinę.",
     "toSignIn": "Przejdź do logowania"
   },
   "entering": {
@@ -2648,7 +2646,25 @@
     "create": "Utwórz",
     "enter": "Wejdź do przestrzeni roboczej",
     "shareMessage": "Dołącz do {{org}} w agentes.chat: {{url}}",
-    "failed": "Nie udało się zapisać. Spróbuj ponownie."
+    "failed": "Nie udało się zapisać. Spróbuj ponownie.",
+    "purposeLead": "Cześć, {{first}}. Możesz to później zmienić i nic nie stracisz.",
+    "nameFrom": "Nazwa pochodzi z twojego adresu e-mail, {{domain}}.",
+    "nameSeen": "Nazwę i logo widzi cały zespół.",
+    "logoFailed": "Nie udało się wgrać logo. Możesz je zmienić w Ustawieniach.",
+    "orPick": "Albo wybierz zadanie",
+    "askTitle": "Zapytaj {{app}}",
+    "askOpen": "Otwórz {{app}}",
+    "guideOpen": "Otwórz",
+    "appsOn_one": "Połączono: {{apps}}",
+    "appsOn_few": "Połączono: {{apps}}",
+    "appsOn_many": "Połączono: {{apps}}",
+    "appsOn_other": "Połączono: {{apps}}",
+    "appsLater": "Aplikacje mogą poczekać",
+    "sleeping": "Śpi do czasu wykupienia planu",
+    "sleepingLine": "Do startu brakuje mu tylko planu agentes.chat.",
+    "sleepingLine_female": "Do startu brakuje jej tylko planu agentes.chat.",
+    "wakes": "Gdy plan się włączy, {{name}} się obudzi, a ja dam ci znać tutaj.",
+    "wakes_female": "Gdy plan się włączy, {{name}} się obudzi, a ja dam ci znać tutaj."
   },
   "ai": {
     "dontRunTitle": "Nie uruchamiać tej prośby?",
@@ -2681,12 +2697,17 @@
     "another": "Inne AI",
     "question": "Jak {{name}} będzie myśleć?",
     "questionAny": "Jak agenci będą myśleć?",
-    "questionLead": "Możesz to zmienić później, w profilu.",
     "planRow": "Mój plan AI",
     "planRowSub": "Logowanie na komputerze agenta, bez klucza",
     "keyRow": "Klucz",
     "keyRowSub": "Płacisz za użycie, bezpośrednio dostawcy",
-    "stepOf": "{{step}} z {{total}}"
+    "stepOf": "{{step}} z {{total}}",
+    "forAgent": "{{name}} będzie z niego myśleć. Konto zostaje na {{computer}}.",
+    "forAgent_female": "{{name}} będzie z niego myśleć. Konto zostaje na {{computer}}.",
+    "forAgentKey": "{{name}} będzie z niego myśleć. Płacisz za użycie, bezpośrednio dostawcy.",
+    "forAgentKey_female": "{{name}} będzie z niego myśleć. Płacisz za użycie, bezpośrednio dostawcy.",
+    "useOn": "Użyj dla {{name}}",
+    "useOn_female": "Użyj dla {{name}}"
   },
   "crash": {
     "text": "Spróbuj ponownie, aby kontynuować.",
@@ -3196,11 +3217,6 @@
     },
     "pinned": "Przypięto na górze",
     "unpinned": "Odpięto",
-    "sizeHint": {
-      "s": "Pół wiersza na telefonie, ćwierć dashboardu w przeglądarce.",
-      "m": "Cały wiersz na telefonie, pół dashboardu w przeglądarce.",
-      "l": "Cały wiersz, w dużym rozmiarze. Pół dashboardu i dwa razy wyżej w przeglądarce."
-    },
     "widget": {
       "caresFor": "{{name}} się nim zajmuje",
       "refreshing": "{{name}} go aktualizuje.",
@@ -3728,5 +3744,57 @@
     "codeText": "Wyślij wiadomość, która się tam otworzy, a potem wróć tutaj.",
     "openFailed": "Nie udało się otworzyć {{surface}} na tym telefonie. Zamiast tego wyślij tam kod poniżej.",
     "orType": "Albo wyślij tam ten kod"
+  },
+  "arrival": {
+    "ai": {
+      "more": "Więcej opcji",
+      "moreLine": "Cursor, plany do kodowania lub klucz API"
+    },
+    "perm": {
+      "why": "Żeby aplikacja dobrze działała na telefonie",
+      "whyCount": "{{n}} z {{total}} · Żeby aplikacja dobrze działała na telefonie",
+      "footIos": "Możesz to zmienić w każdej chwili w Ustawieniach iPhone'a.",
+      "footAndroid": "Możesz to zmienić w każdej chwili w Ustawieniach Androida.",
+      "mic": {
+        "title": "Rozmawiaj z zespołem",
+        "text": "Wysyłaj wiadomości głosowe do agentów i osób. Mikrofon nagrywa tylko wtedy, gdy przytrzymujesz przycisk.",
+        "row": "Wiadomości głosowe",
+        "rowLine": "W rozmowach i odpowiedziach dla agentów"
+      },
+      "photos": {
+        "title": "Pokaż, zamiast tłumaczyć",
+        "text": "Wysyłaj zrzuty ekranu i zdjęcia w rozmowach, prosto z biblioteki zdjęć.",
+        "row": "Wysyłaj zdjęcia i zrzuty ekranu",
+        "rowLine": "Wybierasz je pojedynczo"
+      },
+      "location": {
+        "title": "Gdy agent musi wiedzieć, gdzie jesteś",
+        "text": "Pyta w rozmowie, a twoja lokalizacja zostaje wysłana tylko wtedy, gdy stukniesz Udostępnij.",
+        "row": "Tylko gdy udostępniasz",
+        "rowLine": "Nigdy w tle"
+      }
+    },
+    "tour": {
+      "computerText": "Otwierają strony, korzystają z aplikacji i uruchamiają kod samodzielnie. Na iPhonie śledzisz wszystko w Dynamic Island i na ekranie blokady, oglądasz na żywo albo przejmujesz sterowanie.",
+      "computerTextAndroid": "Otwierają strony, korzystają z aplikacji i uruchamiają kod samodzielnie. Na telefonie śledzisz wszystko w powiadomieniu, oglądasz na żywo albo przejmujesz sterowanie.",
+      "doing": "Odpowiada klientowi",
+      "live": "Na żywo",
+      "lines": {
+        "a": "Ktoś widział nową ofertę?",
+        "c": "Podsumowanie miesiąca jest gotowe.",
+        "d": "Nowa strona rusza w piątek."
+      },
+      "linesPersonal": {
+        "a": "Sprzątanie przeniesione na czwartek.",
+        "c": "Bilety lotnicze potaniały.",
+        "d": "Wizyta umówiona na wtorek."
+      },
+      "wrote": "{{name}}, dziś: „Opóźnienie? Zaproponuj darmową dostawę.”",
+      "wrotePersonal": "{{name}}, dziś: „Rachunek za prąd trzeba zapłacić do 10.”",
+      "savedToday": "{{name}} · zapisano dziś",
+      "savedYesterday": "{{name}} · zapisano wczoraj",
+      "savedMonday": "{{name}} · zapisano w poniedziałek",
+      "now": "teraz"
+    }
   }
 }

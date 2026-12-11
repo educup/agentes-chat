@@ -1,17 +1,22 @@
 import {
   AGENT_ARROW,
   type CountedPointer,
-  CURSOR_FLIP_AT,
   CURSOR_IDLE_MS,
+  CURSOR_MARKS,
+  type CursorLook,
   type CursorSpot,
+  cursorLook,
+  cursorTagFlips,
   cursorTagLifts,
   glideMs,
   glidePoint,
   glideStart,
+  pixelCells,
   pointerAtRest,
 } from "@agenteschat/client";
-import { gradientOf } from "@agenteschat/ui";
+import { actionTone } from "@agenteschat/ui";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import "./agent-cursor.css";
@@ -26,11 +31,13 @@ interface AgentCursorProps {
 }
 
 /**
- * The agent's cursor over the picture of its page (ADR 0040 §7.2): a pixel arrow in the agent's color carrying
- * its avatar and name, going to each point the computer says as the gesture starts, dimmed where it rests after a
- * quiet while (a gesture already over when shown is placed there at once). The page has no pointer of
- * its own (the agent's input goes straight to it), so this is drawn here, the same size whatever the picture's
- * scale. Decoration: the steps beside it say what the agent does.
+ * The agent's cursor over the picture of its page (ADR 0040 §7.2): a pixel arrow in the agent's color, the size of
+ * the system's own, going to each point the computer says as the gesture starts. Beside its head a mark shows what the
+ * gesture is (a caret while it types, chevrons while it scrolls, a spinner while it waits, an arrow to a page it
+ * opens), a click rings, a drag holds the arrow down, and the bubble under it says it in a few words, then the
+ * agent's name once it rests, dimmed, after a quiet while (a gesture already over when shown is placed there at
+ * once). Drawn here, over the picture, never in the page: the page has no pointer of its own (the agent's input goes
+ * straight to it), and the agent's own screenshots stay clean. Decoration: the steps beside it say what it does.
  */
 export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps) {
   const reduced = usePrefersReducedMotion();
@@ -39,7 +46,7 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
   const [rings, setRings] = useState<{ key: number; x: number; y: number }[]>([]);
   const [look, setLook] = useState({
     press: false,
-    quiet: false,
+    active: false,
     idle: false,
     placed: false,
     flip: false,
@@ -59,31 +66,31 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
   useLayoutEffect(() => {
     if (!pointer) return;
     const to = { x: pointer.x / pointer.width, y: pointer.y / pointer.height };
-    const tall = cursor.current?.parentElement?.clientHeight ?? 0;
-    const edges = { flip: to.x > CURSOR_FLIP_AT, lift: cursorTagLifts(to.y * tall, tall) };
+    const box = cursor.current?.parentElement;
+    const [wide, tall] = [box?.clientWidth ?? 0, box?.clientHeight ?? 0];
+    const edges = { flip: cursorTagFlips(to.x * wide, wide), lift: cursorTagLifts(to.y * tall, tall) };
     if (pointerAtRest(pointer, Date.now())) {
       place(to);
       // Measuring its frame computed its style at full strength: `placed` keeps it from fading down from there.
-      setLook({ press: false, quiet: pointer.act === "type", idle: true, placed: true, ...edges });
+      setLook({ press: false, active: false, idle: true, placed: true, ...edges });
       return;
     }
+    const { presses } = cursorLook(pointer.act);
     const from = glideStart(at.current, to);
     const timers: ReturnType<typeof setTimeout>[] = [];
     let frame = 0;
-    setLook({ press: false, quiet: false, idle: false, placed: false, ...edges });
+    setLook({ press: false, active: true, idle: false, placed: false, ...edges });
     const arrived = () => {
       place(to);
       const ring = (delay: number) =>
         timers.push(setTimeout(() => setRings((r) => [...r, { key: pointer.n * 2 + (delay ? 1 : 0), ...to }]), delay));
-      if (pointer.act === "click" || pointer.act === "double") {
+      if (presses > 0) {
         ring(0);
         setLook((l) => ({ ...l, press: true }));
         timers.push(setTimeout(() => setLook((l) => ({ ...l, press: false })), 140));
       }
-      if (pointer.act === "double") ring(150);
-      // While the keys go in only the avatar stays, off the field's text.
-      if (pointer.act === "type") setLook((l) => ({ ...l, quiet: true }));
-      timers.push(setTimeout(() => setLook((l) => ({ ...l, idle: true })), CURSOR_IDLE_MS));
+      if (presses === 2) ring(150);
+      timers.push(setTimeout(() => setLook((l) => ({ ...l, active: false, idle: true })), CURSOR_IDLE_MS));
     };
     const ms = glideMs(Math.hypot(to.x - from.x, (to.y - from.y) * ratio));
     if (reduced) arrived();
@@ -110,11 +117,11 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
   }, [rings.length]);
 
   if (!pointer) return null;
-  const [, deep] = gradientOf(color);
+  const gesture = cursorLook(pointer.act);
   const frame = {
     aspectRatio: `${pointer.width} / ${pointer.height}`,
     width: `min(100cqw, 100cqh * ${pointer.width / pointer.height})`,
-    "--cursor": deep,
+    "--cursor": actionTone(color),
   } as CSSProperties;
   return (
     <span className="brw-cur-layer" aria-hidden="true">
@@ -131,8 +138,7 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
           ref={cursor}
           className={[
             "brw-cur",
-            look.press && "is-press",
-            look.quiet && "is-quiet",
+            (look.press || (look.active && gesture.held)) && "is-press",
             look.idle && "is-idle",
             look.placed && "is-placed",
             look.flip && "is-flip",
@@ -141,40 +147,67 @@ export function AgentCursor({ agentId, name, color, pointer }: AgentCursorProps)
             .filter(Boolean)
             .join(" ")}
         >
-          <CursorMark agentId={agentId} name={name} />
+          <CursorMark agentId={agentId} name={name} gesture={look.active ? { ...gesture, n: pointer.n } : undefined} />
         </span>
       </span>
     </span>
   );
 }
 
+/** A pixel grid of the cursor's (`AGENT_ARROW`, `CURSOR_MARKS`), one CSS pixel a cell. */
+export function CursorPixels({ rows, className }: { rows: readonly string[]; className?: string }) {
+  const wide = rows[0]?.length ?? 0;
+  return (
+    <svg
+      className={className}
+      width={wide}
+      height={rows.length}
+      viewBox={`0 0 ${wide} ${rows.length}`}
+      shapeRendering="crispEdges"
+      role="presentation"
+    >
+      {pixelCells(rows).map((c) => (
+        <rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width="1.02" height="1.02" className={`brw-cur__${c.kind}`} />
+      ))}
+    </svg>
+  );
+}
+
 /**
- * The cursor's drawing, inside a `.brw-cur` that places it: the pixel arrow in the agent's color (`--cursor`) and the
- * tag with its face and name. Also the Code home's agent's (`CodeHomeAgent`).
+ * The cursor's drawing, inside a `.brw-cur` that places it: the pixel arrow in the agent's color (`--cursor`), the
+ * mark of the gesture under way beside its head, and the bubble with the agent's face and the gesture's words, or its
+ * name with none. Also Lodi's (`LodiCursor`) and the Code home's agent's (`CodeHomeAgent`).
  */
-export function CursorMark({ agentId, name }: { agentId: string; name: string }) {
+export function CursorMark({
+  agentId,
+  name,
+  gesture,
+}: {
+  agentId: string;
+  name: string;
+  gesture?: CursorLook & { n: number };
+}) {
+  const { t } = useTranslation();
+  const mark = gesture?.mark;
   return (
     <>
-      <svg width="16" height="24" viewBox="0 0 8 12" shapeRendering="crispEdges" role="presentation">
-        {AGENT_ARROW.flatMap((row, y) =>
-          [...row].map((c, x) =>
-            c === "." ? null : (
-              <rect
-                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed grid.
-                key={`${x}-${y}`}
-                x={x}
-                y={y}
-                width="1.02"
-                height="1.02"
-                className={c === "X" ? "brw-cur__edge" : "brw-cur__body"}
-              />
-            ),
-          ),
-        )}
-      </svg>
+      <CursorPixels rows={AGENT_ARROW} className="brw-cur__arrow" />
+      {mark && (
+        <span
+          key={`${mark}-${gesture.n}`}
+          className={`brw-cur__mark is-${mark}`}
+          style={{ rotate: `${gesture.turn}deg` }}
+        >
+          <CursorPixels rows={CURSOR_MARKS[mark]} />
+        </span>
+      )}
       <span className="brw-cur__who">
-        <AgentAvatar agentId={agentId} name={name} size="xs" state="idle" />
-        <b>{name}</b>
+        <span className="brw-cur__face">
+          <span className="brw-cur__look">
+            <AgentAvatar agentId={agentId} name={name} size="fill" framed={false} state="idle" />
+          </span>
+        </span>
+        {gesture?.words ? <b className="is-words">{t(`browser.cursor.${gesture.words}`)}</b> : <b>{name}</b>}
       </span>
     </>
   );

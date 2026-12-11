@@ -1652,6 +1652,33 @@
   "auth.flow.noPasswordLead": {
     "value": "On the computer that runs this server, open the app and choose Add a password in Settings › Your account."
   },
+  "auth.flow.noPasswordEmail": {
+    "value": "This account has no password yet."
+  },
+  "auth.flow.noPasswordEmailLead": {
+    "value": "I'll email you a code to sign in."
+  },
+  "auth.flow.sendCode": {
+    "value": "Send a code"
+  },
+  "auth.flow.codeInstead": {
+    "value": "Email me a code instead"
+  },
+  "auth.flow.emailCode": {
+    "value": "Type the code I emailed you."
+  },
+  "auth.flow.emailCodeLead": {
+    "value": "It has 6 digits and works for 10 minutes. Not there in a minute? Check spam."
+  },
+  "auth.flow.emailCodeLabel": {
+    "value": "Code from the email"
+  },
+  "auth.flow.resendCode": {
+    "value": "Send another code"
+  },
+  "auth.flow.codeResent": {
+    "value": "Sent another. Check your email again."
+  },
   "auth.flow.backToSignIn": {
     "value": "Back to sign in"
   },
@@ -1826,9 +1853,6 @@
   "auth.reset.expired": {
     "value": "This link expired."
   },
-  "auth.reset.expiredLead": {
-    "value": "Links are valid for 1 hour."
-  },
   "auth.reset.askAgain": {
     "value": "Ask for another link"
   },
@@ -1888,9 +1912,6 @@
   },
   "invite.expiredTitle": {
     "value": "This invitation expired"
-  },
-  "invite.expiredText": {
-    "value": "Invitations last 7 days."
   },
   "invite.askNew": {
     "value": "Ask for a new invitation"
@@ -1975,9 +1996,6 @@
   },
   "invite.fullLead": {
     "value": "Your invitation still works. Ask whoever invited you to open a seat, and you join through this same link."
-  },
-  "invite.fullFine": {
-    "value": "No account was made. There's nothing to do until a seat opens."
   },
   "invite.usedTitle": {
     "value": "You're already in {{org}}."
@@ -3073,7 +3091,7 @@
     "value": "Or paste a GitHub link or the other app's reply"
   },
   "onboarding.import.pastePlaceholder": {
-    "value": "https://github.com/… or the reply's JSON"
+    "value": "https://github.com/… or JSON"
   },
   "onboarding.import.readPasted": {
     "value": "Read"
@@ -6793,8 +6811,23 @@
   "surface.view.title.board": {
     "value": "Tasks"
   },
+  "surface.view.title.plan": {
+    "value": "Plan for {{org}}"
+  },
+  "surface.view.title.secret": {
+    "value": "Type {{title}} privately"
+  },
+  "surface.view.title.connect": {
+    "value": "Connect {{name}}"
+  },
+  "surface.view.title.approval": {
+    "value": "Approve or refuse: {{title}}"
+  },
+  "surface.view.title.approvalSealed": {
+    "value": "Approve or refuse a request"
+  },
   "surface.view.closes": {
-    "value": "Closes at {{time}}"
+    "value": "Works until {{when}}"
   },
   "surface.view.opening": {
     "value": "Opening the page"
@@ -6802,20 +6835,11 @@
   "surface.view.gone.title": {
     "value": "This link ran out"
   },
-  "surface.view.gone.lead": {
-    "value": "A link opens once, within 10 minutes. Ask for a new one in the chat."
-  },
-  "surface.view.opened.title": {
-    "value": "This link was already opened"
-  },
-  "surface.view.opened.lead": {
-    "value": "A link opens once. Ask for a new one in the chat."
+  "surface.view.done.title": {
+    "value": "This was already done here"
   },
   "surface.view.closed.title": {
     "value": "This page closed"
-  },
-  "surface.view.closed.lead": {
-    "value": "Ask for a new link in {{surface}}."
   },
   "surface.view.failed.title": {
     "value": "This page didn't load"
@@ -6825,6 +6849,102 @@
   },
   "surface.view.task.all": {
     "value": "All tasks"
+  },
+  "surface.view.plan.lead": {
+    "value": "Choose a plan for {{org}}. You pay on our billing page and come back here."
+  },
+  "surface.view.plan.choose": {
+    "value": "Choose a plan"
+  },
+  "surface.view.plan.paid.title": {
+    "value": "Payment received"
+  },
+  "surface.view.plan.paid.waiting": {
+    "value": "Starting {{org}}"
+  },
+  "surface.view.plan.paid.ready": {
+    "value": "{{org}} is ready. I'll answer you in {{surface}}."
+  },
+  "surface.view.plan.back": {
+    "value": "Back to {{surface}}"
+  },
+  "surface.view.plan.has": {
+    "value": "{{org}} already has a plan."
+  },
+  "surface.view.plan.paidNoSession": {
+    "value": "Payment received. You can go back to the chat."
+  },
+  "surface.view.secret.lead.vault": {
+    "value": "It goes straight into the Vault, never through the chat. Agents use it without seeing it."
+  },
+  "surface.view.secret.lead.request": {
+    "value": "{{agent}} asked for it. It goes straight to its computer, never through the chat."
+  },
+  "surface.view.secret.usedBy": {
+    "value": "Used by {{agents}}"
+  },
+  "surface.view.secret.replaces": {
+    "value": "This replaces the one already in the Vault. Who can use it stays the same."
+  },
+  "surface.view.secret.scope.personal": {
+    "value": "Only me"
+  },
+  "surface.view.secret.scope.team": {
+    "value": "My team"
+  },
+  "surface.view.secret.keep": {
+    "value": "Also save in the Vault"
+  },
+  "surface.view.secret.save": {
+    "value": "Save"
+  },
+  "surface.view.secret.send": {
+    "value": "Send"
+  },
+  "surface.view.secret.notNow": {
+    "value": "Not now"
+  },
+  "surface.view.secret.done.saved": {
+    "value": "Saved in the Vault"
+  },
+  "surface.view.secret.done.sent": {
+    "value": "Sent to {{agent}}"
+  },
+  "surface.view.secret.done.notSaved": {
+    "value": "It wasn't saved in the Vault."
+  },
+  "surface.view.secret.back": {
+    "value": "Back to {{surface}}"
+  },
+  "surface.view.connected.lead": {
+    "value": "You can go back to the chat now."
+  },
+  "surface.view.connectAi.lead": {
+    "value": "Sign in with your AI plan, or add an API key."
+  },
+  "surface.view.connectAi.forAgents": {
+    "value": "{{agents}} will think with it. Sign in with your AI plan, or add an API key."
+  },
+  "surface.view.connect.lead.personal": {
+    "value": "Your own connection. Your agents use it when you ask them."
+  },
+  "surface.view.connect.lead.team": {
+    "value": "For the whole team. Agents use it within their permissions."
+  },
+  "surface.view.connect.signIn": {
+    "value": "Sign in to {{name}}"
+  },
+  "surface.view.connect.failed": {
+    "value": "The sign-in to {{name}} didn't finish. Try again."
+  },
+  "surface.view.connect.notYet": {
+    "value": "{{name}} isn't connected yet. Try again."
+  },
+  "surface.view.connect.database.empty": {
+    "value": "Paste the connection string first."
+  },
+  "surface.view.approval.lead": {
+    "value": "An agent waits for your answer"
   },
   "surface.view.screen.hint": {
     "value": "Drag to move. Tap to click. Hold to drag. Two fingers to scroll."
@@ -8188,6 +8308,18 @@
       "other": "{{names}} are waiting for the computer"
     }
   },
+  "receipts.offline": {
+    "value": {
+      "one": "{{names}} has no internet · answers when it's back",
+      "other": "{{names}} have no internet · answer when it's back"
+    }
+  },
+  "receipts.reconnecting": {
+    "value": {
+      "one": "{{names}} is reconnecting · answers when it's back",
+      "other": "{{names}} are reconnecting · answer when it's back"
+    }
+  },
   "receipts.plan": {
     "value": {
       "one": "{{names}} is waiting on the plan",
@@ -8238,6 +8370,12 @@
   },
   "receipts.status.away": {
     "value": "Waiting for the computer"
+  },
+  "receipts.status.offline": {
+    "value": "No internet · answers when it's back"
+  },
+  "receipts.status.reconnecting": {
+    "value": "Reconnecting · answers when it's back"
   },
   "receipts.status.plan": {
     "value": "Waiting on the plan"
@@ -8845,6 +8983,21 @@
   "rightHand.field.skill": {
     "value": "{{name}} skill"
   },
+  "rightHand.field.handle": {
+    "value": "In chat"
+  },
+  "rightHand.field.owner_role": {
+    "value": "Owner"
+  },
+  "rightHand.field.editors": {
+    "value": "Who can edit"
+  },
+  "rightHand.field.media_replies": {
+    "value": "GIFs and stickers"
+  },
+  "rightHand.field.learns_skills": {
+    "value": "Learns on its own"
+  },
   "rightHand.value.lookDefault": {
     "value": "The default look"
   },
@@ -9142,6 +9295,9 @@
   "rightHand.action.approve_always": {
     "value": "Always approve <b>{{actions}}</b> for <b>{{agent}}</b>"
   },
+  "rightHand.action.approve_always_off": {
+    "value": "Ask again before <b>{{actions}}</b> for <b>{{agent}}</b>"
+  },
   "rightHand.action.invite_people": {
     "value": "Invite <b>{{emails}}</b> to the workspace."
   },
@@ -9177,6 +9333,240 @@
   },
   "rightHand.action.kpiLower": {
     "value": "lower is better"
+  },
+  "rightHand.action.department": {
+    "value": "Change the department <b>{{name}}</b>"
+  },
+  "rightHand.action.department_create": {
+    "value": "Create the department <b>{{name}}</b>"
+  },
+  "rightHand.action.department_delete": {
+    "value": "Delete the department <b>{{name}}</b> for good"
+  },
+  "rightHand.action.duplicate_channel": {
+    "value": "Duplicate <b>#{{channel}}</b>, without its messages"
+  },
+  "rightHand.action.my_channel_join": {
+    "value": "Join <b>#{{channel}}</b>"
+  },
+  "rightHand.action.my_channel_leave": {
+    "value": "Leave <b>#{{channel}}</b>"
+  },
+  "rightHand.action.my_channel_mute": {
+    "value": "Mute <b>#{{channel}}</b>"
+  },
+  "rightHand.action.my_channel_unmute": {
+    "value": "Unmute <b>#{{channel}}</b>"
+  },
+  "rightHand.action.my_channel_pin": {
+    "value": "Pin the message in <b>#{{channel}}</b>"
+  },
+  "rightHand.action.my_channel_unpin": {
+    "value": "Unpin the message in <b>#{{channel}}</b>"
+  },
+  "rightHand.action.follow_thread_on": {
+    "value": "Follow the thread"
+  },
+  "rightHand.action.follow_thread_off": {
+    "value": "Stop following the thread"
+  },
+  "rightHand.action.routine_run_duplicate": {
+    "value": "Duplicate the routine <b>{{name}}</b>"
+  },
+  "rightHand.action.routine_run_stop": {
+    "value": "Stop what the routine <b>{{name}}</b> is doing"
+  },
+  "rightHand.action.routine_run_continue": {
+    "value": "Let the routine <b>{{name}}</b> go on"
+  },
+  "rightHand.action.routine_run_take_over": {
+    "value": "Take over the routine <b>{{name}}</b>"
+  },
+  "rightHand.action.routine_webhook_new_address": {
+    "value": "Give the routine <b>{{name}}</b> a new address and stop the old one"
+  },
+  "rightHand.action.routine_webhook_signature_off": {
+    "value": "Turn off the signature of the routine <b>{{name}}</b>"
+  },
+  "rightHand.action.routine_webhook_test": {
+    "value": "Send a test call to the routine <b>{{name}}</b>"
+  },
+  "rightHand.action.update_connection": {
+    "value": "Rename <b>{{name}}</b> to <b>{{to}}</b>"
+  },
+  "rightHand.action.update_connection_team": {
+    "value": "Move your connection <b>{{name}}</b> to the team for good"
+  },
+  "rightHand.action.disconnect_connection": {
+    "value": "Disconnect <b>{{name}}</b>"
+  },
+  "rightHand.action.disconnect_mailbox": {
+    "value": "Disconnect the mailbox <b>{{name}}</b>"
+  },
+  "rightHand.action.disconnect_database": {
+    "value": "Disconnect the database <b>{{name}}</b>"
+  },
+  "rightHand.action.set_connector_tools": {
+    "value": "Change what agents may do with <b>{{name}}</b>: {{tools}}"
+  },
+  "rightHand.action.mailbox": {
+    "value": "Change the mailbox <b>{{name}}</b>"
+  },
+  "rightHand.action.database": {
+    "value": "Change the database <b>{{name}}</b>"
+  },
+  "rightHand.action.browser_profile_rename": {
+    "value": "Rename the browser profile <b>{{name}}</b>"
+  },
+  "rightHand.action.browser_profile_agents": {
+    "value": "Change which agents use the browser profile <b>{{name}}</b>"
+  },
+  "rightHand.action.browser_profile_delete": {
+    "value": "Delete the browser profile <b>{{name}}</b> for good"
+  },
+  "rightHand.action.integration_app_rename": {
+    "value": "Rename the app <b>{{name}}</b>"
+  },
+  "rightHand.action.integration_app_delete": {
+    "value": "Delete the app <b>{{name}}</b> for good, its messages stay"
+  },
+  "rightHand.action.remove_oauth_client": {
+    "value": "Remove the workspace's OAuth client for <b>{{name}}</b>"
+  },
+  "rightHand.action.ai_key": {
+    "value": "Make <b>{{name}}</b> the workspace's default key"
+  },
+  "rightHand.action.plan_settings_serves_everyone": {
+    "value": "Let everyone in the workspace use your plan <b>{{name}}</b>"
+  },
+  "rightHand.action.plan_settings_serves_owner": {
+    "value": "Keep your plan <b>{{name}}</b> for you alone"
+  },
+  "rightHand.action.plan_settings_take_back": {
+    "value": "Take your plan <b>{{name}}</b> back from other people's agents"
+  },
+  "rightHand.action.plan_settings_release": {
+    "value": "Take the agents off your plan <b>{{name}}</b>"
+  },
+  "rightHand.action.plan_settings_fallback_on": {
+    "value": "Let agents go on with the workspace's key when their plan hits its limit"
+  },
+  "rightHand.action.plan_settings_fallback_off": {
+    "value": "Stop agents at their plan's limit, without the workspace's key"
+  },
+  "rightHand.action.approval_cancel": {
+    "value": "Withdraw the approval of <b>{{tool}}</b>"
+  },
+  "rightHand.action.approval_run_now": {
+    "value": "Run <b>{{tool}}</b> now, ahead of its turn"
+  },
+  "rightHand.action.my_cover": {
+    "value": "Let <b>{{name}}</b> approve for you"
+  },
+  "rightHand.action.my_cover_end": {
+    "value": "Have nobody approve for you"
+  },
+  "rightHand.action.right_hand_approvals": {
+    "value": "Change what I create and adjust for you"
+  },
+  "rightHand.action.right_hand_approvals_off": {
+    "value": "Stop me creating and adjusting agents for you"
+  },
+  "rightHand.action.invite_link_renew": {
+    "value": "Give the invitation link 30 more days"
+  },
+  "rightHand.action.invite_link_off": {
+    "value": "Turn off the invitation link"
+  },
+  "rightHand.action.suggest_person": {
+    "value": "Suggest inviting <b>{{email}}</b>"
+  },
+  "rightHand.action.suggest_person_cancel": {
+    "value": "Take back your suggestion of <b>{{email}}</b>"
+  },
+  "rightHand.action.workspace_accent": {
+    "value": "Set the workspace's accent color to <b>{{color}}</b>"
+  },
+  "rightHand.action.workspace_accent_default": {
+    "value": "Put the workspace's accent color back to the default"
+  },
+  "rightHand.action.usage_limits": {
+    "value": "Change people's monthly AI spend limits"
+  },
+  "rightHand.action.sandbox_settings": {
+    "value": "Change the workspace's code sandbox"
+  },
+  "rightHand.action.computer_rename": {
+    "value": "Rename the computer <b>{{name}}</b>"
+  },
+  "rightHand.action.computer_pause": {
+    "value": "Pause the computer <b>{{name}}</b>"
+  },
+  "rightHand.action.computer_resume": {
+    "value": "Resume the computer <b>{{name}}</b>"
+  },
+  "rightHand.action.computer_remove": {
+    "value": "Remove the computer <b>{{name}}</b> from the workspace"
+  },
+  "rightHand.action.set_my_profile": {
+    "value": "Change your profile"
+  },
+  "rightHand.action.wiki_page_rename": {
+    "value": "Rename the wiki page <b>{{title}}</b>"
+  },
+  "rightHand.action.wiki_page_move": {
+    "value": "Move the wiki page <b>{{title}}</b> to another folder"
+  },
+  "rightHand.action.wiki_page_delete": {
+    "value": "Send the wiki page <b>{{title}}</b> to the trash"
+  },
+  "rightHand.action.wiki_page_restore": {
+    "value": "Restore the wiki page <b>{{title}}</b>"
+  },
+  "rightHand.action.drive_file_rename": {
+    "value": "Rename the file <b>{{title}}</b>"
+  },
+  "rightHand.action.drive_file_delete": {
+    "value": "Delete the file <b>{{title}}</b>"
+  },
+  "rightHand.action.drive_file_restore": {
+    "value": "Restore the file <b>{{title}}</b>"
+  },
+  "rightHand.action.skill_admin_delete": {
+    "value": "Delete the skill <b>{{name}}</b>"
+  },
+  "rightHand.action.skill_admin_restore": {
+    "value": "Restore the skill <b>{{name}}</b>"
+  },
+  "rightHand.action.skill_admin_lock": {
+    "value": "Lock the skill <b>{{name}}</b>"
+  },
+  "rightHand.action.skill_admin_unlock": {
+    "value": "Unlock the skill <b>{{name}}</b>"
+  },
+  "rightHand.action.skill_admin_auto_update_on": {
+    "value": "Let the skill <b>{{name}}</b> update on its own"
+  },
+  "rightHand.action.skill_admin_auto_update_off": {
+    "value": "Stop the skill <b>{{name}}</b> updating on its own"
+  },
+  "rightHand.action.dashboard_delete": {
+    "value": "Delete the dashboard <b>{{name}}</b> for good, with its widgets"
+  },
+  "rightHand.action.dashboard_remove_widget": {
+    "value": "Take <b>{{widget}}</b> off the dashboard <b>{{name}}</b>, with its history"
+  },
+  "rightHand.action.delete_issue": {
+    "value": "Delete the task <b>#{{number}} {{title}}</b> for good, with its conversation"
+  },
+  "rightHand.action.calendar_event_create": {
+    "value": "Create the event <b>{{title}}</b> on your calendar"
+  },
+  "rightHand.action.calendar_event_update": {
+    "value": "Change the event <b>{{title}}</b>"
+  },
+  "rightHand.action.calendar_event_delete": {
+    "value": "Delete the event <b>{{title}}</b> for good"
   },
   "teamWeek.title": {
     "value": "Team week"
@@ -10526,7 +10916,7 @@
     "value": "Never ask"
   },
   "approvalsLevel.never.text": {
-    "value": "Never asks, merge, deploy, payments and routines included."
+    "value": "Never asks, merge, deploy and payments included. One exception: in a run started by a routine's webhook or an integration app, it doesn't run commands on the computer or change connected apps beyond the routine's own actions, unless the webhook comes from one of your own systems."
   },
   "approvalsLevel.never.when": {
     "value": "Never"
@@ -11437,6 +11827,9 @@
   "agentActions.workspace.changed_approve_always": {
     "value": "<b>{{agent}}</b> does <b>{{actions}}</b> without asking"
   },
+  "agentActions.workspace.changed_approve_always_off": {
+    "value": "<b>{{agent}}</b> asks again before <b>{{actions}}</b>"
+  },
   "agentActions.workspace.changed_invite_people": {
     "value": "Invited <b>{{invited}}</b> to the workspace"
   },
@@ -11448,6 +11841,240 @@
   },
   "agentActions.workspace.changed_stop_kpi": {
     "value": "Stopped tracking <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_department": {
+    "value": "Changed the department <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_department_create": {
+    "value": "Created the department <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_department_delete": {
+    "value": "Deleted the department <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_duplicate_channel": {
+    "value": "Duplicated <b>#{{channel}}</b>"
+  },
+  "agentActions.workspace.changed_my_channel_join": {
+    "value": "Added you to <b>#{{channel}}</b>"
+  },
+  "agentActions.workspace.changed_my_channel_leave": {
+    "value": "Took you out of <b>#{{channel}}</b>"
+  },
+  "agentActions.workspace.changed_my_channel_mute": {
+    "value": "Muted <b>#{{channel}}</b> for you"
+  },
+  "agentActions.workspace.changed_my_channel_unmute": {
+    "value": "Unmuted <b>#{{channel}}</b> for you"
+  },
+  "agentActions.workspace.changed_my_channel_pin": {
+    "value": "Pinned the message in <b>#{{channel}}</b>"
+  },
+  "agentActions.workspace.changed_my_channel_unpin": {
+    "value": "Unpinned the message in <b>#{{channel}}</b>"
+  },
+  "agentActions.workspace.changed_follow_thread_on": {
+    "value": "You now follow the thread"
+  },
+  "agentActions.workspace.changed_follow_thread_off": {
+    "value": "You no longer follow the thread"
+  },
+  "agentActions.workspace.changed_routine_run_duplicate": {
+    "value": "Duplicated the routine as <b>{{name}}</b>, paused"
+  },
+  "agentActions.workspace.changed_routine_run_stop": {
+    "value": "Stopped what the routine <b>{{name}}</b> was doing"
+  },
+  "agentActions.workspace.changed_routine_run_continue": {
+    "value": "Let the routine <b>{{name}}</b> go on"
+  },
+  "agentActions.workspace.changed_routine_run_take_over": {
+    "value": "The routine <b>{{name}}</b> is yours now"
+  },
+  "agentActions.workspace.changed_routine_webhook_new_address": {
+    "value": "Gave the routine <b>{{name}}</b> a new address"
+  },
+  "agentActions.workspace.changed_routine_webhook_signature_off": {
+    "value": "Turned off the signature of the routine <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_routine_webhook_test": {
+    "value": "Sent a test call to the routine <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_update_connection": {
+    "value": "Renamed <b>{{name}}</b> to <b>{{to}}</b>"
+  },
+  "agentActions.workspace.changed_update_connection_team": {
+    "value": "Moved your connection <b>{{name}}</b> to the team"
+  },
+  "agentActions.workspace.changed_disconnect_connection": {
+    "value": "Disconnected <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_disconnect_mailbox": {
+    "value": "Disconnected the mailbox <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_disconnect_database": {
+    "value": "Disconnected the database <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_set_connector_tools": {
+    "value": "Changed what agents may do with <b>{{name}}</b>: {{tools}}"
+  },
+  "agentActions.workspace.changed_mailbox": {
+    "value": "Changed the mailbox <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_database": {
+    "value": "Changed the database <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_browser_profile_rename": {
+    "value": "Renamed the browser profile <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_browser_profile_agents": {
+    "value": "Changed which agents use the browser profile <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_browser_profile_delete": {
+    "value": "Deleted the browser profile <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_integration_app_rename": {
+    "value": "Renamed the app <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_integration_app_delete": {
+    "value": "Deleted the app <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_remove_oauth_client": {
+    "value": "Removed the workspace's OAuth client for <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_ai_key": {
+    "value": "Made <b>{{name}}</b> the workspace's default key"
+  },
+  "agentActions.workspace.changed_plan_settings_serves_everyone": {
+    "value": "Everyone in the workspace now uses your plan <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_plan_settings_serves_owner": {
+    "value": "Only you use your plan <b>{{name}}</b> now"
+  },
+  "agentActions.workspace.changed_plan_settings_take_back": {
+    "value": "Took your plan <b>{{name}}</b> back from other people's agents"
+  },
+  "agentActions.workspace.changed_plan_settings_release": {
+    "value": "Took the agents off your plan <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_plan_settings_fallback_on": {
+    "value": "Agents now go on with the workspace's key when their plan hits its limit"
+  },
+  "agentActions.workspace.changed_plan_settings_fallback_off": {
+    "value": "Agents now stop at their plan's limit"
+  },
+  "agentActions.workspace.changed_approval_cancel": {
+    "value": "Withdrew the approval of <b>{{tool}}</b>"
+  },
+  "agentActions.workspace.changed_approval_run_now": {
+    "value": "Ran <b>{{tool}}</b> ahead of its turn"
+  },
+  "agentActions.workspace.changed_my_cover": {
+    "value": "<b>{{name}}</b> now approves for you"
+  },
+  "agentActions.workspace.changed_my_cover_end": {
+    "value": "Nobody approves for you now"
+  },
+  "agentActions.workspace.changed_right_hand_approvals": {
+    "value": "Changed what I create and adjust for you"
+  },
+  "agentActions.workspace.changed_right_hand_approvals_off": {
+    "value": "I no longer create or adjust agents for you"
+  },
+  "agentActions.workspace.changed_invite_link_renew": {
+    "value": "Gave the invitation link 30 more days"
+  },
+  "agentActions.workspace.changed_invite_link_off": {
+    "value": "Turned off the invitation link"
+  },
+  "agentActions.workspace.changed_suggest_person": {
+    "value": "Suggested inviting <b>{{email}}</b>"
+  },
+  "agentActions.workspace.changed_suggest_person_cancel": {
+    "value": "Took back your suggestion of <b>{{email}}</b>"
+  },
+  "agentActions.workspace.changed_workspace_accent": {
+    "value": "Set the workspace's accent color to <b>{{color}}</b>"
+  },
+  "agentActions.workspace.changed_workspace_accent_default": {
+    "value": "The workspace's accent color is the default again"
+  },
+  "agentActions.workspace.changed_usage_limits": {
+    "value": "Changed people's monthly AI spend limits"
+  },
+  "agentActions.workspace.changed_sandbox_settings": {
+    "value": "Changed the workspace's code sandbox"
+  },
+  "agentActions.workspace.changed_computer_rename": {
+    "value": "Renamed the computer <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_computer_pause": {
+    "value": "Paused the computer <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_computer_resume": {
+    "value": "Resumed the computer <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_computer_remove": {
+    "value": "Removed the computer <b>{{name}}</b> from the workspace"
+  },
+  "agentActions.workspace.changed_set_my_profile": {
+    "value": "Changed your profile"
+  },
+  "agentActions.workspace.changed_wiki_page_rename": {
+    "value": "Renamed the wiki page <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_wiki_page_move": {
+    "value": "Moved the wiki page <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_wiki_page_delete": {
+    "value": "Sent the wiki page <b>{{title}}</b> to the trash"
+  },
+  "agentActions.workspace.changed_wiki_page_restore": {
+    "value": "Restored the wiki page <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_drive_file_rename": {
+    "value": "Renamed the file <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_drive_file_delete": {
+    "value": "Deleted the file <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_drive_file_restore": {
+    "value": "Restored the file <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_skill_admin_delete": {
+    "value": "Deleted the skill <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_skill_admin_restore": {
+    "value": "Restored the skill <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_skill_admin_lock": {
+    "value": "Locked the skill <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_skill_admin_unlock": {
+    "value": "Unlocked the skill <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_skill_admin_auto_update_on": {
+    "value": "The skill <b>{{name}}</b> now updates on its own"
+  },
+  "agentActions.workspace.changed_skill_admin_auto_update_off": {
+    "value": "The skill <b>{{name}}</b> no longer updates on its own"
+  },
+  "agentActions.workspace.changed_dashboard_delete": {
+    "value": "Deleted the dashboard <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_dashboard_remove_widget": {
+    "value": "Took a widget off the dashboard <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_delete_issue": {
+    "value": "Deleted the task <b>#{{number}} {{title}}</b>"
+  },
+  "agentActions.workspace.changed_calendar_event_create": {
+    "value": "Created the event <b>{{title}}</b> on your calendar"
+  },
+  "agentActions.workspace.changed_calendar_event_update": {
+    "value": "Changed the event <b>{{title}}</b>"
+  },
+  "agentActions.workspace.changed_calendar_event_delete": {
+    "value": "Deleted the event <b>{{title}}</b>"
   },
   "agentActions.other": {
     "value": "Made a change"
@@ -12570,6 +13197,42 @@
   "secret.tooLarge": {
     "value": "Too large (16 KB at most)."
   },
+  "secret.items.step": {
+    "value": "{{n}} of {{total}}"
+  },
+  "secret.items.save": {
+    "value": "Save"
+  },
+  "secret.items.next": {
+    "value": "Next"
+  },
+  "secret.items.skip": {
+    "value": "Skip"
+  },
+  "secret.items.back": {
+    "value": "Back"
+  },
+  "secret.items.stop": {
+    "value": "Stop here"
+  },
+  "secret.items.help": {
+    "value": "How to get it on {{host}}"
+  },
+  "secret.items.keyPlaceholder": {
+    "value": "Paste the key"
+  },
+  "secret.items.where": {
+    "value": "Kept in your Vault, only for {{agent}}."
+  },
+  "secret.items.saved": {
+    "value": "Saved in your Vault."
+  },
+  "secret.items.skipped": {
+    "value": "Skipped."
+  },
+  "secret.items.kept": {
+    "value": "{{saved}} of {{total}} saved in your Vault for {{agent}}"
+  },
   "agentSecrets.title": {
     "value": "Secrets"
   },
@@ -13611,6 +14274,12 @@
   "vault.card.save": {
     "value": "Save to the Vault"
   },
+  "vault.card.already": {
+    "value": "Already in the Vault. Share it with {{agent}}:"
+  },
+  "vault.card.another": {
+    "value": "Type another one"
+  },
   "vault.card.saveFor": {
     "value": "Save to the Vault for {{agent}}"
   },
@@ -14357,6 +15026,9 @@
   },
   "approval.titles.action.draft": {
     "value": "Save a draft"
+  },
+  "approval.titles.deleteNamed": {
+    "value": "Delete {{target}}"
   },
   "approval.titles.vault_make_password": {
     "value": "Make a password"
@@ -18959,7 +19631,7 @@
     "value": "What role will it have?"
   },
   "newAgent.steps.role.lead": {
-    "value": "Pick a starting point: we fill in the rest."
+    "value": "Pick a starting point. We fill in the rest."
   },
   "newAgent.steps.identity.name": {
     "value": "Identity"
@@ -22964,6 +23636,18 @@
   },
   "routines.webhook.nobody": {
     "value": "Runs started by a call work without the creator's mail, Vault and memory."
+  },
+  "routines.webhook.trusted": {
+    "value": "Calls come from your workspace's own systems: runs they start work with the creator's mail, Vault and memory."
+  },
+  "routines.webhook.trustedSwitch": {
+    "value": "Comes from one of our systems"
+  },
+  "routines.webhook.trustedSwitchHelp": {
+    "value": "Turn it on only if what calls this address is your team's own system, like an alert or a deploy. Then the routine runs commands on the computer as it does on its other runs. Leave it off if the text may come from customers or from outside."
+  },
+  "routines.webhook.trustedCreatorOnly": {
+    "value": "Only the routine's creator can turn it on."
   },
   "routines.webhook.methods": {
     "value": "Accepted methods"
@@ -28815,7 +29499,7 @@
     "value": "Couldn't load decision models. Try again."
   },
   "jev.remove.title": {
-    "value": "Remove the Jev key?"
+    "value": "Delete the Jev key?"
   },
   "jev.remove.text": {
     "value": "Agents keep working without it."
@@ -28915,6 +29599,15 @@
   },
   "aiHub.order.fallbackHint": {
     "value": "Off: agents wait for the first plan to renew. On: they go on with the workspace's API key, which is paid per use. A mission never does."
+  },
+  "aiHub.credits.label": {
+    "value": "Use ChatGPT credits after the limit"
+  },
+  "aiHub.credits.hint": {
+    "value": "When the plan's Codex limit is used up, agents keep working on its ChatGPT credits. If Automatic Reload is on in ChatGPT, this may charge the card on file. Off: they wait for the limit to reset."
+  },
+  "aiHub.credits.ownerOnly": {
+    "value": "Only the person who connected it can change this."
   },
   "aiHub.detail.limits": {
     "value": "Limits"
@@ -29532,6 +30225,21 @@
   },
   "aiAccounts.usage.limitedUntil": {
     "value": "At the limit until {{when}}"
+  },
+  "aiAccounts.usage.paid.credits": {
+    "value": "Using credits"
+  },
+  "aiAccounts.usage.paid.extra": {
+    "value": "Using extra usage"
+  },
+  "aiAccounts.usage.credits.name": {
+    "value": "Credits"
+  },
+  "aiAccounts.usage.credits.unlimited": {
+    "value": "Unlimited"
+  },
+  "aiAccounts.usage.credits.some": {
+    "value": "Available"
   },
   "aiAccounts.usage.updated": {
     "value": "Updated {{ago}}"
@@ -30638,6 +31346,9 @@
   "palette.keysKeywords": {
     "value": "model ai api key plan claude codex chatgpt provider"
   },
+  "palette.vaultKeywords": {
+    "value": "password login key secret credential vault cofre senha"
+  },
   "palette.themeOption": {
     "value": "Theme: {{theme}}"
   },
@@ -30852,7 +31563,7 @@
     "value": "Try again"
   },
   "codeSessions.view.githubAccess": {
-    "value": "This workspace has no access to this repository. Connect where it lives (GitHub, GitLab or Bitbucket) in Settings › Connectors, or start a session on a project on the computer (just a name)."
+    "value": "This workspace has no access to this repository. Connect it in Settings › Connectors."
   },
   "codeSessions.leave.title": {
     "value": "Leave without saving?"
@@ -30867,7 +31578,7 @@
     "value": "{{agent}} is changing files in the main conversation. Here it only reads until that's done."
   },
   "codeSessions.writer.other": {
-    "value": "{{agent}} is changing files in Conversation {{n}}. Here it only reads until that's done."
+    "value": "{{agent}} is changing files in “{{name}}”. Here it only reads until that's done."
   },
   "codeSessions.writer.task": {
     "value": "The task “{{title}}” is changing files. Here {{agent}} only reads until it ends."
@@ -31009,6 +31720,48 @@
   },
   "codeSessions.summary.open": {
     "value": "open"
+  },
+  "codeSessions.summary.running": {
+    "value": "running"
+  },
+  "codeSessions.commands.title": {
+    "value": "Commands"
+  },
+  "codeSessions.commands.label": {
+    "value": "{{name}}'s commands"
+  },
+  "codeSessions.commands.empty": {
+    "value": "The commands {{name}} runs show up here, live."
+  },
+  "codeSessions.commands.running": {
+    "value": "running for {{time}}"
+  },
+  "codeSessions.commands.runningLabel": {
+    "value": "Running"
+  },
+  "codeSessions.commands.passed": {
+    "value": {
+      "one": "{{count}} passed",
+      "other": "{{count}} passed"
+    }
+  },
+  "codeSessions.commands.failedTests": {
+    "value": {
+      "one": "{{count}} failed",
+      "other": "{{count}} failed"
+    }
+  },
+  "codeSessions.commands.exit": {
+    "value": "exited with {{code}}"
+  },
+  "codeSessions.commands.failed": {
+    "value": "failed"
+  },
+  "codeSessions.commands.count": {
+    "value": {
+      "one": "{{count}} command",
+      "other": "{{count}} commands"
+    }
   },
   "codeSessions.gitTab.openFile": {
     "value": "Open the file"
@@ -31177,6 +31930,21 @@
   },
   "codeSessions.tabs.conversationN": {
     "value": "Conversation {{n}}"
+  },
+  "codeSessions.tabs.rename": {
+    "value": "Rename"
+  },
+  "codeSessions.tabs.nameLabel": {
+    "value": "Conversation name"
+  },
+  "codeSessions.tabs.closeWorking": {
+    "value": "{{name}} is working in this conversation."
+  },
+  "codeSessions.tabs.stopAndClose": {
+    "value": "Stop and close"
+  },
+  "codeSessions.tabs.closedTalks": {
+    "value": "Closed conversations"
   },
   "codeSessions.tabs.terminalN": {
     "value": "Terminal {{n}}"
@@ -37187,15 +37955,6 @@
   "connectors.noToolsNow": {
     "value": "No tools right now"
   },
-  "connectors.notReviewed": {
-    "value": "Waiting for review"
-  },
-  "connectors.toReview": {
-    "value": {
-      "one": "{{count}} new tool to review",
-      "other": "{{count}} new tools to review"
-    }
-  },
   "connectors.usedBy": {
     "value": {
       "one": "{{count}} of {{total}} agents",
@@ -37204,12 +37963,6 @@
   },
   "connectors.usedByNone": {
     "value": "No agents yet"
-  },
-  "connectors.review": {
-    "value": "Review"
-  },
-  "connectors.reviewName": {
-    "value": "Review {{name}}"
   },
   "connectors.who": {
     "value": "Who uses it"
@@ -40219,8 +40972,8 @@
   },
   "toolReview.lead": {
     "value": {
-      "one": "We sorted the {{count}} tool of {{name}}. Check only what needs you.",
-      "other": "We sorted the {{count}} tools of {{name}}. Check only what needs you."
+      "one": "We sorted the {{count}} tool of {{name}}. What we couldn't tell asks for your approval.",
+      "other": "We sorted the {{count}} tools of {{name}}. What we couldn't tell asks for your approval."
     }
   },
   "toolReview.catalogLead": {
@@ -40250,32 +41003,14 @@
   "toolReview.refresh": {
     "value": "Look for new tools"
   },
-  "toolReview.decideTitle": {
-    "value": "Need your decision · {{count}}"
+  "toolReview.new": {
+    "value": "New"
   },
-  "toolReview.decideHelp": {
-    "value": "Their names don't say what they do. Confirm the suggestion or pick another."
-  },
-  "toolReview.acceptAll": {
-    "value": "Accept the suggestions"
-  },
-  "toolReview.accepted": {
+  "toolReview.newCount": {
     "value": {
-      "one": "{{count}} suggestion accepted",
-      "other": "{{count}} suggestions accepted"
+      "one": "{{count}} new",
+      "other": "{{count}} new"
     }
-  },
-  "toolReview.suggestion": {
-    "value": "Suggestion: <b>{{level}}</b> ({{reason}})"
-  },
-  "toolReview.ok": {
-    "value": "OK"
-  },
-  "toolReview.confirm": {
-    "value": "Confirm {{name}}"
-  },
-  "toolReview.moved": {
-    "value": "“{{name}}” moved to {{subject}}"
   },
   "toolReview.levelOf": {
     "value": "Level of {{name}}"
@@ -40318,18 +41053,6 @@
   },
   "toolReview.help.off": {
     "value": "Off: agents don't get it"
-  },
-  "toolReview.one.read": {
-    "value": "only looks"
-  },
-  "toolReview.one.write": {
-    "value": "changes things"
-  },
-  "toolReview.one.approval": {
-    "value": "asks for approval"
-  },
-  "toolReview.one.off": {
-    "value": "off"
   },
   "toolReview.many.read": {
     "value": {
@@ -40389,22 +41112,10 @@
     "value": "{{hits}} of {{count}} tools"
   },
   "toolReview.doneTitle": {
-    "value": "Done. All reviewed."
+    "value": "Done. It's already working."
   },
   "toolReview.doneSub": {
     "value": "The agent knows what it can do on its own in {{name}}."
-  },
-  "toolReview.review": {
-    "value": {
-      "one": "Review the suggestion",
-      "other": "Review the {{count}} suggestions"
-    }
-  },
-  "toolReview.missing": {
-    "value": {
-      "one": "{{count}} decision left. If you continue, the suggestion applies.",
-      "other": "{{count}} decisions left. If you continue, the suggestions apply."
-    }
   },
   "toolReview.later": {
     "value": "You can change all of this later."
@@ -40804,9 +41515,6 @@
   },
   "connectFlow.done.everyone": {
     "value": "Every agent can use it."
-  },
-  "connectFlow.done.waiting": {
-    "value": "Agents get the tools only when you continue, at the levels we suggest."
   },
   "connectFlow.done.asks": {
     "value": {
@@ -42416,6 +43124,9 @@
   "errors.export.tooLarge": {
     "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
   },
+  "errors.surface.digitsShared": {
+    "value": "Another request was waiting with the same digits, so the requests were canceled. Ask again from the chat app, or make a code here."
+  },
   "errors.wallpaper.notYours": {
     "value": "That photo isn't yours."
   },
@@ -42673,6 +43384,12 @@
   },
   "errors.codeSession.tooManyConversations": {
     "value": "This session already has as many conversations as it takes."
+  },
+  "errors.codeSession.mainConversation": {
+    "value": "The main conversation closes with the session."
+  },
+  "errors.codeSession.conversationWorking": {
+    "value": "The agent is still working in this conversation. Stop it first to close it."
   },
   "errors.webhook.githubNoAccess": {
     "value": "This workspace's GitHub can't add webhooks to {{repo}}. Follow the steps below to add it by hand."
@@ -43162,6 +43879,9 @@
   },
   "errors.routine.actTakeOver": {
     "value": "Take the routine over before changing its instructions or agent."
+  },
+  "errors.routine.trustCreatorOnly": {
+    "value": "Only the routine's creator can turn on \"Comes from one of our systems\". Ask them, or take the routine over first."
   },
   "errors.routine.takeOverNoAccess": {
     "value": "Join the routine's conversation before taking it over."
@@ -43888,6 +44608,24 @@
   },
   "machines.egress.offline": {
     "value": "Agents have no internet: {{name}} is offline"
+  },
+  "machines.egress.stalled": {
+    "value": "Agents have no internet: {{name}} isn't sharing its internet right now"
+  },
+  "machines.egress.lenderStalled": {
+    "value": "Not sharing its internet right now. Agents have no internet."
+  },
+  "machines.egress.own": {
+    "value": "No internet on this computer. Agents wait until it's back."
+  },
+  "machines.noInternetNotice.lent_offline": {
+    "value": "Agents have no internet. They use only {{name}}'s internet, and it's offline."
+  },
+  "machines.noInternetNotice.lent_stalled": {
+    "value": "Agents have no internet. They use only {{name}}'s internet, and it isn't sharing it right now."
+  },
+  "machines.noInternetNotice.own": {
+    "value": "Agents have no internet. {{name}} has no internet. Check its connection."
   },
   "machines.maintenance.short.moving": {
     "value": "Moving servers"
@@ -46561,6 +47299,12 @@
   "outage.sidebar.tip": {
     "value": "Waiting for {{name}}"
   },
+  "outage.sidebar.noInternet": {
+    "value": "No internet right now"
+  },
+  "outage.sidebar.reconnecting": {
+    "value": "Reconnecting"
+  },
   "outage.titleCloud": {
     "value": "{{name}} stopped answering {{ago}}"
   },
@@ -47587,7 +48331,7 @@
   "apps.dialog.note.continueAgent": {
     "value": "Works in Agent mode only."
   },
-  "apps.consent.title.verified": {
+  "apps.consent.title.named": {
     "value": "<b>{{name}}</b> wants to access your account"
   },
   "apps.consent.title.https": {
@@ -47595,9 +48339,6 @@
   },
   "apps.consent.title.loopback": {
     "value": "A program <b>{{name}}</b> wants to access your account"
-  },
-  "apps.consent.title.app_scheme": {
-    "value": "<b>{{name}}</b> wants to access your account"
   },
   "apps.consent.thisComputer": {
     "value": "on this computer"
@@ -47609,16 +48350,13 @@
     "value": "It calls itself {{name}}, unverified"
   },
   "apps.consent.second.loopback": {
-    "value": "It calls itself {{name}}"
+    "value": "A program on this computer"
   },
   "apps.consent.second.app_scheme": {
     "value": "Returns to the Cursor app on this computer"
   },
   "apps.consent.reservedName": {
     "value": "This name wasn't confirmed. Check the address above."
-  },
-  "apps.consent.reservedNameLoopback": {
-    "value": "This name wasn't confirmed. Nothing proves this program is really {{name}}."
   },
   "apps.consent.as": {
     "value": "Connect as"
@@ -47683,6 +48421,9 @@
   "apps.consent.canSend": {
     "value": "Send messages as you, marked via {{app}}."
   },
+  "apps.consent.canSendNameless": {
+    "value": "Send messages as you."
+  },
   "apps.consent.canRead": {
     "value": "Read the replies and what agents are doing."
   },
@@ -47701,11 +48442,11 @@
   "apps.consent.neverHidden": {
     "value": "See what you can't see."
   },
-  "apps.consent.loopbackWarning": {
-    "value": "Any program on this computer can receive this access. Continue only if you just started this in Claude Code or another app on this computer."
-  },
   "apps.consent.startedNow": {
     "value": "Continue only if you started this connection just now."
+  },
+  "apps.consent.startedIn": {
+    "value": "Continue only if you just started this in {{app}}."
   },
   "apps.consent.returnsTo": {
     "value": "Returns to {{place}}"
@@ -47716,9 +48457,6 @@
   "apps.consent.cancel": {
     "value": "Cancel"
   },
-  "apps.consent.footer": {
-    "value": "You can disconnect in Settings › AI apps."
-  },
   "apps.consent.loading": {
     "value": "Loading the request"
   },
@@ -47727,6 +48465,9 @@
   },
   "apps.consent.done": {
     "value": "You can go back to {{app}}."
+  },
+  "apps.consent.doneNameless": {
+    "value": "You can go back to the program."
   },
   "apps.consent.cancelledTitle": {
     "value": "Connection cancelled"
@@ -47744,7 +48485,10 @@
     "value": "We don't recognize this app"
   },
   "apps.consent.error.app_desconhecidoText": {
-    "value": "The app kept a registration that's no longer valid. Clear its saved connection and connect again. In Claude Code, type /mcp, pick agentes and Clear authentication. In Cursor, log out of the agentes server in Settings › MCP."
+    "value": "The app kept a registration that's no longer valid. Clear its saved connection and connect again."
+  },
+  "apps.consent.error.app_desconhecidoHow": {
+    "value": "In Claude Code, type /mcp, pick agentes and Clear authentication. In Cursor, log out of the agentes server in Settings › MCP."
   },
   "apps.consent.error.endereco_de_retorno": {
     "value": "Return address not registered"
@@ -49247,7 +49991,7 @@
     "value": "Replace the key"
   },
   "settings.rotateTitle": {
-    "value": "Replace the key {{label}}"
+    "value": "Replace {{label}}"
   },
   "settings.rotateHelp": {
     "value": "Agents using this key switch to the new one right away."
@@ -49262,7 +50006,7 @@
     "value": "Delete"
   },
   "settings.removeTitle": {
-    "value": "Delete the key {{label}}"
+    "value": "Delete {{label}}?"
   },
   "settings.removeText": {
     "value": "The key is gone for good. If an agent still uses it, the server refuses: change those agents' key first."
@@ -49332,6 +50076,9 @@
   },
   "settings.kinds.image": {
     "value": "Images"
+  },
+  "settings.kinds.video": {
+    "value": "Videos"
   },
   "settings.usageCalls": {
     "value": {
@@ -49454,7 +50201,7 @@
     "value": "GIPHY didn't accept this key. Copy it again from GIPHY Developers."
   },
   "settings.media.giphy.remove.title": {
-    "value": "Remove the GIPHY key?"
+    "value": "Delete the GIPHY key?"
   },
   "settings.media.giphy.remove.text": {
     "value": "GIFs leave the picker in every workspace on this server. Stickers stay."
@@ -50464,6 +51211,27 @@
   "chat.standIn.change": {
     "value": "Change"
   },
+  "chat.noInternet.back": {
+    "value": "Back online · {{time}}"
+  },
+  "chat.noInternet.useUsual": {
+    "value": "Use the usual connection"
+  },
+  "chat.noInternet.usedUsual": {
+    "value": "Agents use the usual connection again."
+  },
+  "chat.noInternet.ownerTurnsOn": {
+    "value": "{{owner}} can turn it back on from {{computer}}'s page."
+  },
+  "chat.noInternet.undo": {
+    "value": "Undo"
+  },
+  "chat.automatic": {
+    "value": "Automatic"
+  },
+  "chat.automaticTip": {
+    "value": "Written by agentes.chat, not by the agent's AI"
+  },
   "chat.spilled.full": {
     "value": "Thought on {{to}}: {{from}} was full."
   },
@@ -51093,6 +51861,9 @@
   "chat.work.refusal.policy": {
     "value": "Not allowed in this kind of work"
   },
+  "chat.work.refusal.outsideFed": {
+    "value": "Started by a webhook or an app's message, so it can't do this"
+  },
   "chat.work.refusal.credential": {
     "value": "It sends what looks like a key"
   },
@@ -51125,6 +51896,9 @@
   },
   "chat.work.leftOut.why.app": {
     "value": "an integration app's message started this run"
+  },
+  "chat.work.leftOut.why.webhook": {
+    "value": "a webhook's call started this run"
   },
   "chat.work.leftOut.why.notLent": {
     "value": "the routine doesn't lend {{keys}}"
@@ -51233,6 +52007,9 @@
   },
   "chat.work.step.creatingImage": {
     "value": "Made an image"
+  },
+  "chat.work.step.creatingVideo": {
+    "value": "Started a video"
   },
   "chat.work.step.exportingFile": {
     "value": "Saved a file to the Drive"
@@ -51602,6 +52379,9 @@
   },
   "chat.activity.creatingImage": {
     "value": "making an image"
+  },
+  "chat.activity.creatingVideo": {
+    "value": "starting a video"
   },
   "chat.activity.exportingFile": {
     "value": "saving a file to Drive"
@@ -52119,6 +52899,21 @@
   "chat.body.brain_unavailable_lent_offline": {
     "value": "I have no internet right now: {{computer}} is offline, and this workspace's agents use only its internet. I'll answer when it's back, or once “Use only this computer's internet” is off on its page."
   },
+  "chat.body.brain_unavailable_lent_stalled": {
+    "value": "I have no internet right now: {{computer}} is online but isn't passing its connection on, and this workspace's agents use only its internet. I'll answer once it does again, or once “Use only this computer's internet” is off on its page."
+  },
+  "chat.body.no_internet_lent": {
+    "value": "I have no internet. I use only {{computer}}'s internet, and it isn't sharing it right now. I'll answer when it's back, or right away if I go back to the usual connection."
+  },
+  "chat.body.no_internet_ours": {
+    "value": "My connection dropped and is reconnecting by itself. I'll answer as soon as it's back."
+  },
+  "chat.body.no_internet_own": {
+    "value": "{{computer}} has no internet, so I can't reach my AI. Check its connection. I'll answer as soon as it's back."
+  },
+  "chat.body.no_internet_gave_up": {
+    "value": "I had no internet for 24 hours and didn't answer. Ask again once it's back."
+  },
   "chat.body.provider_unavailable": {
     "value": "My AI provider isn't answering right now. I'll answer as soon as it's back."
   },
@@ -52205,6 +53000,9 @@
   },
   "chat.body.budget_wait": {
     "value": "My budget for the month ran out. I'll go on {{when}}, or sooner if an admin raises it."
+  },
+  "chat.body.usage_credits_ended": {
+    "value": "The {{plan}} credits ran out too."
   },
   "chat.body.usage_wait_canceled": {
     "value": "Canceled. It won't run when the limit is back."
@@ -52424,6 +53222,30 @@
   },
   "chat.body.surfaceVoiceDropped": {
     "value": "I couldn't make out that voice note. Could you send it again, or type it?"
+  },
+  "chat.body.surfacePlanHold": {
+    "value": "I kept your message. Choose a plan for {{org}} and I'll answer it right here."
+  },
+  "chat.body.surfacePlanHoldAsk": {
+    "value": "I kept your message. I'll answer it here once an owner or admin gives {{org}} a plan in the app."
+  },
+  "chat.body.surfacePlanStarted": {
+    "value": "{{org}} is ready."
+  },
+  "chat.body.surfacePlanNoAi": {
+    "value": "Connect an AI to {{org}} and I'll answer here."
+  },
+  "chat.body.surfacePlanNoAiApp": {
+    "value": "Connect an AI to {{org}} in the app and I'll answer here: {{url}}"
+  },
+  "chat.body.surfaceAnswerAgain": {
+    "value": "I couldn't answer your earlier message. Send it again and I'll answer here."
+  },
+  "chat.body.surfaceSecretSaved": {
+    "value": "Saved {{title}} in the Vault. The value never went through this chat."
+  },
+  "chat.body.surfaceConnected": {
+    "value": "{{name}} is connected. Nothing you typed there went through this chat."
   },
   "chat.body.done": {
     "value": "Done."
@@ -52688,6 +53510,12 @@
   },
   "builtinTools.generate_image.description": {
     "value": "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from its budget."
+  },
+  "builtinTools.generate_video.label": {
+    "value": "Generate videos"
+  },
+  "builtinTools.generate_video.description": {
+    "value": "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from its budget."
   },
   "builtinTools.list_issues.label": {
     "value": "View tasks"
@@ -53854,18 +54682,6 @@
   "browser.inCard.unavailable": {
     "value": "The browser can't be shown right now. Trying again…"
   },
-  "browser.inCard.closed": {
-    "value": "{{name}}'s browser is closed."
-  },
-  "browser.inCard.closedHelp": {
-    "value": "Logins stay saved for next time."
-  },
-  "browser.inCard.closedControl": {
-    "value": "Type an address above to open a site."
-  },
-  "browser.inCard.subClosed": {
-    "value": "Closed"
-  },
   "browser.inCard.subStuck": {
     "value": "Didn't open · try again"
   },
@@ -53973,6 +54789,27 @@
   },
   "browser.now.handedBack": {
     "value": "Handed back to {{name}}."
+  },
+  "browser.cursor.click": {
+    "value": "Clicking"
+  },
+  "browser.cursor.double": {
+    "value": "Double-clicking"
+  },
+  "browser.cursor.type": {
+    "value": "Typing"
+  },
+  "browser.cursor.scroll": {
+    "value": "Scrolling"
+  },
+  "browser.cursor.drag": {
+    "value": "Dragging"
+  },
+  "browser.cursor.wait": {
+    "value": "Waiting"
+  },
+  "browser.cursor.open": {
+    "value": "Opening a site"
   },
   "browser.watch.title": {
     "value": "In the browser"
@@ -54305,7 +55142,7 @@
     "value": "Bring your email back"
   },
   "emailUndo.lead": {
-    "value": "The address this link went to becomes your account's email again. Every session is signed out, the AI apps are disconnected and ways to sign in added since the change stop working. The password is cleared too, and “Forgot my password” sets the next one."
+    "value": "The address this link went to becomes your account's email again. This signs out every session, disconnects AI apps, and removes the password and any way to sign in added since the change."
   },
   "emailUndo.button": {
     "value": "This wasn't me"
@@ -54314,7 +55151,7 @@
     "value": "Your email is back"
   },
   "emailUndo.doneLead": {
-    "value": "{{email}} is your account's email again. Every session is signed out, ways to sign in added since the change no longer work, and the password was cleared: “Forgot my password” sets the next one when you sign in."
+    "value": "{{email}} is your account's email again. To sign in, set a new password with “Forgot my password”."
   },
   "emailUndo.gone": {
     "value": "This link no longer works"
@@ -56138,32 +56975,23 @@
   "widgets.sizes.label": {
     "value": "Size"
   },
-  "widgets.sizes.s": {
-    "value": "S"
+  "widgets.sizes.wide.quarter": {
+    "value": "A quarter of the width"
   },
-  "widgets.sizes.m": {
-    "value": "M"
+  "widgets.sizes.wide.half": {
+    "value": "Half the width"
   },
-  "widgets.sizes.l": {
-    "value": "L"
+  "widgets.sizes.wide.full": {
+    "value": "The whole width"
   },
-  "widgets.sizeNames.s": {
-    "value": "Small"
+  "widgets.sizes.rows": {
+    "value": {
+      "one": "{{count}} row",
+      "other": "{{count}} rows"
+    }
   },
-  "widgets.sizeNames.m": {
-    "value": "Medium"
-  },
-  "widgets.sizeNames.l": {
-    "value": "Large"
-  },
-  "widgets.sizeHints.s": {
-    "value": "One column"
-  },
-  "widgets.sizeHints.m": {
-    "value": "Two columns"
-  },
-  "widgets.sizeHints.l": {
-    "value": "Two columns, bigger charts"
+  "widgets.sizes.hint": {
+    "value": "{{wide}} · {{rows}}"
   },
   "widgets.status.building": {
     "value": "{{name}} is building the widget and the routine that will update it…"
@@ -56194,6 +57022,12 @@
   },
   "widgets.failure.resolve": {
     "value": "Resolve"
+  },
+  "widgets.failure.said": {
+    "value": "I couldn't update this"
+  },
+  "widgets.failure.saidNoAi": {
+    "value": "I need an AI to update this"
   },
   "widgets.failure.agent_reported": {
     "value": "{{detail}}"

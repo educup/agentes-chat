@@ -1,10 +1,12 @@
 import { type Message, useIssue } from "@agenteschat/client";
 import { type HandedTask, handedTasksOf, type IssueWorkRef, issueTakenOf } from "@agenteschat/client/lib/issues";
+import { viewRefsOf } from "@agenteschat/client/lib/surface-view";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Disclosure, EventPill, Icon, MESSAGE_CARD_X, PressScale, Text, TOUCH } from "@/ui";
+import { Disclosure, EventPill, Icon, type IconName, LineIcon, MESSAGE_CARD_X, PressScale, Text, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
+import { openComputer } from "../computer/AgentComputerRow";
 import { issueState } from "../issues/logic";
 import { StateChip } from "../issues/parts";
 import { chatHref } from "../links/logic";
@@ -12,6 +14,7 @@ import { AgentFace } from "../shared/Face";
 import { useColors, useOrgId, useWhen } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
 import { usePresenceOf } from "../status/hooks";
+import { useWatchableComputer } from "./DmComputerButton";
 import { useCardTop, useMessageCardFrame, useQuietInset } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -142,6 +145,79 @@ function HandedTaskChip({ task }: { task: HandedTask }) {
   );
 }
 
+/**
+ * The pages a reply sent a link to on the outside chat (`meta.views`), as on the web: the same reply's buttons here,
+ * each opening that page in the app for whoever the app lets open it. The board, a task, an agent's computer.
+ */
+export function ViewChips({ message }: { message: Message }) {
+  const views = viewRefsOf(message.meta);
+  if (views.length === 0) return null;
+  return (
+    <View style={styles.chips}>
+      {views.map((v) =>
+        v.kind === "screen" ? (
+          <ScreenViewChip key={`${v.kind}-${v.id}`} agentId={v.id} />
+        ) : v.kind === "task" && v.number ? (
+          <TaskViewChip key={`${v.kind}-${v.id}`} id={v.id} number={v.number} />
+        ) : (
+          <BoardViewChip key={`${v.kind}-${v.id}`} />
+        ),
+      )}
+    </View>
+  );
+}
+
+function BoardViewChip() {
+  const { t } = useTranslation();
+  return <ViewChip icon="issue" title={t("surface.view.title.board")} onPress={() => router.push("/issues")} />;
+}
+
+function TaskViewChip({ id, number }: { id: string; number: number }) {
+  const orgId = useOrgId();
+  const issue = useIssue(orgId, number);
+  // A task this person may not open, or one deleted since, has no button, nor one still being checked.
+  if (!issue.data || issue.data.id !== id) return null;
+  return (
+    <ViewChip icon="issue" title={`#${number} ${issue.data.title}`} onPress={() => router.push(`/issues/${number}`)} />
+  );
+}
+
+function ScreenViewChip({ agentId }: { agentId: string }) {
+  const { t } = useTranslation();
+  const agent = useRowDirectory().agentById.get(agentId);
+  const computer = useWatchableComputer(agentId);
+  if (!agent || !computer) return null;
+  return (
+    <ViewChip
+      icon="laptop"
+      title={t("surface.view.title.screen", { name: agent.name })}
+      onPress={() => openComputer(agentId)}
+    />
+  );
+}
+
+function ViewChip({ icon, title, onPress }: { icon: IconName; title: string; onPress: () => void }) {
+  const c = useColors();
+  const surface = useSurface();
+  return (
+    <PressScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      fill={false}
+      style={[styles.chipBox, surface]}
+      contentStyle={styles.chip}
+    >
+      <View style={styles.lines}>
+        <LineIcon variant="small" name={icon} size={14} color={c.ink2} />
+        <Text variant="small" tone="ink" style={[styles.fit, styles.bold]} numberOfLines={3}>
+          {title}
+        </Text>
+      </View>
+    </PressScale>
+  );
+}
+
 const styles = StyleSheet.create({
   chips: { gap: 6, marginTop: 6, alignItems: "flex-start" },
   // A chip: its box (the color, the corner) and its one row of words, a finger's 44 tall.
@@ -156,6 +232,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   fit: { flexShrink: 1, minWidth: 0 },
+  // A title that wraps keeps its icon on its first line; one line still sits in the chip's middle.
+  lines: { flexDirection: "row", alignItems: "flex-start", gap: 8, flexShrink: 1, minWidth: 0 },
   // The card's box, as every card in a message, and its content at the cards' padding.
   cardBox: { borderRadius: 20 },
   card: { paddingVertical: 14, paddingHorizontal: MESSAGE_CARD_X, gap: 8 },

@@ -3,6 +3,8 @@ import {
   addAccountOffers,
   agentAddAccountHref,
   agentAiHref,
+  agentKeyHref,
+  agentSignInHref,
   BRAIN_LIST,
   brainFlowHrefs,
   brainStepHref,
@@ -75,21 +77,22 @@ describe("the screens a notice pushes", () => {
     expect(brainFlowHrefs("a1", { at: "key", provider: "openai" }, "m1")).toEqual([
       "/agent-ai/a1?from=m1&adding=1&still=1",
       "/agent-add-account/a1?from=m1&still=1",
-      "/connect-ai?agentId=a1&intent=api_key&provider=openai&from=m1&brain=1",
+      // Its screen goes back past Add account to the list once the key is saved.
+      "/agent-key/a1?provider=openai&from=m1&back=2",
     ]);
     expect(brainFlowHrefs("a1", { at: "plan", plan: "chatgpt" })).toEqual([
       "/agent-ai/a1?adding=1&still=1",
       "/agent-add-account/a1?still=1",
-      "/connect-ai?agentId=a1&plan=chatgpt&brain=1",
+      "/agent-sign-in/a1?plan=chatgpt&back=2",
     ]);
     // Its own account signed in again: right over the list, as its "Sign in again", whose Done lands on the list.
     expect(brainFlowHrefs("a1", { at: "again", plan: "claude" }, "m1")).toEqual([
       "/agent-ai/a1?from=m1&still=1",
-      "/connect-ai?agentId=a1&plan=claude&from=m1",
+      "/agent-sign-in/a1?plan=claude&from=m1",
     ]);
     expect(agentAiHref("a1")).toBe("/agent-ai/a1");
     expect(agentAddAccountHref("a1")).toBe("/agent-add-account/a1");
-    expect(brainStepHref("a1", { at: "plan", plan: "zen" })).toBe("/connect-ai?agentId=a1&plan=zen&brain=1");
+    expect(brainStepHref("a1", { at: "plan", plan: "zen" })).toBe("/agent-sign-in/a1?plan=zen&back=2");
   });
 
   test("Connect's first page reads the step as any address", () => {
@@ -138,9 +141,15 @@ describe("Add account", () => {
 
   test("every plan opens its own sign-in and the key its page, as steps of these screens", () => {
     expect(brainStepHref("a1", { at: "plan", plan: "claude" }, "m1")).toBe(
-      "/connect-ai?agentId=a1&plan=claude&from=m1&brain=1",
+      "/agent-sign-in/a1?plan=claude&from=m1&back=2",
     );
-    expect(brainStepHref("a1", { at: "key" })).toBe("/connect-ai?agentId=a1&intent=api_key&brain=1");
+    expect(brainStepHref("a1", { at: "key" })).toBe("/agent-key/a1?back=2");
+    // A row's own sign-in, right over the list: the login signed in again, or one more login of its account.
+    expect(agentSignInHref("a1", { plan: "claude", again: "l1" })).toBe("/agent-sign-in/a1?plan=claude&again=l1");
+    expect(agentSignInHref("a1", { plan: "claude", email: "a@b.c", from: "m1" })).toBe(
+      "/agent-sign-in/a1?plan=claude&email=a%40b.c&from=m1",
+    );
+    expect(agentKeyHref("a1", { provider: "openai", back: 1 })).toBe("/agent-key/a1?provider=openai");
   });
 });
 

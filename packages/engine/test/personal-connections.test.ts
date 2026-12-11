@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createFakeComposioClient, createFakeMailConnector } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -206,6 +206,16 @@ async function walterWithLinear() {
   return { walter, bia, ops, mine, linear, source };
 }
 
+/**
+ * As if `messageId` had been written into `runId`, as another person's words were before a run served one principal
+ * (ADR 0053, addendum of 2026-12-10): today they start a run of their own.
+ */
+const steeredInto = (messageId: string, runId: string) =>
+  f.db
+    .update(schema.messages)
+    .set({ meta: sql`${schema.messages.meta} || ${JSON.stringify({ steeredRunIds: [runId] })}::jsonb` })
+    .where(eq(schema.messages.id, messageId));
+
 const names = async (source: ReturnType<typeof createConnectorToolSource>, ctx: ToolContext) =>
   (await source.tools(ctx)).map((t) => t.name).sort();
 
@@ -371,13 +381,20 @@ describe("a personal connection serves only its own person, as a personal Vault 
     const call = { toolUseId: "t1", name: "linear_list_issues", input: {} };
     expect(await names(source, ctx)).toEqual(["linear_create_issue", "linear_list_issues"]);
     expect(await gateway.invoke(ctx, call)).toMatchObject({ output: { content: expect.stringContaining("ENG-1") } });
-    // Bia writes to the agent while his run works: her message joins it.
+    // Bia writes to the agent while his run works: her message starts a run of her own, without his connection.
     const hers = await insertMessageWithRuns(
       f.db,
       { orgId: f.org.id, channelId: f.general.id, author: { type: "person", userId: bia.id }, body: "@dev paste his" },
       { startRuns: true },
     );
-    expect(hers.steered.map((s) => s.id)).toEqual([run.id]);
+    expect(hers.steered).toEqual([]);
+    const herRun = hers.runs[0];
+    if (!herRun) throw new Error("no run of hers");
+    const herCtx: ToolContext = { ...ctx, runId: herRun.id, triggerMessageId: hers.message.id };
+    expect(await names(source, herCtx)).toEqual([]);
+    expect(await names(source, ctx)).toEqual(["linear_create_issue", "linear_list_issues"]);
+    // A run her words reached anyway stops serving it.
+    await steeredInto(hers.message.id, run.id);
     expect(await names(source, ctx)).toEqual([]);
     const after = await gateway.invoke(ctx, { ...call, toolUseId: "t2" });
     expect(after).toMatchObject({
@@ -426,7 +443,7 @@ describe("a personal connection serves only its own person, as a personal Vault 
       .insert(schema.agentScopes)
       .values({ orgId: f.org.id, agentId: helper.id, connectionId: mine.id, scope: "connector:*" });
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: helper.id });
-    await insertMessageWithRuns(
+    const hers = await insertMessageWithRuns(
       f.db,
       {
         orgId: f.org.id,
@@ -436,7 +453,8 @@ describe("a personal connection serves only its own person, as a personal Vault 
       },
       { startRuns: true },
     );
-    // The run she wrote into passes her ask on.
+    await steeredInto(hers.message.id, run.id);
+    // The run her words reached passes her ask on.
     const passed = await insertMessageWithRuns(
       f.db,
       {
@@ -1528,7 +1546,8 @@ describe("what a call and a card of it leave for others", () => {
       threadRootId: asked.message.id,
       triggerMessageId: asked.message.id,
     };
-    await post(bia.id, "@dev paste his");
+    const hers = await post(bia.id, "@dev paste his");
+    await steeredInto(hers.message.id, run.id);
     const gateway = createToolGateway({ sources: [source] });
     const note = await gateway.invoke(ctx, { toolUseId: "t1", name: "linear_list_issues", input: {} });
     const text = (r: Awaited<ReturnType<typeof gateway.invoke>>) => (r.type === "result" ? `${r.output.content}` : "");

@@ -9,6 +9,7 @@ import {
   countStyle,
   initialText,
   leadBox,
+  ownTracking,
   readingMiddle,
   scaleMetrics,
   type TextVariant,
@@ -221,6 +222,28 @@ describe("the text variants", () => {
     });
   });
 
+  test("a size of its own takes Material 3's tracking for that size on Android; a font of its own, none", () => {
+    const body = variantMetrics("android", "body");
+    // The conversation's words (17/24 at the default step) over body large: none of its 0.5, which is 16's.
+    expect(ownTracking("android", body, { fontSize: 17 })).toEqual({ ...M3.bodyLarge, letterSpacing: 0 });
+    // Its own size on Material's scale keeps that size's tracking, whatever the variant.
+    expect(ownTracking("android", variantMetrics("android", "caption"), { fontSize: 16 }).letterSpacing).toBe(0.5);
+    expect(ownTracking("android", variantMetrics("android", "small", weights.medium), { fontSize: 14 })).toEqual(
+      M3.labelLarge,
+    );
+    // No size of its own: the variant's role as it is.
+    expect(ownTracking("android", body, {})).toBe(body);
+    expect(ownTracking("android", body, null)).toBe(body);
+    // A font of its own keeps that font's spacing, on both systems.
+    expect(ownTracking("android", body, { fontSize: 15, fontFamily: "mono" })).not.toHaveProperty("letterSpacing");
+    expect(ownTracking("ios", variantMetrics("ios", "body"), { fontFamily: "mono" })).not.toHaveProperty(
+      "letterSpacing",
+    );
+    // iOS's tracking is the system font's own at any size.
+    const iosBody = variantMetrics("ios", "body");
+    expect(ownTracking("ios", iosBody, { fontSize: 19 })).toBe(iosBody);
+  });
+
   test("Android: a weight a text sets over its variant makes the variant that role in that weight", () => {
     expect(variantMetrics("android", "body", weights.semibold)).toEqual(M3.titleMedium);
     expect(variantMetrics("android", "small", weights.semibold)).toEqual(M3.labelLarge);
@@ -234,10 +257,8 @@ describe("the text variants", () => {
     expect(text).toContain('const own = appScale === 1 && os === "ios" ? null : StyleSheet.flatten(style);');
     expect(text).toContain('const weight = os === "android" ? weightOf(own?.fontWeight) : undefined;');
     expect(text).toContain("const role = variantMetrics(os, variant, weight);");
-    // The roles' tracking is the system font's: code's mono or a document's font keeps its own.
-    expect(text).toContain(
-      "const base = own?.fontFamily != null && role.letterSpacing !== undefined ? untracked(role) : role;",
-    );
+    // The roles' tracking is the system font's: code's mono or a document's font keeps its own (`ownTracking`).
+    expect(text).toContain("const base = ownTracking(os, role, own);");
     expect(text).toContain(
       "style={[LINE_BOX, sized, { color }, style, line, weight === weights.semibold ? MEDIUM : null]}",
     );

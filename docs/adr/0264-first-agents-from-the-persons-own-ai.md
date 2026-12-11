@@ -258,3 +258,35 @@ above.
   line of the next areas goes. **The AI step** names Claude and ChatGPT alone (`planTiers`): the step asks for the AI
   the person already pays for, so their plans' tiers say nothing more there, nor under their panel's name; the coding
   plans keep theirs.
+
+## Addendum (2026-12-10): the phone takes the web's rail, and the welcome moves inside the app
+
+The phone kept a rail of its own (its name, what the workspace does, a team made from a template). It now takes the
+web's steps, each a screen pushed on the native stack (ADR 0162's real navigation), the answers in the flow's store.
+
+- **The steps** (`phoneRail`, `@agenteschat/client/lib/onboarding`): what the workspace is for (two tiles one over the
+  other, each a strip of the faces it gathers), then a team's name (the step that makes it, with a logo sent once the
+  workspace exists and its time zone), the work its first agent does (`area`), meeting that agent and connecting its
+  apps (`agent`) and, on agentes.chat Cloud, the plan it waits for (`plan`). "For me" is made at once and starts at the
+  work. The step a visit resumes at is read from the workspace's data as the web reads it: no first agent yet → the
+  work; one → the agent, until its Continue (`onboarding.step` past `agents`) or its first delivery armed; a plan to
+  wait for → the plan; else it opens.
+- **The work** offers "Ask your AI" first (the request and its pasted answer, the person's AI named by its maker's
+  mark; another app brings one agent and opens the import), then the areas, then "Other" (a name and what it does,
+  with the most used apps). Picking one makes its agent at once (`start`, `replace` while its first delivery hasn't
+  gone), so back and another pick swap it.
+- **The agent's apps** connect in first-run mode: the routine an app's connection offers is made for this agent and
+  waits for its first run (`ConnectHere`). The mailbox (where the server offers it) connects in one tap: its sign-in
+  comes back to the app at `agenteschat://first-run/return` (`back: "app"` on `POST …/mail/connect`), which opens no
+  screen; while a first run is open an app's own sign-in return (`connectors/oauth`) is swallowed the same way, the
+  browser session handing it to the step.
+- **The plan** says it in words only (the agent asleep until the plan, who wakes it and that the app will say so),
+  with no price, no plan's name and no link on iOS (App Store rules), as before.
+- **The welcome** the web's last steps held (connecting the AI the person pays for, the photo with the team) comes
+  inside the app once it opens: for someone who made the workspace or was let into it on this phone (`markArrival`,
+  once per person and workspace), sheets one after the other over the app: the AI (no billing hold, a team that can't
+  think yet, someone who may connect one), the photo, the system's questions never asked on this phone (microphone,
+  location, and the photos only on iOS: Android hands the app the system's picker and keeps the media reads out of
+  its manifest), each with a page that says why before the system asks, and a short tour. A sheet waits while the
+  first run, the sign-in, an invitation, an import or Connect an AI is in front. A plan turned on later opens the AI
+  and the photo the same way (ADR 0079).

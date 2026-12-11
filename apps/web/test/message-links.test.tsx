@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -8,9 +8,27 @@ import { messagePath } from "@agenteschat/client/lib/message-links";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { messageLink } from "@/components/MessageMore";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
+import { layOutRows } from "./fake-layout";
 import { renderApp, screen, settle } from "./render";
 
-afterEach(() => cleanup());
+let restoreFrames = () => {};
+afterEach(() => {
+  restoreFrames();
+  cleanup();
+  mock.restore();
+});
+/** No frame drawn yet: what waits for one runs at `draw()`, which draws the first. */
+function holdFrames() {
+  const real = globalThis.requestAnimationFrame;
+  const waiting: FrameRequestCallback[] = [];
+  Object.assign(globalThis, { requestAnimationFrame: (cb: FrameRequestCallback) => waiting.push(cb) });
+  restoreFrames = () => Object.assign(globalThis, { requestAnimationFrame: real });
+  return () =>
+    act(async () => {
+      restoreFrames();
+      for (const frame of waiting.splice(0)) frame(performance.now());
+    });
+}
 
 const SECRET_ID = "00000000-0000-4000-8000-0000000000c9";
 const DM_ID = "00000000-0000-4000-8000-0000000000d9";
@@ -129,6 +147,47 @@ describe("a message link in a message is a pill", () => {
   });
 });
 
+describe("a link to another page of the app", () => {
+  const vault = `/org/${ORG_ID}/settings/vault`;
+  const words = () => `abra [Configurações › Cofre](${at(vault)}) ou [a doc](https://docs.example.com/vault)`;
+
+  test("opens in this tab, through the app; a link out still opens a new tab", async () => {
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(withLinks(words())) });
+    await settle(6);
+    const own = screen().getByRole("link", { name: "Configurações › Cofre" });
+    expect(own.getAttribute("href")).toBe(vault);
+    expect(own.getAttribute("target")).toBeNull();
+    const out = screen().getByRole("link", { name: "a doc" });
+    expect(out.getAttribute("target")).toBe("_blank");
+    const open = spyOn(window, "open");
+    await act(async () => fireEvent.click(own));
+    await settle(6);
+    expect(router.state.location.pathname).toBe(vault);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  test("⌘-click or the middle button leaves it to the browser: a new tab, this one stays", async () => {
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(withLinks(words())) });
+    await settle(6);
+    const own = screen().getByRole("link", { name: "Configurações › Cofre" });
+    const meta = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    await act(async () => void own.dispatchEvent(meta));
+    const middle = new MouseEvent("click", { bubbles: true, cancelable: true, button: 1 });
+    await act(async () => void own.dispatchEvent(middle));
+    expect(meta.defaultPrevented).toBe(false);
+    expect(middle.defaultPrevented).toBe(false);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
+  });
+
+  test("a path of this server the app has no page for stays a link out", async () => {
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, {
+      api: createFakeApi(withLinks(`[o arquivo](${at("/no-such-page/report.pdf")})`)),
+    });
+    await settle(6);
+    expect(screen().getByRole("link", { name: "o arquivo" }).getAttribute("target")).toBe("_blank");
+  });
+});
+
 describe("one permalink for every message", () => {
   test("a thread's reply links to its thread; a DM's link opens the DM at the message", async () => {
     expect(messageLink("https://x", ORG_ID, { id: REPLY, channelId: ENG_ID, threadId: TARGET })).toBe(
@@ -164,26 +223,16 @@ describe("a link to a message far back", () => {
   const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`);
   const toLatest = () =>
     document.querySelector(".channel__latest-btn[aria-label='Ir para as mensagens mais recentes']") as HTMLElement;
-  let restoreFrames = () => {};
-  afterEach(() => restoreFrames());
-  /** No frame drawn yet: what waits for one runs at `draw()`, which draws the first. */
-  function holdFrames() {
-    const real = globalThis.requestAnimationFrame;
-    const waiting: FrameRequestCallback[] = [];
-    Object.assign(globalThis, { requestAnimationFrame: (cb: FrameRequestCallback) => waiting.push(cb) });
-    restoreFrames = () => Object.assign(globalThis, { requestAnimationFrame: real });
-    return () =>
-      act(async () => {
-        restoreFrames();
-        for (const frame of waiting.splice(0)) frame(performance.now());
-      });
-  }
+  const shown = () =>
+    [...document.querySelectorAll(".channel__messages [data-message-id]")].map((r) =>
+      r.getAttribute("data-message-id"),
+    );
   /**
-   * #general's newest 50 as the snapshot restores them, read again once the conversation opens: `open` goes to a
-   * message, and the latest page and the page around it each wait until released.
+   * #general's saved copy as the snapshot restores it (its newest 50 of 300, or `copy` of `n`), read again once the
+   * conversation opens: `open` goes to a message, and the latest page and the page around it each wait until released.
    */
-  async function fromSavedCopy() {
-    const api = createFakeApi(longChannel(300));
+  async function fromSavedCopy(n = 300, copy: [number, number] = [250, 300]) {
+    const api = createFakeApi(longChannel(n));
     const real = api.chat.messages;
     const around = Promise.withResolvers<void>();
     const latest = Promise.withResolvers<void>();
@@ -195,7 +244,7 @@ describe("a link to a message far back", () => {
     };
     const { services, router } = await renderApp(`/org/${ORG_ID}/issues`, { api });
     const key = keys.messages(ORG_ID, GENERAL_ID);
-    services.queryClient.setQueryData(key, await real(ORG_ID, GENERAL_ID, { limit: 50 }));
+    services.queryClient.setQueryData(key, (await real(ORG_ID, GENERAL_ID, {})).slice(...copy));
     await services.queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });
     const open = async (m: string) => {
       await act(() =>
@@ -269,7 +318,7 @@ describe("a link to a message far back", () => {
     expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true);
     await act(() => new Promise((r) => setTimeout(r, 2600)));
     expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(false);
-  });
+  }, 15_000);
 
   test("the round button leaves the page far back for the latest", async () => {
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-2`, { api: createFakeApi(longChannel(1000)) });
@@ -296,10 +345,6 @@ describe("a link to a message far back", () => {
   test("opened from the saved copy of the newest 50, it waits for the message, then shows each message once", async () => {
     const { around, latest, open } = await fromSavedCopy();
     await open("far-230");
-    const shown = () =>
-      [...document.querySelectorAll(".channel__messages [data-message-id]")].map((r) =>
-        r.getAttribute("data-message-id"),
-      );
     // Not the saved rows from their top, to jump from once the message is in: the skeleton.
     expect(shown()).toEqual([]);
     expect(screen().getByRole("status", { name: "Carregando mensagens" })).toBeTruthy();
@@ -317,16 +362,8 @@ describe("a link to a message far back", () => {
 
   test("the latest page brings it first: the page around it lands above it, and it stays where it stood", async () => {
     const { around, latest, open } = await fromSavedCopy();
-    // happy-dom has no layout: each message 40 px under the one before it, the list scrolled by its scrollTop. It
-    // stays at its very top, where Chromium doesn't anchor (and Safari never does).
-    const proto = HTMLElement.prototype as { getBoundingClientRect(): DOMRect };
-    const layout = proto.getBoundingClientRect;
-    proto.getBoundingClientRect = function (this: HTMLElement) {
-      const list = this.closest<HTMLElement>(".channel__messages");
-      if (!list || !this.classList.contains("ac-msg")) return layout.call(this);
-      const top = [...list.querySelectorAll(".ac-msg")].indexOf(this) * 40 - list.scrollTop;
-      return { top, bottom: top + 40, height: 40, left: 0, right: 800, width: 800 } as DOMRect;
-    };
+    // The list stays at its very top, where Chromium doesn't anchor (and Safari never does).
+    const ownLayout = layOutRows();
     try {
       await open("far-230");
       // The server's latest page lands first, and brings it: lit, 30 messages above it.
@@ -342,8 +379,87 @@ describe("a link to a message far back", () => {
       expect(row("far-199")).not.toBeNull();
       expect(row("far-230")?.getBoundingClientRect().top).toBe(stood as number);
     } finally {
-      delete (proto as Partial<typeof proto>).getBoundingClientRect;
+      ownLayout();
     }
+  });
+
+  test("an old saved copy that holds it: it lands at once and stays when the server's page starts after the copy", async () => {
+    const draw = holdFrames();
+    // Saved when #general had 250 messages: 150 came since, and the server's latest page is 300..399.
+    const { latest, open } = await fromSavedCopy(400, [200, 250]);
+    await open("far-230");
+    expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true);
+    await act(async () => latest.resolve());
+    // The copy's rows stay, as the page around it, apart from the server's page.
+    await waitFor(() => expect(toLatest().closest(".channel__latest")?.hasAttribute("data-shown")).toBe(true), {
+      timeout: 4000,
+    });
+    expect(row("far-230")?.classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("far-300")).toBeNull();
+    await draw();
+  });
+
+  // Just before the copy, the page around the message meets the copy and stays apart from the server's page (80..279);
+  // just after the copy, it reaches past the copy's end and joins the server's page (160..399).
+  for (const [m, first, rows] of [
+    ["far-180", "around", ["far-80", "far-279"]],
+    ["far-180", "latest", ["far-80", "far-279"]],
+    ["far-260", "around", ["far-160", "far-399"]],
+    ["far-260", "latest", ["far-160", "far-399"]],
+  ] as const)
+    test(`an old saved copy, ${m} beside it and the ${first} page first: it lands, no message missing around it`, async () => {
+      const draw = holdFrames();
+      const reads = await fromSavedCopy(400, [200, 250]);
+      await reads.open(m);
+      await act(async () => reads[first].resolve());
+      await settle(10);
+      await act(async () => reads[first === "around" ? "latest" : "around"].resolve());
+      await waitFor(() => expect([shown()[0], shown().at(-1)]).toEqual([...rows]), { timeout: 4000 });
+      expect(row(m)?.classList.contains("ac-msg--focus")).toBe(true);
+      expect(document.body.textContent).not.toContain("Essa mensagem não está disponível.");
+      const at = shown().map((id) => Number(id?.slice("far-".length)));
+      expect(at).toEqual(at.map((_, i) => (at[0] ?? 0) + i));
+      await draw();
+    });
+});
+
+describe("an agent's DM opened at a message", () => {
+  test("a new agent's checklist read after the conversation: it lands, lit and in view, once the rows show", async () => {
+    const draw = holdFrames();
+    const state = withLinks("");
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) ada.setup = { role: null, done: [] };
+    const api = createFakeApi(state);
+    // The checklist's data comes after the DM's page: the rows wait for it, with the intro.
+    const checklist = Promise.withResolvers<void>();
+    const detail = api.agents.detail;
+    api.agents.detail = async (...args) => {
+      await checklist.promise;
+      return detail(...args);
+    };
+    let page = false;
+    const messages = api.chat.messages;
+    api.chat.messages = async (orgId, channelId, options = {}) => {
+      const read = await messages(orgId, channelId, options);
+      if (channelId === DM_ID) page = true;
+      return read;
+    };
+    const centered: string[] = [];
+    spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+      centered.push(this.dataset.messageId ?? "");
+    });
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}?m=${IN_DM}`, { api });
+    await waitFor(() => expect(page).toBe(true), { timeout: 4000 });
+    await settle(10);
+    expect(document.querySelector(`[data-message-id="${IN_DM}"]`)).toBeNull();
+    await act(async () => checklist.resolve());
+    await waitFor(
+      () =>
+        expect(document.querySelector(`[data-message-id="${IN_DM}"]`)?.classList.contains("ac-msg--focus")).toBe(true),
+      { timeout: 4000 },
+    );
+    expect(centered).toContain(IN_DM);
+    await draw();
   });
 });
 

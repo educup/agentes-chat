@@ -3502,8 +3502,9 @@ export class AccountManager {
 
   /** Codex's `account/rateLimits/updated` during a turn (`rateLimits`), for an account id or `OWN_USAGE_ID.codex`. */
   noteCodexRateLimits(key: string, rateLimits: unknown) {
-    const next = codexUsage(rateLimits, "turn");
-    if (next) this.noted(key, this.usage.get(key), next);
+    const prev = this.usage.get(key);
+    const next = codexUsage(rateLimits, "turn", Date.now(), prev);
+    if (next) this.noted(key, prev, next);
   }
 
   /** What a turn said: the server hears it at most every `USAGE_NOTIFY_MS`, at once when people should know. */
@@ -3618,7 +3619,9 @@ export class AccountManager {
       shared && target.kind === "codex" && codexProbeSafe(target.cwd, (this.opts.now ?? Date.now)());
     if (!own && (this.lentTo(target.kind, id) !== null || (shared && !codexReadable))) return null;
     const probe = { command: this.command(target.kind, Boolean(own)), cwd: target.cwd, env: target.env, ...limits };
-    const found = await (target.kind === "codex" ? probeCodexUsage(probe) : probeClaudeUsage(probe));
+    const found = await (target.kind === "codex"
+      ? probeCodexUsage(probe, this.usage.get(id))
+      : probeClaudeUsage(probe));
     return own ? found : this.answered(target.kind, id, found);
   }
 

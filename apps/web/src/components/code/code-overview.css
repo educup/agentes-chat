@@ -100,7 +100,9 @@
   opacity: 0.6;
 }
 
-/* The header stays on top while its body scrolls by, over anything the body draws (a screen, its sky). */
+/* The header stays on top while its body scrolls by, over anything the body draws (a screen, its sky). It reads as the
+   sidebar's parts and the conversation's details column (side-column.css): its words on the panel's 16 margin, the ⋯
+   glyph ending on it. */
 .code-sec__head {
   position: sticky;
   top: 0;
@@ -108,17 +110,27 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   height: 36px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-4);
   background: var(--pane);
 }
-/* The toggle (the kit's small ghost button) is the row: its chevron, its icon, its title and its line, which fill it,
-   so the words start at its left. Held down it keeps its place: the press may start a drag. */
+/* The toggle (the kit's small ghost button) is the row: its title, its line and the chevron right after them, quiet
+   (13, gray, the title 600) until pointed at, which brightens the words and the chevron, never a plate. Held down it
+   keeps its place: the press may start a drag. */
 .code-sec__toggle {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 var(--space-2);
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.code-sec__head > .code-sec__toggle:is(:hover, :active) {
+  background: none;
+  color: var(--ink);
 }
 .code-sec__toggle:active {
   transform: none;
@@ -127,84 +139,76 @@
 .code-sec__head:has(> .code-sec__sub) > .code-sec__toggle {
   flex: 0 1 auto;
 }
+/* Down while the section is open, sideways while it is folded. */
 .code-sec__chev {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--faint);
 }
-.code-sec__toggle[aria-expanded="true"] > .code-sec__chev {
-  transform: rotate(90deg);
+.code-sec__toggle:hover > .code-sec__chev {
+  color: var(--ink);
+}
+.code-sec__toggle[aria-expanded="false"] > .code-sec__chev {
+  rotate: -90deg;
 }
 @media (prefers-reduced-motion: no-preference) {
   .code-sec__chev {
-    transition: transform var(--dur-fast) ease;
+    transition:
+      rotate var(--dur-fast) ease,
+      color var(--dur-fast);
   }
 }
-/* The section's icon; where it drags, a grip takes its place under the pointer and the keys' focus. */
-.code-sec__icon {
-  position: relative;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-.code-sec__icon > * {
-  grid-area: 1 / 1;
-}
-.code-sec__glyph {
-  display: inline-flex;
-}
+/* Where the section drags: a grip in the margin before the title, shown under the pointer and the keys' focus, as the
+   sidebar's parts show theirs (layout.css `.sidebar__grip`). */
 .code-sec__grip {
-  visibility: hidden;
-}
-.code-sec__toggle[data-draggable] .code-sec__icon {
+  position: absolute;
+  top: 50%;
+  left: calc(1px - var(--space-4));
+  display: grid;
+  place-items: center;
+  width: 14px;
+  translate: 0 -50%;
+  color: var(--faint);
   cursor: grab;
   touch-action: none;
+  opacity: 0;
 }
-html:not([data-pointer]) .code-sec__toggle[data-draggable]:focus-visible .code-sec__grip {
-  visibility: visible;
-}
-html:not([data-pointer]) .code-sec__toggle[data-draggable]:focus-visible .code-sec__glyph {
-  visibility: hidden;
+.code-sec__grip:hover {
+  color: var(--ink);
 }
 @media (hover: hover) {
-  .code-sec__toggle[data-draggable]:hover .code-sec__grip {
-    visibility: visible;
-  }
-  .code-sec__toggle[data-draggable]:hover .code-sec__glyph {
-    visibility: hidden;
+  .code-sec__toggle:hover > .code-sec__grip {
+    opacity: 1;
   }
 }
-.code-sec.is-dragging .code-sec__icon {
+html:not([data-pointer]) .code-sec__toggle:focus-visible > .code-sec__grip {
+  opacity: 1;
+}
+.code-sec.is-dragging .code-sec__grip {
+  opacity: 1;
   cursor: grabbing;
 }
-/* The title fills the row when it has no line beside it. */
+/* The title fills what its line leaves; beside its line, it keeps at most a little more than half the row. */
 .code-sec__title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink);
-  font-size: var(--text-sm);
   font-weight: 600;
   text-align: start;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* Beside its line, the title keeps at most a little more than half the row. */
 .code-sec__title:has(+ .code-sec__sum) {
-  flex: 0 1 auto;
   max-width: 55%;
 }
-/* A folded section's line: what it holds at a glance. A state word is text in its color, never a pill. */
+/* A folded section's line: what it holds at a glance, as the details column's counts (fainter than the title, its size).
+   A state word is text in its color, never a pill. */
 .code-sec__sum {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
+  color: var(--faint);
   font-weight: 400;
   text-align: start;
   white-space: nowrap;
@@ -254,7 +258,7 @@ html:not([data-pointer]) .code-sec__toggle[data-draggable]:focus-visible .code-s
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 .code-sec__acts:empty {
   display: none;
@@ -273,8 +277,10 @@ html:not([data-pointer]) .code-sec__toggle[data-draggable]:focus-visible .code-s
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Its glyph ends on the margin, as the details column's close button's. */
 .code-sec__more {
   flex: none;
+  margin-inline-end: calc((var(--space-4) - var(--control-h-sm)) / 2);
 }
 
 /* The body: what the section shows, folded away with it (the Terminal's only hidden, its shell running). */

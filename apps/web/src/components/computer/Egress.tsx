@@ -1,9 +1,10 @@
 import type { Machine } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
-import { egressOfflineText, egressViaParts } from "@agenteschat/client/lib/machines";
+import { egressOfflineText, egressViaParts, noInternetText } from "@agenteschat/client/lib/machines";
 import { Icon } from "@agenteschat/ui";
 import { countryFlagUrl } from "@agenteschat/ui/brand/flags";
 import { useTranslation } from "react-i18next";
+import { UsualConnectionButton } from "@/components/NoInternet";
 
 /** Only a recent observation from an online computer; a country is never inferred from an assigned address. */
 export function Egress({ machine, compact = false }: { machine: Machine | null | undefined; compact?: boolean }) {
@@ -17,12 +18,31 @@ export function Egress({ machine, compact = false }: { machine: Machine | null |
         {t("machines.egress.waiting")}
       </span>
     );
-  // Lent "only" and that computer offline: no internet at all, and whose it is (ADR 0237).
+  // Lent "only" and that computer offline: no internet at all, and whose it is (ADR 0237), with the way out for who
+  // may use it (never in the compact line, which has no room for a button).
   const offline = machine ? egressOfflineText(t, machine) : null;
   if (offline)
-    return (
+    return compact || !machine?.egressOffline ? (
       <span role="status" className={compact ? "dsk-egress ac-iconline muted" : "setup-line small"}>
         {offline}
+      </span>
+    ) : (
+      <>
+        <span role="status" className="setup-line small">
+          {offline}
+        </span>
+        <span className="ac-acts">
+          <UsualConnectionButton lent={machine.egressOffline} />
+        </span>
+      </>
+    );
+  // Its agents wait for its own internet: ours reconnecting, or a person's computer or a server with none (its own
+  // page says that one under its status, `DevicePage`).
+  const cut = machine?.kind === "managed" ? noInternetText(t, machine) : null;
+  if (cut)
+    return (
+      <span role="status" className={compact ? "dsk-egress ac-iconline muted" : "setup-line small"}>
+        {cut}
       </span>
     );
   if (transition)

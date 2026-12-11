@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope, BrainEffort } from "@agenteschat/adapters/machine-protocol";
 import { isAccountId } from "@agenteschat/adapters/machine-protocol";
-import { ANTIGRAVITY_LEVEL } from "@agenteschat/providers/plans";
+import { antigravityTakesEffort } from "@agenteschat/providers/plans";
 import {
   ACCOUNT_MISSING_MESSAGE,
   ACCOUNT_SIGNED_OUT,
@@ -108,11 +108,14 @@ export function isOurAgyToolCall(name: unknown, info?: Record<string, unknown> |
 }
 
 /**
- * `--effort`: low, medium or high (`xhigh` and `max` as high: not every model has the extra level); a slug that names
- * its level (`…-high`, `…-xhigh`) takes none.
+ * `--effort`: low, medium or high (`xhigh` and `max` as high: not every model has the extra level); a model that takes
+ * none (`antigravityTakesEffort`) gets none, whatever an older server sent.
  */
 const agyEffort = (effort?: BrainEffort, model?: string) =>
-  model && ANTIGRAVITY_LEVEL.test(model) ? undefined : effort === "xhigh" || effort === "max" ? "high" : effort;
+  !antigravityTakesEffort(model) ? undefined : effort === "xhigh" || effort === "max" ? "high" : effort;
+
+/** The CLI refusing `--effort` for a model: "Effort isn't adjustable for …" (1.5.x), "--effort is not supported …". */
+export const AGY_EFFORT_REFUSED = /effort(?: isn't adjustable| is not supported)/i;
 
 /** The `agy` arguments for one turn. */
 export function antigravityTurnArgs(input: {
@@ -316,14 +319,16 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
   const clean = (text: string) => (opts.redact ? opts.redact(text) : text);
   const hold = opts.redact ? (opts.redactHold ?? 0) : 0;
 
-  // One retry, as a new chat, when the CLI doesn't have the conversation it was to resume.
+  // One retry, as a new chat, when the CLI doesn't have the conversation it was to resume; one without `--effort` when
+  // the CLI refuses it for a model `antigravityTakesEffort` doesn't know takes none.
+  let effort = input.effort;
   for (let attempt = 0; ; attempt++) {
     const chat = opts.chats.get(chatKey);
     const args = antigravityTurnArgs({
       prompt: cursorPrompt(input.system, input.prompt, !chat, promptMaxOn(platform)),
       ...(chat ? { chat } : {}),
       ...(input.model ? { model: input.model } : {}),
-      ...(input.effort ? { effort: input.effort } : {}),
+      ...(effort ? { effort } : {}),
       profile: input.profile ?? "work",
       ...(input.chat ? { locked: true } : {}),
     });
@@ -467,6 +472,13 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
     }
     if (chat && attempt === 0 && (lost || (!sawInit && /conversation[^\n]*not found/i.test(stderr)))) {
       opts.chats.delete(chatKey);
+      continue;
+    }
+    const refused = `${stderr}\n${typeof result?.error === "string" ? result.error : ""}`;
+    if (args.includes("--effort") && !worked && !streamed && AGY_EFFORT_REFUSED.test(refused)) {
+      effort = undefined;
+      if (chat) opts.chats.set(chatKey, chat);
+      else opts.chats.delete(chatKey);
       continue;
     }
     flush("", true);

@@ -5,6 +5,7 @@ import type { CodeSession } from "@agenteschat/client";
 import {
   folderEntries,
   isLocalRepo,
+  sessionBranch,
   sessionChatHref,
   sessionDiffHref,
   sessionFileHref,
@@ -113,6 +114,14 @@ describe("a session's screens", () => {
     expect(shortBranch("agentes/atlas/free-shipping-3f9a")).toBe("free-shipping-3f9a");
     expect(shortBranch("feature/cart")).toBe("feature/cart");
     expect(shortBranch("main")).toBe("main");
+  });
+
+  test("the bars say a branch once its worktree stands, never one that is being prepared or failed", () => {
+    expect(sessionBranch(session({ branch: "agentes/atlas/free-shipping-3f9a" }))).toBe("free-shipping-3f9a");
+    const failed = { state: "failed", error: "no access", errorCode: "github_access" } as const;
+    expect(sessionBranch(session({ worktree: failed }))).toBeNull();
+    expect(sessionBranch(session({ worktree: { state: "preparing", error: null, errorCode: null } }))).toBeNull();
+    expect(sessionBranch(session({ branch: null }))).toBeNull();
   });
 
   test("a path reads as its name, then its folder", () => {

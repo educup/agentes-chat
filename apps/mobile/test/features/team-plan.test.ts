@@ -1,29 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  answerAfter,
-  answerPicks,
-  BUSINESS_TYPES,
-  managesTeamAgents,
-  replyChipsOf,
-} from "@agenteschat/client/lib/team-plan";
+import { answerAfter, answerPicks, managesTeamAgents, replyChipsOf } from "@agenteschat/client/lib/team-plan";
 
 const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
-
-test("what the workspace does: the onboarding's step 2, the business types saved as its context (ADR 0162)", () => {
-  const step = src("onboarding/steps.tsx");
-  expect(step).toContain("BUSINESS_TYPES.map((b) => (");
-  expect(step).toContain("save.mutate({ context: text }");
-  // The type and the sentence go together and come back together, as on the web (`aboutContext`, `aboutOf`).
-  expect(step).toContain("const text = aboutContext(t, kind, line);");
-  expect(step).toContain("useState(() => aboutOf(t, context).line)");
-  expect(src("onboarding/OnboardingFlow.tsx")).toContain('t("agentSetup.firstRun.about.title", { org: workspace })');
-  expect(BUSINESS_TYPES.at(-1)).toBe("other");
-  // "Outra coisa" with no sentence: why Continue waits, in sight under the field (as the web's `example`).
-  expect(step).toContain(
-    '{other && !text ? <GroupedFooter>{t("agentSetup.firstRun.about.otherNeeded")}</GroupedFooter> : null}',
-  );
-});
 
 test("a conversation draws the team card and the answers to tap under a right hand's question", () => {
   const row = src("chat/MessageRow.tsx");

@@ -376,7 +376,7 @@ function WaitingRequests({
                     ? t("invites.viaLinkOf", { name: r.link.createdBy, when })
                     : t("members.requests.viaLink", { when });
               const link = r.link;
-              const gives = link ? givesText(t, link, { ...look, general: false }) : "";
+              const gives = link ? givesText(t, link, look) : "";
               const linkIsFull = link?.full === true;
               const above = approvalCargos(orgRoles, link?.roleIds ?? []).leftOut;
               return (

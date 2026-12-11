@@ -476,10 +476,11 @@ test("more conversations: numbered from 2 while the worktree is ready, at most t
   const view = (await (await owner(`/code-sessions/${s.id}`)).json()) as {
     conversations: { rootId: string; n: number; createdBy: string | null; createdAt: string; work: string }[];
   };
+  const unnamed = { title: null, firstLine: null, closed: false };
   expect(view.conversations).toEqual([
-    { rootId: s.rootId, n: 1, createdBy: w.ids.owner, createdAt: expect.any(String), work: "idle" },
-    { rootId: two.rootId, n: 2, createdBy: w.ids.owner, createdAt: expect.any(String), work: "idle" },
-    { rootId: three.rootId, n: 3, createdBy: w.ids.bia, createdAt: expect.any(String), work: "idle" },
+    { rootId: s.rootId, n: 1, createdBy: w.ids.owner, createdAt: expect.any(String), work: "idle", ...unnamed },
+    { rootId: two.rootId, n: 2, createdBy: w.ids.owner, createdAt: expect.any(String), work: "idle", ...unnamed },
+    { rootId: three.rootId, n: 3, createdBy: w.ids.bia, createdAt: expect.any(String), work: "idle", ...unnamed },
   ]);
 
   // At the cap; a worktree not ready; someone who doesn't read the session.
@@ -500,6 +501,114 @@ test("more conversations: numbered from 2 while the worktree is ready, at most t
   // A closed session has none to open.
   await setSession(s.id, { archivedAt: new Date() });
   expect((await open(owner)).status).toBe(404);
+});
+
+test("a conversation named and closed by whoever posts in the session; the main one never closes", async () => {
+  const w = await world();
+  const box = await computerOf(w, w.owner);
+  const s = await codeSession(w, box.machineId, { members: [w.ids.owner, w.ids.bia] });
+  const owner = w.api(w.owner);
+  const two = (await (await owner(`/code-sessions/${s.id}/conversations`, { method: "POST", json: {} })).json()) as {
+    rootId: string;
+  };
+  const at = (rootId: string, tail = "") => `/code-sessions/${s.id}/conversations/${rootId}${tail}`;
+  const read = async () =>
+    (
+      (await (await owner(`/code-sessions/${s.id}`)).json()) as {
+        conversations: { title: string | null; closed: boolean }[];
+      }
+    ).conversations;
+
+  expect((await w.api(w.bia)(at(two.rootId), { method: "PATCH", json: { title: "Login colors" } })).status).toBe(204);
+  expect((await read()).map((c) => c.title)).toEqual([null, "Login colors"]);
+  const long = await owner(at(two.rootId), { method: "PATCH", json: { title: "x".repeat(81) } });
+  expect(long.status).toBe(400);
+  expect((await errorOf(long)).code).toBe("thread.title_too_long");
+
+  const main = await owner(at(s.rootId, "/close"), { method: "POST", json: {} });
+  expect(main.status).toBe(409);
+  expect((await errorOf(main)).code).toBe("code_session.main_conversation");
+  expect((await owner(at(two.rootId, "/close"), { method: "POST", json: {} })).status).toBe(204);
+  expect((await read()).map((c) => c.closed)).toEqual([false, true]);
+  expect((await owner(at(two.rootId, "/open"), { method: "POST", json: {} })).status).toBe(204);
+  expect((await read()).map((c) => c.closed)).toEqual([false, false]);
+  // Someone who doesn't read the session; a root that isn't one of its conversations.
+  expect((await w.api(w.ana)(at(two.rootId, "/close"), { method: "POST", json: {} })).status).toBe(403);
+  expect((await owner(at(crypto.randomUUID()), { method: "PATCH", json: { title: "x" } })).status).toBe(404);
+});
+
+test("the agent's commands: the session's, oldest first, for whoever reads it", async () => {
+  const w = await world();
+  const box = await computerOf(w, w.owner);
+  const s = await codeSession(w, box.machineId);
+  const owner = w.api(w.owner);
+  const [trigger] = await w.server.db
+    .insert(schema.messages)
+    .values({
+      orgId: w.org.orgId,
+      channelId: s.channelId,
+      threadId: s.rootId,
+      authorType: "person",
+      authorUserId: w.ids.owner,
+      body: "test it",
+    })
+    .returning({ id: schema.messages.id });
+  const [run] = await w.server.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.org.orgId,
+      agentId: w.org.agentId,
+      channelId: s.channelId,
+      threadRootId: s.rootId,
+      triggerMessageId: trigger?.id ?? "",
+      trigger: "mention",
+      hop: 1,
+      status: "done",
+    })
+    .returning({ id: schema.agentRuns.id });
+  await w.server.db.insert(schema.agentRunSteps).values([
+    {
+      orgId: w.org.orgId,
+      runId: run?.id ?? "",
+      seq: 0,
+      kind: "context",
+      data: {
+        cliTool: {
+          id: "c1",
+          name: "Bash",
+          verb: "run",
+          target: "bun test",
+          ok: true,
+          output: "4 pass",
+          meta: { passed: 4 },
+        },
+      },
+    },
+    {
+      orgId: w.org.orgId,
+      runId: run?.id ?? "",
+      seq: 1,
+      kind: "context",
+      data: { cliTool: { id: "c2", name: "Read", verb: "read", target: "a.ts", ok: true } },
+    },
+  ]);
+  const res = await owner(`/code-sessions/${s.id}/commands`);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    commands: [
+      {
+        id: "c1",
+        runId: run?.id,
+        threadId: s.rootId,
+        command: "bun test",
+        ok: true,
+        meta: { passed: 4 },
+        output: "4 pass",
+        at: expect.any(String),
+      },
+    ],
+  });
+  expect((await w.api(w.ana)(`/code-sessions/${s.id}/commands`)).status).toBe(403);
 });
 
 test("the link a milestone notice opens: the session as it stands now, for who reads that conversation", async () => {

@@ -40,6 +40,10 @@ export interface MachinePlanUsage {
   answered?: string;
   /** Stuck at its limit: when the server last asked its computer to read it again (`recheckStuckPlans`). */
   checkedAt?: string;
+  /** A ChatGPT plan's credits (`PlanCredits` in `@agenteschat/adapters`). */
+  credits?: { left: boolean; unlimited?: true; balance?: number; ended?: true };
+  /** Its sign-in's owner turned on going on into those credits (`credits_on`), stamped by the server, never the runner. */
+  creditsOn?: true;
 }
 
 /** `AccountSignOut` in the machine protocol, as `machine_accounts.signed_out` keeps it. */
@@ -379,6 +383,11 @@ export const machines = pgTable(
     /** A background task interrupted by the machine going away resumes by itself when it comes back (ADR 0029). */
     resumeTasks: boolean().notNull().default(true),
     /**
+     * Its own ChatGPT sign-in's agents go on into the plan's credits once its windows are full, which OpenAI's
+     * Automatic Reload may charge to its owner's card: off unless its pairer turns it on (ADR 0118, 2026-12-09).
+     */
+    ownCreditsOn: boolean().notNull().default(false),
+    /**
      * Agents that used this computer when it was removed (set by the removal,
      * which leaves them with no computer). Reconnecting the same computer
      * gives it back to those that still have none, then clears this.
@@ -439,6 +448,12 @@ export const machines = pgTable(
      * a minute per server process). Its page says "In use now" while that is recent.
      */
     egressLentAt: timestamp({ withTimezone: true }),
+    /**
+     * A lending computer (`connected`) online whose lent connections fail (`createEgressRelay`): since when. Borrowers
+     * pass it over and go their usual way, or have no internet where it is lent "only". Cleared by its next carried
+     * connection.
+     */
+    egressStalledAt: timestamp({ withTimezone: true }),
     /** Last known; trust it only with a recent `last_seen_at` (a replica may have died). */
     online: boolean().notNull().default(false),
     /** The server process holding its socket. */
@@ -603,6 +618,11 @@ export const machineAccounts = pgTable(
      * `owner`'s. Only the person who connected it changes it, for every login of that account.
      */
     serves: text().notNull().default("everyone"),
+    /**
+     * A ChatGPT plan's agents go on into its credits once its windows are full, which OpenAI's Automatic Reload may
+     * charge to its owner's card: off unless its owner turns it on, for every login of the account (ADR 0118, 2026-12-09).
+     */
+    creditsOn: boolean().notNull().default(false),
     /**
      * Its three permissions, each an audience of people besides its owner, who always holds them: `owner` (nobody
      * else), `admins` (administrators), `roles` or `people` (the ids below) or `everyone`. "Gerenciar" renames,

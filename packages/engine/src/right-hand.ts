@@ -19,7 +19,7 @@ import { accountOrderSql } from "./ai-accounts/chain";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { accountServesSql } from "./ai-accounts/serves";
 import { recordAudit } from "./audit";
-import { accountablePerson, fedByRoutine, fedByWebhook, fromApp, personOfMessage, runAuthorityById } from "./authority";
+import { accountablePerson, fedByRoutine, fedByWebhook, personOfMessage, runAuthorityById } from "./authority";
 import type { BrainUnavailability, ModelScope } from "./brains/select";
 import { isComputerBrain } from "./brains/types";
 import { ForbiddenError } from "./errors";
@@ -33,6 +33,7 @@ import { runnerUpdateWay } from "./runner-update";
 import { type AgentRun, isCliFailure } from "./runs";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox-scope";
 import { scrubSignIns } from "./tool-detail";
+import { outsideFed } from "./tools/run-policy";
 import type { ToolContext } from "./tools/types";
 
 const {
@@ -387,9 +388,9 @@ export const RIGHT_HAND_TURN = { mode: "chat" } as const;
 export type TurnLock = "chat" | "files" | null;
 
 /**
- * Whether a computer turn is locked to our tools (`RIGHT_HAND_TURN`): the right hand's; one of a run an integration
- * app's message started (ADR 0252), where the CLI's own shell and files would read the computer, unasked, for someone
- * outside; and a computer-brain agent's whose "Run code" (`sandbox:run`) is off, or on a computer whose Commands switch
+ * Whether a computer turn is locked to our tools (`RIGHT_HAND_TURN`): the right hand's; one of a run text from outside
+ * the team feeds (`outsideFed`: an integration app's message, ADR 0252, or a plain webhook's calls, with every run it
+ * asks or mentions), where the CLI's own shell and files would act on the computer, unasked, for someone outside; and a computer-brain agent's whose "Run code" (`sandbox:run`) is off, or on a computer whose Commands switch
  * is off (ADR 0252 addendum), so either switch means no shell for every brain. A computer-brain agent at "Files only"
  * (`sandbox:files` without `sandbox:run`) is locked to `files`: no shell, its CLI's file tools kept where the brain
  * can be held to them (the caller's to downgrade to `chat` where it can't). Grants are read fresh, never cached.
@@ -413,7 +414,7 @@ export async function turnLock(
     | undefined,
   turn: { orgId: string; runId: string; machineId?: string | null; computer?: boolean },
 ): Promise<TurnLock> {
-  if (isRightHand(agent) || fromApp(await runAuthorityById(db, turn.orgId, turn.runId))) return "chat";
+  if (isRightHand(agent) || outsideFed(await runAuthorityById(db, turn.orgId, turn.runId))) return "chat";
   if (!agent || !(turn.computer ?? isComputerBrain(agent.brain))) return null;
   const machineId = turn.machineId ?? agent.machineId;
   if (await computerPrivacyLocks(db, agent, { orgId: turn.orgId, runId: turn.runId, machineId })) return "chat";

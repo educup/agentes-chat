@@ -1,4 +1,10 @@
-import { useDashboards, useHomeDashboard, usePinWidget, type WidgetSchedule } from "@agenteschat/client";
+import {
+  useDashboards,
+  useHomeDashboard,
+  usePinWidget,
+  type WidgetSchedule,
+  widgetSizeHint,
+} from "@agenteschat/client";
 import { chartBlockToWidgetSpec, sizeToLayout, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +28,7 @@ import { goBack, PushedHeader, successHaptic } from "../shared/parts";
 import { useAgentLook } from "./hooks";
 import { destinationsOf, HOME, pinDraftNow, realBoardId, sizeFor } from "./logic";
 import { closeOptionPick, openOptionPick } from "./option-pick";
-import { ScheduleChoice, SizeChoice } from "./parts";
+import { ScheduleChoice, SizeRow } from "./parts";
 import { WidgetCard } from "./WidgetView";
 
 /**
@@ -44,7 +50,7 @@ export function PinScreen() {
   const pin = usePinWidget(orgId);
   const [index, setIndex] = useState(0);
   const [keep, setKeep] = useState(false);
-  // Null until the person picks one: the size follows the chart's kind (S for a number, M otherwise).
+  // Null until the person picks one: the size follows the chart's kind (`defaultSize`: 2 × 2 for a number).
   const [size, setSize] = useState<WidgetSize | null>(null);
   const [schedule, setSchedule] = useState<WidgetSchedule>("day");
   const [dest, setDest] = useState(HOME);
@@ -143,8 +149,11 @@ export function PinScreen() {
                 </>
               ) : null}
 
-              <GroupedHeader>{t("widgets.sizes.label")}</GroupedHeader>
-              <SizeChoice value={sized} onChange={setSize} />
+              <View style={styles.gap} />
+              <GroupedList>
+                <SizeRow value={sized} onChange={setSize} />
+              </GroupedList>
+              <GroupedFooter>{widgetSizeHint(t, sized)}</GroupedFooter>
 
               <View style={styles.gap} />
               <GroupedList>

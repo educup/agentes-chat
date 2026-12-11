@@ -1038,10 +1038,13 @@ describe("a card whose page doesn't come never stays on Opening", () => {
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Sair da tela cheia" })));
     expect(rates()).toHaveLength(0);
     expect(watches(socket)).toBe(watched);
-    // Closed, nothing waiting: the cover says so plainly, and the logins sentence once, not under the title too.
+    // Closed, nothing waiting: the agent's sky, and no word that it is closed (this person may not open it).
     await act(async () => socket.push({ type: "browser.unavailable", agentId: ADA_ID, reason: "closed" }));
-    expect(cover()).toContain("O navegador da Ada está fechado.");
-    expect(card.textContent?.split("Os logins continuam salvos").length).toBe(2);
+    expect(cover()).toBe("");
+    expect(card.querySelector(".brw-dim--sky .cmp-sky")).not.toBeNull();
+    expect(card.textContent).not.toMatch(/fechad/i);
+    // A card in a conversation never opens it.
+    expect(asked.every((f) => (f as { open?: boolean }).open === undefined)).toBe(true);
   });
 
   test("off screen the wait doesn't count: shown after 75 s it's still opening; too many browsers says so", async () => {

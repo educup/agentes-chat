@@ -16,7 +16,7 @@ import { maySetAgentAi, noAiLockedLine, planKeyIntent } from "@agenteschat/clien
 import { Button, Icon, type WidgetWords } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type MouseEvent, useMemo } from "react";
+import { type MouseEvent, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useAgentBrainOpener } from "@/components/agent-brain-opener";
@@ -52,8 +52,8 @@ export function useWidgetWords(): WidgetWords {
 /**
  * What a widget's card shows of its agent and its state, on a board and in its panel alike (ADR 0135): the status it
  * draws (an update asked now counts as updating), the agent's face and name for the foot, when its data was
- * read, what the agent is doing while it works, and in the foot's place a failure with Resolve or what its update
- * waits on (`WidgetFoot`).
+ * read, what the agent is doing while it works, after a failure the agent's word on it with the way out
+ * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`).
  */
 export function useWidgetCardParts(
   widget: Widget,
@@ -66,6 +66,7 @@ export function useWidgetCardParts(
   const shown = widgetCardStatus(widget, now);
   // An update asked now: the card works at once (a failure's Resolve too).
   const status: WidgetStatus = resolving && (shown === "ok" || shown === "failed") ? "updating" : shown;
+  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve });
   return {
     name,
     color,
@@ -88,10 +89,54 @@ export function useWidgetCardParts(
     step: widgetStepActivity(t, widget.step) ?? undefined,
     working: { building: t("widgets.doing.building"), updating: t("widgets.doing.updating") },
     words,
-    footer:
-      !resolving && (waiting || widget.status === "failed") ? (
-        <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
-      ) : undefined,
+    footer: waiting ? (
+      <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
+    ) : undefined,
+    failure,
+  };
+}
+
+/**
+ * A failed widget's word in its agent's balloon (ADR 0135 §22), short as the phone's: "I couldn't update this" (or
+ * that it needs an AI), never the reason's paragraph; the reason on hover (never built yet for the lack of an AI, that
+ * it builds by itself once there is one, `useBuildOnceAi`; with no way to connect one here, who can) and in the
+ * panel's history; beside the balloon, the way out: Connect while its agent has no AI (`useWidgetLacksAi`,
+ * `useWidgetAiWay`), never Resolve then; else Resolve (an update asked now) for whoever may. Undefined unless it
+ * failed (`failed`: not while a refresh waits or one was just asked).
+ */
+function useFailureSaid(
+  widget: Widget,
+  name: string,
+  { failed, onResolve }: { failed: boolean; onResolve?: (() => void) | undefined },
+): { line: string; detail: string; action?: ReactNode } | undefined {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const needsAi = useWidgetLacksAi(org.id, widget);
+  const shown = failed && widget.status === "failed";
+  const way = useWidgetAiWay(shown && needsAi ? widget.agentId : null, widget.failure?.detail ?? null);
+  if (!shown) return undefined;
+  const words = [failureText(t, widget.failure, name)];
+  if (needsAi && !widget.spec) words.push(t("widgets.needsAi.body", { name }));
+  if (way && "locked" in way) words.push(way.locked);
+  const line = t(needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");
+  const detail = words.join(" ");
+  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : onResolve;
+  if (!press) return { line, detail };
+  return {
+    line,
+    detail,
+    action: (
+      <button
+        type="button"
+        className="wg__resolve"
+        onClick={(e) => {
+          e.stopPropagation();
+          press();
+        }}
+      >
+        {needsAi ? t("noAi.action") : t("widgets.failure.resolve")}
+      </button>
+    ),
   };
 }
 
@@ -143,32 +188,11 @@ export function useWidgetAiWay(
   return { locked: noAiLockedLine(t, agent, dir.ownerName(agent)) };
 }
 
-/** After the reason of a widget waiting for an AI: Connect, or who can connect it (`useWidgetAiWay`). */
-function NeedsAiWay({ agentId, reason }: { agentId: string; reason: string | null }) {
-  const { t } = useTranslation();
-  const way = useWidgetAiWay(agentId, reason);
-  if (!way) return null;
-  if (!("connect" in way)) return way.locked;
-  return (
-    <button
-      type="button"
-      className="wg__resolve"
-      onClick={(e) => {
-        e.stopPropagation();
-        way.connect();
-      }}
-    >
-      {t("noAi.action")}
-    </button>
-  );
-}
-
 /**
- * A widget's foot in place of its agent's line (ADR 0135), when there is more to say: what its run waits for, with
- * Continue now on a pause near the limit (greyed for anyone but Continuar agora's people) or what ends the wait sooner
- * (`WaitFix`); failed, why, with Resolve (an update asked now); waiting for an AI, why, with Connect or who can
- * connect it (it builds by itself once one is there, `useBuildOnceAi`); stopped for the lack of one, Connect while
- * there is none, then Resolve (`useWidgetLacksAi`). Nothing otherwise: the card's own foot says who and what.
+ * A widget's foot in place of its agent's line (ADR 0135), when its run waits: what for, with Continue now on a pause
+ * near the limit (greyed for anyone but Continuar agora's people) or what ends the wait sooner (`WaitFix`). Nothing
+ * otherwise: the card's own foot says who and what, and a failure is its agent's word in its balloon
+ * (`useFailureSaid`).
  */
 export function WidgetFoot({
   widget,
@@ -180,14 +204,12 @@ export function WidgetFoot({
   widget: Widget;
   name: string;
   now: number;
-  /** Resolve, or Continue now on a pause: an update asked now (only for whoever may). */
-  onResolve?: () => void;
+  /** Continue now on a pause: an update asked now (only for whoever may). */
+  onResolve?: (() => void) | undefined;
   /** An update asked now is on its way. */
   resolving?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const needsAi = useWidgetLacksAi(org.id, widget);
   const waiting = resolving ? null : widgetWaiting(widget, now);
   if (waiting)
     return (
@@ -220,33 +242,6 @@ export function WidgetFoot({
         </span>
       </span>
     );
-  if (widget.status === "failed" && !resolving) {
-    return (
-      <span className="wg__warn ac-iconline" role="status">
-        <Icon name={needsAi ? "plug" : "alert"} size={14} />
-        <span>
-          {failureText(t, widget.failure, name)} {/* Never built yet: it builds by itself once there is an AI. */}
-          {needsAi && !widget.spec && <>{t("widgets.needsAi.body", { name })} </>}
-          {needsAi ? (
-            <NeedsAiWay agentId={widget.agentId} reason={widget.failure?.detail ?? null} />
-          ) : (
-            onResolve && (
-              <button
-                type="button"
-                className="wg__resolve"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onResolve();
-                }}
-              >
-                {t("widgets.failure.resolve")}
-              </button>
-            )
-          )}
-        </span>
-      </span>
-    );
-  }
   return null;
 }
 

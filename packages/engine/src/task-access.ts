@@ -265,7 +265,7 @@ export function fileSeenSql(userId: SQL, depth = FILE_CONVERSATION_DEPTH, held =
       and pc.visibility = 'public'))`;
   // A file a reached run wrote into (ADR 0283 §13, fifteenth round): only inside its audience, whoever joined where it
   // lives later; so is its conversation (`fileConversationReaderSql`). `held` false only for the readers rendered into
-  // migration 0432 (`everyReaderSql`, through `anchorReadersSql`), which stay as wide as before: wider is stricter for
+  // migration 0442 (`everyReaderSql`, through `anchorReadersSql`), which stay as wide as before: wider is stricter for
   // the write gate.
   return held ? sql<boolean>`(${place} and not ${fileHeldFromSql(c("id"), { user: userId })})` : sql<boolean>`${place}`;
 }

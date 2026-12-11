@@ -492,7 +492,7 @@ test("what it and the agents advise about computers follows where the server get
     expect(cloud).toContain(
       "People may connect their own devices (computers, phones, a server or a VPS) under Settings › Devices; suggest it when a task needs a phone, a Mac or more power.",
     );
-    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
+    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)");
     expect(cloud).toContain("another workspace, on its own plan, has its own");
     // A server of the customer's own is work an agent may still reach: only computers for the agents are ruled out.
     expect(cloud).not.toMatch(/never suggest (it|SSH)|no (pairing|SSH)/);
@@ -515,7 +515,7 @@ test("what it and the agents advise about computers follows where the server get
   expect(await text(lodi, lodiRun, { billing: false })).toContain("it is on its way");
   await setBillingHold({ db: f.db }, f.org.id, "payment");
   expect(await text(lodi, lodiRun, { billing: true })).toContain(
-    "Nobody sets it up: it comes by itself once the plan is paid (Settings › Plan and billing).",
+    "Nobody sets it up: it comes by itself once the plan is paid (Settings › AI and usage › Plan and billing).",
   );
   const own = await text(lodi, lodiRun);
   expect(own).toContain("No computer is ready for the agents yet");

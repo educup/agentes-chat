@@ -636,8 +636,11 @@ function Home({
         <GroupedRow
           icon="sparkle"
           label={t("mobile.ai.planRow")}
-          sub={t("mobile.ai.planRowSub")}
-          faint={noPlan}
+          // Off here: why, in its own row, in place of what it does (a footer under the list said it apart), at the
+          // row's full width under the tile and the name, the two rows alike.
+          sub={noPlan ? dimmedWhy("claude") : t("mobile.ai.planRowSub")}
+          subLines={noPlan ? 0 : 1}
+          media={noPlan}
           chevron
           onPress={() => onView({ page: "plans" })}
         />
@@ -646,12 +649,12 @@ function Home({
             icon="key"
             label={t("mobile.ai.keyRow")}
             sub={t("mobile.ai.keyRowSub")}
+            media={noPlan}
             chevron
             onPress={() => onView({ page: "key" })}
           />
         ) : null}
       </GroupedList>
-      {noPlan ? <GroupedFooter>{dimmedWhy("claude")}</GroupedFooter> : null}
       {noPlan ? dimmedOut("claude") : null}
     </View>
   );
@@ -1280,7 +1283,12 @@ function PlanWithoutAgent({
   );
 }
 
-function PlanSteps({
+/**
+ * A plan's sign-in for one agent on its computer (Connect an AI's plan page, and the agent's own sign-in from its
+ * "Add account"): why it waits, or the accounts of that plan the person has there for all of their agents and the
+ * steps of a new one; once signed in, the agent thinks with it at once.
+ */
+export function PlanSteps({
   choice,
   gates,
   agentId,
@@ -1292,6 +1300,7 @@ function PlanSteps({
   email,
   login,
   mayAddKey,
+  fresh = false,
   onKey,
   onComputer,
   onDone,
@@ -1313,6 +1322,11 @@ function PlanSteps({
   login?: ExistingSignIn;
   /** Who manages keys, and never for a personal agent (`mayAddKeyFor`): no "use a key" without it. */
   mayAddKey: boolean;
+  /**
+   * A new account ("Add account" over the agent's own list, which already offers the ones it has and the computer's
+   * own sign-in): straight to its steps, no account of that plan offered first.
+   */
+  fresh?: boolean;
   onKey: () => void;
   onComputer: () => void;
   onDone: (account: MachineAccount | null) => void;
@@ -1422,7 +1436,7 @@ function PlanSteps({
   const steps = ready || gate.state === "preparing" || (gate.state === "offline" && signingIn);
   // The sign-in asked for: a row's, or one more login of the account with `email`; never the agent's own then.
   const hint: Pick<ExistingSignIn, "again" | "email"> | undefined = login ?? (email ? { email } : undefined);
-  const ownable = ready && !hint && ownSignInFor(choice, view, gates.row);
+  const ownable = ready && !hint && !fresh && ownSignInFor(choice, view, gates.row);
   // The shared sign-in's plan, where the computer says it ("Claude Max").
   const ownPlan = planWordOf(gates.row?.own?.[kind]?.plan ?? null);
   const current = view?.accounts.find(
@@ -1435,7 +1449,7 @@ function PlanSteps({
   // The accounts of this plan the person already has there for all of their agents (ADR 0059 §2): one tap each,
   // before another account.
   const existing =
-    ready && !hint
+    ready && !hint && !fresh
       ? groupPlans(
           (view?.accounts ?? []).filter(
             (a) =>
@@ -1525,7 +1539,7 @@ function PlanSteps({
             : signInProviderOf(againLogin?.provider)
               ? { provider: signInProviderOf(againLogin?.provider) }
               : {})}
-          fresh={existing.length > 0 && other}
+          fresh={fresh || (existing.length > 0 && other)}
           again={hint ? hint.again : signedOut?.id}
           email={hint ? hint.email : signedOut?.email}
           local={view?.ownSignIn}

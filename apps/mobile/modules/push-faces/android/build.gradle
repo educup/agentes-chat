@@ -1,0 +1,25 @@
+// The sender's face on a push (ADR 0071, addendum of 2026-12-10): a local Expo module, linked by `expo prebuild` from
+// apps/mobile/modules. It builds on expo-notifications' receiver, so it compiles against it and the libraries its
+// classes show (the same versions expo-notifications takes).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'chat.agentes'
+version = '1.0.0'
+
+android {
+  namespace "chat.agentes.pushfaces"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // As Expo's own modules take one another: its project when built from source, its prebuilt library otherwise.
+  implementation expoModule.getExpoDependency("expo-notifications")
+  implementation 'androidx.core:core:1.17.0'
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

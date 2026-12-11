@@ -22,8 +22,12 @@ export type WidgetKind =
 export type WidgetFormat = "auto" | WidgetKind;
 /** Every 30 min (the floor), every hour, every day at 08:00, every Monday at 08:00, or only when asked. */
 export type WidgetSchedule = "half" | "hour" | "day" | "week" | "manual";
-/** S = 1×1, M = 2×1, L = 2×2. */
-export type WidgetSize = "s" | "m" | "l";
+/** A widget's width in the board's cells (ADR 0135 §23): a quarter of the 8-column board, half of it or all of it. */
+export type WidgetWidth = 2 | 4 | 8;
+/** Its height in the board's rows. */
+export type WidgetHeight = 2 | 3 | 4;
+/** Width × height in cells, "4x3" (`@agenteschat/ui/widgets/spec`'s `WIDGET_SIZES`). */
+export type WidgetSize = `${WidgetWidth}x${WidgetHeight}`;
 /** Its first run, data shown, a refresh running (the last data stays), or it failed. */
 export type WidgetStatus = "building" | "ok" | "updating" | "failed";
 
@@ -133,8 +137,8 @@ export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export interface HomeTile {
   key: "waiting" | "working";
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
 export interface DashboardOwner {
@@ -171,7 +175,7 @@ export interface DashboardSummary {
   mine: boolean;
   widgetCount: number;
   /** Its first widgets for the thumbnail: whose tones and how wide. */
-  thumbs: { agentId: string; w: 1 | 2 }[];
+  thumbs: { agentId: string; w: WidgetWidth }[];
   viewerCount: number;
   canEdit: boolean;
   /** Share, delete, pin. */
@@ -225,7 +229,7 @@ export interface Widget {
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
   sources: string[];
-  layout: { position: number; w: 1 | 2; h: 1 | 2 };
+  layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
@@ -347,7 +351,7 @@ export interface ShareDashboardInput {
 }
 
 export interface DashboardLayoutInput {
-  widgets: { id: string; position: number; w: 1 | 2; h: 1 | 2 }[];
+  widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
   tiles?: HomeTile[];
 }
 

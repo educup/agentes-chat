@@ -88,6 +88,23 @@ export function waitingAgents(data: MachineOutages | undefined): Map<string, str
   return out;
 }
 
+/**
+ * Agents (ids) waiting for their computer's internet (`MachineOutages.noInternet`) → `reconnecting` while our side
+ * reconnects, else `offline`. Never an outage: no banner, no "waiting for the computer".
+ */
+export function noInternetAgents(
+  data: Pick<MachineOutages, "noInternet"> | undefined,
+): Map<string, "offline" | "reconnecting"> {
+  const out = new Map<string, "offline" | "reconnecting">();
+  for (const n of data?.noInternet ?? [])
+    for (const id of n.agentIds) if (!out.has(id)) out.set(id, n.cause === "ours" ? "reconnecting" : "offline");
+  return out;
+}
+
+/** The presence tip of an agent with no internet (`noInternetAgents`). */
+export const noInternetTip = (t: TFunction, state: "offline" | "reconnecting") =>
+  t(state === "reconnecting" ? "outage.sidebar.reconnecting" : "outage.sidebar.noInternet");
+
 /** The brains an outage's agents need (a target must have all the chosen agents' ones). */
 export const brainsOf = (agents: Pick<OutageAgent, "brain">[]) => [...new Set(agents.map((a) => a.brain))];
 

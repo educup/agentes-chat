@@ -1,10 +1,10 @@
 /**
  * A pull request's pictures result, worked out by main's code: run by `.github/workflows/catalog-report.yml`, which
  * GitHub only ever runs from the default branch, so a pull request can't change what it says. Everything that comes
- * from the pull request is data: the `picture-manifest` its Catalog run uploaded (only `manifest.json`, read from the
- * zip without extracting it, checked for size and shape and built again), its description and its changed files (read
- * through the API). Main's pictures come from base.ts, the comparison from compare.ts. The run's own `diff.json` and
- * `summary.md` are not read.
+ * from the pull request is data: the `picture-manifest` its Catalog run uploaded (only `manifest.json`, and
+ * `main-app.json` and `main-data.json` when it changes the stories' sample data, read from the zip without extracting
+ * it, checked for size and shape and built again), its description and its changed files (read through the API). Main's
+ * pictures come from base.ts, the comparison from compare.ts. The run's own `diff.json` and `summary.md` are not read.
  *
  *   bun scripts/catalog/from-main.ts --out <dir> [--cache <dir>] [--dry-run]
  *
@@ -23,9 +23,10 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Manifest, Shot } from "./capture";
-import { compare, incomparable, summary } from "./compare";
+import { compare, incomparable, type Swapped, summary } from "./compare";
 import { parseIntent } from "./intent";
 import { asCode, contexts, github, HttpError, type PullRequest, reportPull } from "./report";
+import { swapsCount } from "./sample-data";
 
 /** The only workflow whose runs are reported: `workflow_run` matches workflows by name, which any pull request can take. */
 export const CATALOG = ".github/workflows/catalog.yml";
@@ -79,11 +80,8 @@ export const runsOfPull = (runs: CatalogRun[], pr: PullRequest) =>
 /** Whether a pull request touches the shared components, from its changed paths (a rename's old path included). */
 export const touchesKit = (paths: string[]) => paths.some((p) => /^packages\/(ui\/src|tokens)\//.test(p));
 
-/**
- * The kit flag from the pull request's changed files, a rename's old path included. The API lists at most 3,000
- * files: a pull request with more counts as touching the kit, so that a person looks.
- */
-export async function kitOf(get: Get, repo: string, pr: number) {
+/** A pull request's changed paths, a rename's old path included; null past the 3,000 files the API lists. */
+export async function filesOf(get: Get, repo: string, pr: number) {
   const paths: string[] = [];
   for (let page = 1; page <= 30; page++) {
     const files = (await get(`/repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`)) as {
@@ -91,9 +89,9 @@ export async function kitOf(get: Get, repo: string, pr: number) {
       previous_filename?: string;
     }[];
     paths.push(...files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]));
-    if (files.length < 100) return touchesKit(paths);
+    if (files.length < 100) return paths;
   }
-  return true;
+  return null;
 }
 
 /**
@@ -217,13 +215,14 @@ export function notCompared(line: string) {
 export const MAX_BYTES = 32 * 1024 * 1024;
 
 /**
- * The artifact's `manifest.json`, read as JSON from its zip: `unzip -p` streams that one entry and extracts nothing to
- * disk, and is stopped past `max` bytes. Throws when the zip has no such entry or it is larger.
+ * The artifact's `manifest.json`, or another of its entries, read as JSON from its zip: `unzip -p` streams that one
+ * entry and extracts nothing to disk, and is stopped past `max` bytes. Throws when the zip has no such entry or it is
+ * larger.
  */
-export function readManifest(zip: string, max = MAX_BYTES): unknown {
-  const entry = spawnSync("unzip", ["-p", zip, "manifest.json"], { maxBuffer: max });
+export function readManifest(zip: string, max = MAX_BYTES, name = "manifest.json"): unknown {
+  const entry = spawnSync("unzip", ["-p", zip, name], { maxBuffer: max });
   if (entry.error || entry.status !== 0) {
-    throw new Error(`The run's manifest: manifest.json is not in the zip, or is more than ${max} bytes`);
+    throw new Error(`The run's manifest: ${name} is not in the zip, or is more than ${max} bytes`);
   }
   return JSON.parse(entry.stdout.toString("utf8"));
 }
@@ -321,12 +320,15 @@ export async function reportOne(
     fetch: Fetch;
     run: { id: number; url: string };
     link: string;
+    swapped?: Swapped;
   },
 ) {
   const { gh, env, run, link } = io;
   const repo = pr.base.repo.full_name;
   const names = contexts(env, pr.body);
-  const kit = await kitOf(gh.get, repo, pr.number);
+  const files = await filesOf(gh.get, repo, pr.number);
+  // With more files than the API lists, a person looks.
+  const kit = !files || touchesKit(files);
   const target = await targetOf(gh.get, repo, head.commit, pr);
   const main = target ? await io.mainAt(target) : { base: null, seen: [], runs: "none" };
   if (typeof main === "string") {
@@ -335,7 +337,8 @@ export async function reportOne(
     throw new Error(why.description);
   }
   const { base, seen } = main;
-  const diff = compare(head, base, parseIntent(pr.body), kit, undefined, seen, true);
+  const swapped = files && swapsCount(files) ? io.swapped : undefined;
+  const diff = compare(head, base, parseIntent(pr.body), kit, undefined, seen, true, swapped);
   if (!target) diff.not_compared = "pictured against another base. Push a commit";
   // A report kept waiting (main's pictures under GitHub's rate limit) must not write over a newer head's comment.
   if ((await gh.pull(repo, pr.number)).head.sha !== pr.head.sha) return null;
@@ -420,6 +423,16 @@ if (import.meta.main) {
     throw e;
   }
 
+  // One that is missing or out of shape leaves the comparison as it is without it.
+  const swap = (name: string) => {
+    try {
+      return checkedManifest(readManifest(zip, MAX_BYTES, name));
+    } catch {
+      return null;
+    }
+  };
+  const swapped = { mainApp: swap("main-app.json"), mainData: swap("main-data.json") };
+
   // Main's pictures at a commit, fetched once for all the run's pull requests.
   const mainAt = async (target: string): Promise<MainPictures | string> => {
     const baseDir = join(out, `base-${target}`);
@@ -457,7 +470,7 @@ if (import.meta.main) {
   const run = { id: runId, url: `${server}/${repo}/actions/runs/${runId}` };
   for (const pr of pulls) {
     try {
-      const done = await reportOne(pr, head, { gh, mainAt, env, fetch: send, run, link: runUrl });
+      const done = await reportOne(pr, head, { gh, mainAt, env, fetch: send, run, link: runUrl, swapped });
       if (done) writeFileSync(join(out, `diff-${pr.number}.json`), `${JSON.stringify(done.diff, null, 2)}\n`);
       say(
         [

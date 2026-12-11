@@ -209,7 +209,7 @@ function PanelBody({ orgId, widget }: { orgId: string; widget: WidgetDetail }) {
         spec={widget.spec}
         status={status}
         color={color}
-        size={{ w: 2, h: 2 }}
+        size={{ w: 4, h: 4 }}
         locale={i18n.language}
         {...parts}
       />

@@ -1,5 +1,6 @@
-import type { ApiClient, Approval, DriveFolder } from "@agenteschat/client";
+import type { ApiClient, Approval, CodeSession, DriveFolder } from "@agenteschat/client";
 import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stories/chat/open-page";
+import { lodiViews, VIEW_TASK_TITLE, viewTask } from "../../web/stories/chat/view-chips";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -40,6 +41,7 @@ export const REPORTS_FOLDER_ID = "folder-reports";
 export const EMPTY_FOLDER_ID = "folder-empty";
 /** Stands for the first sample file, whose id the fake makes up as it seeds. */
 export const FIRST_FILE_ID = "file-first";
+export const FAILED_SESSION_ID = "s-failed";
 export const DM_LODI_ID = `dm-${LODI_ID}`;
 /** The threads of #general where Lodi answered with an offer to open a screen, by what each one shows. */
 export const OFFER_THREADS = {
@@ -216,6 +218,16 @@ function teamApi(api: ApiClient) {
   ).openByReply(ORG_ID, "m-1", ago(50));
 }
 
+/** Lodi's reply that sent the board, a task titled `title` and Ada's screen on the outside chat, in its DM. */
+const views = (title: string): World => ({
+  signedIn: true,
+  state: (state) => lodiViews(team(state)),
+  prepare: (api) => {
+    teamApi(api);
+    viewTask(api, title);
+  },
+});
+
 export const WORLDS: Record<string, World> = {
   team: { signedIn: true, state: team, prepare: teamApi },
   offers: { signedIn: true, state: offers, prepare: teamApi },
@@ -225,6 +237,8 @@ export const WORLDS: Record<string, World> = {
     state: (state) => withPersonalAgents(team(state)),
     prepare: teamApi,
   },
+  views: views(VIEW_TASK_TITLE.long),
+  "views-worst": views(VIEW_TASK_TITLE.worst),
   "first-day": {
     signedIn: true,
     samples: false,
@@ -278,6 +292,50 @@ export const WORLDS: Record<string, World> = {
           },
         ],
       };
+    },
+  },
+  /**
+   * The notices, seen by Walter as a member: the workspace with no AI yet (Connect), Ada with none in her DM (João's
+   * agent, so no way out of his), and a code session whose worktree couldn't be prepared (Try again).
+   */
+  failures: {
+    signedIn: true,
+    state: (state) => {
+      team(state);
+      state.aiStatus = {
+        any: false,
+        agents: state.agents.map((a) => ({ agentId: a.id, state: "no_ai" as const, reason: "no_key" as const })),
+      };
+      const org = state.me?.organizations[0];
+      if (org) org.role = "member";
+      const walter = state.members.find((m) => m.userId === "u-walter");
+      if (walter) walter.role = "member";
+      return state;
+    },
+    prepare: (api) => {
+      teamApi(api);
+      const failed: CodeSession = {
+        id: FAILED_SESSION_ID,
+        channelId: ENG_ID,
+        rootId: "m-1",
+        title: "Migrate the invoice job",
+        repo: "acme/shop",
+        branch: `agent/${FAILED_SESSION_ID}`,
+        baseBranch: "main",
+        baseFrom: null,
+        agentId: ADA_ID,
+        machineId: null,
+        worktree: { state: "failed", error: "The repository could not be cloned.", errorCode: "github_access" },
+        local: false,
+        pr: null,
+        stat: { files: 0, added: 0, removed: 0, at: null },
+        plan: null,
+        work: "failed",
+        createdBy: "u-walter",
+        createdAt: ago(120),
+        lastAt: ago(5),
+      };
+      api.code.get = async () => failed;
     },
   },
   "signed-out": { signedIn: false },

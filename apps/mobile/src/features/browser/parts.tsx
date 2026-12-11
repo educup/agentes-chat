@@ -488,9 +488,10 @@ export interface LiveState {
  * web's `useBrowserLive`: frames, who is in control, why it can't be shown. Watches again after the
  * socket reconnects; the shared connection retries on its own while the computer is "reconnecting".
  * `maxFps`: the frames a second this view needs (`BROWSER_FPS.preview` for a small picture; none for the
- * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1).
+ * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1). `open`: a closed browser opens
+ * for this view.
  */
-export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number): LiveState {
+export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number, open = false): LiveState {
   const connection = useConnection();
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [unavailable, setUnavailable] = useState<Unavailable>(null);
@@ -507,6 +508,8 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   // The rate when the watch starts; a change later goes through `setMaxFps` (never a new watch).
   const fps = useRef(maxFps);
   fps.current = maxFps;
+  const opens = useRef(open);
+  opens.current = open;
 
   useEffect(() => {
     if (!connection || !enabled) return;
@@ -517,6 +520,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       watcher: connection.browserWatcher,
       agentId,
       maxFps: fps.current,
+      open: opens.current,
       onFrame: (f) => {
         setUnavailable(null);
         setEndedBy(null);
@@ -582,6 +586,9 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   useEffect(() => {
     liveRef.current?.setMaxFps(maxFps);
   }, [maxFps]);
+  useEffect(() => {
+    liveRef.current?.setOpen(open);
+  }, [open]);
 
   const sendInput = useCallback((events: BrowserInputEvent[]) => {
     liveRef.current?.sendInput(events);

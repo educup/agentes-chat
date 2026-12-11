@@ -1,6 +1,6 @@
 {
-  "id": "0e1649f1-3cb1-451a-9718-d9f0e91b0ab0",
-  "prevId": "bcd43cbe-dc70-4942-b074-e7fe9be3d90c",
+  "id": "8f6ad3e2-3e0e-4f3e-9670-be3e553263d9",
+  "prevId": "ee251c61-62c0-4dcb-8992-44f3416c3b5b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -450,13 +450,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "reach": {
-          "name": "reach",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"channels\":{\"mode\":\"mentioned\"},\"dms\":{\"mode\":\"mentioned\"}}'::jsonb"
         },
         "group_id": {
           "name": "group_id",
@@ -2291,12 +2284,6 @@
         "code_used_at": {
           "name": "code_used_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "grant_generation": {
-          "name": "grant_generation",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -4495,12 +4482,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
         },
         "origin": {
           "name": "origin",
@@ -8189,12 +8170,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source_run_id": {
-          "name": "source_run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "base_hash": {
           "name": "base_hash",
           "type": "text",
@@ -8326,21 +8301,6 @@
             },
             {
               "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "context_proposals_source_run_id_index": {
-          "name": "context_proposals_source_run_id_index",
-          "columns": [
-            {
-              "expression": "source_run_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -8568,12 +8528,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -11019,7 +10973,7 @@
       "checkConstraints": {
         "external_agent_wakes_reason": {
           "name": "external_agent_wakes_reason",
-          "value": "\"external_agent_wakes\".\"reason\" in ('mention', 'dm', 'thread', 'consultation', 'note')"
+          "value": "\"external_agent_wakes\".\"reason\" in ('mention', 'dm', 'thread')"
         }
       },
       "isRLSEnabled": false
@@ -13698,13 +13652,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "folded_run_ids": {
-          "name": "folded_run_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
         "checkpoint_at": {
           "name": "checkpoint_at",
           "type": "timestamp with time zone",
@@ -14693,6 +14640,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "credits_on": {
+          "name": "credits_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -16150,6 +16104,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "own_credits_on": {
+          "name": "own_credits_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -20059,13 +20020,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "asker_reached": {
-          "name": "asker_reached",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "wait_id": {
           "name": "wait_id",
           "type": "text",
@@ -21041,25 +20995,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "absorbed_origins": {
-          "name": "absorbed_origins",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "personal_audience": {
-          "name": "personal_audience",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "personal_reached": {
-          "name": "personal_reached",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -35289,12 +35224,12 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.message_held_text": {
-      "name": "message_held_text",
+    "public.video_requests": {
+      "name": "video_requests",
       "schema": "",
       "columns": {
-        "message_id": {
-          "name": "message_id",
+        "id": {
+          "name": "id",
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
@@ -35305,144 +35240,253 @@
           "primaryKey": false,
           "notNull": true
         },
-        "body": {
-          "name": "body",
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hop": {
+          "name": "hop",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "stretch_id": {
+          "name": "stretch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prompt": {
+          "name": "prompt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aspect": {
+          "name": "aspect",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "audio": {
+          "name": "audio",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_frame_id": {
+          "name": "first_frame_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_frame_id": {
+          "name": "last_frame_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caption": {
+          "name": "caption",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "default": "''"
         },
-        "meta": {
-          "name": "meta",
-          "type": "jsonb",
+        "follow_up": {
+          "name": "follow_up",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
+          "notNull": false
         },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "message_held_text_org_id_organizations_id_fk": {
-          "name": "message_held_text_org_id_organizations_id_fk",
-          "tableFrom": "message_held_text",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.personal_agent_parked_credentials": {
-      "name": "personal_agent_parked_credentials",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external": {
-          "name": "external",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grants": {
-          "name": "grants",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "parked_at": {
-          "name": "parked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "personal_agent_parked_credentials_org_id_organizations_id_fk": {
-          "name": "personal_agent_parked_credentials_org_id_organizations_id_fk",
-          "tableFrom": "personal_agent_parked_credentials",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.machine_personal_workspaces": {
-      "name": "machine_personal_workspaces",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "machine_id": {
-          "name": "machine_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "owner_user_id": {
-          "name": "owner_user_id",
+        "provider": {
+          "name": "provider",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "first_at": {
-          "name": "first_at",
+        "credential_id": {
+          "name": "credential_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reservation_id": {
+          "name": "reservation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'working'"
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "said": {
+          "name": "said",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usage_record_id": {
+          "name": "usage_record_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checks": {
+          "name": "checks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "cost_nano_usd": {
+          "name": "cost_nano_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "video_requests_org_id_agent_id_created_at_index": {
+          "name": "video_requests_org_id_agent_id_created_at_index",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "video_requests_org_id_status_index": {
+          "name": "video_requests_org_id_status_index",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "machine_personal_workspaces_org_id_organizations_id_fk": {
-          "name": "machine_personal_workspaces_org_id_organizations_id_fk",
-          "tableFrom": "machine_personal_workspaces",
+        "video_requests_org_id_organizations_id_fk": {
+          "name": "video_requests_org_id_organizations_id_fk",
+          "tableFrom": "video_requests",
           "tableTo": "organizations",
           "columnsFrom": [
             "org_id"
@@ -35452,18 +35496,24 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "machine_personal_workspaces_org_id_machine_id_owner_user_id_pk": {
-          "name": "machine_personal_workspaces_org_id_machine_id_owner_user_id_pk",
-          "columns": [
+        },
+        "video_requests_org_id_agent_id_agents_org_id_id_fk": {
+          "name": "video_requests_org_id_agent_id_agents_org_id_id_fk",
+          "tableFrom": "video_requests",
+          "tableTo": "agents",
+          "columnsFrom": [
             "org_id",
-            "machine_id",
-            "owner_user_id"
-          ]
+            "agent_id"
+          ],
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -35728,7 +35778,8 @@
         "router",
         "embedding",
         "summary",
-        "image"
+        "image",
+        "video"
       ]
     },
     "public.artifact_kind": {

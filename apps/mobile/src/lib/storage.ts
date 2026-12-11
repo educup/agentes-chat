@@ -35,6 +35,16 @@ export const STORED = {
   channelVisits: "channel-visits",
   /** The newcomers who closed their #general welcome (JSON list of "user:org"). */
   arrivalClosed: "arrival-closed",
+  /**
+   * Who just arrived in a workspace from its first run or an invitation, still to be welcomed in (JSON by "user:org":
+   * how they came in and the welcome's sheets already seen, features/arrival/marks.ts).
+   */
+  arrivalPending: "arrival-pending",
+  /**
+   * The system's questions the welcome already gave a page to on this phone (JSON list of "mic", "photos",
+   * "location"): each is asked once, whatever the answer (features/arrival).
+   */
+  permissionPages: "permission-pages",
   /** Conversas' sections the person collapsed (JSON list). */
   homeCollapsed: "home-collapsed",
   /** How Conversas lists a team's conversations: "recent" (by latest activity) or "sectors" (by the agents' sectors). */

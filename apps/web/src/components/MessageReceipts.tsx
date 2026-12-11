@@ -188,6 +188,8 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
     status?.kind === "outage" ||
     status?.kind === "queued" ||
     status?.kind === "away" ||
+    status?.kind === "offline" ||
+    status?.kind === "reconnecting" ||
     status?.kind === "plan" ||
     status?.kind === "budget" ||
     status?.kind === "no_ai" ||
@@ -368,6 +370,8 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
       {status?.kind !== "failed" && check}
       {(status?.kind === "outage" ||
         status?.kind === "away" ||
+        status?.kind === "offline" ||
+        status?.kind === "reconnecting" ||
         status?.kind === "queued" ||
         status?.kind === "plan" ||
         status?.kind === "budget") && (

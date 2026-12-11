@@ -14,8 +14,8 @@ import { forgetStoredAudiences } from "./reach";
  *   from one (`absorbRun`).
  * They run the database's `run_absorb`, which the `agent_runs` taint trigger uses too, and write once
  * (`run_absorb_into`). A later property is a key of `Provenance`, its column, and its rule in `run_absorb`,
- * `run_provenance_of`, `run_provenance_of_run`, `run_provenance_combine` and `run_absorb_into` (migration 0432;
- * `origins` in 0433): no path changes.
+ * `run_provenance_of`, `run_provenance_of_run`, `run_provenance_combine` and `run_absorb_into` (migration 0442;
+ * `origins` in 0443): no path changes.
  */
 
 /** What a run absorbs. Each key optional: one that's absent changes nothing. */

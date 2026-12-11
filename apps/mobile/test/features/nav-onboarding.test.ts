@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { phoneRail } from "@agenteschat/client/lib/onboarding";
 import {
   endOnboarding,
+  firstRunReturn,
   isPushedStep,
   isRootPage,
   nextStep,
@@ -25,9 +26,9 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("the first run's steps are screens on the stack", () => {
   test("each step has its own address, and only the phone's steps are pushed", () => {
-    expect(stepHref("business")).toBe(`${ONBOARDING_ROUTE}/business`);
-    expect(["name", "business", "team", "plan"].every(isPushedStep)).toBe(true);
-    for (const other of ["purpose", "you", "ai", "people", "", undefined, ["team"]])
+    expect(stepHref("area")).toBe(`${ONBOARDING_ROUTE}/area`);
+    expect(["name", "area", "agent", "plan"].every(isPushedStep)).toBe(true);
+    for (const other of ["purpose", "business", "team", "ai", "people", "", undefined, ["agent"]])
       expect({ other, pushed: isPushedStep(other) }).toEqual({ other, pushed: false });
     // The app's start has nothing under it to go back to: only its own param says so.
     expect(isRootPage({ root: "1" })).toBe(true);
@@ -36,26 +37,42 @@ describe("the first run's steps are screens on the stack", () => {
   });
 
   test("a visit picked up again has the steps before it under it; Continue pushes the next one", () => {
-    const rail = (f: { held: boolean }) =>
+    const rail = (f: { held: boolean; personal?: boolean }) =>
       phoneRail({
         orgId: "o1",
         standing: f.held ? { state: "hold", reason: "payment" } : undefined,
         billingUrl: null,
-        context: "",
-        team: 0,
+        agent: false,
+        personal: f.personal ?? false,
       }).steps;
     const team = rail({ held: true });
-    expect(team).toEqual(["name", "business", "team", "plan"]);
-    // Left at the team's step: what it does and the team go over its name, so back walks them.
-    expect(stepsBetween(team, "name", "team")).toEqual(["business", "team"]);
-    expect(stepsBetween(team, "name", "plan")).toEqual(["business", "team", "plan"]);
-    // Nothing to push when it is at its name, or opens now.
+    expect(team).toEqual(["name", "area", "agent", "plan"]);
+    // Left at the agent's step: the work goes over the name, then the agent, so back walks them.
+    expect(stepsBetween(team, "name", "agent")).toEqual(["area", "agent"]);
+    expect(stepsBetween(team, "name", "plan")).toEqual(["area", "agent", "plan"]);
+    // A personal workspace has no name: its first page is the work, the rest over it.
+    const personal = rail({ held: true, personal: true });
+    expect(personal).toEqual(["area", "agent", "plan"]);
+    expect(stepsBetween(personal, "area", "plan")).toEqual(["agent", "plan"]);
+    // Nothing to push when it is at its first page, or opens now.
     expect(stepsBetween(team, "name", "name")).toEqual([]);
     expect(stepsBetween(team, "name", "open")).toEqual([]);
-    expect(nextStep(team, "name")).toBe("business");
-    expect(nextStep(team, "team")).toBe("plan");
-    // No plan to wait for: after the team, the workspace opens instead of another step.
-    expect(nextStep(rail({ held: false }), "team")).toBeNull();
+    expect(nextStep(team, "name")).toBe("area");
+    expect(nextStep(team, "agent")).toBe("plan");
+    // No plan to wait for: after the agent, the workspace opens instead of another step.
+    expect(nextStep(rail({ held: false }), "agent")).toBeNull();
+  });
+
+  test("a sign-in coming back to the first run opens no screen of its own", () => {
+    // The mailbox's return has no screen: the browser session hands it to the step, always.
+    expect(firstRunReturn("agenteschat://first-run/return?mail=connected&account=a1", false)).toBe(true);
+    expect(firstRunReturn("/first-run/return?mail=failed", true)).toBe(true);
+    // An app's sign-in is the workspace's screen: swallowed only while a first run is open.
+    expect(firstRunReturn("agenteschat://connectors/oauth?state=s&code=c", true)).toBe(true);
+    expect(firstRunReturn("agenteschat://connectors/oauth?state=s&code=c", false)).toBe(false);
+    // Anything else goes where it goes.
+    for (const path of ["agenteschat://chat/c1", "/connectors", "agenteschat://first-run", "/connectors/oauthx"])
+      expect({ path, swallowed: firstRunReturn(path, true) }).toEqual({ path, swallowed: false });
   });
 
   test("the answers live while the flow does: a page ends only its own, and says how it ended", () => {
@@ -81,13 +98,11 @@ describe("the first run's steps are screens on the stack", () => {
       expect({ fake, found: flow.includes(fake) }).toEqual({ fake, found: false });
     // Continue on each step pushes the next one; a company or team's first question pushes its name.
     expect(flow).toContain("if (next) router.push(stepHref(next));");
-    expect(flow).toContain('if (purpose === "team" || answered) router.push(stepHref("name"));');
-    expect(flow).toContain("if (orgName && !pending) void save(advance);");
-    expect(flow).toContain("onCreated={advance}");
-    expect(read("src/features/onboarding/steps.tsx")).toMatch(/setFailed\(null\);\s+onCreated\(\);/);
+    expect(flow).toContain('if (purpose === "team" && !personal) return router.push(stepHref("name"));');
+    expect(flow).toContain('if (orgName && !pending) void save(() => advance("name"));');
     // A visit picked up again: its earlier steps pushed in place, each sliding back once it is on screen.
     expect(flow).toContain(
-      'for (const later of stepsBetween(steps, "name", at)) router.push(stillHref(stepHref(later)));',
+      "for (const later of stepsBetween(steps, firstShown, at)) router.push(stillHref(stepHref(later)));",
     );
     expect(flow).toContain("router.setParams({ [STILL_PARAM]: undefined })");
     // The shared answers are the store's, so a step pushed again finds them.
@@ -97,7 +112,7 @@ describe("the first run's steps are screens on the stack", () => {
   test("finishing leaves the whole flow; back from the first page goes where it was opened from", () => {
     const flow = read("src/features/onboarding/OnboardingFlow.tsx");
     // Opening the workspace takes every step down at once, then opens it over where the app starts.
-    const open = flow.slice(flow.indexOf("const open = ("), flow.indexOf("const advance = ("));
+    const open = flow.slice(flow.indexOf("const finish = async ("), flow.indexOf("const open = ("));
     expect(open).toContain("updateOnboarding({ finishing: true });");
     expect(open.indexOf('router.dismissTo("/");')).toBeLessThan(open.indexOf("router.push(chatHref("));
     expect(open).toContain("updateOnboarding({ finishing: false });");

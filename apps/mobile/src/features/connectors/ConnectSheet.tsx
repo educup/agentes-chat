@@ -29,7 +29,7 @@ import {
   personalAllowed,
 } from "@agenteschat/client/lib/connected";
 import { isServerUrl, KEY_GUIDES, type KeyGuideId, keyGuideOf, sameServer } from "@agenteschat/client/lib/custom-tools";
-import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { ownerSplit } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
@@ -42,7 +42,6 @@ import {
   savedHeadersUnreadable,
 } from "@agenteschat/client/lib/request-headers";
 import { connectorName, scopeText } from "@agenteschat/client/lib/scopes";
-import { reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -56,8 +55,6 @@ import {
   Button,
   CodeWords,
   fieldText,
-  GroupedList,
-  GroupedRow,
   Icon,
   InfoHint,
   LineIcon,
@@ -73,7 +70,7 @@ import { useColors, useMeId, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { errorHaptic, successHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
-import { AgentLevelList, WaitTile } from "./Access";
+import { AgentLevelList } from "./Access";
 import { ConnectorIcon } from "./ConnectorIcon";
 import { useInstallGitHubAppHere } from "./GitHubApp";
 import { GithubOrgs } from "./GithubOrgs";
@@ -97,7 +94,6 @@ import { RequestHeaders } from "./RequestHeaders";
 import { RoutineOfferGroup, useRoutineOffer, useStartRoutine } from "./RoutineOffer";
 import { ADDRESS_STEPS, CATALOG_STEPS, doneSummary, firstStep, reviewTarget, STEP_KEYS, type Step } from "./review";
 import { ReviewStep } from "./ToolReview";
-import { openTools } from "./ToolsScreen";
 
 /**
  * What every step of one connect sheet repeats over its content: the service's mark (checked once it is connected),
@@ -515,9 +511,9 @@ function ConnectingStep({
 
 /**
  * The end of connecting, as on the web: a check, "<name> conectado" and who can use it with how many actions ask,
- * then "Pronto". A server whose tools no one gave a level yet says so instead, and "Continuar" saves the levels we
- * suggest: agents get none before that. "Ajustar" goes on to the detail. A personal one says its agents use it when
- * its person asks, in their own conversation.
+ * then "Pronto". A server's tools work as they come in (ADR 0016 addendum of 2026-12-09), so nothing waits here.
+ * "Ajustar" goes on to the detail. A personal one says its agents use it when its person asks, in their own
+ * conversation.
  */
 function DoneStep({
   connectionId,
@@ -536,108 +532,57 @@ function DoneStep({
   const sheet = useSheet();
   const orgId = useOrgId();
   const servers = useCustomServers(orgId);
-  const { save } = useCustomServerAction(orgId);
-  const [failed, setFailed] = useState<string | null>(null);
   const summary = doneSummary(t, reviewTarget(connectionId, def, servers.data, servers.isFetching));
-  const waiting = summary?.waiting ?? null;
-  // The routine it brings (ADR 0242); a server still waiting for its tools brings none yet.
-  const offer = useRoutineOffer(waiting ? null : def?.id);
+  // The routine it brings (ADR 0242).
+  const offer = useRoutineOffer(def?.id);
   const startRoutine = useStartRoutine();
-  const apply = (server: CustomServer) => {
-    setFailed(null);
-    save.mutate(
-      { id: server.id, label: server.label, tools: reviewDecisions(reviewToolsOf(t, server), {}, new Set()) },
-      {
-        onSuccess: () => {
-          successHaptic();
-          sheet.close();
-        },
-        onError: () => {
-          errorHaptic();
-          setFailed(t("mobile.connectors.review.saveFailed", { name }));
-        },
-      },
-    );
-  };
   return (
     <>
       <ConnectedNote
         name={name}
         text={
-          personal && summary && !waiting
+          personal && summary
             ? t(isGitHostConnector(def?.id) ? "connectors.personal.githubDone" : "connectors.personal.done")
             : (summary?.text ?? null)
         }
       />
       {summary?.unreadable ? <Problem text={t("toolReview.unreadable", { reason: summary.unreadable })} /> : null}
-      {failed ? <Problem key={failed} text={failed} /> : null}
-      {summary && !waiting ? <RoutineOfferGroup offer={offer} /> : null}
+      {summary ? <RoutineOfferGroup offer={offer} /> : null}
       <Button
         variant="primary"
         wide
-        label={waiting ? t("connectFlow.next") : t("connectFlow.done.ok")}
+        label={t("connectFlow.done.ok")}
         disabled={!summary}
         // Done waits for the routine's rows to load: pressed now, it would make nothing.
-        loading={save.isPending || (!waiting && offer.loading)}
+        loading={offer.loading}
         onPress={() => {
-          if (waiting) return apply(waiting);
           startRoutine(offer);
           sheet.close();
         }}
       />
-      <Button
-        variant="secondary"
-        wide
-        label={t("connectFlow.done.adjust")}
-        disabled={!summary || save.isPending}
-        onPress={onAdjust}
-      />
+      <Button variant="secondary" wide label={t("connectFlow.done.adjust")} disabled={!summary} onPress={onAdjust} />
     </>
   );
 }
 
 /**
- * Who uses a connection (one row per agent, the level as its value), the last step behind "Ajustar". What a server's
- * tools need from an admin is one row there (it opens Ferramentas); anyone else is told when they still wait for an
- * admin. Ferramentas, the account and Desconectar live on its screen.
+ * Who uses a connection (one row per agent, the level as its value), the last step behind "Ajustar". Ferramentas, the
+ * account and Desconectar live on its screen.
  */
 function WhoStep({ connectionId, item }: { connectionId: string; item?: ConnectedItem | undefined }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
   const sheet = useSheet();
   const orgId = useOrgId();
   const catalog = useCatalog();
   const connections = useConnections(orgId);
   const servers = useCustomServers(orgId);
-  const me = useMeId() ?? "";
   const live =
     connectedItems(connections.data ?? [], servers.data ?? [], catalog.data?.connectors ?? []).find(
       (i) => i.id === connectionId,
     ) ?? item;
-  const admin = live ? connectionActs(live, me, can(org, "manage_connectors")).change : can(org, "manage_connectors");
-  const waiting = admin && live ? live.pending : 0;
   return (
     <>
       <AgentLevelList connectionId={connectionId} personal={Boolean(live?.ownerUserId)} />
-      {waiting > 0 ? (
-        // What the server's tools need from the person, one tap away, never in the way of finishing.
-        <GroupedList>
-          <GroupedRow
-            leading={<WaitTile />}
-            label={t("toolReview.decideTitle", { count: waiting })}
-            chevron
-            onPress={() => {
-              sheet.close();
-              openTools(connectionId);
-            }}
-          />
-        </GroupedList>
-      ) : null}
-      {live?.needsReview && !admin ? (
-        <Text variant="small" tone="muted">
-          {t("mobile.connectors.review.waiting")}
-        </Text>
-      ) : null}
       <Button variant="primary" wide label={t("mobile.connectors.done")} onPress={sheet.close} />
     </>
   );
@@ -847,6 +792,8 @@ function ConnectStep({
       const answer: AuthAnswer | null = authAnswerOf(result.url);
       if (!answer) return fail();
       if (answer.kind === "error") {
+        // Cancelled at the provider: as if the browser sheet were closed, the sheet stays as it was.
+        if (cancelledReturn(answer.error)) return;
         // A connector's own refusal (Composio's unfinished sign-in) comes as its full code.
         const own = answer.error.startsWith("connector.") ? oauthReturnText(t, answer.error) : null;
         return oops(own ?? t("mobile.connectors.refused", { name: shownName }));

@@ -216,6 +216,12 @@ export type EmailTemplate =
       support: string | null;
       url: string;
     }
+  /**
+   * A code to type on the sign-in page, for an account with no password (made from an outside chat, or by a provider),
+   * to its address `email`. No button: the page is already open. `support`: whom to write to if it wasn't them, as
+   * `deletion_code`'s. Its outbox row goes like `join_code`'s.
+   */
+  | { kind: "sign_in_code"; locale: EmailLocale; code: string; email: string; support: string | null; url: string }
   /** The link that makes this address the account's own, to the new address (`verify_email`'s words are a sign-up's). */
   | { kind: "email_change_link"; locale: EmailLocale; url: string }
   /**
@@ -255,7 +261,21 @@ export type EmailTemplate =
    * types it gets an account with it. No button: the chat is already open. `url`: the server, for the pictures. Its
    * outbox row goes like `join_code`'s.
    */
-  | { kind: "surface_code"; locale: EmailLocale; surface: string; display: string; code: string; url: string }
+  | {
+      kind: "surface_code";
+      locale: EmailLocale;
+      surface: string;
+      display: string;
+      code: string;
+      url: string;
+      /** To an account with no workspace: typing it links that account, in a personal workspace it makes. */
+      account?: true;
+    }
+  /**
+   * A sender on the surface asked to link an account whose workspaces' assistants may not talk to it (`requestLink`):
+   * nothing was linked, and an admin can change it. `url`: the app.
+   */
+  | ({ kind: "surface_unavailable"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
   /** The surface unlinked the account because the sender's identity there changed. `url`: the server, for the pictures. */
   | ({ kind: "surface_unlinked"; locale: EmailLocale; surface: string; display: string; url: string } & Beside)
   /**
@@ -998,6 +1018,20 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.why,
       );
     }
+    case "sign_in_code": {
+      const c = w.signInCode;
+      return doc(
+        c.subject(t.code),
+        c.preheader,
+        c.headline,
+        [
+          { p: c.body(inertText(t.email)) },
+          { code: t.code },
+          { small: t.support ? c.support(t.support) : c.noSupport },
+        ],
+        c.why,
+      );
+    }
     case "email_change_link": {
       const c = w.emailChange.link;
       return doc(
@@ -1093,13 +1127,30 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
       );
     }
     case "surface_code": {
-      const c = w.surface.code;
+      const c = t.account ? w.surface.codeAccount : w.surface.code;
       return doc(
         w.joinCode.subject(t.code),
         c.preheader,
         w.joinCode.headline,
         [{ p: c.body(t.surface, inertSender(t.display)) }, { code: t.code }, { note: c.onlyYou }, { small: c.small }],
         c.why(t.surface),
+      );
+    }
+    case "surface_unavailable": {
+      const c = w.surface.unavailable;
+      return doc(
+        c.subject(t.surface),
+        c.preheader,
+        c.headline(t.surface),
+        [
+          { p: c.body(t.surface, inertSender(t.display)) },
+          { note: c.askAdmin },
+          { button: c.button, url: t.url },
+          { small: c.small },
+          fallback(t.url),
+        ],
+        c.why(t.surface),
+        { crew: surfaceCrew(t.assistant), phone: { alt: c.picture, on: false } },
       );
     }
     case "surface_unlinked": {

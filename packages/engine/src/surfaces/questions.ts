@@ -8,6 +8,7 @@ import { answerChoices, getChoices, getPoll, votePoll } from "../blocks";
 import { confirmCalendarProposal, dismissCalendarProposal, formatSlot } from "../calendar";
 import { zoneOf } from "../context";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
+import { hasQuestionMark } from "../format";
 import { inMillisecondOf } from "../message-place";
 import { requireChangePermission } from "../organizations";
 import { answerQuestion } from "../questions";
@@ -151,6 +152,21 @@ export async function surfaceQuestionOf(
   })();
   const fits = question && question.options.length >= 2 && question.options.length <= SURFACE_QUESTION_OPTIONS;
   return fits ? { id: m.id, ...question } : null;
+}
+
+/**
+ * The question read once on the surface. A reply that is one line asking already (`ask_choices` puts one short line
+ * around its card) is the question, in those words: the card's wording of it would ask the same again. A longer reply
+ * keeps its words above the card's question, which a side question at its end must not replace. A title that holds
+ * the reply's words (an `ask_user` question, an event's line) is left as it is, for the service to tell apart.
+ */
+export function askedOnce(text: string, question: SurfaceQuestion | null) {
+  const said = text.trim();
+  const asks = said !== "" && !said.includes("\n") && hasQuestionMark(said);
+  // ponytail: a one-line question about something else than the card replaces the card's wording; a judge call if
+  // that shows up.
+  if (!question || !asks || question.title.includes(said)) return { text, question };
+  return { text: "", question: { ...question, title: said } };
 }
 
 export type SurfaceAnswerOutcome = "answered" | "already_answered" | "closed";

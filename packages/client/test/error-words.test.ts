@@ -6,6 +6,7 @@ import i18next, { type TFunction } from "i18next";
 import { ApiError, createFileRequester, createRequester, invitationQuery, NetworkError } from "../src/index";
 import {
   authErrorText,
+  cancelledReturn,
   deviceFailure,
   errorText,
   hasWordsFor,
@@ -333,6 +334,15 @@ test("a provider's sign-in that didn't finish, by Better Auth's code: what the p
   expect(errorText(pt, new ApiError(403, "toString", ""))).toBe("common.notAllowed");
 });
 
+test("a cancel at the provider is news in the cancel's words, by our callbacks' code or OAuth's own", () => {
+  for (const code of ["cancelled", "access_denied"]) {
+    expect(cancelledReturn(code)).toBe(true);
+    expect(oauthReturnText(pt, code)).toBe("oauthReturn.cancelled");
+  }
+  for (const code of ["failed", "requested", "connector.unfinished", "server_error", "", null, undefined])
+    expect(cancelledReturn(code)).toBe(false);
+});
+
 test("a computer that can't connect Claude this way is said in the person's language, not the server's English", () => {
   const said = ((key: string) => key) as unknown as TFunction;
   const refusal = new ApiError(409, "account.method_unsupported", "This computer can't connect Claude this way yet.");
@@ -433,6 +443,9 @@ const PLAIN_LINE = new Set([
   // A poll's close whose result has nowhere to go yet (ADR 0283, thirty-seventh round): caught where a person closes it
   // and retried by its job, so no person reads it.
   "poll.result_pending",
+  // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
+  // the app's own routes always pass it (`actionServices`).
+  "action.no_service",
   // "Pedir para falar" (talk asks): `refusalText` words the plan's refusal before `KNOWN`; the apps offer the ask only
   // on the person's own message.
   "audience.plan_owner_only",
@@ -511,7 +524,7 @@ const PLAIN_LINE = new Set([
   // A page opened from the outside chat turns the first two into its closing screens (`viewEnd`), and reads only its
   // own view.
   "view.gone",
-  "view.opened",
+  "view.done",
   "view.not_allowed",
   // Only the operator API ends an outside collaborator's access (ADR 0191): no person in the apps meets its refusal.
   "outside_access.member",
@@ -544,6 +557,8 @@ const PLAIN_LINE = new Set([
   "account.invalid_plan",
   // "Quem usa" offers only Todos and Só eu: another value is a client fault.
   "account.invalid_serves",
+  // The credits switch shows only on a ChatGPT plan: another account is a client fault.
+  "account.no_credits",
   // An order's place comes from a drag or Move up and Move down, never typed: a bad one is a client fault.
   "account.invalid_order",
   // A permission comes from its select (Só você … Todos, the roles and people offered): another value is a client fault.
@@ -695,6 +710,12 @@ const PLAIN_LINE = new Set([
   "widget.failed_why",
   "widget.not_this_run",
   "wiki.no_free_slug",
+  // Clips (ADR 0293): only an agent's `generate_video` meets these, and it tells the people in its own words.
+  "videos.frame",
+  "videos.model",
+  "videos.model_unavailable",
+  "videos.no_model",
+  "videos.too_many",
 ]);
 
 /** Every code the server refuses with: `new XError(message, "code")`. */

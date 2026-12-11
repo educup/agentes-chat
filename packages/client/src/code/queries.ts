@@ -28,6 +28,8 @@ export const codeKeys = {
    * keys: the list is this person's (`mine`, `keep`), and another person signing in on this device resets those.
    */
   terminals: (orgId: string, sessionId: string) => ["org", orgId, "code", "terminals", sessionId] as const,
+  /** The commands its agent ran (ADR 0215 §4): read again as each of its runs ends, not with the session's row. */
+  commands: (orgId: string, sessionId: string) => ["org", orgId, "code", "commands", sessionId] as const,
 };
 
 type QC = ReturnType<typeof useQueryClient>;
@@ -249,6 +251,47 @@ export const useNewCodeConversation = (orgId: string, sessionId: string) => {
     mutationFn: () => api.code.newConversation(orgId, sessionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: codeKeys.one(orgId, sessionId), exact: true }),
   });
+};
+
+/**
+ * The commands the session's agent ran lately (ADR 0215 §4, the overview's Commands), oldest first. `version` changes
+ * as its runs end (the caller counts them), which reads it again; the running ones are the chat's live events.
+ */
+export const useCodeCommands = (orgId: string, sessionId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: codeKeys.commands(orgId, sessionId),
+    queryFn: () => api.code.commands(orgId, sessionId),
+    enabled,
+    staleTime: 30_000,
+    meta: { quiet: true },
+  });
+};
+
+/**
+ * A conversation's name, closing it or opening it again (ADR 0215 §16). Each resolves once the session was read again,
+ * so its tabs already show the change.
+ */
+export const useCodeConversationActions = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  const reread = () => qc.invalidateQueries({ queryKey: codeKeys.one(orgId, sessionId), exact: true });
+  return {
+    rename: useMutation({
+      mutationFn: ({ rootId, title }: { rootId: string; title: string }) =>
+        api.code.renameConversation(orgId, sessionId, rootId, title),
+      onSuccess: reread,
+    }),
+    close: useMutation({
+      mutationFn: ({ rootId, stop }: { rootId: string; stop?: boolean }) =>
+        api.code.closeConversation(orgId, sessionId, rootId, stop),
+      onSuccess: reread,
+    }),
+    reopen: useMutation({
+      mutationFn: (rootId: string) => api.code.reopenConversation(orgId, sessionId, rootId),
+      onSuccess: reread,
+    }),
+  };
 };
 
 /**

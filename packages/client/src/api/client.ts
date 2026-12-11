@@ -8,7 +8,23 @@ import type { OnboardingStepId } from "../lib/onboarding";
 import type { LegacyPrefsPatch, LodiPrefs, LodiPrefsPatch } from "../lib/right-hand-prefs";
 import type { Seat } from "../lib/seat";
 import type { ServerRelease } from "../lib/server-release";
-import type { SurfaceView, ViewBoard, ViewScreen, ViewTask } from "../lib/surface-view";
+import type {
+  SurfaceView,
+  ViewApproval,
+  ViewBoard,
+  ViewConnect,
+  ViewConnectAi,
+  ViewConnectReturn,
+  ViewHaveUse,
+  ViewKey,
+  ViewPlan,
+  ViewScreen,
+  ViewSecret,
+  ViewSecretValue,
+  ViewSignIn,
+  ViewSignInStatus,
+  ViewTask,
+} from "../lib/surface-view";
 import type { TeamWeekAct } from "../lib/team-week";
 import type { UnreadThreads } from "../lib/unread";
 import type { Wallpaper } from "../lib/wallpaper";
@@ -19,6 +35,7 @@ import type { LiveApi } from "../live/api";
 import type { LiveRefInput } from "../live/types";
 import type { PluginCatalog, PluginInstall, PluginInstallInput } from "../plugins/types";
 import type {
+  SecretRequestSaved,
   SecretToVaultInput,
   VaultAccess,
   VaultConnectInput,
@@ -617,9 +634,10 @@ export interface ApiClient {
     undoEmailChange(token: string): Promise<{ email: string }>;
   };
   /**
-   * A page opened from a link in an outside chat (ADR 0187 §12). No sign-in: `open` trades the link's token, once,
-   * for the `session` every other call carries. `view.gone` (404) once the link or the page ran out, or its person
-   * lost what it shows; `view.opened` (409) for a link traded before; `view.not_allowed` (403) for another view's read.
+   * A page opened from a link in an outside chat (ADR 0187 §12). No sign-in: `open` trades the link's token, again
+   * while it lasts, for the `session` every other call carries. `view.gone` (404) once the link or the page ran out,
+   * or its person lost what it shows; `view.done` (409) once a page of the link did what it is for;
+   * `view.not_allowed` (403) for another view's read.
    */
   views: {
     open(token: string): Promise<{ session: string; view: SurfaceView }>;
@@ -632,6 +650,49 @@ export interface ApiClient {
     takeover(session: string): Promise<{ handoff: BrowserHandoff; view: SurfaceView }>;
     /** Hands the screen back; `handoff` null when the person held none. */
     done(session: string): Promise<{ handoff: BrowserHandoff | null }>;
+    plan(session: string): Promise<ViewPlan>;
+    /**
+     * A plan view's link to the billing service, which sends the person back to `/v` (the page goes on to `/v/plan`). `billing.off` (404) with no
+     * billing service, `billing.not_held` (409) once the workspace has its plan.
+     */
+    billingLink(session: string): Promise<{ url: string }>;
+    secret(session: string): Promise<ViewSecret>;
+    /** Saves what was typed in the Vault, and ends the page. */
+    saveSecret(session: string, input: ViewSecretValue): Promise<{ title: string; keyHint: string | null }>;
+    /** Sends the sealed value to the agent's computer, with `keep` also to the Vault, and ends the page. */
+    answerSecret(session: string, input: { box: SecretBox; keep?: ViewSecretValue }): Promise<{ saved: boolean }>;
+    /** Not now: an agent's request goes on without it. Ends the page. */
+    declineSecret(session: string): Promise<void>;
+    connectAi(session: string): Promise<ViewConnectAi>;
+    /**
+     * Adds the workspace's API key or its own endpoint, checked first, puts it where the app's connect flow would, and
+     * ends the page.
+     */
+    saveKey(session: string, input: ViewKey): Promise<Credential & { checks?: EndpointCheck[] }>;
+    /** What a workspace's own endpoint lists, before it is saved. */
+    endpointModels(
+      session: string,
+      input: { style: EndpointStyle; baseURL: string; apiKey?: string },
+    ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
+    /** Uses a row of what the person already has (`ViewConnectAi.have`), and ends the page. */
+    pickHave(session: string, input: ViewHaveUse): Promise<{ label: string }>;
+    /** Begins a plan's sign-in on the workspace's computer. `view.no_computer` (409) where there is none. */
+    beginSignIn(session: string, input: ViewSignIn): Promise<AccountLoginStart>;
+    /** Gives up on one of the page's sign-ins (by the id `beginSignIn` gave): the computer stops it. */
+    cancelSignIn(session: string, loginId: string): Promise<void>;
+    sendSignInCode(session: string, loginId: string, box: SecretBox): Promise<void>;
+    /** Once `done`, the agents offered think with it and the page ends. */
+    signInStatus(session: string, loginId: string): Promise<ViewSignInStatus>;
+    connect(session: string): Promise<ViewConnect>;
+    /** The app's own sign-in to open in this tab; `connected` when it needed none (the page ends). */
+    startConnect(session: string): Promise<{ url: string | null; connected: boolean }>;
+    /** Back from the provider: finishes connecting, and ends the page. */
+    completeConnect(session: string, input: ViewConnectReturn): Promise<{ connected: boolean }>;
+    /** Connects a database by its connection string; a failed test is a 422 with why. Ends the page. */
+    connectDatabase(session: string, url: string): Promise<{ label: string }>;
+    approval(session: string): Promise<ViewApproval>;
+    /** Approves or refuses the page's request, and ends the page. */
+    decide(session: string, input: { decision: "approve" | "refuse"; reason?: string }): Promise<{ status: string }>;
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
@@ -643,9 +704,11 @@ export interface ApiClient {
      */
     mintCode(orgId: string): Promise<SurfaceLinkCode>;
     /**
-     * The pending link's sender is me. An `asked` link takes `digits`, the two the surface's chat shows: wrong ones end
-     * the request (`surface.digits_wrong`, 403). `surface.link_gone` (404), `surface.accounts_full` (the sender is
-     * linked to as many accounts as it can be), `surface.digits_needed` and the workspace's refusals (409).
+     * The pending link's sender is me. An `asked` link takes `digits`, the two the surface's chat shows, checked
+     * against all my waiting requests: the answer is the one they confirm, which may be another than `linkId`. Digits
+     * of none end them all (`surface.digits_wrong`, 403), and so do digits two of them share (`surface.digits_shared`,
+     * 409). `surface.link_gone` (404), `surface.accounts_full` (the sender is linked to as many accounts as it can
+     * be), `surface.digits_needed` and the workspace's refusals (409).
      */
     confirm(linkId: string, digits?: string): Promise<SurfaceLink>;
     /** Cancels a pending link or unlinks an active one, mine only. `surface.link_gone` (404). */
@@ -1613,6 +1676,15 @@ export interface ApiClient {
       serves: PlanServes,
     ): Promise<{ serves: PlanServes; agentIds: string[] }>;
     /**
+     * A ChatGPT plan's agents go on into its credits once its windows are full (its owner only), off by default:
+     * `accountId` an AI account, `machineId` a computer's own sign-in.
+     */
+    setPlanCredits(
+      orgId: string,
+      target: { accountId: string } | { machineId: string },
+      on: boolean,
+    ): Promise<{ on: boolean }>;
+    /**
      * "Ordem de uso" (ADR 0041 §6): every computer's Claude and ChatGPT accounts in their order, by computer and kind,
      * and the API-key switch under it (absent: an older server).
      */
@@ -1822,11 +1894,11 @@ export interface ApiClient {
         personal?: boolean;
       },
     ): Promise<CustomConnectStart>;
-    /** Lists the server's tools again; new ones come back unclassified. */
+    /** Lists the server's tools again; new ones come in at the classifier's level. */
     refresh(orgId: string, serverId: string): Promise<CustomServer>;
     /**
-     * Saves the classification; only classified tools become available to agents. `useInstructions`, when given:
-     * whether agents get the server's own instructions.
+     * Saves the label and the level of the tools given (one or all). `useInstructions`, when given: whether agents get
+     * the server's own instructions.
      */
     saveTools(
       orgId: string,
@@ -1880,7 +1952,12 @@ export interface ApiClient {
   secrets: {
     /** The request as it stands now (only the person asked): what a refused answer reads to end its card. */
     get(orgId: string, requestId: string): Promise<SecretRequest>;
-    deliver(orgId: string, requestId: string, box: SecretBox): Promise<SecretRequest>;
+    /** `username`: the account typed beside a site's password the agent named none for. */
+    deliver(orgId: string, requestId: string, box: SecretBox, username?: string): Promise<SecretRequest>;
+    /** What the person already keeps in the Vault that answers it. Optional so older fakes type-check. */
+    saved?(orgId: string, requestId: string): Promise<SecretRequestSaved[]>;
+    /** Shares one of `saved` with the agent that asked, which goes on with it. */
+    share?(orgId: string, requestId: string, itemId: string): Promise<SecretRequest>;
     decline(orgId: string, requestId: string): Promise<SecretRequest>;
     /** Names on the agent's computers (its owner or an admin). */
     list(orgId: string, agentId: string): Promise<AgentSecret[]>;
@@ -1891,6 +1968,13 @@ export interface ApiClient {
      * code), 403 `vault.team_needs_permission`. Optional so older fakes type-check.
      */
     saveToVault?(orgId: string, requestId: string, input: SecretToVaultInput): Promise<VaultItem>;
+    /** One of a request's `items`: kept in the Vault as the person's own, for the agent that asked, or skipped. */
+    answerItem?(
+      orgId: string,
+      requestId: string,
+      index: number,
+      input: { value: string; username?: string } | { skip: true },
+    ): Promise<SecretRequest>;
   };
   issues: {
     /** `projectId`: only that project's tasks, or `none` for the ones with no project. */
@@ -2514,7 +2598,10 @@ export interface ApiClient {
      * `desktop`: started in the desktop app's window, which opens the page in the browser and gets the return back.
      * `accountId` reconnects that mailbox (one that needs it) instead of adding one.
      */
-    /** `back`: started on the onboarding or a member's welcome page, which the sign-in returns to (ADR 0264 addendum). */
+    /**
+     * `back`: started on the onboarding or a member's welcome page, which the sign-in returns to (ADR 0264 addendum);
+     * `app`, the phone app's first run, through its deep link.
+     */
     connectComposio(
       orgId: string,
       input: {
@@ -2522,7 +2609,7 @@ export interface ApiClient {
         label?: string;
         accountId?: string;
         desktop?: boolean;
-        back?: "onboarding" | "welcome";
+        back?: "onboarding" | "welcome" | "app";
       },
     ): Promise<{ accountId: string; redirectUrl: string }>;
     /** A new name, actions, other addresses and the default From, or a new app password (reconnects an IMAP mailbox). */
@@ -2690,8 +2777,12 @@ export interface ApiClient {
    * starts it when it isn't running; control and "Devolver" are the browser's screen routes with `desktop`.
    */
   desktop: {
-    status(orgId: string, agentId: string, seat?: Seat): Promise<DesktopStatus>;
-    /** A recent picture of the agent's screen; never starts a stopped one. 403 for who may not watch it. */
+    /** `peek`: for a card, a header or a profile, which never wake a computer in standby. */
+    status(orgId: string, agentId: string, seat?: Seat, peek?: boolean): Promise<DesktopStatus>;
+    /**
+     * A recent picture of the agent's screen, else the last kept of its browser; never starts or wakes anything. 403
+     * for who may not watch it.
+     */
     picture(orgId: string, agentId: string, seat?: Seat): Promise<DesktopPictureView>;
     /** What the agent keeps running there (ADR 0176); 403 for who may not watch its computer. */
     holds(orgId: string, agentId: string): Promise<AgentHolds>;

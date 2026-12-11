@@ -176,6 +176,6 @@ Composio bills each tool call to our project, and its limits are per project, sh
 - Composio sees what agents read and write in those services. The privacy policy, SELF_HOSTING.md and README.md say which services go through it. Consent screens say "Composio". Microsoft tenants may need an admin's consent, and a Slack workspace that allows only Marketplace apps shows a warning.
 - Provider quotas on Composio's own apps are shared by all of Composio's customers.
 - Composio's prices changed at least twice since July 2026: check them before setting ours.
-- An action Composio renames in a new version arrives, after the version moves, as a new tool waiting in "Precisam da sua decisão", like a preset's new tool.
+- An action Composio renames in a new version arrives, after the version moves, as a new tool at its classified level, like a preset's new tool (ADR 0016 addendum of 2026-12-09).
 - A sign-in finished at Composio whose return never reached us stays there as an unused account; it is never stored here.
 - Tests run on PGlite with the fake Composio client (`mail-fake.ts` gains `listTools`, `executeTool` and `fetchFile`): `packages/engine/test/composio-connectors.test.ts`, the connector routes in `apps/server/test/connectors.test.ts`, the purge, the client's and the apps' pieces.

@@ -140,6 +140,8 @@ export type AccessoryName =
   | "flower"
   | "scarf";
 export const ACCESSORY_PALETTE: Record<string, string>;
+/** An accessory letter's color, on a light ground or a dark one. */
+export function accessoryInk(ch: string, dark?: boolean): string;
 /** Lowercase accessory letters that are a 2-tone checker of two palette letters. */
 export const ACCESSORY_CHECK: Record<string, [string, string]>;
 export const ACCESSORIES: Record<AccessoryName, { ox: number; oy: number; rows: string[] }>;
@@ -154,8 +156,13 @@ export function drawAccessory(
   frame?: BodyFrame,
   t?: number,
   active?: boolean,
+  dark?: boolean,
+  /** A sleeping agent's zz drawn over it, their cells (`sleepCells`) and ink: a part close to that ink keeps clear. */
+  zz?: { cells: [number, number][]; ink: string },
 ): void;
 /** Where each z of `drawSleep` starts (its top-left cell), on the body's 16×16 grid; each is 3 wide and 4 tall. */
 export const SLEEP_SPOTS: [number, number][];
 export function drawSleep(ctx: Ctx2D, s: number, frame: BodyFrame | undefined, color: string, t?: number): void;
+/** The cells `drawSleep` fills at `t` (both z's without it), each [x, y] of its top-left corner on the body's grid. */
+export function sleepCells(t?: number): [number, number][];
 export function sleepPose(t?: number, seed?: number): Pose;

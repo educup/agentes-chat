@@ -4,16 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { act, render, within } from "@testing-library/react";
-import {
-  AskPixels,
-  HappyAgent,
-  Segmented,
-  SuggestSpark,
-  ToolLevelBar,
-  ToolLevelStrip,
-  ToolLevelSwatch,
-  toolLevelTones,
-} from "../src";
+import { HappyAgent, Segmented, ToolLevelBar, ToolLevelStrip, ToolLevelSwatch, toolLevelTones } from "../src";
 import * as agentEngine from "../src/agent/engine.js";
 import { useCanvas } from "../src/components/RunPixels";
 
@@ -40,15 +31,13 @@ describe("tool review pixels", () => {
         <ToolLevelStrip levels={["write", "read", "off", "approval"]} label="1 consulta · 1 muda" />
         <ToolLevelBar counts={{ read: 2, write: 1 }} label="2 consultam · 1 muda" />
         <ToolLevelSwatch level="off" />
-        <SuggestSpark />
-        <AskPixels />
         <HappyAgent />
       </div>,
     );
     const imgs = within(container).getAllByRole("img");
     expect(imgs.map((i) => i.getAttribute("aria-label"))).toEqual(["1 consulta · 1 muda", "2 consultam · 1 muda"]);
     expect(container.querySelector(".ac-toolpx-swatch")?.getAttribute("data-level")).toBe("off");
-    expect(container.querySelectorAll("canvas")).toHaveLength(6);
+    expect(container.querySelectorAll("canvas")).toHaveLength(4);
   });
 
   test("Segmented: a fourth option with a mark before the label, hover text, the label is the name", () => {

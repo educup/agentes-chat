@@ -126,7 +126,9 @@ describe("a query's vector is compared with the same model's only", () => {
     expect((await near("fake-embed")).map((h) => h.sourceId)).toEqual([memory.id]);
     expect(await near("another-model")).toEqual([]);
 
-    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's.
+    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's (without pg_trgm,
+    // whose typo fallback would find it by its other words).
+    await f.db.execute(sql`drop extension pg_trgm`);
     const query = { orgId: f.org.id, text: "pipeline staging deploys", visibleChannelIds: [f.general.id] };
     expect((await searchVisible(deps(), query)).map((h) => h.sourceId)).toEqual([memory.id]);
     const otherModel: SearchDeps["gateway"] = {

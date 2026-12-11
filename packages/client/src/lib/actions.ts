@@ -211,8 +211,8 @@ export function workspaceActionWords(action: string, words: Record<string, strin
       ...words,
       level: t(`approvalsLevel.${words.level}.title` as never, { defaultValue: words.level }) as string,
     };
-  // `approve_always`: what "Aprovar sempre" keeps, as its approval card's button words it.
-  if (action === "approve_always" && words.tool)
+  // `approve_always` (and `_off`, taking it back): what "Aprovar sempre" keeps, as its approval card's button words it.
+  if ((action === "approve_always" || action === "approve_always_off") && words.tool)
     return { ...words, actions: approveAlwaysWords(t, { approveAlways: alwaysKindOfWords(words) }) };
   if (action === "set_notifications" && words.category)
     return {

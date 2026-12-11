@@ -100,18 +100,25 @@ async function mount(session = codeSession(), seed: Record<string, string> = {})
 const run = (fn: () => unknown) => act(async () => void fn());
 
 describe("the arrangement, pure", () => {
-  test("each kind's defaults: changes and the computer open, the rest folded; the terminal the shortest", () => {
+  test("each kind's defaults: changes, the computer and its commands open, the rest folded; the commands the shortest", () => {
     expect(SECTION_DEFAULTS).toEqual({
       changes: { expanded: true, weight: 1, min: 184 },
       computer: { expanded: true, weight: 1.5, min: 160 },
+      commands: { expanded: true, weight: 0.8, min: 96 },
       phone: { expanded: false, weight: 1.2, min: 180 },
       files: { expanded: false, weight: 1, min: 140 },
       terminal: { expanded: false, weight: 0.8, min: 120 },
     });
     const sections = resolveSections(DEFAULT_ARRANGEMENT, codeSession());
-    expect(keysOf(sections)).toEqual(["changes", "screen:computer", "files", "terminal"]);
-    expect(openOf(sections)).toEqual({ changes: true, "screen:computer": true, files: false, terminal: false });
-    expect(sections.map((s) => s.kind)).toEqual(["changes", "computer", "files", "terminal"]);
+    expect(keysOf(sections)).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
+    expect(openOf(sections)).toEqual({
+      changes: true,
+      "screen:computer": true,
+      commands: true,
+      files: false,
+      terminal: false,
+    });
+    expect(sections.map((s) => s.kind)).toEqual(["changes", "computer", "commands", "files", "terminal"]);
     // Opened by the person, the Terminal shows open only where it was opened in the session.
     const open = { ...DEFAULT_ARRANGEMENT, collapsed: { terminal: false } };
     expect(resolveSections(open, null).at(-1)?.expanded).toBe(false);
@@ -128,6 +135,7 @@ describe("the arrangement, pure", () => {
       "screen:computer",
       "screen:phone:p1",
       "screen:phone:p2",
+      "commands",
       "changes",
     ]);
     // A phone's section carries its entry, and starts folded.
@@ -143,6 +151,7 @@ describe("the arrangement, pure", () => {
       "changes",
       "screen:computer",
       "screen:phone:p1",
+      "commands",
       "files",
       "terminal",
     ]);
@@ -167,6 +176,7 @@ describe("the arrangement, pure", () => {
       changes: false,
       "screen:computer": false,
       "screen:phone:p1": false,
+      commands: false,
       files: true,
       terminal: false,
     });
@@ -262,7 +272,7 @@ describe("the arrangement, as the page keeps it", () => {
     expect(openOf(L().sections).changes).toBe(false);
     expect(stored(LAYOUT_KEY)).toEqual({
       v: 1,
-      order: ["changes", "screen:computer", "files", "terminal"],
+      order: ["changes", "screen:computer", "commands", "files", "terminal"],
       collapsed: { changes: true },
       weights: {},
       list: null,
@@ -280,23 +290,23 @@ describe("the arrangement, as the page keeps it", () => {
     await run(() => {
       at = L().move("terminal", "changes");
     });
-    expect(at).toEqual({ n: 1, total: 4 });
-    expect(keysOf(L().sections)).toEqual(["terminal", "changes", "screen:computer", "files"]);
-    expect(stored(LAYOUT_KEY).order).toEqual(["terminal", "changes", "screen:computer", "files"]);
+    expect(at).toEqual({ n: 1, total: 5 });
+    expect(keysOf(L().sections)).toEqual(["terminal", "changes", "screen:computer", "commands", "files"]);
+    expect(stored(LAYOUT_KEY).order).toEqual(["terminal", "changes", "screen:computer", "commands", "files"]);
     await run(() => {
       at = L().moveBy("changes", 1);
     });
-    expect(at).toEqual({ n: 3, total: 4 });
-    expect(keysOf(L().sections)).toEqual(["terminal", "screen:computer", "changes", "files"]);
+    expect(at).toEqual({ n: 3, total: 5 });
+    expect(keysOf(L().sections)).toEqual(["terminal", "screen:computer", "changes", "commands", "files"]);
     await run(() => {
       at = L().move("terminal", null);
     });
-    expect(keysOf(L().sections)).toEqual(["screen:computer", "changes", "files", "terminal"]);
+    expect(keysOf(L().sections)).toEqual(["screen:computer", "changes", "commands", "files", "terminal"]);
     const before = localStorage.getItem(LAYOUT_KEY);
     await run(() => {
       at = L().moveBy("screen:computer", -1);
     });
-    expect(at).toEqual({ n: 1, total: 4 });
+    expect(at).toEqual({ n: 1, total: 5 });
     expect(localStorage.getItem(LAYOUT_KEY)).toBe(before);
   });
 
@@ -321,15 +331,21 @@ describe("the arrangement, as the page keeps it", () => {
   test("collapse all, expand all (the Terminal only where it was opened), and back to the default arrangement", async () => {
     await mount();
     await run(() => L().collapseAll());
-    expect(Object.values(openOf(L().sections))).toEqual([false, false, false, false]);
+    expect(Object.values(openOf(L().sections))).toEqual([false, false, false, false, false]);
     await run(() => L().expandAll());
-    expect(openOf(L().sections)).toEqual({ changes: true, "screen:computer": true, files: true, terminal: false });
+    expect(openOf(L().sections)).toEqual({
+      changes: true,
+      "screen:computer": true,
+      commands: true,
+      files: true,
+      terminal: false,
+    });
     expect(L().tabs.terminalOpen).toBe(false);
     await run(() => L().move("files", "changes"));
     await run(() => L().talk.commit(700));
     await run(() => L().reset());
     expect(stored(LAYOUT_KEY)).toEqual({ ...DEFAULT_ARRANGEMENT, talk: 700 });
-    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
   });
 
   test("another session's phones keep their places in storage; this session's new phone goes after the last screen", async () => {
@@ -342,10 +358,11 @@ describe("the arrangement, as the page keeps it", () => {
       talk: null,
     };
     await mount(codeSession(), { [LAYOUT_KEY]: JSON.stringify(seed) });
-    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
     await run(() => L().toggle("files"));
+    // A section new since it was stored gets its place after the one before it; the other phone keeps its own.
     expect(stored(LAYOUT_KEY)).toMatchObject({
-      order: seed.order,
+      order: ["changes", "screen:computer", "commands", "screen:phone:other", "files", "terminal"],
       collapsed: { "screen:phone:other": false, files: false },
       weights: { "screen:phone:other": 2 },
     });
@@ -353,7 +370,14 @@ describe("the arrangement, as the page keeps it", () => {
     await run(() =>
       probe.setSession(codeSession({ devices: [device("p1", { addedBy: { type: "agent", id: "a" } })] })),
     );
-    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "screen:phone:p1", "files", "terminal"]);
+    expect(keysOf(L().sections)).toEqual([
+      "changes",
+      "screen:computer",
+      "screen:phone:p1",
+      "commands",
+      "files",
+      "terminal",
+    ]);
     expect(openOf(L().sections)["screen:phone:p1"]).toBe(false);
   });
 
@@ -404,7 +428,7 @@ describe("the arrangement, as the page keeps it", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: tabsKey(s.id) }));
       window.dispatchEvent(new StorageEvent("storage", { key: LAYOUT_KEY }));
     });
-    expect(keysOf(L().sections)).toEqual(["terminal", "files", "changes", "screen:computer"]);
+    expect(keysOf(L().sections)).toEqual(["terminal", "files", "changes", "screen:computer", "commands"]);
     expect(openOf(L().sections).files).toBe(true);
     expect(L().talk.size).toBe(800);
     expect(probe.list?.size).toBe(400);
@@ -428,7 +452,7 @@ describe("the arrangement, as the page keeps it", () => {
     });
     expect(L().talk.size).toBe(620);
     expect(probe.list?.size).toBe(296);
-    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(keysOf(L().sections)).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
     expect(L().tabs.open).toEqual([]);
     expect(L().tabs.active).toBe(TALK_TAB);
     expect(L().tabs.terminalOpen).toBe(false);
@@ -447,11 +471,17 @@ describe("the arrangement, as the page keeps it", () => {
         }) as unknown as MediaQueryList,
     );
     await mount();
-    expect(Object.values(openOf(L().sections))).toEqual([false, false, false, false]);
+    expect(Object.values(openOf(L().sections))).toEqual([false, false, false, false, false]);
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
     // What the person opens there stays open; the rest stays folded.
     await run(() => L().setExpanded("files", true));
-    expect(openOf(L().sections)).toEqual({ changes: false, "screen:computer": false, files: true, terminal: false });
+    expect(openOf(L().sections)).toEqual({
+      changes: false,
+      "screen:computer": false,
+      commands: false,
+      files: true,
+      terminal: false,
+    });
   });
 });
 

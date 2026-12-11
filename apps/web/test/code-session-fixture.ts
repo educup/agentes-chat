@@ -61,5 +61,14 @@ export function withCodeSessions(api: ApiClient, sessions: CodeSession[], termin
   api.code.endTerminal = async (...args) => {
     calls.push({ method: "endTerminal", args });
   };
+  api.code.renameConversation = async (...args) => {
+    calls.push({ method: "renameConversation", args });
+  };
+  api.code.closeConversation = async (...args) => {
+    calls.push({ method: "closeConversation", args });
+  };
+  api.code.reopenConversation = async (...args) => {
+    calls.push({ method: "reopenConversation", args });
+  };
   return { calls, sessions: byId };
 }
