@@ -2,7 +2,7 @@ import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNotNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { UUID } from "./authority";
-import { CONFIDENTIAL_KEEP_DAYS, CONFIDENTIAL_STUB, sealStragglers } from "./confidential";
+import { CONFIDENTIAL_KEEP_DAYS, sealStragglers } from "./confidential";
 import { publishMessageCreated } from "./events";
 import { type Message, messageView } from "./messages";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
