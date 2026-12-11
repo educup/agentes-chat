@@ -117,6 +117,17 @@ const plainFile = (channelId: string, title: string) =>
   });
 
 describe("round 14: files a held run wrote into (ADR 0283 §13)", () => {
+  test("an empty Drive search never suggests a held file from the requester's matches", async () => {
+    f = await setup();
+    const w = await world();
+    const file = await fileBy(w.held.runId, f.general.id, "Planilha segredo-150");
+    const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev busca");
+    const result = await use([createArtifactToolSource(f.artifactDeps)], ctx, "list_artifacts", { query: "Planilha" });
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toBe('No file you can list here matches "Planilha". Try fewer or other words, or no query.');
+    expect(result.content).not.toContain(file.id);
+  });
+
   test("share_artifact gives a workspace run no held file: not its title where it lives, not a copy elsewhere", async () => {
     f = await setup();
     const w = await world();
