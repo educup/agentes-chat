@@ -369,3 +369,99 @@ describe("forty-first round: a card's producers, one definition (F)", () => {
     expect(await heldReached(fx().db, fx().org.id, reader.runId)).not.toBeNull();
   });
 });
+
+describe("forty-third round: a routine's report carries the reach of the runs that wrote it (core M1, R19)", () => {
+  /** A personal agent's routine reporting to its owner's DM, and one firing's report by a run (`reached` or not). */
+  async function digest() {
+    await personal();
+    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+    const [routine] = await fx()
+      .db.insert(schema.routines)
+      .values({
+        orgId: fx().org.id,
+        agentId: fx().agent.id,
+        name: "Digest",
+        prompt: "x",
+        target: { type: "dm" },
+        triggerType: "event",
+        access: "act",
+        createdByUserId: fx().owner.id,
+      })
+      .returning();
+    if (!routine) throw new Error("no routine");
+    const report = async (text: string, reached: boolean) => {
+      const [fired] = await fx()
+        .db.insert(schema.routineRuns)
+        .values({ orgId: fx().org.id, routineId: routine.id, at: new Date(), trigger: "event", status: "started" })
+        .returning();
+      const run = await runIn(dm.id);
+      if (reached) await absorb(fx().db, fx().org.id, run.runId, { audience: [fx().owner.id], reached: true });
+      const { deliverRoutineReport } = await import("../src/hand-off");
+      const brief = {
+        routineId: routine.id,
+        routineRunId: fired?.id ?? "",
+        name: "Digest",
+        creatorUserId: fx().owner.id,
+        deliverTo: { channelId: dm.id, threadId: null },
+        access: "act",
+        report: "when_new",
+        trigger: "event",
+      } as never;
+      return deliverRoutineReport(fx().db, {
+        run: { id: run.runId, orgId: fx().org.id, agentId: fx().agent.id },
+        brief,
+        text,
+        wake: false,
+      });
+    };
+    /** Whether a later run in the DM reading the report is reached by it. */
+    const readerReached = async (messageId: string) => {
+      const reader = await runIn(dm.id);
+      const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+      await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: reader.runId, agentId: fx().agent.id });
+      const [post] = await fx().db.select().from(schema.messages).where(eq(schema.messages.id, messageId));
+      if (!post) throw new Error("no post");
+      const { readAsRun } = await import("../src/personal-agents/admit");
+      await readAsRun(fx().db, fx().org.id, reader.runId, [post]);
+      return (await heldReached(fx().db, fx().org.id, reader.runId)) !== null;
+    };
+    return { report, readerReached };
+  }
+
+  test("a reached run's new report: the run that reads it is reached", async () => {
+    const { report, readerReached } = await digest();
+    const out = await report("SECRETMAIL digest", true);
+    expect(out?.added).toBeUndefined();
+    expect(await readerReached(out?.message.id ?? "")).toBe(true);
+  });
+
+  test("a reached run's words added to today's post: the run that reads it is reached", async () => {
+    const { report, readerReached } = await digest();
+    const first = await report("Nada novo.", false);
+    const added = await report("SECRETMAIL digest", true);
+    expect(added?.added).toBe(true);
+    expect(added?.message.id).toBe(first?.message.id);
+    expect(await readerReached(added?.message.id ?? "")).toBe(true);
+  });
+
+  test("an unreached run's report marks nothing (R4)", async () => {
+    const { report, readerReached } = await digest();
+    const out = await report("Nada novo.", false);
+    expect(await readerReached(out?.message.id ?? "")).toBe(false);
+  });
+
+  test("the runs a post names are only ever added to", async () => {
+    const { report } = await digest();
+    const out = await report("Nada novo.", false);
+    const id = out?.message.id ?? "";
+    await expect(
+      (async () => fx().db.execute(sql`update messages set meta = meta - 'producerRunIds' where id = ${id}::uuid`))(),
+    ).rejects.toThrow();
+    await expect(
+      (async () =>
+        fx().db.execute(
+          sql`update messages set meta = jsonb_set(meta, '{producerRunIds}', jsonb_build_array(gen_random_uuid()::text)) where id = ${id}::uuid`,
+        ))(),
+    ).rejects.toThrow();
+  });
+});
