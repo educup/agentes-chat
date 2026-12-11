@@ -1495,6 +1495,7 @@ model	packages/engine/src/tool-loading.ts#answers/ask:1	personal-safe	guard:stan
 model	packages/engine/src/waits.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks run provenance before judging a handoff reply
 model	packages/engine/src/continuation.ts#answers/ask:2	personal-safe	guard:standingJudge	standingJudge is called on this path.
 model	packages/engine/src/executor.ts#embedQuery/sharedQueryEmbedding:1	personal-safe	guard:standingRefusal	A personal agent's run embeds nothing (`stored.scope`); others go through standingRefusal.
+model	packages/engine/src/executor.ts#queryText/runQueryText:1	personal-safe	guard:visibleMessageSql	A thin trigger's earlier messages leave out deleted, confidential and personal agents' owner-only messages before any embedding.
 model	packages/engine/src/executor.ts#queryEmbedding/embed:1	personal-safe	guard:standingRefusal	A personal agent's run embeds nothing (`stored.scope`); others go through standingRefusal.
 route	ALL /.well-known/oauth-authorization-server	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
 route	ALL /.well-known/oauth-protected-resource	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
@@ -2650,8 +2651,8 @@ route	GET /api/app/view/connect-ai	personal-safe	guard:canReadPlanQuota	canReadP
 route	GET /api/app/view/connect-ai/sign-in	personal-safe	guard:canReadPlanQuota	canReadPlanQuota is called on this path.
 route	GET /api/app/view/plan	personal-safe	guard:requireBrowserAccess	requireBrowserAccess is called on this path.
 route	GET /api/app/view/secret	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
-route	operator GET /api/operator/v1/machine-network	personal-safe	guard:safeEqual	safeEqual is called on this path.
-route	operator GET /api/operator/v1/orgs/{orgId}/agents-reach	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/machine-network	personal-safe	test:operator-reach	Executed owner and third-party comparisons cover this privacy projection.
+route	operator GET /api/operator/v1/orgs/{orgId}/agents-reach	personal-safe	test:operator-reach	Executed owner and third-party comparisons cover this privacy projection.
 route	operator PUT /api/operator/v1/orgs/{orgId}/routines/{routineId}/trusted	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	PATCH /api/app/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	POST /api/app/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}/close	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.

@@ -30,6 +30,9 @@ const PLUMBING = "the app's own plumbing: telemetry, vitals, previews, problem r
 const UPLOAD = "takes a file the person uploads from their device";
 const INSTALL = "install-level settings of the server (self-hosted), not a workspace's";
 const OWN_WORDS = "the person's own words in the chat: Lodi speaks as itself, never as the person";
+// EducUp fork (DIVERGENCE.md): an administrator's hold on a member's personal agent (ADR 0283 §9).
+const OWNER_PRIVATE =
+  "another member's personal agent: the right hand never reads or acts on it, an admin does it in the app";
 
 const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/account/email": PROVES_WHO,
@@ -41,9 +44,16 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/device-accounts/sign-out": PROVES_WHO,
   "POST /api/app/device-accounts/switch": PROVES_WHO,
   "POST /api/app/authorize/:req": PROVES_WHO,
+  "POST /api/app/authorize/:req/agent": PROVES_WHO,
   "DELETE /apps/:grantId": PROVES_WHO,
   "POST /tokens": SECRET,
   "DELETE /tokens/:grantId": PROVES_WHO,
+  "POST /external-agents/:agentId/token": SECRET,
+  "DELETE /external-agents/:agentId/token": PROVES_WHO,
+  "POST /external-agents/:agentId/webhook/secret": SECRET,
+  "PUT /external-agents/:agentId/webhook": SECRET,
+  "DELETE /external-agents/:agentId/connections/:grantId": PROVES_WHO,
+  "PUT /agents/:agentId/admin-hold": OWNER_PRIVATE,
   "POST /members/:userId/password-link": PROVES_WHO,
   "POST /surface-link/code": PROVES_WHO,
   "DELETE /api/app/me/surface-links/:id": PROVES_WHO,
@@ -195,6 +205,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "PUT /me/activity": SCREEN_STATE,
   "PUT /me/agent-style": SCREEN_STATE,
   "PUT /me/avatar": UPLOAD,
+  "PUT /agents/:agentId/image": UPLOAD,
   "DELETE /me/avatar": SCREEN_STATE,
   "PUT /me/chat": SCREEN_STATE,
   "PUT /me/issues-view": SCREEN_STATE,
@@ -264,6 +275,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /skills/:skillId/update/undo": CARD_TAP,
   "POST /api/app/feedback/offers/:messageId": CARD_TAP,
   "POST /api/app/client-vitals": PLUMBING,
+  "POST /routines/chat-preview": PLUMBING,
   "POST /api/app/t/b": PLUMBING,
   "POST /api/app/t/ce": PLUMBING,
   "POST /api/app/t/e": PLUMBING,
@@ -306,6 +318,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /dms": OWN_WORDS,
   "POST /threads": OWN_WORDS,
   "POST /messages/:messageId/correction": OWN_WORDS,
+  "DELETE /messages/:messageId": OWN_WORDS,
   "POST /messages/:messageId/reactions": OWN_WORDS,
   "DELETE /messages/:messageId/reactions": OWN_WORDS,
   "POST /messages/:messageId/answer-now": OWN_WORDS,
@@ -336,7 +349,15 @@ const MEMORY = "another agent's memory items (Lodi needs a read of them first)";
 const OTHERS =
   "not built for Lodi yet: making or changing invite links, usage raises, model lists of a key, a key's check, plugins, webhooks of the workspace, rest";
 
+// EducUp fork (DIVERGENCE.md): features Lodi has no tools for yet.
+const FORK_EXTERNAL = "external agents (ADR 0281): making one and its test wake";
+const FORK_GATEWAY = "a Vercel AI Gateway key's routing and fallbacks (ADR 0285)";
+
 const LODI_GAPS: Record<string, string> = {
+  "POST /external-agents": FORK_EXTERNAL,
+  "POST /external-agents/:agentId/test-wake": FORK_EXTERNAL,
+  "PUT /credentials/:credentialId/gateway": FORK_GATEWAY,
+  "DELETE /agents/:agentId/image": AGENT_PAGE,
   "PATCH /agents/:agentId": AGENT_PAGE,
   "PUT /agents/:agentId/brain": AGENT_PAGE,
   "PUT /agents/:agentId/browser": AGENT_PAGE,
