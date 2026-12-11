@@ -1221,6 +1221,7 @@
       "access": "permisos, acceso de los agentes",
       "apps": "apps de IA, MCP",
       "external": "agentes externos, ChatGPT, Grok, webhook",
+      "personal_agents": "agentes personales, pausa, clave del espacio, presupuesto",
       "computers": "dispositivos, máquinas, computadora, teléfono",
       "storage": "archivos, S3, almacenamiento",
       "import": "exportar, importar, migrar",

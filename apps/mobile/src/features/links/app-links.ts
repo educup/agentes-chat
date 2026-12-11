@@ -39,7 +39,6 @@ export const SETTINGS_SCREENS: Record<string, string> = {
   usage: "/usage",
   import: "/settings/import",
   media: "/settings/media",
-  personal_agents: "/settings/personal-agents",
   approvals: "/me/approvals",
   right_hand: "/settings/right-hand",
   roles: "/settings/roles",

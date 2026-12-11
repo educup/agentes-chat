@@ -1251,6 +1251,7 @@ export const featureKeysEn = {
       access: "permissions, agents' access",
       apps: "AI apps, MCP",
       external: "external agents, ChatGPT, Grok, webhook",
+      personal_agents: "personal agents, pause, workspace key, budget",
       computers: "devices, machines, computer, phone",
       storage: "files, S3, storage",
       import: "export, import, migrate",
