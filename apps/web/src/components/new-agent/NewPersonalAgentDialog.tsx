@@ -196,14 +196,12 @@ export function NewPersonalAgentDialog({
                 spellCheck={false}
               />
             </Field>
-            <Field
-              label={t("aiHub.whoThinks")}
-              id="personal-agent-ai"
-              group
-              error={
-                stuck ? t("personalAgents.new.setupFailed", { name: name.trim(), reason: stuck.reason }) : undefined
-              }
-            >
+            {/* "Quem pensa" heads the picker, whose own fields (Conta, Modelo, Esforço) are labelled: no field around
+                fields, as the team's new-agent card does it. */}
+            <section className="pad-ai" aria-labelledby="personal-agent-ai-label">
+              <span className="ac-field__label" id="personal-agent-ai-label">
+                {t("aiHub.whoThinks")}
+              </span>
               <AiChoicePicker
                 orgId={org.id}
                 target={NEW_PERSONAL}
@@ -212,7 +210,12 @@ export function NewPersonalAgentDialog({
                 disabled={pending || !!stuck}
                 {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true, personal: true }) } : {})}
               />
-            </Field>
+              {stuck && (
+                <span className="ac-field__error" role="alert">
+                  {t("personalAgents.new.setupFailed", { name: name.trim(), reason: stuck.reason })}
+                </span>
+              )}
+            </section>
           </DialogBody>
         </Locked>
         <DialogFooter>

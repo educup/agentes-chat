@@ -13761,6 +13761,10 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   flex-direction: column;
   align-items: stretch;
 }
+/* The gateway key's row is a column: its words keep their own height, never `.list-col`'s 200px basis as one. */
+.jev__body > .list-col {
+  flex: 0 0 auto;
+}
 .jev__body > .ac-btn {
   align-self: flex-start;
 }
@@ -15539,4 +15543,12 @@ html:not([data-pointer]) .sidebar__section-name:focus-visible,
 }
 .jev-gateway-models {
   overflow-wrap: anywhere;
+}
+
+/* A personal agent's "Quem pensa" (NewPersonalAgentDialog): its heading over the picker's own labelled fields. */
+.pad-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--field-gap);
+  min-width: 0;
 }
