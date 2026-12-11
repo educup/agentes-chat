@@ -61,7 +61,7 @@ test("the allowlist's notice kinds are exactly `NoticeKind`, so a new kind keeps
   const rules = await allowlist();
   const source = await Bun.file(`${import.meta.dir}/../src/notices.ts`).text();
   const start = source.indexOf("export type NoticeKind =");
-  const kinds = [...source.slice(start, source.indexOf(";", start)).matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+  const kinds = [...source.slice(start, source.indexOf(";", start)).matchAll(/"([a-z_]+)"/g)].map((m) => String(m[1]));
   expect(kinds.length).toBeGreaterThan(0);
   expect(
     (rules["notice.kind"] ?? "")
