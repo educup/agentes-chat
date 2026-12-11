@@ -675,6 +675,8 @@ async function postRequestedNote(deps: AccessDeps, row: AccessRequestRow, comput
     author: { type: "agent", agentId: row.agentId, runId: null, hop: 0, stretchId: null },
     body: `Asked the owner of ${computer} for ${row.path}${row.reason ? ` (${row.reason})` : ""}. Without the app there, they can run: ${command}`,
     meta: {
+      // The run whose words it carries (R19, forty-third round).
+      ...(row.runId ? { producerRunIds: [row.runId] } : {}),
       machineAccess: { requestId: row.id, path: row.path, decision: "pending", computer, machineId: row.machineId },
       bodyCode: "machine_access_requested",
       bodyParams: { path: row.path, computer, command },
@@ -847,7 +849,8 @@ export async function wakeForAccessDecision(deps: AccessDeps, requestId: string,
       threadId: row.threadRootId,
       author: { type: "agent", agentId: row.agentId, runId: null, hop, stretchId },
       body: notice.body,
-      meta: notice.meta,
+      // The run whose words it carries (R19, forty-third round).
+      meta: { ...notice.meta, ...(row.runId ? { producerRunIds: [row.runId] } : {}) },
     });
     const runs =
       eligible.length > 0 && !(await hopLimitReached(tx, message, options.maxHops))
