@@ -448,6 +448,8 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/authorize/:req/agent": APPS_AND_TOKENS,
   "DELETE /apps/:grantId": APPS_AND_TOKENS,
   "POST /external-agents": APPS_AND_TOKENS,
+  "POST /external-agents/t3": APPS_AND_TOKENS,
+  "POST /external-agents/:agentId/t3": APPS_AND_TOKENS,
   "DELETE /external-agents/:agentId/connections/:grantId": APPS_AND_TOKENS,
   "POST /external-agents/:agentId/token": APPS_AND_TOKENS,
   "DELETE /external-agents/:agentId/token": APPS_AND_TOKENS,
