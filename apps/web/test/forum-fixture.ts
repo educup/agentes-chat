@@ -41,3 +41,21 @@ export function forumFixture(api: ApiClient, state: FakeState) {
     },
   });
 }
+
+export function seedDecision(state: FakeState, patch: Record<string, unknown> = {}) {
+  const reply = state.messages.find((m) => m.id === "m-2");
+  if (!reply) throw new Error("Missing agent reply");
+  reply.threadId = "m-1";
+  reply.body = "Review the proposed change.";
+  const approval = {
+    title: "Update the plan",
+    preview: "  **Plan**\n[Tomorrow](https://example.com)  ",
+    operation_id: "draft_0123456789",
+    requester_id: state.me?.user.id,
+    expires_at: new Date(Date.now() + 900000).toISOString(),
+    status: "pending",
+    ...patch,
+  };
+  reply.meta = { approval };
+  return approval;
+}

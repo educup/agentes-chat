@@ -363,7 +363,7 @@ import { DeviceWaitCard } from "@/components/devices/DeviceWaitCard";
 import { WaitToolOffAction } from "@/components/devices/ToolOneClick";
 import { useArchiveChannelWithUndo } from "@/components/entity-menus";
 import { FeedbackOfferRow } from "@/components/FeedbackOffer";
-import { ActionLinks, ForumView, LayoutSetting } from "@/components/Forum";
+import { ActionLinks, AgentDecision, ForumView, LayoutSetting } from "@/components/Forum";
 import { GroupCover, groupWho } from "@/components/GroupCover";
 import { InPlaceProvider } from "@/components/InPlace";
 import { HandedTaskChips, IssueTakenLine, IssueWorkCard, ViewChips } from "@/components/IssueWork";
@@ -5741,7 +5741,11 @@ export const TimelineMessage = memo(function TimelineMessage({
                 </MessageText>
               )}
               {choiceReply && <ChoiceReply body={body} meta={m.meta} />}
-              {m.meta?.actions ? <ActionLinks message={m} /> : null}
+              {m.meta?.approval !== undefined ? (
+                <AgentDecision key={m.id} message={m} org={org.id} viewer={readOnly ? null : me.user.id} />
+              ) : m.meta?.actions ? (
+                <ActionLinks message={m} />
+              ) : null}
               {media && <ChatMedia media={media} />}
               {bodyShown && !m.local && <LinkPreviews body={shownBody} messageId={m.id} />}
               {voice && <ChatVoice message={m} voice={voice} />}

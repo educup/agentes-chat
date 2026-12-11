@@ -1324,6 +1324,12 @@ export interface ApiClient {
     card(orgId: string, channelId: string): Promise<ChannelCard>;
     /** A pasted message link's pill; 404 for a message I can't see (a private channel's, a DM I'm not in). */
     messageCard(orgId: string, messageId: string): Promise<MessageCard>;
+    decideApproval(
+      orgId: string,
+      channelId: string,
+      messageId: string,
+      input: { decision: "approve" | "reject"; operation_id: string },
+    ): Promise<{ status: string }>;
     deleteMessage(orgId: string, messageId: string): Promise<Message>;
     /** What an internal id in a text names, as its pill; 404 for anything I can't see or that isn't ours. */
     idRef(orgId: string, id: string): Promise<IdRef>;

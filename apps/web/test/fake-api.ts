@@ -4271,6 +4271,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     chat: {
+      decideApproval: async (orgId, channelId, messageId, input) => {
+        log("chat.decideApproval", orgId, channelId, messageId, input);
+        return { status: input.decision === "approve" ? "approved" : "rejected" };
+      },
       deleteMessage: async (orgId, messageId) => {
         log("chat.deleteMessage", orgId, messageId);
         const at = state.messages.findIndex((message) => message.id === messageId);

@@ -1,4 +1,16 @@
 {
+  "messageApproval": {
+    "approve": "Aprobar",
+    "pending": "Pendiente de aprobación",
+    "approved": "Aprobado, esperando al agente",
+    "rejected": "Cancelado",
+    "claimed": "En curso",
+    "completed": "Completado",
+    "failed": "Falló",
+    "expired": "Caducó. Solicita una nueva acción.",
+    "unknown": "Resultado desconocido. Comprueba antes de volver a solicitarlo.",
+    "invalid": "Solicitud no válida. Pide una nueva acción."
+  },
   "forum": {
     "layout": "Diseño del canal",
     "chat": "Conversación",

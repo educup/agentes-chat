@@ -17,6 +17,7 @@ import {
   usePostDraft,
   useSettingsDraft,
 } from "@agenteschat/client/lib/forum-controls";
+import { useMessageApproval } from "@agenteschat/client/lib/message-approval";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
@@ -54,6 +55,40 @@ export function LayoutSetting({ channel }: { channel: Channel }) {
 function External({ label, url }: { label: string; url: string }) {
   const failed = useErrorToast();
   return <Button variant="text" size="sm" wrap label={label} onPress={() => void Linking.openURL(url).catch(failed)} />;
+}
+export function AgentDecision({ message, viewer }: { message: Message; viewer: string | null }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const card = useMessageApproval(useOrgId(), message, viewer);
+  if (!card) return null;
+  return (
+    <View style={[styles.card, { backgroundColor: c.sunken }]}>
+      {card.title && <Text variant="cardTitle">{card.title}</Text>}
+      {card.preview && <Text selectable>{card.preview}</Text>}
+      <Text accessibilityLiveRegion="polite">{t(`messageApproval.${card.status}`)}</Text>
+      {card.error && <Text tone="danger">{errorText(t, card.error)}</Text>}
+      {card.decide && (
+        <View style={styles.row}>
+          <Button
+            variant="primary"
+            wrap
+            label={t("messageApproval.approve")}
+            loading={card.pending === "approve"}
+            disabled={!!card.pending}
+            onPress={() => card.decide?.("approve")}
+          />
+          <Button
+            variant="secondary"
+            wrap
+            label={t("common.cancel")}
+            loading={card.pending === "reject"}
+            disabled={!!card.pending}
+            onPress={() => card.decide?.("reject")}
+          />
+        </View>
+      )}
+    </View>
+  );
 }
 export function ActionLinks({ message }: { message: Message }) {
   return actionLinks(message).map(({ label, url }) => <External key={url} label={label} url={url} />);

@@ -3,9 +3,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { ApiError } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { forumFixture, seedForum } from "./forum-fixture";
+import { forumFixture, seedDecision, seedForum } from "./forum-fixture";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -88,4 +89,89 @@ test("automation configuration requires a name and can add a second action", asy
   expect(save.disabled).toBe(false);
   await click(save);
   expect(screen().queryByRole("dialog")).toBeNull();
+});
+
+async function discussion(patch: Record<string, unknown> = {}) {
+  const state = seedState();
+  const approval = seedDecision(state, patch);
+  const api = createFakeApi(state);
+  forumFixture(api, state);
+  const { sockets } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(8);
+  await click(screen().getByText("Planning the next release"));
+  await settle(8);
+  const thread = within(screen().getByRole("complementary", { name: "Thread" }));
+  const calls = () => state.calls.filter((c) => c.method === "chat.decideApproval").map((c) => c.args);
+  return { thread, calls, approval, sockets, state, api };
+}
+for (const [button, decision, result] of [
+  ["Aprovar", "approve", "Aprovado, aguardando o agente"],
+  ["Cancelar", "reject", "Cancelado"],
+] as const) {
+  test(`discussion shows literal preview and waits for ${decision}`, async () => {
+    const { thread, calls, approval } = await discussion();
+    const preview = thread.getByText(/\*\*Plan\*\*/);
+    expect(preview.textContent).toBe(approval.preview);
+    expect(preview.querySelector("a")).toBeNull();
+    expect(calls()).toEqual([]);
+    await click(thread.getByRole("button", { name: button }));
+    expect(calls()).toEqual([[ORG_ID, ENG_ID, "m-2", { decision, operation_id: approval.operation_id }]]);
+    expect(thread.getByText(result)).toBeTruthy();
+    expect(thread.queryByRole("button", { name: "Aprovar" })).toBeNull();
+  });
+}
+for (const [patch, label] of [
+  [{ requester_id: "another" }, "Aguardando aprovação"],
+  [{ expires_at: new Date(0).toISOString() }, "Expirou. Solicite uma nova ação."],
+  [{ operation_id: "bad" }, "Solicitação inválida. Peça uma nova ação."],
+] as const) {
+  test(`discussion is read only for ${label}`, async () => {
+    const { thread, calls } = await discussion(patch);
+    expect(thread.getByText(label)).toBeTruthy();
+    expect(thread.queryByRole("button", { name: "Aprovar" })).toBeNull();
+    expect(thread.queryByRole("button", { name: "Cancelar" })).toBeNull();
+    expect(calls()).toEqual([]);
+  });
+}
+
+test("a late approval response cannot overwrite the agent's live result", async () => {
+  const { thread, sockets, state, api, approval } = await discussion();
+  const socket = sockets.last();
+  await act(async () => socket.open());
+  await act(async () => socket.push({ type: "subscribed", channelId: ENG_ID }));
+  const reply = state.messages.find((m) => m.id === "m-2");
+  if (!reply) throw new Error("Missing reply");
+  const pending = Promise.withResolvers<{ status: string }>();
+  api.chat.decideApproval = () => pending.promise;
+  await click(thread.getByRole("button", { name: "Aprovar" }));
+  expect((thread.getByRole("button", { name: "Cancelar" }) as HTMLButtonElement).disabled).toBe(true);
+  for (const [status, label] of [
+    ["claimed", "Em andamento"],
+    ["completed", "Concluído"],
+  ] as const) {
+    const message = { ...reply, meta: { approval: { ...approval, status } } };
+    await act(async () =>
+      socket.push({
+        type: "event",
+        channelId: ENG_ID,
+        event: { type: "message.created", channelId: ENG_ID, messageId: reply.id, message },
+      }),
+    );
+    await settle(5);
+    expect(thread.getByText(label)).toBeTruthy();
+  }
+  await act(async () => pending.resolve({ status: "approved" }));
+  await settle(5);
+  expect(thread.getByText("Concluído")).toBeTruthy();
+});
+
+test("an unavailable action shows a refusal and stops offering decisions", async () => {
+  const { thread, api } = await discussion();
+  api.chat.decideApproval = async () => {
+    throw new ApiError(409, "conflict", "Unavailable");
+  };
+  await click(thread.getByRole("button", { name: "Aprovar" }));
+  expect(thread.getByText("Solicitação inválida. Peça uma nova ação.")).toBeTruthy();
+  expect(thread.getByRole("alert")).toBeTruthy();
+  expect(thread.queryByRole("button", { name: "Aprovar" })).toBeNull();
 });

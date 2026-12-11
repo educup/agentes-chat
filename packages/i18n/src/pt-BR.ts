@@ -7,6 +7,18 @@ import type { LocaleStrings } from "./plurals";
  * no exclamation marks, buttons start with a verb, "agentes" in lower case.
  */
 export const ptBR = {
+  messageApproval: {
+    approve: "Aprovar",
+    pending: "Aguardando aprovação",
+    approved: "Aprovado, aguardando o agente",
+    rejected: "Cancelado",
+    claimed: "Em andamento",
+    completed: "Concluído",
+    failed: "Falha",
+    expired: "Expirou. Solicite uma nova ação.",
+    unknown: "Resultado desconhecido. Confira antes de pedir novamente.",
+    invalid: "Solicitação inválida. Peça uma nova ação.",
+  },
   forum: {
     layout: "Layout do canal",
     chat: "Conversa",

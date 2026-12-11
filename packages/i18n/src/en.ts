@@ -7,6 +7,18 @@ import type { Widen } from "./widen";
  * no exclamation marks, buttons start with a verb, "agentes" in lower case.
  */
 export const en = {
+  messageApproval: {
+    approve: "Approve",
+    pending: "Awaiting approval",
+    approved: "Approved, waiting for the agent",
+    rejected: "Canceled",
+    claimed: "In progress",
+    completed: "Completed",
+    failed: "Failed",
+    expired: "Expired. Request a new action.",
+    unknown: "Outcome unknown. Check before requesting again.",
+    invalid: "Invalid request. Ask for a new action.",
+  },
   forum: {
     layout: "Channel layout",
     chat: "Chat",

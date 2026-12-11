@@ -1,4 +1,34 @@
 {
+  "messageApproval.approve": {
+    "value": "Approve"
+  },
+  "messageApproval.pending": {
+    "value": "Awaiting approval"
+  },
+  "messageApproval.approved": {
+    "value": "Approved, waiting for the agent"
+  },
+  "messageApproval.rejected": {
+    "value": "Canceled"
+  },
+  "messageApproval.claimed": {
+    "value": "In progress"
+  },
+  "messageApproval.completed": {
+    "value": "Completed"
+  },
+  "messageApproval.failed": {
+    "value": "Failed"
+  },
+  "messageApproval.expired": {
+    "value": "Expired. Request a new action."
+  },
+  "messageApproval.unknown": {
+    "value": "Outcome unknown. Check before requesting again."
+  },
+  "messageApproval.invalid": {
+    "value": "Invalid request. Ask for a new action."
+  },
   "forum.layout": {
     "value": "Channel layout"
   },

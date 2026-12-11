@@ -17,6 +17,7 @@ import {
   usePostDraft,
   useSettingsDraft,
 } from "@agenteschat/client/lib/forum-controls";
+import { useMessageApproval } from "@agenteschat/client/lib/message-approval";
 import {
   Button,
   Dialog,
@@ -54,6 +55,44 @@ export function LayoutSetting({ org, channel }: { org: string; channel: Channel 
       <LayoutChoice value={channel.layout ?? "chat"} change={(layout) => save.mutate({ layout })} />
       {save.error && <p role="alert">{errorText(t, save.error)}</p>}
     </Locked>
+  );
+}
+export function AgentDecision({ org, message, viewer }: { org: string; message: Message; viewer: string | null }) {
+  const { t } = useTranslation();
+  const card = useMessageApproval(org, message, viewer);
+  if (!card) return null;
+  return (
+    <div className="forum-stack forum-card">
+      {card.title && <strong>{card.title}</strong>}
+      {card.preview && (
+        <div style={{ whiteSpace: "pre-wrap" }} dir="auto" translate="no">
+          {card.preview}
+        </div>
+      )}
+      <span role="status">{t(`messageApproval.${card.status}`)}</span>
+      {card.error && <span role="alert">{errorText(t, card.error)}</span>}
+      {card.decide && (
+        <div className="forum-row">
+          <Button
+            type="button"
+            variant="primary"
+            loading={card.pending === "approve"}
+            disabled={!!card.pending}
+            onClick={() => card.decide?.("approve")}
+          >
+            {t("messageApproval.approve")}
+          </Button>
+          <Button
+            type="button"
+            loading={card.pending === "reject"}
+            disabled={!!card.pending}
+            onClick={() => card.decide?.("reject")}
+          >
+            {t("common.cancel")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 export function ActionLinks({ message }: { message: Message }) {
@@ -325,6 +364,11 @@ export function ForumView({
           description={confirm.post.p.title}
           onOpenChange={(v) => !v && setConfirm(null)}
         >
+          {f.patch.error && (
+            <DialogBody>
+              <p role="alert">{errorText(t, f.patch.error)}</p>
+            </DialogBody>
+          )}
           <DialogFooter>
             <Button onClick={() => setConfirm(null)}>{t("common.cancel")}</Button>
             <Button
@@ -337,7 +381,6 @@ export function ForumView({
               {t("forum.resolve")}
             </Button>
           </DialogFooter>
-          {f.patch.error && <p role="alert">{errorText(t, f.patch.error)}</p>}
         </Dialog>
       )}
     </div>

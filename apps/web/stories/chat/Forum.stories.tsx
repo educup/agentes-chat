@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { seedState } from "../../test/fake-api";
-import { forumFixture, seedForum } from "../../test/forum-fixture";
+import { forumFixture, seedDecision, seedForum } from "../../test/forum-fixture";
 import { ENG_ID, ORG_ID, screen } from "../app";
 
 const meta = {
@@ -14,6 +14,7 @@ export default meta;
 function forum(button?: string) {
   const state = seedState();
   seedForum(state);
+  if (button === "Planning the next release") seedDecision(state);
   return screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
     state,
     prepare: (api) => forumFixture(api, state),
@@ -28,3 +29,4 @@ export const Posts: StoryObj = forum();
 export const Board: StoryObj = forum("Board");
 export const NewPost: StoryObj = forum("New post");
 export const Settings: StoryObj = forum("Forum settings");
+export const Approval: StoryObj = forum("Planning the next release");
