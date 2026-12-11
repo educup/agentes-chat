@@ -1,4 +1,4 @@
-import { CLOUD_SERVER, serverHost } from "@agenteschat/client/lib/server";
+import { serverHost } from "@agenteschat/client/lib/server";
 import { useTranslation } from "react-i18next";
 import { accountLabel, setServer, useServer, useServerToReturn } from "@/lib/server";
 import { useOnCloud } from "@/ui/auth/ServerLine";
@@ -7,10 +7,9 @@ import { router } from "@/ui/navigation";
 
 /**
  * Where the sign-in goes, as the first screen's bar button: "Cloud", or the host of the team's own server, its menu
- * the other places (the system's menu on iOS, Material 3's on Android). The Cloud, checked where it is; "My server…",
- * which opens the address screen (it also scans); the QR code a team's computer shows; signed in on another server
- * already, the way back to it; and, apart, how to have a server of one's own ("Onde fica o seu workspace?" open on
- * that part).
+ * the other places (the system's menu on iOS, Material 3's on Android). "My server…", which opens the address screen
+ * (it also scans); the QR code a team's computer shows; signed in on another server already, the way back to it; and,
+ * apart, how to have a server of one's own ("Onde fica o seu workspace?" open on that part).
  */
 export function useServerMenu(): HeaderAction {
   const { t } = useTranslation();
@@ -18,16 +17,8 @@ export function useServerMenu(): HeaderAction {
   const onCloud = useOnCloud();
   const back = useServerToReturn();
   const host = serverHost(server);
+  // EducUp Chat is self-hosted only: no row switches the phone to upstream's hosted Cloud.
   const menu: HeaderMenuItem[] = [
-    {
-      label: t("mobile.auth.server.menuCloudRow"),
-      icon: "cloud",
-      sf: "cloud",
-      checked: onCloud,
-      onPress: () => {
-        if (!onCloud) void setServer(CLOUD_SERVER);
-      },
-    },
     {
       label: onCloud ? t("mobile.auth.server.menuOwn") : host,
       sub: onCloud ? t("mobile.auth.server.menuOwnSub") : undefined,
