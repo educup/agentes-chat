@@ -134,8 +134,10 @@ const AUDIENCE_AWARE = [
   "import_file",
   "upload_file",
   "export_file",
-  // Fifteenth round: reads that write to the computer too (a skill's file, a Drive file taken apart, a checkout update):
-  // their readers are the computer's (`heldReaders`).
+  // Fifteenth round: reads that write to the computer too (a skill's file, a Drive file taken apart, a checkout update).
+  // `read_skill_file` names no readers: a file other than text is checked where it is written on the computer
+  // (`saveOnComputer`, `fencedHostWrite`, `computerWriteRefusal`), a text read writes nothing. `review_media` names the
+  // computer's readers (`computerWriteReaders`) only for a Drive file (`artifact_id`); a path there is read in place.
   "read_skill_file",
   "review_media",
   "wait_for_code",
