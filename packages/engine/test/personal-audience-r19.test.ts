@@ -140,8 +140,9 @@ export function classify(kind: string, call: string): keyof Omit<Counts, "unlink
 
 async function writers() {
   const out: Record<string, Record<string, number>> = {};
-  for await (const file of new Glob("src/**/*.ts").scan(".")) {
-    const text = await Bun.file(file).text();
+  // From this package, wherever the tests run from (CI runs them from the repository's root).
+  for await (const file of new Glob("src/**/*.ts").scan({ cwd: `${import.meta.dir}/..` })) {
+    const text = await Bun.file(`${import.meta.dir}/../${file}`).text();
     for (const m of text.matchAll(WRITER)) {
       const at = m.index ?? 0;
       const line = text.slice(text.lastIndexOf("\n", at) + 1, text.indexOf("\n", at));
@@ -172,7 +173,7 @@ describe("R19: a run's words name their run (forty-third and forty-fifth rounds)
   });
 
   test("what `stamped` counts on: `deliverNoticeToRun` names its run on every notice but a consultation's", async () => {
-    const text = await Bun.file("src/run-resume.ts").text();
+    const text = await Bun.file(`${import.meta.dir}/../src/run-resume.ts`).text();
     expect(text).toContain(
       "notice: notice.refs?.consultationId ? notice : { ...notice, refs: { ...notice.refs, heldFrom: run.id } },",
     );
