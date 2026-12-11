@@ -33,3 +33,22 @@ test("the branded mobile build includes the Watch app and its Vilin asset declar
   ]);
   expect(pairingIcon.images).toEqual([{ filename: "vilin.png", idiom: "universal" }]);
 });
+
+// The config plugin is plain CommonJS (expo prebuild loads it); only its pure parts are tested here.
+const notificationService = require("../plugins/with-notification-service") as {
+  extensionInfo: (bundle: string, name?: string) => Record<string, unknown>;
+  displayNameOf: (config: { name?: string }) => string;
+  plist: (entries: Record<string, unknown>) => string;
+};
+
+test("the iOS notification service extension carries the app's own display name", () => {
+  const config = appConfig({ config: {} } as never);
+  const name = notificationService.displayNameOf(config);
+  expect(name).toBe(config.name);
+  expect(notificationService.extensionInfo("io.educup.chat", name).CFBundleDisplayName).toBe(config.name);
+  expect(notificationService.extensionInfo("io.educup.chat").CFBundleDisplayName).toBe(brand.shortName);
+  expect(notificationService.displayNameOf({})).toBe(brand.shortName);
+  expect(notificationService.plist({ CFBundleDisplayName: "A & B <c>" })).toContain(
+    "<string>A &amp; B &lt;c&gt;</string>",
+  );
+});

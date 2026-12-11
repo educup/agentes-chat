@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
+const brand = require("../../../packages/i18n/src/brand.json");
 
 /**
  * The sender's face on an iPhone push (ADR 0071, addendum of 2026-12-10): a notification service extension that turns
@@ -25,6 +26,8 @@ const APP_GROUPS = "com.apple.security.application-groups";
 /** The phase that embeds the app's extensions, as expo-widgets and expo-share-intent name it. */
 const EMBED = "Embed Foundation Extensions";
 
+const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 const quote = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 /** The app group the app and its extensions share. */
@@ -38,7 +41,7 @@ function plist(entries) {
       const pairs = Object.entries(v).map(([k, x]) => `<key>${k}</key>${value(x)}`);
       return `<dict>${pairs.join("")}</dict>`;
     }
-    return `<string>${v}</string>`;
+    return `<string>${xml(v)}</string>`;
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,11 +49,14 @@ function plist(entries) {
 `;
 }
 
+/** The name people read for the extension: the app's own (`app.config.ts`, with its variant), as the share extension's. */
+const displayNameOf = (cfg) => cfg.name || brand.shortName;
+
 /** The extension's Info.plist: a notification service, its principal class, and the app group it reads faces from. */
-function extensionInfo(bundle) {
+function extensionInfo(bundle, name = brand.shortName) {
   return {
     CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
-    CFBundleDisplayName: "agentes",
+    CFBundleDisplayName: name,
     CFBundleExecutable: "$(EXECUTABLE_NAME)",
     CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)",
     CFBundleInfoDictionaryVersion: "6.0",
@@ -127,7 +133,7 @@ const withExtensionFiles = (config) =>
       const dir = path.join(cfg.modRequest.platformProjectRoot, TARGET);
       const bundle = bundleOf(cfg);
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "Info.plist"), plist(extensionInfo(bundle)));
+      fs.writeFileSync(path.join(dir, "Info.plist"), plist(extensionInfo(bundle, displayNameOf(cfg))));
       fs.writeFileSync(path.join(dir, `${TARGET}.entitlements`), plist(extensionEntitlements(bundle)));
       return cfg;
     },
@@ -327,6 +333,8 @@ module.exports = function withNotificationService(config) {
 };
 
 module.exports.extensionInfo = extensionInfo;
+module.exports.displayNameOf = displayNameOf;
+module.exports.plist = plist;
 module.exports.extensionEntitlements = extensionEntitlements;
 module.exports.withCommunication = withCommunication;
 module.exports.withAppGroupKey = withAppGroupKey;
