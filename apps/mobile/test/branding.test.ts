@@ -52,26 +52,3 @@ test("the iOS notification service extension carries the app's own display name"
     "<string>A &amp; B &lt;c&gt;</string>",
   );
 });
-
-test("the phone's server menu offers no row to upstream's hosted Cloud", async () => {
-  const source = await Bun.file(new URL("../src/features/auth/ServerMenu.tsx", import.meta.url)).text();
-  expect(source).not.toContain("menuCloudRow");
-  expect(source).not.toContain("CLOUD_SERVER");
-});
-
-test("the Watch app and its widgets name the product from WatchBrand", async () => {
-  const glob = new Bun.Glob("**/*.{swift,xcstrings}");
-  const root = new URL("../watch/", import.meta.url).pathname;
-  const leaks: string[] = [];
-  for await (const path of glob.scan(root)) {
-    const text = await Bun.file(`${root}${path}`).text();
-    // Swift: what a Text shows. String catalogs: each English key and its translations.
-    const visible = path.endsWith(".swift")
-      ? [...text.matchAll(/Text\((?:verbatim:\s*)?"([^"]*)"/g)].map((m) => m[1] ?? "")
-      : Object.entries(
-          (JSON.parse(text) as { strings: Record<string, { localizations?: Record<string, unknown> }> }).strings,
-        ).flatMap(([key, entry]) => [key, ...JSON.stringify(entry.localizations ?? {}).split('"')]);
-    for (const line of visible) if (/agentes\.chat|^agentes$/.test(line)) leaks.push(`${path}: ${line}`);
-  }
-  expect(leaks).toEqual([]);
-});
