@@ -68,6 +68,12 @@ export function runOfHeld(m: { agentRunId?: string | null; meta: Record<string, 
   return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
 }
 
+/** Every run a message names as producing its words (`producerRunIds`), well-formed ids only. */
+function producersOfHeld(m: { meta: Record<string, unknown> | null }): string[] {
+  const ids = Array.isArray(m.meta?.producerRunIds) ? (m.meta?.producerRunIds as unknown[]) : [];
+  return [...new Set(ids.filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)))];
+}
+
 /**
  * Of these held messages, those a person who reads their conversation now reads as a workspace agent's (R4): a
  * personal agent's run's own words (`runOfHeld`) while that run keeps an audience and reached nothing, and the message
@@ -79,19 +85,24 @@ export async function openToChannel(
   orgId: string,
   rows: readonly { id: string; agentRunId?: string | null; meta: Record<string, unknown> | null }[],
 ): Promise<Set<string>> {
+  // Its own run, or every run of a day post several of one agent's runs wrote (`producerRunIds`, forty-seventh round).
   const byRun = rows.flatMap((m) => {
     const run = runOfHeld(m);
-    return run ? [{ id: m.id, run }] : [];
+    const many = run ? [run] : producersOfHeld(m);
+    return many.length > 0 ? [{ id: m.id, runs: many }] : [];
   });
   if (byRun.length === 0) return new Set();
-  const runs = [...new Set(byRun.map((x) => x.run))];
-  const unreached = new Set(
-    rowsOf<{ id: string }>(
-      await db.execute(sql`select r.id from agent_runs r where r.org_id = ${orgId}::uuid
+  const runs = [...new Set(byRun.flatMap((x) => x.runs))];
+  const unreached = new Map(
+    rowsOf<{ id: string; agent_id: string }>(
+      await db.execute(sql`select r.id, r.agent_id from agent_runs r where r.org_id = ${orgId}::uuid
         and r.id = any(${`{${runs.join(",")}}`}::uuid[]) and r.personal_audience is not null and not r.personal_reached`),
-    ).map((r) => r.id),
+    ).map((r) => [r.id, r.agent_id] as const),
   );
-  const candidates = byRun.filter((x) => unreached.has(x.run)).map((x) => x.id);
+  // Open only when every run behind it is unreached, and all are one agent's.
+  const candidates = byRun
+    .filter((x) => x.runs.every((r) => unreached.has(r)) && new Set(x.runs.map((r) => unreached.get(r))).size === 1)
+    .map((x) => x.id);
   if (candidates.length === 0) return new Set();
   const carries = new Set(
     rowsOf<{ id: string }>(
