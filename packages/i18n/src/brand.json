@@ -5,7 +5,7 @@
   "iconRadiusPercent": 21,
   "siteUrl": "https://chat.educup.io",
   "supportUrl": "https://educup.io",
-  "sourceUrl": "https://github.com/educup/agentes-chat",
+  "sourceUrl": "https://github.com/educup/educup-chat",
   "upstreamName": "agentes.chat",
   "upstreamCloudName": "agentes.chat Cloud",
   "markPath": "/favicon.svg",

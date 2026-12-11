@@ -8,7 +8,7 @@ import { compareVersions, isNewer } from "./versions";
  * release polling. The helpers also support clients that supply release information.
  */
 
-const REPO = "educup/agentes-chat";
+const REPO = "educup/educup-chat";
 const SOURCE = `https://github.com/${REPO}`;
 /** The newest releases first; the desktop app's (`desktop-v…`) and the helpers' tags are among them. */
 export const SERVER_RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
@@ -39,7 +39,11 @@ export function latestServerRelease(body: unknown): ServerRelease | null {
     const version = typeof r.tag_name === "string" ? SERVER_TAG.exec(r.tag_name)?.[1] : undefined;
     if (!version || r.draft === true || r.prerelease === true) continue;
     if (latest && compareVersions(version, latest.version) <= 0) continue;
-    const url = typeof r.html_url === "string" && r.html_url.startsWith(`${SOURCE}/`) ? r.html_url : null;
+    const url =
+      typeof r.html_url === "string" &&
+      (r.html_url.startsWith(`${SOURCE}/`) || r.html_url.startsWith("https://github.com/educup/agentes-chat/releases/"))
+        ? r.html_url
+        : null;
     latest = { version, url: url ?? SERVER_RELEASES_PAGE };
   }
   return latest;

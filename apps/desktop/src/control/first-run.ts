@@ -28,7 +28,7 @@ export const escapeAction = (screensBack: number, busy: boolean): "stay" | "back
 
 /** Setup for a server without a screen, using the checked-out fork and its locally built setup. */
 export const INSTALL_COMMAND = [
-  "git clone --branch next https://github.com/educup/agentes-chat.git",
+  "git clone --branch next https://github.com/educup/educup-chat.git",
   "cd agentes-chat",
   "bun install --frozen-lockfile",
   "bun run --filter '@agenteschat/setup' build",

@@ -167,13 +167,13 @@ describe("finding the settings", () => {
     await go("settings/about", state);
     const compose = screen().getByRole("region", { name: "Com Docker" });
     expect(compose.querySelector("code")?.textContent).toBe(
-      "curl -fsSLO https://raw.githubusercontent.com/educup/agentes-chat/next/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
+      "curl -fsSLO https://raw.githubusercontent.com/educup/educup-chat/next/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
     );
     expect(within(compose).getByRole("button", { name: "Copiar" })).toBeTruthy();
   });
 
   test("a newer server release: who configures the workspace gets its upgrade and one notice, a member neither", async () => {
-    const release = { version: "0.1.19", url: "https://github.com/educup/agentes-chat/releases/tag/v0.1.19" };
+    const release = { version: "0.1.19", url: "https://github.com/educup/educup-chat/releases/tag/v0.1.19" };
     const state = seedState({ authConfig: { cloud: false } });
     state.instance = { version: "0.1.18" };
     state.serverRelease = release;

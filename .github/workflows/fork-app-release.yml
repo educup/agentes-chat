@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     if: >-
-      github.repository == 'educup/agentes-chat' &&
+      github.repository_id == '1489106687' &&
       github.ref == 'refs/heads/next' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&

@@ -50,7 +50,7 @@ describe("which screen", () => {
 
   test("the setup's command", () => {
     expect(INSTALL_COMMAND).toContain("https://chat.educup.io/install");
-    expect(INSTALL_COMMAND).toContain("git clone --branch next https://github.com/educup/agentes-chat.git");
+    expect(INSTALL_COMMAND).toContain("git clone --branch next https://github.com/educup/educup-chat.git");
     expect(INSTALL_COMMAND).toContain("AGENTES_INSTALL_SETUP=packages/setup/dist/index.js");
   });
 

@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   sync:
-    if: github.repository == 'educup/agentes-chat'
+    if: github.repository_id == '1489106687'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
@@ -46,7 +46,7 @@ jobs:
           gh pr create -R "$REPO" --base next --head main \
             --title "chore: sync upstream main into next ($(date -u +%F))" \
             --body "$(cat <<'EOF'
-          Daily sync of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) `main` into `next` (see [FORK.md](https://github.com/educup/agentes-chat/blob/next/FORK.md)).
+          Daily sync of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) `main` into `next` (see [FORK.md](https://github.com/educup/educup-chat/blob/next/FORK.md)).
 
           - Merge with a **merge commit**, never squash or rebase, so `main`'s history stays in `next` and later syncs don't conflict again.
           - On conflicts, resolve them on a branch from `next`, keeping both our features and upstream's changes.
