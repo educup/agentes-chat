@@ -187,6 +187,8 @@ export async function deliverRoutineReport(
               ...(heldPost ? {} : { body: `${today.body}\n\n${text.trim()}` }),
               meta: {
                 ...today.meta,
+                // This run's words join it (R19, forty-third round): who reads it carries its reach too.
+                producerRunIds: [...new Set([...producersOf(today.meta), run.id])],
                 ...(artifacts.length > 0 ? { artifacts } : {}),
                 ...(relays ? { readOutside: true } : {}),
                 ...(heldPost ? { heldAppend: text.trim(), heldAppendMax: ROUTINE_POST_MAX } : {}),
@@ -232,6 +234,8 @@ export async function deliverRoutineReport(
       body: text,
       meta: {
         routine: { id: brief.routineId, name: brief.name, runId: brief.routineRunId },
+        // The run whose words it is (R19, forty-third round): who reads it carries that run's reach.
+        producerRunIds: [run.id],
         // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
         ...(input.gif ? { media: input.gif } : {}),
         ...(files.length > 0 ? { artifacts: files } : {}),
@@ -741,4 +745,10 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
       return [gif ? withGif : tool];
     },
   };
+}
+
+/** The runs a message names as producing its words (`meta.producerRunIds`, R19). */
+export function producersOf(meta: Record<string, unknown> | null | undefined): string[] {
+  const ids = meta?.producerRunIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }

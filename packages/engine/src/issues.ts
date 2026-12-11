@@ -2340,7 +2340,13 @@ async function announceTaken(deps: IssueDeps, issue: IssueRow, card: IssueWorkMe
     threadId: origin.threadId,
     author: { type: "agent", agentId: card.agentId, runId: null, hop: 0, stretchId: null },
     body: `Took issue #${card.number}: ${card.title}`.slice(0, 2_000),
-    meta: { issueTaken: card, bodyCode: "issue_taken", bodyParams: { number: card.number } },
+    meta: {
+      issueTaken: card,
+      bodyCode: "issue_taken",
+      bodyParams: { number: card.number },
+      // The run whose words it carries (its title) (R19, forty-third round).
+      ...(origin.agentRunId ? { producerRunIds: [origin.agentRunId] } : {}),
+    },
   });
   await publishMessageCreated(deps.pubsub, messageView(line));
 }

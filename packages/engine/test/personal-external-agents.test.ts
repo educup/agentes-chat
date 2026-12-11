@@ -2944,6 +2944,26 @@ describe("a personal external agent's answer goes on only where its owner alone 
     });
   }
 
+  test("its own post names the run here it answers for, so whoever reads it carries that run's reach (R19)", async () => {
+    const { dotRun } = await dotAnswers("dm", "onTime");
+    expect(dotRun?.personalReached).toBe(true);
+    const [post] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.authorAgentId, dotRun?.agentId as string),
+          eq(schema.messages.body, "Dot says: it is 42"),
+        ),
+      );
+    if (!post) throw new Error("no post");
+    expect(post.meta.producerRunIds).toEqual([dotRun?.id]);
+    const [carried] = rowsOf<{ p: { reached?: boolean } }>(
+      await f.db.execute(sql`select run_provenance_of(m) as p from messages m where m.id = ${post.id}::uuid`),
+    );
+    expect(carried?.p.reached).toBe(true);
+  });
+
   test("its relayed answer stays in its owner's history and out of anyone else's (phase 2's thirty-first round)", async () => {
     const { bruno, channelId, notice, words } = await dotAnswers("dm", "onTime");
     // Relayed where only Bruno reads, held to him, written for the asking run: no run of its own to count as unreached.

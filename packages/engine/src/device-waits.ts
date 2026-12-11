@@ -177,7 +177,8 @@ export async function startDeviceWait(
     threadId,
     author: { type: "agent", agentId: ctx.agentId, runId: null, hop: 0, stretchId: null },
     body: input.body,
-    meta: { deviceWait: card },
+    // The run whose note it carries (R19, forty-third round): who reads the card carries that run's reach.
+    meta: { deviceWait: card, ...(ctx.runId ? { producerRunIds: [ctx.runId] } : {}) },
     ...(audience ? { audience } : {}),
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message)).catch(() => undefined);

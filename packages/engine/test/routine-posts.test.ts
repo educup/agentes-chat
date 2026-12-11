@@ -46,6 +46,8 @@ test("a greeting routine posts exactly one message: the greeting, tagged with th
   expect(posted.map((m) => [m.authorType, m.authorAgentId, m.body])).toEqual([["agent", f.agent.id, GREETING]]);
   expect(posted[0]?.meta).toEqual({
     routine: { id: routine.id, name: "Bom dia diário", runId: rr?.id },
+    // The run whose words it is (R19, forty-third round).
+    producerRunIds: [expect.any(String)],
     // A routine run may read outside, so its report relays it (ADR 0117).
     readOutside: true,
   });

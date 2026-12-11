@@ -529,6 +529,8 @@ export async function admitLiveHead(
   artifactId: string,
   seq: number,
 ) {
+  // Its own copy of `file_producers` (forty-third round, on purpose): bounded by `seq`, so a change written after the
+  // read is decided by the reader that reads it, not by this one; every other producer as that function lists them.
   const producers = rowsOf<{ run_id: string }>(
     await db.execute(sql`select v.run_id from artifact_versions v where v.artifact_id = ${artifactId}::uuid
         and v.run_id is not null

@@ -284,3 +284,34 @@ describe("twenty-second round: a device wait's card (M4)", () => {
     });
   });
 });
+
+describe("forty-third round: a device wait's card carries its run's reach (core L1, R19)", () => {
+  test("a later run reading a reached run's card, its note included, is reached", async () => {
+    f = await setup();
+    const dm = await personal();
+    const sam = await addMember(fx().db, fx().org.id, "member", "sam");
+    const mac = await pairMachine({ db: fx().db, pubsub: fx().pubsub }, sam.id, fx().org.id, { name: "Sam's Mac" });
+    const { ctx } = await runIn(dm.id);
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
+    const host = (await workspaceDevices(fx().db, fx().org.id)).computers.find((c) => c.id === mac.machineId);
+    if (!host) throw new Error("no host");
+    await startDeviceWait({ db: fx().db }, ctx, {
+      target: { kind: "computer", computer: host },
+      reason: "offline",
+      requester: fx().owner.id,
+      content: "waiting",
+      body: "Esperando o Mac",
+      note: "SECRETNOTE-43: o relatório do cliente",
+    });
+    const cards = (await fx().db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id))).filter(
+      (m) => m.authorType === "agent",
+    );
+    expect(cards).toHaveLength(1);
+    const { ctx: later } = await runIn(dm.id);
+    const { ensurePersonalAudience, heldReached } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: later.runId, agentId: fx().agent.id });
+    const { readAsRun } = await import("../src/personal-agents/admit");
+    await readAsRun(fx().db, fx().org.id, later.runId, cards);
+    expect(await heldReached(fx().db, fx().org.id, later.runId)).not.toBeNull();
+  });
+});

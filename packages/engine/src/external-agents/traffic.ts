@@ -444,7 +444,13 @@ export async function postAsExternalAgent(
           stretchId: wake?.stretchId ?? null,
         },
         body: text,
-        meta: { external: { ...(key ? { key } : {}) } },
+        meta: {
+          external: { ...(key ? { key } : {}) },
+          // An answer to a question names the run here that handed it over (ADR 0283 §13, R19): a personal external
+          // agent's answer that goes on marks that run reached (`takeExternalReach`), and whoever reads this post
+          // carries it then (`run_provenance_of`).
+          ...(answering?.targetRunId ? { producerRunIds: [answering.targetRunId] } : {}),
+        },
       },
       { startRuns: true },
     );

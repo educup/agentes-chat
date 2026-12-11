@@ -55,7 +55,7 @@ export const runCarriesMoreSql = (r: SQL): SQL => sql`(${r}.absorbed_origins is 
 export const messageCarriesMoreSql = (m: SQL): SQL =>
   sql`(${m}.meta ? 'consultation' or ${m}.meta ? 'origins' or ${m}.meta ? 'noticeOrigins'
     or (${m}.meta->'notice'->'refs') ? 'consultationId' or (${m}.meta->'notice'->'refs') ? 'heldFrom'
-    or ${m}.meta ? 'choiceReply' or ${m}.meta ? 'blockReply' or ${m}.meta ? 'sayNow')`;
+    or ${m}.meta ? 'choiceReply' or ${m}.meta ? 'blockReply' or ${m}.meta ? 'sayNow' or ${m}.meta ? 'producerRunIds')`;
 
 /** Whether `p` changes nothing. */
 export const emptyProvenance = (p: Provenance) => !p.audience && !p.reached && !p.origins?.length;

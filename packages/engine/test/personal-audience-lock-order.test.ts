@@ -14,8 +14,9 @@ const ROW_LOCK = /\.for\("(update|share)"\)|for (update|share)\b/gi;
  * run, or update its row.
  */
 const IMPLICIT_ROW_LOCK = /\b(startOrJoinRun|queueOnRun|transitionRun|claimStale)\(|\.update\((schema\.)?agentRuns\)/g;
+// Forty-third round: a mail grant takes the audience lock too (`agent_scopes_audience_lock`).
 const AUDIENCE_WRITE =
-  /insertMessage(WithRuns)?\(|postPauseCards\(|\.insert\((schema\.)?(agentConsultations|channelMembers|confidentialThreads|artifactVersions|liveDocUpdates|liveAssets)\)|insert into (agent_consultations|channel_members|messages)\b|\.update\((schema\.)?agentConsultations\)|unheldToWorkspace\(|takeConsultation\(|deliverNotice(ToRun)?\(/;
+  /insertMessage(WithRuns)?\(|postPauseCards\(|\.insert\((schema\.)?(agentConsultations|channelMembers|confidentialThreads|artifactVersions|liveDocUpdates|liveAssets|agentScopes)\)|insert into (agent_consultations|channel_members|messages|agent_scopes)\b|\.update\((schema\.)?(agentConsultations|agentScopes)\)|unheldToWorkspace\(|takeConsultation\(|deliverNotice(ToRun)?\(/;
 const AUDIENCE_FIRST = /audienceFirst\(|audienceShared\(|lockAudience\(|asEditingRun\(|relayLock\(/;
 
 /** Where the `.transaction(` call opened at `opened` ends: its parentheses balanced, strings and comments skipped. */
@@ -113,6 +114,16 @@ async function upgrades() {
 describe("the audience lock before a run's row (R9)", () => {
   test("a transaction that updates a message and then delivers to a run takes the exclusive lock first", async () => {
     expect(await upgrades()).toEqual([]);
+  });
+
+  test("an agent's grant is an audience write (forty-third round, R13)", () => {
+    for (const write of [
+      ".insert(schema.agentScopes)",
+      ".insert(agentScopes)",
+      ".update(agentScopes)",
+      "insert into agent_scopes",
+    ])
+      expect(AUDIENCE_WRITE.test(write)).toBe(true);
   });
 
   test("every transaction that locks a run's row and then takes the audience lock takes it first", async () => {

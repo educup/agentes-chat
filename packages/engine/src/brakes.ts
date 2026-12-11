@@ -761,6 +761,8 @@ async function postLoopStop(
       author: { type: "agent", agentId, runId: null, hop: message.hop + 1, stretchId: message.stretchId },
       body: `I stopped working on this on my own: it came back ${LOOP_MAX} times in a day (${title}). Tell me how you want it handled.`,
       meta: {
+        // The run whose words it carries (R19, forty-third round).
+        ...(message.agentRunId ? { producerRunIds: [message.agentRunId] } : {}),
         autonomyNote: { kind: "loop", forUserId },
         bodyCode: "autonomy_loop",
         bodyParams: { count: String(LOOP_MAX), title },
