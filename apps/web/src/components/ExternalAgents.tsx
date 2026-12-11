@@ -53,6 +53,7 @@ import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useToast } from "@/lib/toast";
+import { T3SettingsDialog } from "./T3SettingsDialog";
 import "./ai-apps.css";
 
 type Confirm =
@@ -95,6 +96,7 @@ export function ExternalAgentsSection() {
   const list = useExternalAgents(org.id);
   const { testWake } = useExternalAgentActions(org.id);
   const look = useRightHandLook();
+  const [t3, setT3] = useState<ExternalAgent | "new" | null>(null);
   const [creating, setCreating] = useState(false);
   const [webhookOf, setWebhookOf] = useState<ExternalAgent | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -127,6 +129,9 @@ export function ExternalAgentsSection() {
             <CommandBlock command={list.data.mcpUrl} copied={t("externalAgents.serverCopied")} />
           </div>
         )}
+        <Button icon="plus" onClick={() => setT3("new")}>
+          {t("externalAgents.t3.add")}
+        </Button>
         {agents.length > 0 && (
           <Button className="apps-server__connect" variant="primary" icon="plus" onClick={() => setCreating(true)}>
             {t("externalAgents.add")}
@@ -165,6 +170,9 @@ export function ExternalAgentsSection() {
                 </span>
               </span>
               <span className="ac-mediarow__end">
+                <Button variant="ghost" onClick={() => setT3(x)}>
+                  {t("externalAgents.t3.name")}
+                </Button>
                 <RowMenu x={x} onWebhook={() => setWebhookOf(x)} onConfirm={setConfirm} onTest={() => sendTest(x)} />
               </span>
               <span className="ac-mediarow__body small muted">{externalAgentFacts(t, i18n.language, x)}</span>
@@ -175,6 +183,16 @@ export function ExternalAgentsSection() {
       <p className="page__note">
         <HelpLink slug="external-agents">{t("externalAgents.help")}</HelpLink>
       </p>
+      {t3 && (
+        <T3SettingsDialog
+          agent={t3 === "new" ? null : t3.agent}
+          onMade={(x) => {
+            setT3(x);
+            void list.refetch();
+          }}
+          onClose={() => setT3(null)}
+        />
+      )}
       {creating && list.data && (
         <CreateDialog
           setup={list.data}

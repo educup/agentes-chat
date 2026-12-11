@@ -3081,6 +3081,13 @@
       "when": 1797007810343,
       "tag": "0444_personal_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1797028785864,
+      "tag": "0445_t3_bindings",
+      "breakpoints": true
     }
   ]
 }

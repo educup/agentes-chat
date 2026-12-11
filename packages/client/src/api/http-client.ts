@@ -1839,6 +1839,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PersonalAgentsSettings>(`${org(orgId)}/personal-agents/settings`, { method: "PATCH", json: patch }),
     },
     externalAgents: {
+      createT3: (orgId, json) => request<ExternalAgent>(`${org(orgId)}/external-agents/t3`, { json }),
+      t3: (orgId, agentId, input) =>
+        request<import("./client").T3Settings>(`${org(orgId)}/external-agents/${enc(agentId)}/t3`, { json: input }),
       list: (orgId) => request<ExternalAgentsList>(`${org(orgId)}/external-agents`),
       create: (orgId, input) => request<ExternalAgentWithToken>(`${org(orgId)}/external-agents`, { json: input }),
       setWebhook: (orgId, agentId, input) =>

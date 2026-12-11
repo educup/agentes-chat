@@ -221,3 +221,30 @@ export const mcpEventSubscriptions = pgTable(
   },
   (t) => [index().on(t.agentId), index().on(t.principal), index().on(t.expiresAt)],
 );
+
+/** One private OAuth grant and one ordered inbox cursor per T3 agent (ADR 0294). */
+export const t3Bindings = pgTable("t3_bindings", {
+  agentId: uuid()
+    .primaryKey()
+    .references(() => externalAgents.agentId, { onDelete: "cascade" }),
+  orgId: uuid()
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  owner: text()
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  origin: text().notNull(),
+  generation: uuid().notNull().defaultRandom(),
+  pending: text(),
+  pendingUntil: timestamp({ withTimezone: true }),
+  credential: jsonb().$type<{ ciphertext: string; wrappedDataKey: string; kekId: string }>(),
+  expires: timestamp({ withTimezone: true }),
+  environmentId: text(),
+  threadId: text().unique(),
+  allowedUsers: text().array().notNull().default([]),
+  allowedChannels: uuid().array().notNull().default([]),
+  cursor: bigint({ mode: "number" }).notNull().default(0),
+  activeWake: uuid(),
+  remoteRun: text(),
+  state: text().notNull().default("authorizing"),
+});

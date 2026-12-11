@@ -212,7 +212,11 @@ function mcpPictures(content: McpContent[]): { images: ToolImage[]; notes: Map<n
 }
 
 /** Wraps an official MCP SDK client over any transport. */
-export async function mcpSessionOver(transport: Transport, signal?: AbortSignal): Promise<McpSession> {
+export async function mcpSessionOver(
+  transport: Transport,
+  signal?: AbortSignal,
+  structured = false,
+): Promise<McpSession> {
   const client = new Client({ name: "agentes.chat", version: "1" }, { jsonSchemaValidator: NO_OUTPUT_VALIDATION });
   try {
     signal?.throwIfAborted();
@@ -270,6 +274,7 @@ export async function mcpSessionOver(transport: Transport, signal?: AbortSignal)
       if (parts.length === 0 && res.structuredContent !== undefined) parts.push(JSON.stringify(res.structuredContent));
       return {
         content: parts.join("\n"),
+        ...(structured ? { data: res.structuredContent } : {}),
         isError: res.isError === true,
         ...(pictures.images.length > 0 ? { images: pictures.images } : {}),
         ...(files.length > 0 ? { files } : {}),

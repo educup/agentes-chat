@@ -20271,6 +20271,36 @@ export const ptBR = {
   },
   /** Integration apps (ADR 0251): programs an admin connects that post in channels as themselves, never as a person. */
   externalAgents: {
+    t3: {
+      waiting: "Responda à pergunta ou aprove a solicitação pendente no T3 Code.",
+      uncertain:
+        "Confira a conversa no T3 Code. O envio está pausado porque não foi possível confirmar a entrega ou a resposta final.",
+      revoke:
+        "Desconectar descarta as tarefas pendentes. Revogue o cliente em Compartilhamento e acesso no T3 Code para encerrar a autorização.",
+      name: "T3 Code",
+      add: "Adicionar T3 Code",
+      title: "T3 Code · {{name}}",
+      help: "Cole o endereço MCP do T3 Connect. Use uma conversa exclusiva com permissões limitadas. Menções e mensagens diretas vão para essa conversa. O canal vê as respostas às menções. Após aprovar, volte aqui e atualize.",
+      warning:
+        "As pessoas autorizadas compartilham o histórico e podem usar ferramentas com suas permissões. Nunca conecte uma conversa privada ou com segredos.",
+      loading: "Verificando conexão…",
+      url: "Endereço MCP do T3 Connect",
+      approve: "Abrir o T3 Code para aprovar",
+      connect: "Conectar ou renovar",
+      search: "Filtrar pelo título",
+      list: "Buscar conversas",
+      env: "Ambiente",
+      empty: "Nenhuma conversa disponível. Tente outro título.",
+      thread: "Conversa existente",
+      accept: "Entendo quem pode ler as respostas e usar as permissões desta conversa.",
+      people: "Pessoas que podem enviar mensagens diretas e menções",
+      channels: "Canais que permitem menções. Deixe em branco para aceitar apenas mensagens diretas.",
+      confirm: "Confirmar desconexão",
+      disconnect: "Desconectar",
+      error: "Confira seu acesso e o endereço do T3 Connect e tente de novo.",
+      refresh: "Atualizar estado",
+      status: "Conexão · {{state}}",
+    },
     server: "Onde eles se conectam",
     serverHelp: "Adicione este endereço MCP no app do agente. Ele entra como o agente, ou usa o token do agente.",
     serverCopied: "Endereço copiado",

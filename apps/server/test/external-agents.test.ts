@@ -700,3 +700,18 @@ describe("held words (ADR 0283 §13)", () => {
     expect(JSON.stringify(read)).not.toContain("segredo-77");
   });
 });
+
+test("T3 creation defaults to personal with no Chat token and requires a session", async () => {
+  await start();
+  const b = browser(t);
+  await signUp(b, "agent-owner@example.com");
+  const { orgId } = await seedOrg(b);
+  const path = `/api/app/organizations/${orgId}/external-agents`;
+  const response = await b(`${path}/t3`, { json: { name: "Sample", handle: "sample" } });
+  expect(response.status).toBe(201);
+  const made = (await response.json()) as { agent: { id: string; scope: string }; tokenHint: string | null };
+  expect(made).toMatchObject({ agent: { scope: "personal" }, tokenHint: null });
+  const endpoint = `${path}/${made.agent.id}/t3`;
+  expect(await (await b(endpoint, { json: { action: "status" } })).json()).toEqual({ state: "disconnected" });
+  expect((await browser(t)(endpoint, { json: { action: "status" } })).status).toBe(401);
+});
