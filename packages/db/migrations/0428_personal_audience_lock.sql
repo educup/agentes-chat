@@ -392,12 +392,25 @@ BEGIN
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
       RETURN NEW;
     END IF;
+    -- A message becomes pruned only by the prune's own write (fifty-first round): exactly its stub and its removed meta
+    -- over its own provenance, in its place, thread, run and audience. Any other write marking it pruned would keep its
+    -- words (a sealed body, what is held) forever, the prune passing it by.
+    IF coalesce(NEW.meta ->> 'pruned', '') = 'true'
+      AND (TG_OP = 'INSERT' OR (coalesce(OLD.meta ->> 'pruned', '') <> 'true' AND NOT (
+        NEW.channel_id = OLD.channel_id AND NEW.thread_id IS NOT DISTINCT FROM OLD.thread_id
+        AND NEW.agent_run_id IS NOT DISTINCT FROM OLD.agent_run_id AND NEW.audience IS NOT DISTINCT FROM OLD.audience
+        AND NEW.body = confidential_stub() AND NEW.meta = confidential_removed_meta(OLD.meta)))) THEN
+      RAISE EXCEPTION 'message.pruned_by_prune_only' USING ERRCODE = 'P0001';
+    END IF;
     -- A pruned message stays pruned (ADR 0190, forty-ninth round): a card's state written after the prune (a live
     -- hand-over synced) keeps only what the allowlist keeps, its body stays the stub, and what is held for it is never
     -- written again. No words come back, held or not.
     IF TG_OP = 'UPDATE' AND coalesce(OLD.meta ->> 'pruned', '') = 'true' THEN
       NEW.body := OLD.body;
+      -- What says it was pruned is the prune's, never the writer's (fifty-first round).
       NEW.meta := held_meta_redacted(coalesce(NEW.meta, '{}'::jsonb)) || meta_provenance_part(OLD.meta)
+        || jsonb_strip_nulls(jsonb_build_object('confidential', OLD.meta -> 'confidential', 'bodyCode',
+          OLD.meta -> 'bodyCode', 'bodyParams', OLD.meta -> 'bodyParams'))
         || jsonb_build_object('pruned', true)
         || CASE WHEN OLD.meta ? 'sealedBody' THEN jsonb_build_object('sealedBody', OLD.meta -> 'sealedBody')
           ELSE '{}'::jsonb END;

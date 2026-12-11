@@ -631,3 +631,55 @@ test("forty-ninth round: the prune's write moves nothing: another thread or run 
     sql`update messages set body = confidential_stub(), meta = confidential_removed_meta(meta) where id = ${held.id}::uuid`,
   );
 });
+
+test("fifty-first round: only the prune's own write marks a message pruned, and what says so stays the prune's", async () => {
+  const { w, asked } = await scenario();
+  const { insertMessage } = await import("../src");
+  const { rowsOf } = await import("@agenteschat/db");
+  const readers = rowsOf<{ r: string }>(
+    await w.db.execute(sql`select personal_channel_readers(${w.org.id}::uuid, ${w.channelId}::uuid) as r`),
+  ).map((x) => x.r);
+  const [kai] = await w.db.select().from(schema.agents).where(eq(schema.agents.handle, "kai"));
+  const write = (audience?: string[]) =>
+    insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author: { type: "agent", agentId: kai?.id ?? "", runId: null, hop: 0, stretchId: null },
+      body: "SEALED51 words",
+      meta: {},
+      ...(audience ? { audience } : {}),
+    });
+  const plainLine = await write();
+  const heldLine = await write(readers);
+  const markPruned = (id: string) => async () =>
+    w.db.execute(sql`update messages set meta = meta || '{"pruned": true}'::jsonb where id = ${id}::uuid`);
+  // A live message of the thread, sealed or held: marking it pruned by hand is refused.
+  await expect(markPruned(plainLine.id)()).rejects.toThrow();
+  await expect(markPruned(heldLine.id)()).rejects.toThrow();
+  await expect(
+    (async () =>
+      insertMessage(w.db, {
+        orgId: w.org.id,
+        channelId: w.channelId,
+        author: { type: "agent", agentId: kai?.id ?? "", runId: null, hop: 0, stretchId: null },
+        body: "x",
+        meta: { pruned: true },
+      }))(),
+  ).rejects.toThrow();
+  // The prune still prunes both, once.
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  expect((await pruneConfidential({ db: w.db })).failed).toBe(0);
+  expect(await w.tablesHolding("SEALED51")).toEqual([]);
+  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0, failed: 0 });
+  // A writer can't change what says it was pruned.
+  for (const id of [plainLine.id, heldLine.id]) {
+    await w.db.execute(
+      sql`update messages set meta = meta || '{"bodyCode": "mission_inbox", "confidential": false}'::jsonb where id = ${id}::uuid`,
+    );
+    const [row] = await w.db.select().from(schema.messages).where(eq(schema.messages.id, id));
+    expect(row?.meta.bodyCode).toBe(CONFIDENTIAL_REMOVED_CODE);
+    expect(row?.meta.confidential).toBe(true);
+    expect(row?.meta.pruned).toBe(true);
+  }
+});

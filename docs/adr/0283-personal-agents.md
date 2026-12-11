@@ -1278,6 +1278,7 @@ Round 48 approved core, memory, files and computers at cb5badbf67, with no High 
 - **The prune's write moves nothing (core L1).** The gate's pruning transition also requires the same thread and the same run; a write that moves one is checked as any write.
 - **The R19 inventory (core L3).** A row written directly is a person's only when its literal says so (`authorType: "person"`); an author from a variable or a spread counts as an agent's until classified. The mutation check still catches all 32 mutations at its 16 linked writers.
 - **One malformed producer id (core L4).** A day post naming a malformed run id stays held (fail closed).
+- **Fifty-first round (core L).** A message becomes pruned only by the prune's own write (exactly its stub and removed meta, in its place, thread, run and audience): any other insert or update marking it pruned is refused (`message.pruned_by_prune_only`), and on a pruned row `confidential`, `bodyCode` and `bodyParams` are the old row's, never the writer's. The R19 inventory counts a literal row as a person's only when it spreads nothing at its top level.
 - **The ADR restored.** The forty-seventh round's commit had overwritten this file with its own section alone (a script opened it for writing before reading it); it was restored whole from 4dcd42fde0 with that section added, so against 4dcd42fde0 it shows only additions.
 
 ## Phase 4 as built (2026-12-09)

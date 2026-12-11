@@ -225,6 +225,7 @@ async function pruneThread(
 /** The ids the database refuses a write with (`RAISE EXCEPTION` in the migrations), and nothing else. */
 const SERVER_REFUSALS: ReadonlySet<string> = new Set([
   "message.meta_immutable",
+  "message.pruned_by_prune_only",
   "personal_agent.audience_changed",
   "personal_agent.audience_kept",
   "personal_agent.held_too_long",
