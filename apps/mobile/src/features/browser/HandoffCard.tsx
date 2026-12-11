@@ -3,6 +3,7 @@ import {
   type BrowserHandoff,
   drivesOnDesktop,
   HANDOFF_OVER,
+  handoffAsk,
   handoffIsMine,
   handoffScreen,
   useBrowserHandoff,
@@ -77,7 +78,7 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
         // "Needed you in the browser" for whom it was asked or who helped.
         mine={meId !== null && (h.requestedForUserId === meId || h.controllerUserId === meId)}
         // What it asked stays, the step in the agent's words (it has no other), and where.
-        lead={h.instructions}
+        lead={handoffAsk(h, t)}
         well={{
           tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
           title: where(name),
@@ -147,7 +148,7 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
             : t("browser.card.helping", { name: helper ?? t("channel.unknownPerson") })
         }
         mine={mine}
-        lead={h.instructions}
+        lead={handoffAsk(h, t)}
         well={{
           tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
           title: where(name),
@@ -248,7 +249,7 @@ function HandoffAsk({
       kind={desktop ? "desktop" : "browser"}
       agentId={h.agentId}
       waitsFor={mine ? "you" : asked ? t("ask.waitingFor", { name: asked }) : null}
-      lead={h.instructions}
+      lead={handoffAsk(h, t)}
       well={{
         tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
         title: t(desktop ? "desktop.card.where" : "browser.card.where", agentGrammar(name)),

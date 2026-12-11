@@ -78,9 +78,9 @@ async function namesOf(db: Executor, orgId: string, members: readonly Member[], 
   return new Map([...users, ...agents].map((r) => [r.id, r.name] as const));
 }
 
-/** Writes the line as its first member (a quiet notice) and shows it. */
-async function writeLine(
-  deps: { db: Executor; pubsub?: PubSub },
+/** Writes the line as its first member (a quiet notice); the caller shows it (`publishMessageCreated`). */
+async function insertLine(
+  db: Executor,
   orgId: string,
   channelId: string,
   kind: "joined" | "left",
@@ -89,7 +89,7 @@ async function writeLine(
 ) {
   const first = members[0];
   if (!first) return null;
-  const names = await namesOf(deps.db, orgId, members, byUserId);
+  const names = await namesOf(db, orgId, members, byUserId);
   const who = englishNames(members.map((m) => names.get(m.id) ?? "someone"));
   // Whoever joined by themselves wasn't added: a line that names them names no adder (the job keeps its first payload).
   const by = byUserId && !members.some((m) => m.type === "person" && m.id === byUserId);
@@ -99,7 +99,7 @@ async function writeLine(
       : `${who} left this channel`;
   const notice = { kind, text, refs: refsOf(members, by ? byUserId : null) };
   const { message } = await insertMessageWithRuns(
-    deps.db,
+    db,
     {
       orgId,
       channelId,
@@ -113,7 +113,20 @@ async function writeLine(
     },
     { startRuns: false, deliver: false },
   );
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
+  return message;
+}
+
+/** Writes the line as its first member (a quiet notice) and shows it. */
+async function writeLine(
+  deps: { db: Executor; pubsub?: PubSub },
+  orgId: string,
+  channelId: string,
+  kind: "joined" | "left",
+  members: readonly Member[],
+  byUserId: string | null,
+) {
+  const message = await insertLine(deps.db, orgId, channelId, kind, members, byUserId);
+  if (message && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
   return message;
 }
 
@@ -150,8 +163,12 @@ export async function announceJoins(deps: JoinsDeps, orgId: string, channelId: s
     .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
   if (channel?.kind !== "channel" || channel.archivedAt) return;
   const since = new Date(Date.now() - 2 * 60_000);
-  const [rows, said] = await Promise.all([
-    db
+  // One job at a time per channel (`channel-joined:<channel>`): two jobs of the same moments (a join each side of a
+  // stretch's edge, a retry beside a late run) would each read no line yet and both write it. The second reads the
+  // first's line once it holds the lock, and names only who that line did not.
+  const written = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`channel-joined:${channelId}`}))`);
+    const rows = await tx
       .select({
         founder: sql<boolean>`${channelMembers.userId} = ${channels.createdByUserId}
           and ${channelMembers.createdAt} <= ${channels.createdAt} + interval '1 second'`,
@@ -171,8 +188,8 @@ export async function announceJoins(deps: JoinsDeps, orgId: string, channelId: s
           isNull(schema.agents.archivedAt),
         ),
       )
-      .orderBy(channelMembers.createdAt),
-    db
+      .orderBy(channelMembers.createdAt);
+    const said = await tx
       .select({ meta: messages.meta })
       .from(messages)
       .where(
@@ -182,21 +199,28 @@ export async function announceJoins(deps: JoinsDeps, orgId: string, channelId: s
           gte(messages.createdAt, new Date(since.getTime() - 60_000)),
           sql`${messages.meta}->'notice'->>'kind' = 'joined'`,
         ),
+      );
+    const named = new Set(
+      said.flatMap((m) =>
+        String((m.meta as { notice?: { refs?: { members?: unknown } } } | null)?.notice?.refs?.members ?? "").split(
+          ",",
+        ),
       ),
-  ]);
-  const named = new Set(
-    said.flatMap((m) =>
-      String((m.meta as { notice?: { refs?: { members?: unknown } } } | null)?.notice?.refs?.members ?? "").split(","),
-    ),
-  );
-  const members: Member[] = rows.flatMap((r): Member[] => {
-    if (r.agentId && !isRightHand(r)) return named.has(`agent:${r.agentId}`) ? [] : [{ type: "agent", id: r.agentId }];
-    // Who made the channel is in it from the start: making it is not joining it.
-    if (r.userId && !r.founder) return named.has(`person:${r.userId}`) ? [] : [{ type: "person", id: r.userId }];
-    return [];
+    );
+    const members: Member[] = rows.flatMap((r): Member[] => {
+      if (r.agentId && !isRightHand(r))
+        return named.has(`agent:${r.agentId}`) ? [] : [{ type: "agent", id: r.agentId }];
+      // Who made the channel is in it from the start: making it is not joining it.
+      if (r.userId && !r.founder) return named.has(`person:${r.userId}`) ? [] : [{ type: "person", id: r.userId }];
+      return [];
+    });
+    if (members.length === 0) return null;
+    const message = await insertLine(tx, orgId, channelId, "joined", members, byUserId);
+    return message ? { message, members, rows } : null;
   });
-  if (members.length === 0) return;
-  await writeLine(deps, orgId, channelId, "joined", members, byUserId);
+  if (!written) return;
+  const { message, members, rows } = written;
+  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
   // A welcome for one agent alone: none when another one joined within the minute (a team, a bulk add).
   const [only] = members;
   const lately = rows.filter((r) => r.agentId && !isRightHand(r) && r.createdAt.getTime() > Date.now() - 60_000);

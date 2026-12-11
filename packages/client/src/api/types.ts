@@ -9686,6 +9686,13 @@ export interface BrowserHandoff {
   seat?: Seat;
   /** What the person told the agent when it ended ("Não consegui"'s reason, or a note on "Pronto"/"Devolver"). */
   note: string | null;
+  /**
+   * The confidential prune removed what was asked and the note (ADR 0190 §8): `instructions` is the removed line, worded
+   * in the reader's language by `bodyCode` and `bodyParams` (`handoffAsk`).
+   */
+  confidential?: true;
+  bodyCode?: "confidential_removed";
+  bodyParams?: { days: number };
   /** While nobody has opened it: when it expires. Null once someone is in control (no deadline then). */
   expiresAt: string | null;
   createdAt: string;

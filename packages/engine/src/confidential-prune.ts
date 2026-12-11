@@ -1,10 +1,25 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNotNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { UUID } from "./authority";
 import { CONFIDENTIAL_KEEP_DAYS, sealStragglers } from "./confidential";
 import { publishMessageCreated } from "./events";
-import { type Message, messageView } from "./messages";
+import { fileIdsOf, type Message, messageView } from "./messages";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { dropThreadVoice } from "./voice";
 
@@ -16,9 +31,13 @@ const {
   approvals,
   artifacts,
   artifactVersions,
+  browserHandoffs,
   confidentialThreads,
   contextItems,
+  issues,
   messages,
+  missionDeliveries,
+  missionReviews,
   threads,
 } = schema;
 
@@ -115,6 +134,24 @@ async function pruneThread(
           typeof a?.id === "string" && UUID.test(a.id) ? [a.id] : [],
         ),
       );
+      // What a person was asked to do in the browser or on the desktop for a run of the thread, and their note back
+      // (`browser_handoffs`). Take the handoff row lock before its card, as the handoff writers do.
+      await tx
+        .update(browserHandoffs)
+        .set({
+          instructions: sql`confidential_stub()`,
+          note: null,
+        })
+        .where(
+          and(
+            eq(browserHandoffs.orgId, thread.orgId),
+            or(
+              inArray(browserHandoffs.id, tx.select({ id: messages.id }).from(messages).where(inThread)),
+              inArray(browserHandoffs.runId, tx.select({ id: agentRuns.id }).from(agentRuns).where(ofThread)),
+            ),
+            sql`(${browserHandoffs.instructions} <> confidential_stub() or ${browserHandoffs.note} is not null)`,
+          ),
+        );
       const rows: Message[] = await tx
         .update(messages)
         // Whose words each was and whose reach it carries stay (forty-fifth round, `meta_provenance_part`): no update may
@@ -147,21 +184,21 @@ async function pruneThread(
           ),
         );
       // A tombstone older than the trash keeps: out of the trash and of restore, and the purge of deleted files
-      // takes every version's contents.
-      const files = await tx
-        .update(artifacts)
-        .set({ title: "", excerpt: "", deletedAt: new Date(now.getTime() - ARTIFACT_TRASH_DAYS * DAY_MS - 1000) })
-        .where(
-          and(
-            eq(artifacts.orgId, thread.orgId),
-            or(
-              eq(artifacts.threadId, thread.rootMessageId),
-              attached.length > 0 ? inArray(artifacts.id, attached) : undefined,
-            ),
-            sql`(${artifacts.deletedAt} is null or ${artifacts.title} <> '' or ${artifacts.excerpt} <> '')`,
-          ),
-        )
-        .returning({ id: artifacts.id });
+      // takes every version's contents. Only what was made in or for the thread (`threadFiles`): a file of the Drive
+      // or of another conversation that a message of it only carried stays.
+      const doomed = await threadFiles(tx, thread, inThread, attached);
+      const files =
+        doomed.length === 0
+          ? []
+          : await tx
+              .update(artifacts)
+              .set({
+                title: "",
+                excerpt: "",
+                deletedAt: new Date(now.getTime() - ARTIFACT_TRASH_DAYS * DAY_MS - 1000),
+              })
+              .where(and(eq(artifacts.orgId, thread.orgId), inArray(artifacts.id, doomed)))
+              .returning({ id: artifacts.id });
       if (files.length > 0) {
         await tx
           .update(artifactVersions)
@@ -224,6 +261,85 @@ async function pruneThread(
     if (deps.pubsub) for (const row of blanked) await publishMessageCreated(deps.pubsub, messageView(row));
   }
   return result;
+}
+
+/**
+ * The files the prune of `thread` takes (ADR 0190 §8): what was made in or for the thread, never what lives apart from
+ * it. A file made in the thread (`threadId`: its blocks, its polls, what its runs wrote, an upload into a reply), and a
+ * file one of its messages carried (`attached`) only when it is that conversation's own upload and nothing else: of
+ * its channel, in no Drive folder, shared with nobody past its conversation, with no conversation of its own. Either
+ * stays when a message outside the thread, a task or a mission still carries it: a file of the Drive or used elsewhere
+ * is the workspace's, not the thread's.
+ */
+async function threadFiles(
+  tx: Executor,
+  thread: typeof confidentialThreads.$inferSelect,
+  inThread: SQL | undefined,
+  attached: readonly string[],
+): Promise<string[]> {
+  const candidates = await tx
+    .select({ id: artifacts.id, createdAt: artifacts.createdAt })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, thread.orgId),
+        or(
+          eq(artifacts.threadId, thread.rootMessageId),
+          attached.length > 0
+            ? and(
+                inArray(artifacts.id, [...attached]),
+                isNull(artifacts.threadId),
+                eq(artifacts.channelId, thread.channelId),
+                isNull(artifacts.folderId),
+                eq(artifacts.share, "conversation"),
+                isNull(artifacts.conversationChannelId),
+              )
+            : undefined,
+        ),
+        sql`(${artifacts.deletedAt} is null or ${artifacts.title} <> '' or ${artifacts.excerpt} <> '')`,
+      ),
+    );
+  if (candidates.length === 0) return [];
+  const ids = candidates.map((c) => c.id);
+  const since = new Date(Math.min(...candidates.map((c) => c.createdAt.getTime())));
+  const listed = sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const elsewhere = new Set<string>();
+  // A message outside the thread that still carries it (one a person deleted carries nothing): written after the file.
+  const carriers = await tx
+    .select({ meta: messages.meta })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, thread.orgId),
+        gte(messages.createdAt, since),
+        isNull(messages.deletedAt),
+        sql`jsonb_typeof(${messages.meta}->'artifacts') = 'array'`,
+        sql`exists (select 1 from jsonb_array_elements(${messages.meta}->'artifacts') e where e->>'id' in (${listed}))`,
+        // Null for a message outside the thread (its `thread_id` is null): not of it.
+        inThread ? sql`not coalesce(${inThread}, false)` : undefined,
+      ),
+    );
+  for (const c of carriers) for (const id of fileIdsOf(c.meta)) elsewhere.add(id);
+  const array = sql`array[${listed}]::uuid[]`;
+  const linked = await Promise.all([
+    tx
+      .select({ ids: issues.artifactIds })
+      .from(issues)
+      .where(and(eq(issues.orgId, thread.orgId), sql`${issues.artifactIds} && ${array}`)),
+    tx
+      .select({ ids: missionReviews.artifactIds })
+      .from(missionReviews)
+      .where(and(eq(missionReviews.orgId, thread.orgId), sql`${missionReviews.artifactIds} && ${array}`)),
+    tx
+      .select({ ids: missionDeliveries.artifactIds })
+      .from(missionDeliveries)
+      .where(and(eq(missionDeliveries.orgId, thread.orgId), sql`${missionDeliveries.artifactIds} && ${array}`)),
+  ]);
+  for (const rows of linked) for (const r of rows) for (const id of r.ids) elsewhere.add(id);
+  return ids.filter((id) => !elsewhere.has(id));
 }
 
 /** The ids the database refuses a write with (`RAISE EXCEPTION` in the migrations), and nothing else. */
