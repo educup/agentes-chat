@@ -10,13 +10,15 @@ import { Glob } from "bun";
 
 const MIGRATION = `${import.meta.dir}/../../db/migrations/0442_personal_audience_lock.sql`;
 const BRANCHES =
-  "notice|sayNow|actionCard|feedbackOffer|deviceWait|codeSuggestion|codeSession|calendarProposal|agentNote|usageWait|question|secretRequest|missionSuggestion|browserHandoff|canceled|workEnd|threadStart";
+  "notice|noInternet|sayNow|actionCard|feedbackOffer|deviceWait|codeSuggestion|codeSession|calendarProposal|agentNote|usageWait|question|secretRequest|missionSuggestion|browserHandoff|canceled|workEnd|threadStart";
 const READ = new RegExp(`'(${BRANCHES})'((?:->'[A-Za-z]+')*)->>'([A-Za-z]+)'`, "g");
 
 /** Readers of keys outside the allowlist, each with why it needs none. */
 const EXEMPT: Record<string, string> = {
   "usageWait.since": "the run's transcript (`runState`), not a message",
   "usageWait.parkedAt": "the run's transcript (`runState`), not a message",
+  "notice.text":
+    "a run's own returns (`runReturns`): a held line's words are read back through the held-text accessor (`heldMetaOf`)",
   "notice.from": "work analytics only: a held agent note counts as a person's line there, nothing else reads it",
   "notice.refs.check": "GitHub notices carry no run nor audience: never held",
   "actionCard.params.why": "the right hand's approvals digest: a workspace agent's card, never held",

@@ -54,6 +54,8 @@ const LODI_APP_ONLY: Record<string, string> = {
   "PUT /external-agents/:agentId/webhook": SECRET,
   "DELETE /external-agents/:agentId/connections/:grantId": PROVES_WHO,
   "PUT /agents/:agentId/admin-hold": OWNER_PRIVATE,
+  "PUT /agents/:agentId/reach":
+    "a personal agent's reach is its owner's own setting in the app (ADR 0283 §5): no agent widens what another reads",
   "POST /members/:userId/password-link": PROVES_WHO,
   "POST /surface-link/code": PROVES_WHO,
   "DELETE /api/app/me/surface-links/:id": PROVES_WHO,

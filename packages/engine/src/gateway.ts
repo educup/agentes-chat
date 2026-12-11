@@ -1632,8 +1632,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       if (!row || row.archivedAt) throw new NotFoundError("Agent not found");
       const agent = await withEffectiveBudget(db, row);
       // As pictures: a personal source never thinks on a workspace key it isn't lent, nor reads a confidential thread.
+      // A provider the workspace configures, as a picture's (ADR 0283, nineteenth round): no reached personal run's words.
       const key =
-        (await checkModelSource(call)) && agent.scope !== "personal"
+        (await checkModelSource(call, false, true)) && agent.scope !== "personal"
           ? await personalWorkspaceKey(call.orgId, info.provider, model)
           : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint) throw new ValidationError("This endpoint makes no videos", "videos.model_unavailable");
@@ -1651,7 +1652,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         throw error;
       });
       try {
-        await checkModelSource(call);
+        await checkModelSource(call, false, true);
         const job = await provider.startVideo(
           { ...request, model: info.apiModel, ...(call.signal ? { signal: call.signal } : {}) },
           { apiKey: key.apiKey },

@@ -2232,6 +2232,8 @@ async function answerApart(db: Database, run: { id: string; orgId: string }, row
     const message = await getMessage(db, run.orgId, row.messageId);
     if (!message) continue;
     await db.transaction(async (tx) => {
+      // The consultation's row takes the audience lock (shared) as it is written: before the run's row (R9).
+      await audienceShared(tx, run.orgId);
       const started = await startOrJoinRun(tx, message, row.targetAgentId, "dm");
       await tx
         .update(agentConsultations)

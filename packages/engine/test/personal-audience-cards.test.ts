@@ -69,6 +69,8 @@ const META_WRITES: Record<string, string> = {
   feedbackOffer: "feedback_offer.updated: the message's stored audience",
   heldAsks: "no live event (bookkeeping)",
   missionSuggestion: "mission.updated: the mission's thread, never the suggestion's words",
+  noInternet:
+    "message.created again for the line it ends (`noInternetOver`), as any message: by its stored audience; ids and a time only (allowlisted)",
   notice: "no live event (a notice's refs)",
   question: "question.answered: the message's stored audience",
   reach: "agent.consulting: no words",

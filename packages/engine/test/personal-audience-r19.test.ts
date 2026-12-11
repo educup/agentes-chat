@@ -25,6 +25,8 @@ const WRITER =
 type Counts = { run?: number; linked?: number; stamped?: number; edit?: number; unlinked?: string[] };
 
 const EXPECTED: Record<string, Counts> = {
+  // A clip's post and its notice (ADR 0293): the run's caption, prompt and follow-up, named by `row.runId`.
+  "videos.ts": { linked: 2 },
   "agent-media.ts": { run: 1 },
   "agent-proposals.ts": { stamped: 1 },
   "blocks.ts": { stamped: 1, linked: 1 },

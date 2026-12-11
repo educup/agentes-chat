@@ -299,7 +299,15 @@ export async function runReturns(
         sql`${messages.meta}->'notice'->'refs'->>'state' = 'pending'`,
       ),
     );
-  return rows.map((r) => ({ id: r.id, at: r.at ?? "", note: r.note ?? "" }));
+  // A held line keeps its words out of band (ADR 0283 §5): its own run reads them back there.
+  const { heldMetaOf } = await import("./personal-agents/held-text");
+  return Promise.all(
+    rows.map(async (r) => {
+      const note =
+        r.note || str(((await heldMetaOf(db, run.orgId, r.id))?.notice as { text?: unknown } | undefined)?.text);
+      return { id: r.id, at: r.at ?? "", note };
+    }),
+  );
 }
 
 /**

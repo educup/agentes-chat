@@ -1318,7 +1318,9 @@ describe("review fixes, round 4 (ADR 0283 phase 4)", () => {
         .returning();
       return run as typeof schema.agentRuns.$inferSelect;
     };
-    const fromGeneral = await runOn(f.general.id, "the general report");
+    // Since the upstream sync, notes coalesce only for the same principal, which counts where each began (ADR 0053
+    // §9, addendum of 2026-12-10): two chains of #finance, each a source of its own.
+    const fromGeneral = await runOn(financeId, "the finance report");
     const fromFinance = await runOn(financeId, "the finance sheet");
     const copy = (runId: string, body: string) =>
       sendNote(f.db, {
@@ -1338,7 +1340,9 @@ describe("review fixes, round 4 (ADR 0283 phase 4)", () => {
     const [ivoRun] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, ivo.id));
     if (!ivoRun) throw new Error("no run");
     expect(ivoRun.pendingMessageIds).toEqual([b?.message.id ?? ""]);
-    expect((ivoRun.absorbedOrigins ?? []).map((o) => o.channelId).sort()).toEqual([f.general.id, financeId].sort());
+    expect((ivoRun.absorbedOrigins ?? []).map((o) => o.messageId).sort()).toEqual(
+      [fromGeneral.triggerMessageId, fromFinance.triggerMessageId].sort(),
+    );
     // What that run says carries #finance's words too: not for an external agent that can't read #finance.
     expect((await externalOrigins(f.db, ivoRun, grok)).readable).toBe(false);
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: financeId, agentId: grok });

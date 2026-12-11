@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, schema, sql } from "@agenteschat/db";
 import { createAgent, insertMessage } from "../src";
 import { cleanDeletedMessage, deleteMessage } from "../src/message-deletion";
 import { absorb } from "../src/personal-agents/provenance";
@@ -105,4 +105,32 @@ test("a personal run that read a deleted message is redacted by #54's triggers, 
   expect(after?.transcript).toBeNull();
   expect(after?.personalReached).toBe(true);
   expect(after?.personalAudience).toEqual(before?.personalAudience ?? null);
+});
+
+test("a held no-internet line keeps its outage's key and ids on its row, so its end finds it (upstream sync)", async () => {
+  const { f } = await world();
+  const machineId = crypto.randomUUID();
+  const since = new Date().toISOString();
+  const kept = (await f.db.execute(
+    sql`select held_meta_redacted(${JSON.stringify({
+      noInternet: {
+        cause: "lent_offline",
+        key: `lent:${machineId}:${since}`,
+        computerId: machineId,
+        agentId: machineId,
+        backAt: since,
+      },
+      note: "words stay out",
+    })}::jsonb) as m`,
+  )) as unknown as { rows?: { m: Record<string, unknown> }[] } | { m: Record<string, unknown> }[];
+  const row = Array.isArray(kept) ? kept[0] : kept.rows?.[0];
+  expect(row?.m).toEqual({
+    noInternet: {
+      cause: "lent_offline",
+      key: `lent:${machineId}:${since}`,
+      computerId: machineId,
+      agentId: machineId,
+      backAt: since,
+    },
+  });
 });

@@ -450,7 +450,12 @@ async function noticeTx(tx: Executor, row: VideoRow, text: string, refs: Record<
     threadId: row.threadId,
     hop: row.hop,
     stretchId: row.stretchId,
-    notice: { kind: "video_result", text, refs: { videoRequestId: row.id, ...refs } },
+    // It quotes the run's prompt and what it said it would do (ADR 0283 §13, R19): held from that run.
+    notice: {
+      kind: "video_result",
+      text,
+      refs: { videoRequestId: row.id, ...refs, ...(row.runId ? { heldFrom: row.runId } : {}) },
+    },
     ...(row.runId ? { forRunId: row.runId } : {}),
   });
 }
@@ -550,7 +555,8 @@ async function finishVideo(
         ...(row.runId ? { forRunId: row.runId } : {}),
       },
       body: row.caption,
-      meta: { artifacts: [card], video: { requestId: row.id } },
+      // Its caption is the run's words (ADR 0283 §13, R19): a reader carries what that run reached.
+      meta: { artifacts: [card], video: { requestId: row.id }, ...(row.runId ? { producerRunIds: [row.runId] } : {}) },
     });
     await tx.update(videoRequests).set({ messageId: message.id }).where(eq(videoRequests.id, row.id));
     const notice = row.followUp

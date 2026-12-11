@@ -102,6 +102,9 @@ const AUDIENCE_AWARE = [
   "create_artifact",
   "update_artifact",
   "generate_image",
+  // A clip (ADR 0293): its file and its post are a held run's writes, checked as a picture's; its provider is the
+  // workspace's, which no reached run's words reach (`checkModelSource`).
+  "generate_video",
   "create_canvas",
   "create_presentation",
   "create_spreadsheet",
