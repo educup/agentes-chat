@@ -360,8 +360,9 @@ describe("Jev through OpenRouter (ADR 0073 §9)", () => {
       assets: { "a3f1-shot": { format: "png" } },
     });
     expect(sent?.headers.get("authorization")).toBe("Bearer sk-or-v1-secret");
-    expect(sent?.headers.get("http-referer")).toBe("https://agentes.chat");
-    expect(sent?.headers.get("x-openrouter-title")).toBe("agentes.chat");
+    // EducUp Chat sends no third-party attribution.
+    expect(sent?.headers.get("http-referer")).toBeNull();
+    expect(sent?.headers.get("x-openrouter-title")).toBeNull();
     // TypeSafe's own switch stays with TypeSafe: OpenRouter sets what Jev needs itself.
     expect(sent?.headers.get("typesafe-danger-zone-images")).toBeNull();
 

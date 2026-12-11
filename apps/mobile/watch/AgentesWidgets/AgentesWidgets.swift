@@ -136,7 +136,7 @@ private struct Rectangular: View {
     let waiting = snapshot.waiting
     let working = snapshot.working
     VStack(alignment: .leading, spacing: 2) {
-      Text(verbatim: "agentes")
+      Text(verbatim: WatchBrand.name)
         .font(.system(size: 13, weight: .semibold))
         .widgetAccentable()
       if !signedIn {

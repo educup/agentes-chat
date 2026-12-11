@@ -55,9 +55,6 @@ export const jevViaOf = (key: string): Exclude<JevVia, "vercel"> =>
 export const openRouterJevModel = (model: string) =>
   model === "jev-latest" || model === "jev-preview" ? "~typesafe/jev-latest" : `typesafe/${model}`;
 
-/** OpenRouter's attribution: the product, never a self-hosted server's own address (as for its models, ADR 0087 §5). */
-const OPENROUTER_HEADERS = { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Title": "agentes.chat" };
-
 export interface JevKeyView {
   source: "env" | "settings" | null;
   /** Who the key is from. Null: no key, or a saved one this server can't open. */
@@ -214,8 +211,7 @@ async function systemOne(target: JevTarget, call: JevCall) {
   const route = VIA[via];
   const base = via === "typesafe" ? (call.baseURL ?? route.url).replace(/\/$/, "") : route.url;
   const auth = { authorization: `Bearer ${apiKey}`, "content-type": "application/json" };
-  let headers: Record<string, string> =
-    via === "openrouter" ? { ...auth, ...OPENROUTER_HEADERS } : { ...auth, ...call.headers };
+  let headers: Record<string, string> = via === "openrouter" ? { ...auth } : { ...auth, ...call.headers };
   let payload: Record<string, unknown> =
     via === "openrouter" ? { ...call.body, model: openRouterJevModel(call.body.model) } : call.body;
   let chain: string[] = [];

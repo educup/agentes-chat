@@ -133,3 +133,9 @@ describe("the team's photo to download", () => {
     expect(button.disabled).toBe(false);
   });
 });
+
+test("the photo's wordmark is the fork's brand name", async () => {
+  const { PHOTO_WORDMARK } = await import("@/pages/onboarding/team-photo");
+  const { brand } = await import("@agenteschat/i18n/brand");
+  expect(PHOTO_WORDMARK).toBe(brand.name);
+});

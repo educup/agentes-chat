@@ -898,18 +898,18 @@
         }
       }
     },
-    "Turn on the microphone for agentes.chat in your watch's Settings, under Privacy & Security.": {
+    "Turn on the microphone for %@ in your watch's Settings, under Privacy & Security.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ligue o microfone do agentes.chat nos Ajustes do relógio, em Privacidade e Segurança."
+            "value": "Ligue o microfone do %@ nos Ajustes do relógio, em Privacidade e Segurança."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activa el micrófono para EducUp Chat en los ajustes de tu reloj, en Privacidad y seguridad."
+            "value": "Activa el micrófono para %@ en los ajustes de tu reloj, en Privacidad y seguridad."
           }
         }
       }
