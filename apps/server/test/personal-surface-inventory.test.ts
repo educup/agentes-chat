@@ -106,6 +106,13 @@ const behaviors: Record<string, Behavior> = {
       surface === "event-publisher" && entry.startsWith("packages/engine/src/consultations.ts#answerLate/"),
     boundary: () => "deliverNoticeToRun",
   },
+  "personal-t3-delivery": {
+    file: "packages/engine/test/t3.test.ts",
+    title:
+      "personal DM recovers from offline and lost acknowledgement, waits for approval and returns only the final run",
+    covers: ({ surface, entry }) => surface === "background-delivery" && entry === "external_agent.t3",
+    boundary: () => "deliverT3",
+  },
   "personal-external-deliveries": {
     file: external,
     title:
