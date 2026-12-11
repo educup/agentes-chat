@@ -1092,6 +1092,15 @@ export interface ApiClient {
       planModels?: Partial<Record<string, readonly PlanModel[]>>;
     }>;
     credentials(orgId: string): Promise<Credential[]>;
+    /** Owner-only keys for personal agents (ADR 0283 §8). */
+    personalKeys?(orgId: string): Promise<{ credentials: Credential[]; usage: { tokens: number; costUsd: number } }>;
+    addPersonalKey?(
+      orgId: string,
+      input: { provider: string; label: string; apiKey: string; workspaceId?: string | null },
+    ): Promise<Credential & { checks?: EndpointCheck[] }>;
+    checkPersonalKey?(orgId: string, id: string): Promise<{ check: "ok" | "unchecked" }>;
+    rotatePersonalKey?(orgId: string, id: string, input: { apiKey: string }): Promise<Credential>;
+    removePersonalKey?(orgId: string, id: string): Promise<{ ok: true }>;
     addCredential(
       orgId: string,
       input: {

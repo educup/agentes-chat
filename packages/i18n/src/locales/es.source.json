@@ -44450,6 +44450,12 @@
   "errors.personalAgent.workspaceKey": {
     "value": "A personal agent can't use one of the workspace's API keys."
   },
+  "errors.personalAgent.keyChecks": {
+    "value": "You reached the hourly limit for checking personal keys. Try again later."
+  },
+  "errors.personalAgent.keyProvider": {
+    "value": "Choose a provider API key for your personal agent."
+  },
   "errors.personalAgent.externalLimit": {
     "value": "You already have {{limit}} external personal agents."
   },
@@ -50008,6 +50014,21 @@
   "settings.provider": {
     "value": "Provider"
   },
+  "settings.personalKeysTitle": {
+    "value": "Your keys"
+  },
+  "settings.personalKeysHelp": {
+    "value": "Keys only you can see and use with your personal agents."
+  },
+  "settings.personalKeyAssign": {
+    "value": "Use for an agent"
+  },
+  "settings.personalKeysUsage": {
+    "value": "This month on your keys: {{tokens}} tokens, {{cost}}"
+  },
+  "settings.personalKeyRemoval": {
+    "value": "Agents using this key will need a new key to keep working."
+  },
   "settings.keysTitle": {
     "value": "Provider keys"
   },
@@ -53192,6 +53213,9 @@
   },
   "chat.body.no_ai": {
     "value": "I can't answer yet: I have no AI connected."
+  },
+  "chat.body.personal_budget": {
+    "value": "Your personal agents used this month's budget on the workspace key. Pick a key of your own or try again next month."
   },
   "chat.body.person_limit": {
     "value": "The person who asked reached their usage limit for this month."

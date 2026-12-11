@@ -164,9 +164,14 @@ export interface AgentInput {
  * Endpoints have no catalog tiers: connecting their key on Automatic pins one of their own models (ADR 0146). A model
  * named as the endpoint lists it (`llama-4`, not `custom:<key>:llama-4`) becomes its full id, as the picker sends it.
  */
-async function modelForCredential<T extends Partial<AgentInput>>(db: Database, orgId: string, input: T): Promise<T> {
+async function modelForCredential<T extends Partial<AgentInput>>(
+  db: Database,
+  orgId: string,
+  input: T,
+  personalOwner: string | null = null,
+): Promise<T> {
   if (!input.model || !input.credentialId || parseCustomModel(input.model)) return input;
-  const credential = await usableCredentialRow(db, orgId, input.credentialId);
+  const credential = await usableCredentialRow(db, orgId, input.credentialId, personalOwner);
   if (credential?.provider === "vercel" && isAutoModel(input.model))
     throw new ValidationError(
       "Choose a specific model when using a Vercel AI Gateway key",
@@ -197,7 +202,12 @@ async function endpointModelError(db: Database, orgId: string, model: string, cr
 }
 
 /** An agent's fields as the API takes them: its handle, model, key (of the model's provider), budget and owner. */
-export async function validateAgentFields(db: Database, orgId: string, input: Partial<AgentInput>) {
+export async function validateAgentFields(
+  db: Database,
+  orgId: string,
+  input: Partial<AgentInput>,
+  personalOwner: string | null = null,
+) {
   if (input.handle !== undefined && !HANDLE_PATTERN.test(input.handle)) {
     throw new ValidationError("handle must be 2–32 characters: lower-case letters, digits, - or _");
   }
@@ -229,9 +239,13 @@ export async function validateAgentFields(db: Database, orgId: string, input: Pa
           eq(providerCredentials.id, input.credentialId),
           eq(providerCredentials.orgId, orgId),
           isNull(providerCredentials.revokedAt),
+          personalOwner ? eq(providerCredentials.ownerUserId, personalOwner) : isNull(providerCredentials.ownerUserId),
         ),
       );
-    if (!cred) throw new ValidationError("credentialId does not belong to this organization");
+    if (!cred) {
+      if (personalOwner) throw personalKeyRefusal();
+      throw new ValidationError("credentialId does not belong to this organization");
+    }
     const pinned = input.model ? parseCustomModel(input.model)?.credentialId : undefined;
     if (pinned && pinned !== cred.id) throw new ValidationError("An endpoint's model runs only on its own endpoint");
     if (model && model.provider !== cred.provider) {
@@ -422,14 +436,18 @@ export async function createAgent(
   ) {
     throw new ForbiddenError("Only an admin can give an agent more than the workspace's default budget");
   }
-  const values = await modelForCredential(db, orgId, {
-    ...fields,
-    handle: fields.handle.toLowerCase(),
-    model: fields.model ?? defaults.model,
-    ...(fields.autonomyBrakes !== undefined ? { autonomyBrakes: chosenAutonomy(fields.autonomyBrakes) } : {}),
-  });
-  if (own) refusePersonalKey(values);
-  await validateAgentFields(db, orgId, values);
+  const values = await modelForCredential(
+    db,
+    orgId,
+    {
+      ...fields,
+      handle: fields.handle.toLowerCase(),
+      model: fields.model ?? defaults.model,
+      ...(fields.autonomyBrakes !== undefined ? { autonomyBrakes: chosenAutonomy(fields.autonomyBrakes) } : {}),
+    },
+    own ? actorId : null,
+  );
+  await validateAgentFields(db, orgId, values, own ? actorId : null);
   const ownerUserId = own
     ? actorId
     : input.ownerRoleId
@@ -639,16 +657,14 @@ function refusePersonalFields(
   if ((input.audienceMode !== undefined && input.audienceMode !== "owner") || input.audience || input.editors) {
     throw ownerOnlyRefusal();
   }
-  refusePersonalKey(input);
+  if (input.model && parseCustomModel(input.model)) throw personalKeyRefusal();
   if (input.monthlyBudgetNanoUsd != null || input.autonomyBrakes !== undefined || input.approvalsLevel != null) {
     throw new ForbiddenError("A personal agent has no admin's settings (budget, brakes, how much it asks)");
   }
 }
 
-function refusePersonalKey(input: Pick<Partial<AgentInput>, "credentialId" | "model">) {
-  if (input.credentialId || (input.model && parseCustomModel(input.model))) {
-    throw new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
-  }
+function personalKeyRefusal() {
+  return new ForbiddenError("A personal agent can only select a key of its owner's", "personal_agent.workspace_key");
 }
 
 /**
@@ -801,6 +817,9 @@ export async function updateAgent(
   }
   if (!options.checked && !mayUpdateFields(current, actorId, membership, patch)) throw new ForbiddenError();
   refuseRightHandFields(current, patch);
+  const own = isPersonalAgent(current);
+  const personalOwner = own ? current.ownerUserId : null;
+  if (own && patch.model && parseCustomModel(patch.model)) throw personalKeyRefusal();
   // A model named as its endpoint lists it, on the agent's endpoint key (or the one sent with it): its full id. A known
   // model sent alone is a catalog or OpenRouter pick (the picker sends endpoint models by their full id), even when the
   // endpoint lists the same id, so it moves keys below instead.
@@ -808,7 +827,7 @@ export async function updateAgent(
     const sentKey = patch.credentialId !== undefined;
     if (sentKey || !(await modelInfoFor(db, patch.model, orgId))) {
       const credentialId = sentKey ? patch.credentialId : current.credentialId;
-      const qualified = await modelForCredential(db, orgId, { model: patch.model, credentialId });
+      const qualified = await modelForCredential(db, orgId, { model: patch.model, credentialId }, personalOwner);
       if (qualified.model !== patch.model) patch = { ...patch, model: qualified.model };
     }
   }
@@ -817,7 +836,7 @@ export async function updateAgent(
   if (patch.credentialId === undefined && patch.model && !isAutoModel(patch.model) && !parseCustomModel(patch.model)) {
     if (current.credentialId) {
       const [key, model] = await Promise.all([
-        usableCredentialRow(db, orgId, current.credentialId),
+        usableCredentialRow(db, orgId, current.credentialId, personalOwner),
         modelInfoFor(db, patch.model, orgId),
       ]);
       if (key && model && key.provider !== model.provider) patch = { ...patch, credentialId: null };
@@ -825,10 +844,15 @@ export async function updateAgent(
   }
   // The connect flow may send only the key when the agent is already on Automatic.
   if (patch.credentialId !== undefined || isAutoModel(patch.model)) {
-    const selected = await modelForCredential(db, orgId, {
-      model: patch.model ?? current.model,
-      credentialId: patch.credentialId === undefined ? current.credentialId : patch.credentialId,
-    });
+    const selected = await modelForCredential(
+      db,
+      orgId,
+      {
+        model: patch.model ?? current.model,
+        credentialId: patch.credentialId === undefined ? current.credentialId : patch.credentialId,
+      },
+      personalOwner,
+    );
     if (selected.model && selected.model !== (patch.model ?? current.model))
       patch = { ...patch, model: selected.model };
   }
@@ -840,9 +864,9 @@ export async function updateAgent(
       ? cleaned
       : { ...cleaned, autonomyBrakes: chosenAutonomy({ ...current.autonomyBrakes, ...cleaned.autonomyBrakes }) };
   const handle = input.handle;
-  const own = isPersonalAgent(current);
-  if (own) refusePersonalKey(input);
-  await validateAgentFields(db, orgId, input);
+  const validation =
+    own && input.credentialId && input.model === undefined ? { ...input, model: current.model } : input;
+  await validateAgentFields(db, orgId, validation, personalOwner);
   // A personal agent's handle in its owner's namespace, read under the workspace's handle lock (ADR 0283 §3).
   if (handle !== undefined) await lockHandles(db, orgId);
   const taken =

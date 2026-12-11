@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -529,9 +530,10 @@ export const usageRecords = pgTable(
     /**
      * Who it is billed to: `org` for model calls and embeddings, also when the
      * platform model key paid (`credentialId` null), `platform` for internal
-     * services on this server's own keys (Jev, with its TypeSafe key), and
-     * `plan` for a computer brain's plan. Org usage reports keep `platform`
-     * rows apart.
+     * services on this server's own keys (Jev, with its TypeSafe key),
+     * `plan` for a computer brain's plan, and `person` for a call on a person's
+     * own key (ADR 0283 §8: their money, never the workspace's). Org usage
+     * reports keep `platform` and `person` rows apart.
      */
     billedTo: text().notNull().default("org"),
     /**
@@ -604,6 +606,12 @@ export const personUsageMonths = pgTable(
     personId: text().notNull(),
     periodStart: date({ mode: "string" }).notNull(),
     spentNanoUsd: bigint({ mode: "number" }).notNull().default(0),
+    /**
+     * Of `spent_nano_usd`, what the person's personal agents spent on the workspace's key (ADR 0283 §8), checked against
+     * `organization_settings.personal_agents.monthlyBudgetNanoUsd` before each such call. A person's own key adds
+     * nothing here nor to `spent_nano_usd`: it is their money, not the workspace's.
+     */
+    personalNanoUsd: bigint({ mode: "number" }).notNull().default(0),
     raisedLimitNanoUsd: bigint({ mode: "number" }),
     raisedByUserId: text(),
     requestedAt: timestamp({ withTimezone: true }),
@@ -613,6 +621,7 @@ export const personUsageMonths = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.orgId, t.personId, t.periodStart] }),
+    check("person_usage_months_personal", sql`${t.personalNanoUsd} >= 0`),
     foreignKey({
       columns: [t.orgId, t.personId],
       foreignColumns: [organizationMembers.orgId, organizationMembers.userId],

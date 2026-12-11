@@ -6,8 +6,11 @@ const { agents, agentRuns, auditLog, channels, routines } = schema;
 /** Audit IDs are text because a target may be a tool name. Compare UUIDs as text for those references. */
 export function personalAuditVisibleSql(viewerId: string | null) {
   // A personal agent's routine's rows, by the owner recorded as they were written (`recordAudit`).
+  // A person's own key's rows (ADR 0283 §8, `keyOwner`): only its owner reads that they hold one and what they did.
   return sql`not (${auditLog.targetType} = 'routine' and ${auditLog.details} ? 'routineOwner'
       and (${viewerId === null} or ${auditLog.details} ->> 'routineOwner' is distinct from ${viewerId}))
+    and not (${auditLog.targetType} = 'credential' and ${auditLog.details} ? 'keyOwner'
+      and (${viewerId === null} or ${auditLog.details} ->> 'keyOwner' is distinct from ${viewerId}))
     and not exists (
     select 1 from ${agents} pa where pa.org_id = ${auditLog.orgId}
       and pa.scope = 'personal' and (${viewerId === null} or pa.owner_user_id is distinct from ${viewerId})

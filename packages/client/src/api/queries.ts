@@ -1436,6 +1436,17 @@ export function useModelLabel() {
   return (id: string) => (models.data ? (models.data.models.find((m) => m.id === id)?.label ?? id) : null);
 }
 
+export const usePersonalKeyOverview = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.personalKeys(orgId),
+    queryFn: () =>
+      api.agents.personalKeys?.(orgId) ?? Promise.resolve({ credentials: [], usage: { tokens: 0, costUsd: 0 } }),
+    enabled: enabled && Boolean(api.agents.personalKeys),
+    retry: false,
+  });
+};
+
 export const useCredentials = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({ queryKey: keys.credentials(orgId), queryFn: () => api.agents.credentials(orgId), enabled });
@@ -1907,17 +1918,23 @@ export function useAddCredential(
   silent = false,
   /** Where the key is saved instead of the app's own routes (a page opened from the outside chat). */
   agents?: Pick<ApiClient["agents"], "addCredential">,
+  personal = false,
 ) {
   const api = useApi();
   const qc = useQueryClient();
   const calls = agents ?? api.agents;
   return useMutation({
     meta: { silent },
-    mutationFn: (input: Parameters<ApiClient["agents"]["addCredential"]>[1]) => calls.addCredential(orgId, input),
+    mutationFn: (input: Parameters<ApiClient["agents"]["addCredential"]>[1]) => {
+      if (!personal) return calls.addCredential(orgId, input);
+      if (!api.agents.addPersonalKey) throw new Error("Personal keys unavailable");
+      return api.agents.addPersonalKey(orgId, input);
+    },
     onSuccess: () => {
       // An OpenRouter key brings its models into the pickers.
       void qc.invalidateQueries({ queryKey: keys.models });
-      return qc.invalidateQueries({ queryKey: keys.credentials(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+      return qc.invalidateQueries({ queryKey: personal ? keys.personalKeys(orgId) : keys.credentials(orgId) });
     },
   });
 }
@@ -5274,13 +5291,34 @@ export function useAiStatusSince(orgId: string, waiting: boolean): AiStatus | un
   return since !== null && status.dataUpdatedAt >= since ? status.data : undefined;
 }
 
-export function useRotateCredential(orgId: string, silent = false) {
+export function useRotateCredential(orgId: string, silent = false, personal = false) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     meta: { silent },
-    mutationFn: ({ id, apiKey }: { id: string; apiKey: string }) => api.agents.rotateCredential(orgId, id, { apiKey }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.credentials(orgId) }),
+    mutationFn: ({ id, apiKey }: { id: string; apiKey: string }) => {
+      if (!personal) return api.agents.rotateCredential(orgId, id, { apiKey });
+      if (!api.agents.rotatePersonalKey) throw new Error("Personal keys unavailable");
+      return api.agents.rotatePersonalKey(orgId, id, { apiKey });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: personal ? keys.personalKeys(orgId) : keys.credentials(orgId) }),
+  });
+}
+
+export function useRemovePersonalKey(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => {
+      if (!api.agents.removePersonalKey) throw new Error("Personal keys unavailable");
+      return api.agents.removePersonalKey(orgId, id);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.agentPages(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+      return qc.invalidateQueries({ queryKey: keys.personalKeys(orgId) });
+    },
   });
 }
 

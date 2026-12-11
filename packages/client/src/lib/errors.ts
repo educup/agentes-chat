@@ -86,6 +86,8 @@ const KNOWN = {
   "personal_agent.routine_limit": "errors.personalAgent.routineLimit",
   "personal_agent.owner_only": "errors.personalAgent.ownerOnly",
   "personal_agent.workspace_key": "errors.personalAgent.workspaceKey",
+  "personal_key.checks": "errors.personalAgent.keyChecks",
+  "personal_key.provider": "errors.personalAgent.keyProvider",
   "personal_agent.external_limit": "errors.personalAgent.externalLimit",
   // What it reads and where it posts (ADR 0283 §5, §7).
   "personal_agent.reach_invalid": "errors.personalAgent.reachInvalid",

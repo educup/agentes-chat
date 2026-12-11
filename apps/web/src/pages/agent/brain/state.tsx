@@ -11,6 +11,7 @@ import {
   useComputerSetup,
   useCredentials,
   useModels,
+  usePersonalKeyOverview,
   usePlatformKey,
   useSettings,
 } from "@agenteschat/client";
@@ -128,7 +129,10 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const computerSetup = setupView(setupQ.data, setupQ.dataUpdatedAt);
   const hold = planHoldOf(edition, org.standing);
   const models = useModels();
-  const credentials = useCredentials(org.id, canDo(org, "manage_credentials"));
+  const personalAgent = agent.scope === "personal";
+  const workspaceCredentials = useCredentials(org.id, !personalAgent && canDo(org, "manage_credentials"));
+  const ownKeys = usePersonalKeyOverview(org.id, personalAgent && view.canEdit);
+  const credentials = personalAgent ? { data: ownKeys.data?.credentials } : workspaceCredentials;
   const platform = usePlatformKey(org.id);
   const settings = useSettings(org.id);
   const ai = useAiAccounts(org.id, view.canUsePlans);
