@@ -465,3 +465,28 @@ describe("forty-third round: a routine's report carries the reach of the runs th
     ).rejects.toThrow();
   });
 });
+
+describe("forty-third round: a public file held by any of its producers (files L)", () => {
+  test("a run reading an everyone's file a reached run folded into is reached", async () => {
+    await personal();
+    const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+    const writer = await runIn(notes.id);
+    await absorb(fx().db, fx().org.id, writer.runId, { audience: [fx().owner.id], reached: true });
+    const file = await createFileArtifact(fx().artifactDeps, { type: "person", userId: fx().owner.id }, fx().org.id, {
+      title: "Todos",
+      name: "todos.md",
+      bytes: new TextEncoder().encode("x"),
+    });
+    await fx().db.update(schema.artifacts).set({ share: "everyone" }).where(eq(schema.artifacts.id, file.id));
+    // Its only trace of the reached run: a compaction folded its changes.
+    await fx()
+      .db.insert(schema.liveDocs)
+      .values({ artifactId: file.id, orgId: fx().org.id, kind: "document", state: "", foldedRunIds: [writer.runId] });
+    const reader = await runIn(fx().general.id);
+    const { ensurePersonalAudience, markReached } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: reader.runId, agentId: fx().agent.id });
+    await markReached(fx().db, fx().org.id, reader.runId, { artifacts: [file.id] });
+    const [row] = await fx().db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
+    expect(row?.personalReached).toBe(true);
+  });
+});

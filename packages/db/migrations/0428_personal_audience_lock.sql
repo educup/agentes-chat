@@ -838,8 +838,9 @@ BEGIN
           AND (
           NOT (f.share = 'everyone' OR coalesce(f.channel_id = own_channel AND NOT agents_dm, false)
             OR coalesce(c.kind = 'channel' AND c.visibility = 'public' AND cardinality(c.audience_role_ids) = 0, false))
-          OR EXISTS (SELECT 1 FROM artifact_versions v JOIN agent_runs vr ON vr.id = v.run_id
-            WHERE v.artifact_id = f.id AND vr.id <> p_run AND vr.personal_reached)))
+          -- Forty-third round: by every producer, as every other file gate counts them (`file_producers`).
+          OR EXISTS (SELECT 1 FROM agent_runs vr WHERE vr.id IN (SELECT fp FROM file_producers(f.id) fp)
+            AND vr.id <> p_run AND vr.personal_reached)))
     INTO reached;
   END IF;
   IF reached THEN UPDATE agent_runs SET personal_reached = true WHERE id = p_run; END IF;
