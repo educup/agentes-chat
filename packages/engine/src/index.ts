@@ -166,6 +166,12 @@ export * from "./executor";
 export * from "./explain-tools";
 export * from "./exports";
 export * from "./external-agents";
+export {
+  decideExternalApproval,
+  EXPIRE_EXTERNAL_APPROVAL,
+  expireExternalApproval,
+  operationIdSchema,
+} from "./external-agents/approvals";
 export * from "./feedback";
 export * from "./feedback-offers";
 export * from "./feedback-tools";

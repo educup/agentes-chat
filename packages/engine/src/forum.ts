@@ -266,6 +266,7 @@ export async function patchForumPost(deps: Deps, s: Person, id: string, patch: z
       if (post.status === "resolved" && before !== "resolved") {
         post.status = before;
         if (!post.resolvePending) {
+          if (!(await isChannelMember(tx, orgId, channelId, userId))) throw new ForbiddenError();
           const app = appAuthorOf(root.meta);
           if (!app) throw new NotFoundError();
           await requireResolutionTarget(tx, s, app.id);

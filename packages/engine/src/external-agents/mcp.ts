@@ -4,6 +4,7 @@ import { z } from "zod";
 import { errorResult, listed, toolError, toolResult } from "../apps/tools";
 import { appsUrls } from "../apps/urls";
 import { TooManyError } from "../errors";
+import { approvalSchema, claimApproval, finishApproval, getRequestAccess, operationIdSchema } from "./approvals";
 import {
   EVENTS_EXTENSION,
   type EventDeps,
@@ -27,6 +28,9 @@ import { readInbox } from "./wakes";
 
 /** The tools an external agent gets on `/mcp` (ADR 0281), as itself. */
 export const EXTERNAL_TOOL_NAMES = [
+  "get_request_access",
+  "claim_approval",
+  "finish_approval",
   "get_identity",
   "read_inbox",
   "read_thread",
@@ -65,6 +69,11 @@ const conversationInput = z
 const replyInput = z
   .object({
     message_id: z.uuid().describe("The message you answer"),
+    approval: approvalSchema
+      .optional()
+      .describe(
+        "Private reply only. Exact plain text for the requester to confirm within 15 minutes. Never include secrets.",
+      ),
     actions: z
       .array(
         z.strictObject({
@@ -249,7 +258,37 @@ export function buildExternalAgentMcpServer(deps: ExternalMcpDeps, p: ExternalAg
     },
     async () => ({ conversations: await externalChannels(deps.db, p) }),
   );
+  tool(
+    "get_request_access",
+    {
+      title: "Request access",
+      description: "Current author and role IDs of a readable human request.",
+      input: z.strictObject({ message_id: z.uuid() }),
+      readOnly: true,
+    },
+    (args) => getRequestAccess(deps.db, p, args.message_id),
+  );
   if (p.scopes.includes("write")) {
+    tool(
+      "claim_approval",
+      {
+        title: "Claim an approval",
+        description: "Take one authorized action once. Never execute on a chat message alone.",
+        input: z.strictObject({}),
+        readOnly: false,
+      },
+      () => claimApproval(deps, p),
+    );
+    tool(
+      "finish_approval",
+      {
+        title: "Report the result",
+        description: "Record the outcome of a claimed operation.",
+        input: z.strictObject({ operation_id: operationIdSchema, status: z.enum(["completed", "failed", "unknown"]) }),
+        readOnly: false,
+      },
+      (args) => finishApproval(deps, p, args.operation_id, args.status),
+    );
     tool(
       "reply_to_message",
       {
@@ -263,6 +302,7 @@ export function buildExternalAgentMcpServer(deps: ExternalMcpDeps, p: ExternalAg
         postAsExternalAgent(deps, p, {
           replyTo: args.message_id,
           actions: args.actions,
+          approval: args.approval,
           text: args.text,
           idempotencyKey: args.idempotency_key ?? null,
         }),

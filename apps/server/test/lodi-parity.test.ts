@@ -35,6 +35,8 @@ const OWNER_PRIVATE =
   "another member's personal agent: the right hand never reads or acts on it, an admin does it in the app";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  "POST /channels/:channelId/messages/:messageId/approval":
+    "Only the requesting person may confirm a private agent action",
   "POST /channels/:channelId/forum/posts": OWN_WORDS,
   "PATCH /channels/:channelId/forum/posts/:postId":
     "Accepting a reply or requesting a signed resolution requires the person's explicit action",

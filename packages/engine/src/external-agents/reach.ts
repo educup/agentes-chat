@@ -1,7 +1,9 @@
-import { type SQL, schema, sql } from "@agenteschat/db";
+import { and, type SQL, schema, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "../confidential";
 
-const { channelMembers } = schema;
+import { visibleMessageSql } from "../personal-agents/activity";
+
+const { messages, channelMembers } = schema;
 
 /**
  * The one rule for which conversations an external agent reads and posts in (ADR 0281 §2, §4; ADR 0283 §5): its wakes
@@ -57,3 +59,32 @@ export const consultationMessageReadableSql = (agentId: SQL, message: { orgId: S
     and (not (${message.meta} ? 'noticeOrigins') or (jsonb_typeof(${message.meta} -> 'noticeOrigins') = 'array'
       and ${allReadable(sql`${message.meta} -> 'noticeOrigins'`)})))`;
 };
+
+/**
+ * What it may not read: a deleted message, a notice for an agent, a confidential thread's words. A thread is
+ * confidential by its row (`confidential_threads`, on the root the message is under now), the one record that says so
+ * at once: a message's own `meta.confidential` comes with its seal, which a message written while the mark committed
+ * or moved into the thread since gets only at the daily pass (`sealStragglers`). The flag is checked too.
+ */
+const readableAlways = (
+  requester: string | null,
+) => sql`${messages.deletedAt} is null and ${messages.meta} -> 'notice' is null
+  and ${visibleMessageSql(requester)}
+  and coalesce(${messages.meta} ->> 'confidential', '') <> 'true'
+  and not ${confidentialThreadSql(sql`${messages.orgId}`, sql`coalesce(${messages.threadId}, ${messages.id})`)}`;
+
+/**
+ * What it may read, for this agent: `readableAlways`, and a question or a note another agent sent it only while the
+ * conversation it came from still allows it (ADR 0283 §13, `consultationMessageReadableSql`).
+ */
+export const externalReadable = (agentId: string, requester: string | null = null) =>
+  and(
+    readableAlways(requester),
+    requester === null
+      ? undefined
+      : sql`${messages.authorAgentId} = ${agentId}::uuid and ${messages.meta}->'approval'->>'requester_id' = ${requester}`,
+    consultationMessageReadableSql(sql`${agentId}::uuid`, {
+      orgId: sql`${messages.orgId}`,
+      meta: sql`${messages.meta}`,
+    }),
+  ) as SQL;

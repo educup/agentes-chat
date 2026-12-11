@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { type KeyWrapper, OutboundAddressError } from "@agenteschat/adapters";
 import { and, type Database, eq, schema } from "@agenteschat/db";
-import { requireChannelAccess } from "../channels";
+import { isChannelMember, requireChannelAccess } from "../channels";
 import { threadIsConfidential } from "../confidential";
 import { ForbiddenError, NotFoundError } from "../errors";
 import type { ForumPost } from "../forum-schema";
@@ -82,9 +82,17 @@ export async function deliverToApp(
       post.requestId !== requestId
     )
       return;
+    let roles: readonly string[];
     try {
       const { channel, membership } = await requireChannelAccess(deps.db, actorId, orgId, channelId);
-      if (channel.layout !== "forum" || !can(membership, "post") || closedRefusal(membership.standing)) return;
+      roles = membership.roleIds;
+      if (
+        !(await isChannelMember(deps.db, orgId, channelId, actorId)) ||
+        channel.layout !== "forum" ||
+        !can(membership, "post") ||
+        closedRefusal(membership.standing)
+      )
+        return;
     } catch (error) {
       if (error instanceof ForbiddenError || error instanceof NotFoundError) return;
       throw error;
@@ -95,6 +103,7 @@ export async function deliverToApp(
       post_id: messageId,
       external_id: post.externalId,
       actor_id: actorId,
+      actor_role_ids: roles,
     });
   }
   const record = (error: string | null) =>

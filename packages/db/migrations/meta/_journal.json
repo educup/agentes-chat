@@ -3095,6 +3095,13 @@
       "when": 1797030300686,
       "tag": "0446_forum_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 447,
+      "version": "7",
+      "when": 1797031623425,
+      "tag": "0447_external_approvals",
+      "breakpoints": true
     }
   ]
 }

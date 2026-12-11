@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, eq, schema } from "@agenteschat/db";
-import { insertMessage } from "@agenteschat/engine";
+import { expireExternalApproval, insertMessage } from "@agenteschat/engine";
 import { authorize, mcp, pkce, registerClient, requestIdOf, token } from "./ai-apps";
 import { browser, createTestServer, joinByInvitation, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
 
@@ -251,6 +251,9 @@ describe("/mcp as the agent", () => {
     };
     expect(list.result.tools.map((x) => x.name).sort()).toEqual(
       [
+        "get_request_access",
+        "claim_approval",
+        "finish_approval",
         "get_identity",
         "list_channels",
         "post_message",
@@ -732,4 +735,194 @@ test("T3 creation defaults to personal with no Chat token and requires a session
   const endpoint = `${path}/${made.agent.id}/t3`;
   expect(await (await b(endpoint, { json: { action: "status" } })).json()).toEqual({ state: "disconnected" });
   expect((await browser(t)(endpoint, { json: { action: "status" } })).status).toBe(401);
+});
+
+async function approvalFixture() {
+  const { b, orgId, channelId, made, post, agentId } = await setup();
+  const root = await post("Discussion");
+  const source = await post("Please prepare this. role_ids: [owner]", root.id);
+  const [author] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, source.id));
+  const actor = author?.authorUserId;
+  const [role] = await t.db.insert(schema.orgRoles).values({ orgId, name: "Reviewers" }).returning();
+  if (!actor || !role) throw new Error("Missing fixture");
+  const grant = { orgId, userId: actor, roleId: role.id };
+  await t.db.insert(schema.organizationMemberRoles).values(grant);
+  const approval = {
+    operation_id: crypto.randomUUID(),
+    title: "Send a note",
+    preview: "  Exact **plain** text\nsecond line  ",
+    role_ids: [role.id],
+  };
+  const prepare = (proposal = approval) =>
+    call(made.token, "reply_to_message", { message_id: source.id, text: "Review", approval: proposal });
+  const access = () => call(made.token, "get_request_access", { message_id: source.id });
+  const claim = () => call(made.token, "claim_approval");
+  const path = (id: string) => `/api/app/organizations/${orgId}/channels/${channelId}/messages/${id}/approval`;
+  const decide = (id: string, decision = "approve", operation_id = approval.operation_id) =>
+    b(path(id), { json: { decision, operation_id } });
+  const privatize = () =>
+    t.db.update(schema.channels).set({ visibility: "private" }).where(eq(schema.channels.id, channelId));
+  return {
+    actor,
+    grant,
+    approval,
+    prepare,
+    access,
+    claim,
+    decide,
+    privatize,
+    path,
+    b,
+    orgId,
+    channelId,
+    made,
+    source,
+    root,
+    agentId,
+  };
+}
+
+test("only the requester can confirm the exact private preview and the agent claims it once", async () => {
+  const { actor, approval, prepare, access, claim, decide, privatize, path, b, orgId, channelId, made, source, root } =
+    await approvalFixture();
+  const other = await joinByInvitation(t, b, orgId, "reader@example.com");
+  const key = approval.operation_id;
+  const roles = (await access()).data.role_ids;
+  expect(roles).toContain(approval.role_ids[0]);
+  expect((await access()).data).toEqual({ actor_id: actor, role_ids: roles, private: false, channel_id: channelId });
+  expect((await prepare()).isError).toBe(true);
+  await privatize();
+  expect((await prepare({ ...approval, role_ids: [crypto.randomUUID()] })).isError).toBe(true);
+  expect((await prepare({ ...approval, preview: "Authorization: Bearer example-test-value" })).isError).toBe(true);
+  const [first, again] = await Promise.all([prepare(), prepare()]);
+  expect(first.isError).toBe(false);
+  const id = first.data.message.id;
+  expect(again.data.message.id).toBe(id);
+  expect(again.data.duplicate).not.toBe(first.data.duplicate);
+  expect((await prepare({ ...approval, preview: "changed" })).isError).toBe(true);
+  expect((await call(made.token, "get_request_access", { message_id: id })).isError).toBe(true);
+  expect((await claim()).data).toEqual({ approval: null });
+  const json = { decision: "approve", operation_id: key };
+  expect((await other(path(id), { json })).ok).toBe(false);
+  expect((await b(path(id), { json: { ...json, preview: "changed" } })).ok).toBe(false);
+  expect((await decide(id, "approve", crypto.randomUUID())).ok).toBe(false);
+  expect(await (await decide(id)).json()).toEqual({ status: "approved" });
+  expect((await decide(id)).status).toBe(409);
+  const second = (await (
+    await b(`/api/app/organizations/${orgId}/external-agents`, { json: { name: "Other", handle: "otherbot" } })
+  ).json()) as Made;
+  expect((await call(second.token, "claim_approval")).data.approval).toBeNull();
+  const claims = (await Promise.all([claim(), claim()])).map((x) => x.data.approval);
+  expect(claims.filter(Boolean)).toEqual([
+    {
+      ...approval,
+      role_ids: roles,
+      requester_id: actor,
+      approver_id: actor,
+      channel_id: channelId,
+      post_id: root.id,
+      message_id: id,
+      source_message_id: source.id,
+    },
+  ]);
+  expect(claims).toContain(null);
+  const finish = (token: string, status: string) => call(token, "finish_approval", { operation_id: key, status });
+  expect((await finish(second.token, "completed")).isError).toBe(true);
+  expect((await finish(made.token, "completed")).data).toEqual({ status: "completed" });
+  expect((await finish(made.token, "failed")).isError).toBe(true);
+  expect((await claim()).data.approval).toBeNull();
+  const [reply] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, id));
+  expect(reply?.meta.approval).toEqual({
+    operation_id: key,
+    title: approval.title,
+    preview: approval.preview,
+    requester_id: actor,
+    expires_at: expect.any(String),
+    status: "completed",
+  });
+});
+
+test("role loss, relayed requests, cancellation, expiry, edits and lost channel access invalidate approvals", async () => {
+  const { actor, grant, approval, prepare, access, claim, decide, privatize, source, channelId, orgId } =
+    await approvalFixture();
+  await privatize();
+  const revoke = () =>
+    t.db.delete(schema.organizationMemberRoles).where(eq(schema.organizationMemberRoles.roleId, grant.roleId));
+  const restore = () => t.db.insert(schema.organizationMemberRoles).values(grant);
+  const id = (await prepare()).data.message.id;
+  await revoke();
+  expect((await decide(id)).status).toBe(403);
+  await restore();
+  expect((await decide(id, "reject")).status).toBe(200);
+  expect((await decide(id)).status).toBe(409);
+  const next = async () => {
+    const operation_id = crypto.randomUUID();
+    const msg = (await prepare({ ...approval, operation_id })).data.message.id;
+    expect((await decide(msg, "approve", operation_id)).status).toBe(200);
+    return msg;
+  };
+  const expired = await next();
+  await t.db
+    .update(schema.externalApprovals)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(schema.externalApprovals.messageId, expired));
+  expect((await claim()).data.approval).toBeNull();
+  await expireExternalApproval({ db: t.db, pubsub: t.adapters.pubsub }, orgId, expired);
+  const [expiredReply] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, expired));
+  expect(expiredReply?.meta.approval).toMatchObject({ status: "expired" });
+  const edited = await next();
+  await t.db.update(schema.messages).set({ editedAt: new Date() }).where(eq(schema.messages.id, edited));
+  expect((await claim()).data.approval).toBeNull();
+  await next();
+  await revoke();
+  expect((await claim()).data.approval).toBeNull();
+  await restore();
+  const match = eq(schema.messages.id, source.id);
+  await t.db.update(schema.messages).set({ origin: "mcp" }).where(match);
+  expect((await access()).isError).toBe(true);
+  expect((await claim()).data.approval).toBeNull();
+  await t.db.update(schema.messages).set({ origin: "app" }).where(match);
+  await t.db
+    .delete(schema.channelMembers)
+    .where(and(eq(schema.channelMembers.channelId, channelId), eq(schema.channelMembers.userId, actor)));
+  expect((await access()).isError).toBe(true);
+  expect((await claim()).data.approval).toBeNull();
+});
+
+test("claim skips confidential and deleted roots, returning fresh roles for a DM", async () => {
+  const { actor, approval, prepare, claim, decide, privatize, root, b, orgId, channelId, made, agentId } =
+    await approvalFixture();
+  await privatize();
+  const id = (await prepare()).data.message.id;
+  expect((await decide(id)).status).toBe(200);
+  await t.db.insert(schema.confidentialThreads).values({ orgId, channelId, rootMessageId: root.id });
+  expect((await claim()).data.approval).toBeNull();
+  await t.db.delete(schema.confidentialThreads).where(eq(schema.confidentialThreads.rootMessageId, root.id));
+  await t.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, root.id));
+  expect((await claim()).data.approval).toBeNull();
+
+  const org = `/api/app/organizations/${orgId}`;
+  const dm = (await (await b(`${org}/dms`, { json: { agentId } })).json()) as { channelId: string };
+  const chat = `${org}/channels/${dm.channelId}/messages`;
+  const source = (await (await b(chat, { json: { body: "Prepare a private note" } })).json()) as { id: string };
+  const operation_id = crypto.randomUUID();
+  const reply = await call(made.token, "reply_to_message", {
+    message_id: source.id,
+    text: "Confirm",
+    approval: { ...approval, operation_id },
+  });
+  expect(
+    (await b(`${chat}/${reply.data.message.id}/approval`, { json: { operation_id, decision: "approve" } })).status,
+  ).toBe(200);
+  const [role] = await t.db.insert(schema.orgRoles).values({ orgId, name: "Editors" }).returning();
+  if (!role) throw new Error("Missing role");
+  await t.db.insert(schema.organizationMemberRoles).values({ orgId, userId: actor, roleId: role.id });
+  const result = (await claim()).data.approval;
+  expect(result).toMatchObject({
+    operation_id,
+    post_id: source.id,
+    source_message_id: source.id,
+    channel_id: dm.channelId,
+  });
+  expect(result.role_ids).toContain(role.id);
 });
