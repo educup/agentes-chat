@@ -222,14 +222,27 @@ async function pruneThread(
   return result;
 }
 
+/** The ids the database refuses a write with (`RAISE EXCEPTION` in the migrations), and nothing else. */
+const SERVER_REFUSALS: ReadonlySet<string> = new Set([
+  "message.meta_immutable",
+  "personal_agent.audience_changed",
+  "personal_agent.audience_kept",
+  "personal_agent.held_too_long",
+  "personal_agent.run_agent_fixed",
+  "personal_agent.scope_fixed",
+  "personal_agent.workspace_run_held",
+]);
+
 /**
  * What a failed thread's prune is logged as (forty-seventh round): the server's own id when the database refused it
  * (`personal_agent.*`, `message.*`), else the error's code. Never its message's other words.
  */
 export function failureCode(error: unknown): string {
+  // Only an error whose whole message is one of the database's own refusals (forty-ninth round): an id inside other
+  // words is those words.
   for (let e: unknown = error, i = 0; e && i < 5; e = (e as { cause?: unknown }).cause, i++) {
-    const id = String((e as { message?: unknown }).message ?? "").match(/\b(?:personal_agent|message)\.[a-z_]+\b/);
-    if (id) return id[0];
+    const said = String((e as { message?: unknown }).message ?? "").trim();
+    if (SERVER_REFUSALS.has(said)) return said;
   }
   const code =
     (error as { cause?: { code?: unknown }; code?: unknown })?.cause?.code ?? (error as { code?: unknown })?.code;

@@ -547,3 +547,87 @@ test("forty-seventh round: a failed thread is logged by the server's own id, nev
     "57P01",
   );
 });
+
+test("forty-ninth round: a pruned message's card written again brings back no words, held or not", async () => {
+  const { w, asked } = await scenario();
+  const { insertMessage } = await import("../src");
+  const { setCardState } = await import("../src/personal-agents/card-state");
+  const { rowsOf } = await import("@agenteschat/db");
+  const WORD = "HANDOFF49";
+  const readers = rowsOf<{ r: string }>(
+    await w.db.execute(sql`select personal_channel_readers(${w.org.id}::uuid, ${w.channelId}::uuid) as r`),
+  ).map((x) => x.r);
+  const [kai] = await w.db.select().from(schema.agents).where(eq(schema.agents.handle, "kai"));
+  const cards = [];
+  for (const audience of [readers, undefined]) {
+    const made = await insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author: { type: "agent", agentId: kai?.id ?? "", runId: null, hop: 0, stretchId: null },
+      body: "Pode abrir o navegador?",
+      meta: { browserHandoff: { state: "waiting", instructions: "first" } },
+      ...(audience ? { audience } : {}),
+    });
+    cards.push(made);
+  }
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  expect((await pruneConfidential({ db: w.db })).failed).toBe(0);
+  // The live hand-over syncs its card after the prune.
+  for (const c of cards)
+    await setCardState(w.db, { orgId: w.org.id, messageId: c.id }, "browserHandoff", {
+      state: "done",
+      instructions: `${WORD} open the bank`,
+      note: `${WORD} a note`,
+    });
+  expect(await w.tablesHolding(WORD)).toEqual([]);
+  for (const c of cards) {
+    const [row] = await w.db.select().from(schema.messages).where(eq(schema.messages.id, c.id));
+    expect(row?.meta.pruned).toBe(true);
+    expect(row?.body).toBe(row?.audience ? "" : CONFIDENTIAL_STUB);
+  }
+  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0, failed: 0 });
+});
+
+test("forty-ninth round: only a whole server refusal is logged as its id", async () => {
+  const { failureCode } = await import("../src/confidential-prune");
+  expect(failureCode(Object.assign(new Error("SECRETLOG words message.secretplan here"), { code: "P0001" }))).toBe(
+    "P0001",
+  );
+  expect(failureCode(Object.assign(new Error("message.secretplan"), { code: "P0001" }))).toBe("P0001");
+  expect(failureCode(Object.assign(new Error("message.meta_immutable"), { code: "P0001" }))).toBe(
+    "message.meta_immutable",
+  );
+});
+
+test("forty-ninth round: the prune's write moves nothing: another thread or run is no prune, checked as any write", async () => {
+  const { w, asked, plain, run } = await scenario();
+  const { insertMessage } = await import("../src");
+  const { rowsOf } = await import("@agenteschat/db");
+  const readers = rowsOf<{ r: string }>(
+    await w.db.execute(sql`select personal_channel_readers(${w.org.id}::uuid, ${w.channelId}::uuid) as r`),
+  ).map((x) => x.r);
+  const [kai] = await w.db.select().from(schema.agents).where(eq(schema.agents.handle, "kai"));
+  const held = await insertMessage(w.db, {
+    orgId: w.org.id,
+    channelId: w.channelId,
+    threadId: asked.id,
+    author: { type: "agent", agentId: kai?.id ?? "", runId: null, hop: 0, stretchId: null },
+    body: "words",
+    meta: {},
+    audience: readers,
+  });
+  const { addMember } = await import("./fixtures");
+  const { addChannelMember } = await import("../src");
+  const late = await addMember(w.db, w.org.id, "member", "late49");
+  await addChannelMember(w.db, w.owner.id, w.org.id, w.channelId, { userId: late.id });
+  const prunedTo = (set: ReturnType<typeof sql>) => async () =>
+    w.db.execute(sql`update messages set body = confidential_stub(), meta = confidential_removed_meta(meta), ${set}
+      where id = ${held.id}::uuid`);
+  await expect(prunedTo(sql`thread_id = ${plain.id}::uuid`)()).rejects.toThrow();
+  await expect(prunedTo(sql`agent_run_id = ${run.id}::uuid`)()).rejects.toThrow();
+  // In place, it is the prune's.
+  await w.db.execute(
+    sql`update messages set body = confidential_stub(), meta = confidential_removed_meta(meta) where id = ${held.id}::uuid`,
+  );
+});
