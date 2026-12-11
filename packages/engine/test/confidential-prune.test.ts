@@ -437,3 +437,113 @@ test("forty-fifth round: a thread that can't be pruned now is counted, never sto
   const [root] = await w.db.select().from(schema.messages).where(eq(schema.messages.id, asked.id));
   expect(root?.meta.pruned).toBeUndefined();
 });
+
+test("forty-seventh round: held messages are pruned whole, someone joined since or not, and no word is left anywhere", async () => {
+  const { w, asked, run } = await scenario();
+  const { insertMessage, addChannelMember, CONFIDENTIAL_REMOVED_META } = await import("../src");
+  const { rowsOf } = await import("@agenteschat/db");
+  const WORD = "HELDCANARY47";
+  // Held to everyone who reads the thread now, as a personal agent's run's words are.
+  const readers = rowsOf<{ r: string }>(
+    await w.db.execute(sql`select personal_channel_readers(${w.org.id}::uuid, ${w.channelId}::uuid) as r`),
+  ).map((x) => x.r);
+  const held = (author: Parameters<typeof insertMessage>[1]["author"], meta: Record<string, unknown>) =>
+    insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author,
+      body: `${WORD} body`,
+      meta,
+      audience: readers,
+    });
+  const agent = { type: "agent" as const, agentId: run.agentId, runId: null, hop: 0, stretchId: null };
+  const lines = [
+    await held(agent, {
+      notice: { kind: "follow_up", text: WORD, refs: { runId: run.id, about: WORD } },
+      missionInbox: { text: WORD },
+      block: { title: WORD },
+    }),
+    await held({ type: "person", userId: w.owner.id }, { choiceReply: { id: crypto.randomUUID(), title: WORD } }),
+  ];
+  // A personal agent's run whose audience narrowed after it wrote.
+  const { createAgent } = await import("../src/agents");
+  const dot = await createAgent(
+    w.db,
+    w.owner.id,
+    w.org.id,
+    { name: "Dot", handle: "dot", scope: "personal" },
+    { model: "claude-sonnet-5-5" },
+  );
+  const [mine] = await w.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: w.org.id,
+      agentId: dot.id,
+      channelId: w.channelId,
+      threadRootId: asked.id,
+      triggerMessageId: asked.id,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+      personalAudience: readers,
+    })
+    .returning();
+  if (!mine) throw new Error("no run");
+  lines.push(await held({ type: "agent", agentId: dot.id, runId: mine.id, hop: 0 }, { producerRunIds: [mine.id] }));
+  await w.db
+    .update(schema.agentRuns)
+    .set({ personalAudience: [w.owner.id] })
+    .where(eq(schema.agentRuns.id, mine.id));
+  // Someone joins after they were written.
+  const { addMember } = await import("./fixtures");
+  const late = await addMember(w.db, w.org.id, "member", "late");
+  await addChannelMember(w.db, w.owner.id, w.org.id, w.channelId, { userId: late.id });
+  expect((await w.tablesHolding(WORD)).length).toBeGreaterThan(0);
+
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  const pruned = await pruneConfidential({ db: w.db });
+  expect(pruned.failed).toBe(0);
+  expect(await w.tablesHolding(WORD)).toEqual([]);
+  const ids = lines.map((l) => l.id);
+  const keptHeld = await w.db.select().from(schema.messageHeldText);
+  for (const id of ids) {
+    const h = keptHeld.find((x) => x.messageId === id);
+    expect(h?.body).toBe(CONFIDENTIAL_STUB);
+    expect(h?.meta).toMatchObject(CONFIDENTIAL_REMOVED_META);
+    const [row] = await w.db.select().from(schema.messages).where(eq(schema.messages.id, id));
+    expect(row?.meta.pruned).toBe(true);
+    expect(row?.meta.bodyCode).toBe(CONFIDENTIAL_REMOVED_CODE);
+  }
+  // Whose words they were stays.
+  const [first] = await w.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, ids[0] ?? ""));
+  expect((first?.meta.notice as { kind?: string } | undefined)?.kind).toBe("follow_up");
+  // Pruned once: never picked again.
+  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0, failed: 0 });
+});
+
+test("forty-seventh round: the stub and the removed meta are the database's, one definition", async () => {
+  const { w } = await scenario();
+  const { rowsOf } = await import("@agenteschat/db");
+  const { CONFIDENTIAL_REMOVED_META } = await import("../src");
+  const [row] = rowsOf<{ stub: string; meta: unknown }>(
+    await w.db.execute(sql`select confidential_stub() as stub, confidential_removed_meta('{}'::jsonb) as meta`),
+  );
+  expect(row?.stub).toBe(CONFIDENTIAL_STUB);
+  expect(row?.meta).toEqual(CONFIDENTIAL_REMOVED_META);
+  expect(CONFIDENTIAL_REMOVED_META.sealedBody).toBe(CONFIDENTIAL_REMOVED_TEXT);
+});
+
+test("forty-seventh round: a failed thread is logged by the server's own id, never other words", async () => {
+  const { failureCode } = await import("../src/confidential-prune");
+  const refused = Object.assign(new Error("personal_agent.audience_changed"), { code: "P0001" });
+  expect(failureCode(new Error(`Failed query: update "messages" set body = 'secret words'`, { cause: refused }))).toBe(
+    "personal_agent.audience_changed",
+  );
+  expect(failureCode(Object.assign(new Error("connection lost while reading secret words"), { code: "57P01" }))).toBe(
+    "57P01",
+  );
+});
