@@ -155,7 +155,9 @@ describe("OpenRouter (Videos API)", () => {
     expect(sent[0]?.url).toBe("https://openrouter.ai/api/v1/videos");
     expect(sent[0]?.method).toBe("POST");
     expect(sent[0]?.headers.get("authorization")).toBe("Bearer sk-or-test");
-    expect(sent[0]?.headers.get("x-openrouter-title")).toBe("agentes.chat");
+    // EducUp Chat sends no third-party attribution.
+    expect(sent[0]?.headers.get("http-referer")).toBeNull();
+    expect(sent[0]?.headers.get("x-openrouter-title")).toBeNull();
     expect(sent[0]?.body).toEqual({
       model: "google/veo-3.1-fast",
       prompt: "a lighthouse at dusk, the camera slowly pushing in",
@@ -210,6 +212,9 @@ describe("OpenRouter (Videos API)", () => {
     expect(done.costNanoUsd).toBe(800_000_000);
     expect(sent[1]?.url).toBe("https://openrouter.ai/api/v1/videos/job-1/content?index=0");
     expect(sent[1]?.headers.get("authorization")).toBe("Bearer k");
+    // The status check carries no third-party attribution either.
+    expect(sent[0]?.headers.get("http-referer")).toBeNull();
+    expect(sent[0]?.headers.get("x-openrouter-title")).toBeNull();
   });
 
   test("an address on another host is never sent the key: the documented content endpoint instead", async () => {

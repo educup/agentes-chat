@@ -261,7 +261,7 @@ struct RecordView: View {
           .foregroundStyle(.secondary)
         Group {
           if recorder.state == .denied {
-            Text("Turn on the microphone for agentes.chat in your watch's Settings, under Privacy & Security.")
+            Text("Turn on the microphone for \(WatchBrand.name) in your watch's Settings, under Privacy & Security.")
           } else {
             Text("Couldn't record.")
           }

@@ -303,8 +303,9 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     const req = requests[0];
     expect(req?.url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(req?.headers.get("authorization")).toBe("Bearer or-test-key");
-    expect(req?.headers.get("http-referer")).toBe("https://agentes.chat");
-    expect(req?.headers.get("x-openrouter-title")).toBe("agentes.chat");
+    // EducUp Chat sends no third-party attribution.
+    expect(req?.headers.get("http-referer")).toBeNull();
+    expect(req?.headers.get("x-openrouter-title")).toBeNull();
     expect(req?.body).toMatchObject({
       model: "~z-ai/glm-latest",
       max_tokens: 900,
@@ -644,5 +645,18 @@ describe("the list in memory", () => {
     await ensureOpenRouterModels();
     expect(ok.reads()).toBe(1);
     expect(openRouterListed()).toBe(true);
+  });
+});
+
+describe("EducUp Chat's outbound headers", () => {
+  test("no source sends OpenRouter's app attribution or a title naming the product", async () => {
+    const root = new URL("../../../", import.meta.url).pathname;
+    const sources = ["packages/*/src/**/*.ts", "apps/server/src/**/*.ts", "apps/server/runner/**/*.ts"];
+    const header = /["'](?:HTTP-Referer|X-OpenRouter-Title|X-Title)["']\s*:/i;
+    const found: string[] = [];
+    for (const pattern of sources)
+      for await (const path of new Bun.Glob(pattern).scan(root))
+        if (header.test(await Bun.file(`${root}${path}`).text())) found.push(path);
+    expect(found).toEqual([]);
   });
 });

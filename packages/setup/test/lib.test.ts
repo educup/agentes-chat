@@ -242,9 +242,12 @@ describe("Jev's key (--typesafe-key)", () => {
 
   test("the check: one call to TypeSafe with the key; no answer, a limit or an outage leave it unchecked", async () => {
     const seen: { url: string; auth: string | null }[] = [];
+    const attribution: (string | null)[] = [];
     const answer = (status: number | "offline", body: unknown = {}) =>
       (async (url: string | URL | Request, init?: RequestInit) => {
-        seen.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+        const headers = new Headers(init?.headers);
+        seen.push({ url: String(url), auth: headers.get("authorization") });
+        attribution.push(headers.get("http-referer") ?? headers.get("x-openrouter-title"));
         if (status === "offline") throw new TypeError("fetch failed");
         return new Response(JSON.stringify(body), { status });
       }) as typeof fetch;
@@ -258,6 +261,8 @@ describe("Jev's key (--typesafe-key)", () => {
     seen.length = 0;
     expect(await checkJevKey("sk-or-v1-live_9f2c", answer(200))).toBe("ok");
     expect(seen).toEqual([{ url: "https://openrouter.ai/api/alpha/decisions", auth: "Bearer sk-or-v1-live_9f2c" }]);
+    // EducUp Chat sends no third-party attribution.
+    expect(attribution.every((value) => value === null)).toBe(true);
     expect(
       await checkJevKey("sk-or-v1-live_9f2c", answer(402, { error: { code: 402, message: "Insufficient" } })),
     ).toBe("no_credit");
