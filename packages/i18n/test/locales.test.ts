@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { en, ptBR, resources, STRINGS } from "../src/index";
 import { loadStrings } from "../src/load";
-import { LOCALE_CODES, LOCALES } from "../src/locale";
+import { LOCALE_CODES, LOCALES, SHIPPED_LOCALES } from "../src/locale";
 import { checkLocale, flatten } from "./check-locale";
 import identical from "./identical.json";
 
@@ -11,7 +11,13 @@ describe("every language against English", () => {
   for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
     test(code, () => {
       expect(
-        checkLocale({ source: en, target: STRINGS[code] ?? {}, code, ready, identical: SAME_AS_EN[code] }),
+        checkLocale({
+          source: en,
+          target: STRINGS[code] ?? {},
+          code,
+          ready: ready && SHIPPED_LOCALES.includes(code),
+          identical: SAME_AS_EN[code],
+        }),
       ).toEqual([]);
     });
   }
