@@ -227,8 +227,8 @@ A daily job (`confidentialPrune`), with `CONFIDENTIAL_KEEP_DAYS = 60` in code.
 - **A thread** marked more than 60 days ago: every message of it, the root and a person's replies included, loses
   its text in every column that holds it and reads as removed (`meta.bodyCode` `confidential_removed`, worded by the
   apps). So does what a run of the thread reported outside it, found by the run's reply and its long work's result:
-  a report that was posted where the work was asked, and the copy of a handed work's report. Files its messages carried, and the blocks and polls shown in it, become tombstones whose contents the
-  purge of deleted files takes; a voice message loses its words and its recording; the thread's title goes, and
+  a report that was posted where the work was asked, and the copy of a handed work's report. Its own files, including uploads used only in the thread and the blocks and polls shown there, become tombstones whose contents the purge of deleted files takes. Drive files merely attached there and files still used elsewhere remain. Browser and desktop handoffs lose their instructions and notes. A person can still finish a pruned handoff, with no note retained. A
+  voice message loses its words and its recording; the thread's title goes, and
   the summaries made of the thread before its mark are deleted, every version. A message added later is blanked by
   the next pass.
 - **A run** of such a thread that ended and is older than that loses the kept text of its steps (a step keeps its

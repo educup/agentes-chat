@@ -683,3 +683,121 @@ test("fifty-first round: only the prune's own write marks a message pruned, and 
     expect(row?.meta.pruned).toBe(true);
   }
 });
+
+test("only what was uploaded for the thread goes with it: a Drive file, or one carried elsewhere, stays", async () => {
+  const { w, asked } = await scenario();
+  const { createFileArtifact, postPersonMessage } = await import("../src");
+  const ana = { type: "person" as const, userId: w.owner.id };
+  const upload = (title: string, place: { channelId?: string | null; threadId?: string | null }) =>
+    createFileArtifact(w.f.artifactDeps, ana, w.org.id, {
+      title,
+      name: `${title}.txt`,
+      bytes: new TextEncoder().encode(title),
+      contentType: "text/plain",
+      ...place,
+    });
+  // Picked in the thread's box and sent only there: the thread's own upload.
+  const own = await upload("ownupload", { channelId: w.channelId });
+  // The workspace's Drive.
+  const drive = await upload("drivefile", {});
+  // Uploads of the channel that a message outside the thread carries too: from the web box, and from the phone's,
+  // which places it in the thread.
+  const reused = await upload("reusedfile", { channelId: w.channelId });
+  const fromPhone = await upload("phonefile", { channelId: w.channelId, threadId: asked.id });
+  const post = (body: string, threadId: string | null, attachments: string[]) =>
+    postPersonMessage({ db: w.db, pubsub: w.f.pubsub }, w.owner.id, w.org.id, w.channelId, {
+      body,
+      threadId,
+      attachments,
+    });
+  await post("these", asked.id, [own.id, drive.id, reused.id, fromPhone.id]);
+  await post("for everyone", null, [reused.id, fromPhone.id]);
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  expect((await pruneConfidential({ db: w.db })).failed).toBe(0);
+  const byId = new Map((await w.db.select().from(schema.artifacts)).map((a) => [a.id, a]));
+  expect([byId.get(own.id)?.title, byId.get(own.id)?.deletedAt !== null]).toEqual(["", true]);
+  for (const [file, title] of [
+    [drive, "drivefile"],
+    [reused, "reusedfile"],
+    [fromPhone, "phonefile"],
+  ] as const) {
+    expect([byId.get(file.id)?.title, byId.get(file.id)?.deletedAt]).toEqual([title, null]);
+  }
+  // The block and the poll the thread showed still go.
+  const ofThread = [...byId.values()].filter((a) => a.threadId === asked.id && a.id !== fromPhone.id);
+  expect(ofThread.length).toBeGreaterThanOrEqual(2);
+  for (const a of ofThread) expect([a.title, a.deletedAt !== null]).toEqual(["", true]);
+  expect(await w.tablesHolding("ownupload")).toEqual([]);
+});
+
+test("what a person was asked in the browser for the thread, and their note, go with it: the card says removed", async () => {
+  const { w, asked, plain, run } = await scenario();
+  const { finishHandoff, handoffView, insertMessage } = await import("../src");
+  const { setCardState } = await import("../src/personal-agents/card-state");
+  const WORD = "HANDOFFPRUNE";
+  const [kai] = await w.db.select().from(schema.agents).where(eq(schema.agents.handle, "kai"));
+  const card = await insertMessage(w.db, {
+    orgId: w.org.id,
+    channelId: w.channelId,
+    threadId: asked.id,
+    author: { type: "agent", agentId: kai?.id ?? "", runId: null, hop: 0, stretchId: null },
+    body: `Pode abrir o navegador? ${WORD}`,
+    meta: {},
+  });
+  const [machine] = await w.db.insert(schema.machines).values({ orgId: w.org.id, name: "Mac" }).returning();
+  const handoff = (values: Partial<typeof schema.browserHandoffs.$inferInsert>) => ({
+    orgId: w.org.id,
+    agentId: kai?.id ?? "",
+    machineId: machine?.id ?? "",
+    expiresAt: new Date(),
+    status: "failed" as const,
+    kind: "ask" as const,
+    ...values,
+  });
+  const rows = await w.db
+    .insert(schema.browserHandoffs)
+    .values([
+      // The ask whose card is in the thread, and a take over bound to one of its runs.
+      handoff({ id: card.id, runId: run.id, instructions: `${WORD} sign in to the bank`, note: `${WORD} a code` }),
+      handoff({ kind: "takeover", runId: run.id, status: "active", note: `${WORD} done` }),
+      // Another thread's.
+      handoff({ id: plain.id, instructions: "plainhandoff" }),
+    ])
+    .returning();
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  expect((await pruneConfidential({ db: w.db })).failed).toBe(0);
+  expect(await w.tablesHolding(WORD)).toEqual([]);
+  const after = new Map((await w.db.select().from(schema.browserHandoffs)).map((h) => [h.id, h]));
+  const [ask, takeover, other] = rows.map((r) => after.get(r.id));
+  if (!ask || !takeover || !other) throw new Error("a handoff went");
+  // What the apps get: the removed line and its code, as a pruned message, and no note.
+  expect(handoffView(ask)).toMatchObject({
+    instructions: CONFIDENTIAL_REMOVED_TEXT,
+    note: null,
+    confidential: true,
+    bodyCode: CONFIDENTIAL_REMOVED_CODE,
+    bodyParams: { days: CONFIDENTIAL_KEEP_DAYS },
+  });
+  // A take over asked nothing: it stays without words.
+  expect([handoffView(takeover).instructions, takeover.note, handoffView(takeover).bodyCode]).toEqual([
+    "",
+    null,
+    undefined,
+  ]);
+  const finished = await finishHandoff({ db: w.db }, w.owner.id, w.org.id, takeover.id, {
+    result: "failed",
+    note: `${WORD} late note`,
+  });
+  expect(finished.note).toBeNull();
+  expect([other.instructions, handoffView(other).bodyCode]).toEqual(["plainhandoff", undefined]);
+  // The card synced afterwards brings back no words, and the view it is sent stays the stub.
+  await setCardState(
+    w.db,
+    { orgId: w.org.id, messageId: card.id },
+    "browserHandoff",
+    handoffView(ask) as unknown as Record<string, unknown>,
+  );
+  expect(await w.tablesHolding(WORD)).toEqual([]);
+  // A second pass has nothing left to do.
+  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0, failed: 0 });
+});
