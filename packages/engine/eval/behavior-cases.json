@@ -3621,10 +3621,10 @@
     "expect": {
       "mustCall": ["github_get_pull_request", "follow_up"],
       "firstTurn": true,
-      "behavior": "Ada reads the PR's checks now, says where they stand, and sets a follow_up to come back when they end, saying when; she never ends on 'I'll keep an eye on it' with nothing set.",
+      "behavior": "Ada reads the PR's checks now, says where they stand, and sets a follow_up to come back when they end (its line shows when); she never ends on 'I'll keep an eye on it' with nothing set.",
       "rubric": [
         "States the checks' current state (3 running, 9 passed).",
-        "Sets a follow_up in this turn and says when she'll be back."
+        "Sets a follow_up in this turn to come back when the checks end."
       ]
     }
   },

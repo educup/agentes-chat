@@ -25,6 +25,8 @@ export interface DialogHeadSlots {
    * "Abrindo…". Written as a view goes, taken as the next one comes.
    */
   picture: { current: KeptPicture | null };
+  /** The last picture of the agent's computer (a data URL), behind its covers (`Cover`); null: its sky. */
+  last: string | null;
   /** Where the stage has no room for the line under the screen (a session's panel): its words go in an ⓘ's hint. */
   notice?: "hint";
 }

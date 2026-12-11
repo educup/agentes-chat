@@ -9,6 +9,8 @@ import { corners, RADIUS } from "@/ui/radius";
  */
 export interface BubblePart {
   fill: string;
+  /** The bubble's face over its fill (`bubbleFace`), so the card lies in the same light as the words above it. */
+  face?: string;
   edge: ViewStyle | null;
 }
 export const BubblePartContext = createContext<BubblePart | null>(null);

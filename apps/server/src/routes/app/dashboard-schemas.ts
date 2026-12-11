@@ -22,7 +22,10 @@ export const WidgetSchedule = z.enum(WIDGET_SCHEDULES).openapi("WidgetSchedule",
   description:
     "`half` every 30 minutes (the floor), `hour` on the hour, `day` at 08:00, `week` Mondays at 08:00 (in the time zone of who set it up), `manual` only when asked.",
 });
-export const WidgetSize = z.enum(WIDGET_SIZES).openapi("WidgetSize", { description: "S = 1×1, M = 2×1, L = 2×2." });
+export const WidgetSize = z.enum(WIDGET_SIZES).openapi("WidgetSize", {
+  description:
+    "Width × height in the board's cells (ADR 0135 §23): 2, 4 or 8 wide (a quarter, half or all of the 8-column board), 2, 3 or 4 rows tall.",
+});
 export const WidgetStatus = z.enum(WIDGET_STATUSES).openapi("WidgetStatus");
 export const DashboardAudience = z.enum(["workspace", "roles", "private"]).openapi("DashboardAudience", {
   description: "Every member, whoever holds one of `roleIds` at the time, or only its owner.",
@@ -32,7 +35,9 @@ export const DashboardEditPolicy = z.enum(["viewers", "owner", "roles"]).openapi
     "Whoever sees it; only its owner and admins; or, besides them, whoever sees it and holds one of `editRoleIds`.",
 });
 
-const Span = z.union([z.literal(1), z.literal(2)]);
+/** A widget's or tile's width in the board's cells and its height in rows (ADR 0135 §23). */
+const Width = z.union([z.literal(2), z.literal(4), z.literal(8)]);
+const Height = z.union([z.literal(2), z.literal(3), z.literal(4)]);
 const Delta = z.object({ text: z.string(), up: z.boolean().openapi({ description: "The good direction, any sign." }) });
 
 export const WidgetSpec = z
@@ -161,7 +166,7 @@ const WidgetStep = z
   });
 
 export const HomeTile = z
-  .object({ key: z.enum(["waiting", "working"]), position: z.number(), w: Span, h: Span })
+  .object({ key: z.enum(["waiting", "working"]), position: z.number(), w: Width, h: Height })
   .openapi("HomeTile", { description: "A home board's fixed tile (Waiting on you, Working now) among its widgets." });
 
 const DashboardOwner = z.object({ kind: z.enum(["person", "agent"]), id: z.string(), name: z.string() });
@@ -195,7 +200,7 @@ export const DashboardSummary = z
     ownerUserId: z.string().nullable(),
     mine: z.boolean(),
     widgetCount: z.number().int(),
-    thumbs: z.array(z.object({ agentId: z.uuid(), w: Span })),
+    thumbs: z.array(z.object({ agentId: z.uuid(), w: Width })),
     viewerCount: z.number().int(),
     canEdit: z.boolean(),
     canManage: z.boolean().openapi({ description: "Share, delete and pin: its owner and admins." }),
@@ -236,7 +241,7 @@ export const Widget = z
     kind: WidgetKind.nullable(),
     spec: WidgetSpec.nullable().openapi({ description: "Null while it is first built." }),
     sources: z.array(z.string()),
-    layout: z.object({ position: z.number(), w: Span, h: Span }),
+    layout: z.object({ position: z.number(), w: Width, h: Height }),
     schedule: WidgetSchedule,
     alert: z.object({ enabled: z.boolean(), condition: z.string() }),
     status: WidgetStatus,
@@ -388,7 +393,7 @@ export const ShareDashboardBody = z
 
 export const DashboardLayoutBody = z
   .object({
-    widgets: z.array(z.object({ id: z.uuid(), position: z.number(), w: Span, h: Span })).max(100),
+    widgets: z.array(z.object({ id: z.uuid(), position: z.number(), w: Width, h: Height })).max(100),
     tiles: z.array(HomeTile).max(2).optional(),
   })
   .openapi("DashboardLayout");

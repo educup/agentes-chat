@@ -13,9 +13,12 @@ import {
 import { Button, cx, Dialog, DialogBody, Icon, useScrollSides } from "@agenteschat/ui";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AppLink } from "@/chat/AppLink";
 import { SiteIcon } from "@/components/browser/SiteIcon";
 import { CopyCode } from "@/components/CodeBlock";
 import { useGrowFrom } from "@/lib/grow";
+import { ownOrigins } from "@/lib/public-origin";
+import { inAppPath } from "@/lib/web-push";
 // The site's icon tile in a link cell (`.brw-site-icon`), in a document too, where no browser card loads it.
 import "./browser/browser.css";
 
@@ -241,10 +244,20 @@ function LinkCell({ raw, inline, k }: { raw: string; inline: TableInline; k: str
   const here = [window.location.origin];
   if (parseMessageLink(link.href, here) || parseFileLink(link.href, here) || (bare && linkPill(link.href)))
     return <>{inline(link.words === link.href ? link.href : raw, k)}</>;
-  return (
-    <a href={link.href} target="_blank" rel="noopener noreferrer" className="table-card__link" title={link.href}>
+  const words = (
+    <>
       <SiteIcon host={new URL(link.href).host.toLowerCase()} />
       <span className="table-card__site">{bare ? site : plainInline(link.words)}</span>
+    </>
+  );
+  const own = inAppPath(link.href, ownOrigins());
+  return own ? (
+    <AppLink path={own} className="table-card__link" title={link.href}>
+      {words}
+    </AppLink>
+  ) : (
+    <a href={link.href} target="_blank" rel="noopener noreferrer" className="table-card__link" title={link.href}>
+      {words}
     </a>
   );
 }

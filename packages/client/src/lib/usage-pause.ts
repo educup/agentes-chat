@@ -21,9 +21,17 @@ export interface UsagePauseCard {
   window: string | null;
   plan: string;
   resetsAt: string | null;
+  /** The ChatGPT plan's credits ran out too. */
+  creditsEnded: boolean;
   continuedByUserId: string | null;
   continuedAt: string | null;
 }
+
+/** A wait's words (`meta.usageWait`), and that the plan's credits ran out too when it says so. */
+export const creditsEnded = (t: TFunction, wait: unknown, plan: unknown, text: string) =>
+  (wait as { creditsEnded?: unknown } | undefined)?.creditsEnded === true
+    ? `${text} ${t("chat.body.usage_credits_ended", { plan: String(plan ?? ""), defaultValue: "" })}`.trim()
+    : text;
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
@@ -44,6 +52,7 @@ export function usagePauseCardOf(meta: Record<string, unknown> | null | undefine
     window: str(raw.window),
     plan: str(raw.plan) ?? "",
     resetsAt: str(raw.resetsAt),
+    creditsEnded: raw.creditsEnded === true,
     continuedByUserId: str(raw.continuedByUserId),
     continuedAt: str(raw.continuedAt),
   };
@@ -76,7 +85,7 @@ export function usagePauseText(t: TFunction, locale: string, card: UsagePauseCar
       : when
         ? say("usageCard.line", { when })
         : say("usageCard.lineUnknown", {});
-  return { title, line };
+  return { title, line: creditsEnded(t, card, card.plan, line) };
 }
 
 /**

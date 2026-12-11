@@ -18,7 +18,9 @@ import { neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "./untruste
  * something for the person of the DM it lands in (`hand_off`: the trace of that exchange there, `consultations.ts`), people or
  * agents joining or leaving a channel (`joined`, `left`: the conversation's line, written as the first of them,
  * `channel-joins.ts`), the one welcome an agent there may give a newcomer (`member_joined`) and the first delivery a
- * person waits for from the agent they set up on the onboarding (`first_delivery`, `first-delivery.ts`). Stored on the notice
+ * person waits for from the agent they set up on the onboarding (`first_delivery`, `first-delivery.ts`), and a clip it
+ * started that ended (`video_result`, `videos.ts`: why it failed, or the video posted when it said what it would do with
+ * it). Stored on the notice
  * message as `meta.notice`; the agent's context reads it as an event, never
  * as a person's words.
  *
@@ -48,7 +50,8 @@ export type NoticeKind =
   | "joined"
   | "left"
   | "member_joined"
-  | "first_delivery";
+  | "first_delivery"
+  | "video_result";
 
 /**
  * Notices only for the agent they are for: another agent's note, the late result of a wait it stopped waiting on, what
@@ -67,6 +70,8 @@ export const AGENT_ONLY_NOTICES: readonly NoticeKind[] = [
   "member_joined",
   // The brief of a person's first delivery (ADR 0264 addendum): the agent's reply is what they wait for.
   "first_delivery",
+  // A clip it started ended (ADR 0293): the clip is posted by itself, a failure the agent tells in its own words.
+  "video_result",
 ];
 
 /** Whether a message is a notice only its agent reads (`AGENT_ONLY_NOTICES`). */
@@ -339,7 +344,7 @@ export function noticeText(
       if (n.refs?.wake)
         return `[Your follow-up for ${at} is due: you set it earlier in this conversation to come back now]: ${n.text}${
           current
-            ? "\nDo what you came back for now with your tools, then tell the people here what you found, briefly. Not ready: say so in a line, and set another follow_up only if it makes sense. Nothing left to do or tell: pass."
+            ? "\nDo what you came back for now with your tools, then tell the people here what you found, briefly. Not ready yet: set another follow_up only while what you wait on is still under way. Nothing left to do or tell: pass."
             : ""
         }`;
       const state = n.refs?.state === "canceled" ? "canceled" : n.refs?.state === "done" ? "came" : "still to come";
@@ -365,6 +370,15 @@ export function noticeText(
       return current
         ? `[${from ?? "Your first delivery"}]:\n${n.text}`
         : "[When this person set you up, they asked here for your first delivery; your reply after this was it]";
+    // A clip it started ended (ADR 0293, `videos.ts`): the clip is posted by itself; the agent says the rest.
+    case "video_result":
+      return `[A video you started]: ${n.text}${
+        current
+          ? n.refs?.failure
+            ? "\nOnly you see this: tell the people here, in your own words, what happened and what can be done."
+            : "\nOnly you see this: people already see the video in the conversation; don't post it again. Do what you said."
+          : ""
+      }`;
     default:
       return `[${from ?? "Notice"}]: ${n.text}`;
   }

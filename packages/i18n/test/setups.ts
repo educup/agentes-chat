@@ -328,7 +328,6 @@ export const ANYWHERE: readonly string[] = [
   "database.widenText_one",
   "database.widenText_other",
   "mobile.connectors.needsKey",
-  "mobile.connectors.review.waiting",
   "mobile.auth.server.",
   "mobile.auth.connect.",
   "desktop.first.",

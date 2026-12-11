@@ -25,6 +25,7 @@ import {
   STEER_PROTOCOL,
 } from "@agenteschat/adapters";
 import { effortAtMost } from "@agenteschat/providers/catalog";
+import { antigravityTakesEffort } from "@agenteschat/providers/plans";
 import { codexEfforts } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
@@ -444,7 +445,11 @@ export class CodexBrain implements Brain {
       return;
     }
 
-    const accountAndEffort = accountFields(status.protocol, turn);
+    // An Antigravity model that takes no effort fails its turn when sent one (`antigravityTakesEffort`).
+    const accountAndEffort = accountFields(
+      status.protocol,
+      this.kind === "antigravity" && !antigravityTakesEffort(turn.model) ? { ...turn, effort: undefined } : turn,
+    );
     const effort = turn.effort;
     let codexLevel: BrainTurnRequest["codexEffort"];
     if (this.kind === "codex" && effort) {

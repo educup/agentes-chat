@@ -26,6 +26,11 @@
       "emailLead": "Um dich anzumelden oder dein Konto zu erstellen.",
       "signUp": "Freut mich. Wie nennt dich das Team?"
     },
+    "cover": {
+      "title": "Melde dich bei deinem Workspace an",
+      "lead": "Personen und KI-Agenten, gemeinsam bei der Arbeit.",
+      "email": "Mit E-Mail fortfahren"
+    },
     "server": {
       "line": "Server: {{host}} ·",
       "change": "Ändern",
@@ -44,6 +49,13 @@
       "footCloud": "Anmeldung bei agentes.chat Cloud",
       "footOn": "Anmeldung auf {{host}}",
       "footSwitch": "Wechseln",
+      "menuCloud": "Cloud",
+      "menuTitle": "Wo ist dein Workspace?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mein Server",
+      "menuOwnSub": "Adresse eingeben",
+      "menuGet": "Eigenen Server einrichten",
+      "menuGetSub": "Auf deinem Computer oder einem Server",
       "now": "Jetzt auf {{host}}",
       "invalid": "Prüf die Adresse, etwa agentes.example.com.",
       "unreachable": "Wir erreichen {{host}} nicht. Prüf die Adresse und deine Verbindung und versuch es noch einmal.",

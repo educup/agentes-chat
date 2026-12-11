@@ -31,6 +31,7 @@ import {
   widgetFailureKey,
   widgetFailureText,
   widgetNeedsAi,
+  widgetSizeHint,
   widgetStepWords,
   widgetStoppedForAi,
   widgetWaitFix,
@@ -67,7 +68,7 @@ const summary = (over: Partial<DashboardSummary>): DashboardSummary => ({
   ...over,
 });
 
-const widget = (id: string, position: number, w: 1 | 2 = 1): Widget => ({
+const widget = (id: string, position: number, w: 2 | 4 | 8 = 2): Widget => ({
   id,
   dashboardId: "d",
   agentId: "theo",
@@ -77,7 +78,7 @@ const widget = (id: string, position: number, w: 1 | 2 = 1): Widget => ({
   kind: "kpi",
   spec: { kind: "kpi", value: 1 },
   sources: [],
-  layout: { position, w, h: 1 },
+  layout: { position, w, h: 2 },
   schedule: "hour",
   alert: { enabled: false, condition: "" },
   status: "ok",
@@ -206,32 +207,43 @@ describe("who edits", () => {
 describe("board layout", () => {
   test("tiles and widgets share one order; a tile comes first on a tie", () => {
     const items = boardItems(
-      [widget("w1", 1), widget("w2", 0, 2)],
+      [widget("w1", 1), widget("w2", 0, 4)],
       [
-        { key: "waiting", position: 0, w: 2, h: 1 },
-        { key: "working", position: 3, w: 2, h: 1 },
+        { key: "waiting", position: 0, w: 4, h: 3 },
+        { key: "working", position: 3, w: 4, h: 3 },
       ],
     );
     expect(items.map((i) => i.id)).toEqual(["waiting", "w2", "w1", "working"]);
   });
 
   test("moving and resizing, then saving positions 0, 1, 2…", () => {
-    const tiles = [{ key: "waiting" as const, position: 5, w: 2 as const, h: 1 as const }];
+    const tiles = [{ key: "waiting" as const, position: 5, w: 4 as const, h: 3 as const }];
     const items = boardItems([widget("w1", 0), widget("w2", 1), widget("w3", 2)], tiles);
     const moved = moveItem(items, "waiting", "w1");
     expect(moved.map((i) => i.id)).toEqual(["waiting", "w1", "w2", "w3"]);
     expect(moveItem(items, "w1", "w3").map((i) => i.id)).toEqual(["w2", "w3", "w1", "waiting"]);
     expect(moveItem(items, "w1", "nope")).toEqual(items);
-    const resized = resizeItem(moved, "w2", { w: 2, h: 2 });
+    const resized = resizeItem(moved, "w2", { w: 8, h: 4 });
     expect(layoutOf(resized)).toEqual({
       widgets: [
-        { id: "w1", position: 1, w: 1, h: 1 },
-        { id: "w2", position: 2, w: 2, h: 2 },
-        { id: "w3", position: 3, w: 1, h: 1 },
+        { id: "w1", position: 1, w: 2, h: 2 },
+        { id: "w2", position: 2, w: 8, h: 4 },
+        { id: "w3", position: 3, w: 2, h: 2 },
       ],
-      tiles: [{ key: "waiting", position: 0, w: 2, h: 1 }],
+      tiles: [{ key: "waiting", position: 0, w: 4, h: 3 }],
     });
-    expect(layoutOf(boardItems([widget("w1", 0)]))).toEqual({ widgets: [{ id: "w1", position: 0, w: 1, h: 1 }] });
+    expect(layoutOf(boardItems([widget("w1", 0)]))).toEqual({ widgets: [{ id: "w1", position: 0, w: 2, h: 2 }] });
+  });
+
+  test("a size in words: its share of the board's width and its rows (ADR 0135 §23)", () => {
+    const en = i18next.createInstance();
+    void en.init({ lng: "en", fallbackLng: "en", resources, initAsync: false });
+    expect(widgetSizeHint(en.t, "2x2")).toBe("A quarter of the width · 2 rows");
+    expect(widgetSizeHint(en.t, "4x3")).toBe("Half the width · 3 rows");
+    expect(widgetSizeHint(en.t, "8x4")).toBe("The whole width · 4 rows");
+    const pt = i18next.createInstance();
+    void pt.init({ lng: "pt-BR", resources, initAsync: false });
+    expect(widgetSizeHint(pt.t, "4x2")).toBe("Metade da largura · 2 linhas");
   });
 });
 
@@ -365,7 +377,7 @@ describe("dashboards API", () => {
       editPolicy: "roles",
       editRoleIds: ["r1"],
     });
-    await api.dashboards.saveLayout("o1", "d1", { widgets: [{ id: "w1", position: 0, w: 2, h: 1 }] });
+    await api.dashboards.saveLayout("o1", "d1", { widgets: [{ id: "w1", position: 0, w: 4, h: 2 }] });
     await api.dashboards.decideProposal("o1", "d1", "publish");
     await api.dashboards.pinWidget("o1", "d1", { messageId: "m1", block: "{}", schedule: "manual" });
     await api.dashboards.refreshWidget("o1", "w1");
@@ -406,7 +418,7 @@ describe("dashboards API", () => {
     const confirm = {
       dashboardId: "d2",
       title: "Visits",
-      size: "s" as const,
+      size: "2x2" as const,
       schedule: "day" as const,
       alert: { enabled: false, condition: "" },
     };

@@ -196,7 +196,7 @@ export function EmailSteps({
     social:
       linked.length > 0
         ? [calledYou, t("invite.socialLead", { providers: providerNames })]
-        : [t("auth.flow.noPassword"), t("auth.flow.noPasswordLead")],
+        : [calledYou, t("auth.flow.socialLead")],
   };
   const [title, lead] = bubble[step];
   const expression = wrong ? "cross" : wink ? "wink" : secret ? "closed" : undefined;

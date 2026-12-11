@@ -32,11 +32,13 @@ const CONTROL =
  * controle?" and sends nothing there. The question stays through more clicks and keys, so the person knows they aren't
  * in control; only Cancelar, Esc or taking control close it, and the next try asks again. Keys and pastes count with
  * the focus anywhere in the stage's dialog but a field (a control keeps its Enter, Space and arrows), and shortcuts
- * stay the browser's (`aimsAtScreen`). `offer`: watching, live, and nothing else in the way.
+ * stay the browser's (`aimsAtScreen`). `offer`: watching, live, and nothing else in the way. `take`: the agent is idle,
+ * so nothing is interrupted and a click or a tap takes control with no question (a key still asks: it may be a slip).
  */
-export function useAskControl(offer: boolean) {
+export function useAskControl(offer: boolean, take?: (() => void) | false) {
   const head = useDialogHead();
   const [asking, setAsking] = useState(false);
+  const press = () => (take ? take() : setAsking(true));
   const tapAt = useRef<{ x: number; y: number } | null>(null);
   const stageEl = useRef<HTMLElement | null>(null);
   const ref = useCallback((el: HTMLElement | null) => {
@@ -98,13 +100,12 @@ export function useAskControl(offer: boolean) {
           }
           if (e.button !== 0) return;
           e.currentTarget.focus({ preventScroll: true });
-          setAsking(true);
+          press();
         },
         onPointerUp: (e: PointerEvent<HTMLElement>) => {
           const at = tapAt.current;
           tapAt.current = null;
-          if (e.pointerType === "touch" && at && Math.hypot(e.clientX - at.x, e.clientY - at.y) < TAP_SLOP_PX)
-            setAsking(true);
+          if (e.pointerType === "touch" && at && Math.hypot(e.clientX - at.x, e.clientY - at.y) < TAP_SLOP_PX) press();
         },
         onPointerCancel: () => {
           tapAt.current = null;
@@ -112,6 +113,28 @@ export function useAskControl(offer: boolean) {
       }
     : { ref };
   return { asking: open, cancel, stage };
+}
+
+/** Take control on the picture of an agent that is idle; while it works the button is in the head. */
+export function TakeOnPicture({
+  label,
+  title,
+  pending,
+  onTake,
+}: {
+  label: string;
+  /** Why it is the browser alone, when it is. */
+  title?: string | undefined;
+  pending: boolean;
+  onTake: () => void;
+}) {
+  return (
+    <span className="cmp-over">
+      <Button variant="primary" icon="person" title={title} loading={pending} onClick={onTake}>
+        {label}
+      </Button>
+    </span>
+  );
 }
 
 /** The question's buttons: take control (when this person may), and Cancelar under it (Fechar when it only says so). */

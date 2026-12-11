@@ -324,7 +324,7 @@ test.if(posix)(
     const pointers = () => sent.filter((f) => f.type === "desktop.pointer");
     await t.act("open", ["https://shop.example/"], true);
     expect(pointers()).toEqual([
-      { type: "desktop.pointer", agentId: dev.id, x: 200, y: 65, width: 1280, height: 900, act: "type" },
+      { type: "desktop.pointer", agentId: dev.id, x: 200, y: 65, width: 1280, height: 900, act: "open" },
     ]);
     await t.act("back", [], true);
     expect(pointers().at(-1)).toMatchObject({ x: 23, y: 65, act: "click" });

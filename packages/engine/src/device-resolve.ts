@@ -22,6 +22,7 @@ import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
 import { maintenancePhrase } from "./machines";
 import { notify, resolveNotifications } from "./notifications";
+import { place } from "./places";
 import { personAtComputerWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -214,7 +215,7 @@ export async function checkDeviceUse(
     return {
       ok: false,
       requester,
-      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under Settings › Devices. Use another device.`,
+      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under ${place("devices")}. Use another device.`,
     };
   }
   // From a confidential thread (ADR 0190) the owner is asked with none of the run's words: they may not be in the

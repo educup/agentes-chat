@@ -1,7 +1,6 @@
 import { connectorOAuthApps } from "@agenteschat/config";
 import {
   abandonComposioOAuth,
-  acceptCustomSuggestion,
   agentScopesFor,
   appOAuthRedirect,
   BUILTIN_SCOPES,
@@ -21,25 +20,24 @@ import {
   GITHUB_APP_AUTH,
   isAgentesCloud,
   isAppReturn,
-  isCustom,
   isDesktopReturn,
+  isViewReturn,
   listConnections,
   listGitHubAppInstallations,
   moveConnectionToTeam,
   NotFoundError,
   peekOAuthState,
   personalAgents,
-  presetForServer,
   renameConnection,
   revokeAtProvider,
   revokeConnection,
   setAgentScopes,
   settleConnectCards,
   startOAuth,
-  syncCustomTools,
   takeConnectionOffAgent,
   uninstallInstallation,
   ValidationError,
+  viewOAuthRedirect,
   withComposio,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -47,7 +45,7 @@ import { sessionUser } from "../../auth";
 import { isExpectedError } from "../../http/errors";
 import { trustedLoopbackOrigin } from "../../http/native-hosts";
 import { githubAccess } from "../github-app";
-import { OthersQuery, Outcome, Personal } from "./connectors-custom";
+import { afterOAuthConnected, customDepsOf, OthersQuery, Outcome, Personal } from "./connectors-custom";
 import {
   type AppDeps,
   body,
@@ -465,6 +463,11 @@ export function connectorRoutes(deps: AppDeps) {
             : desktopOAuthRedirect({ org, state: q.state, code: q.code });
         return c.redirect(desktopBackPage(base, link), 302);
       }
+      // Started on a connect page of the outside chat: that page's tab finishes with its own session.
+      if (started && isViewReturn(started.returnTo)) {
+        const back = q.error || !q.code ? { error: q.error ?? "missing_code" } : { state: q.state, code: q.code };
+        return c.redirect(viewOAuthRedirect(base, back), 302);
+      }
       // The web app's: back where it started (its state's page) while the state can still be read, else the start.
       // A misconfigured one names which connector's app it is, for the app to say.
       const fail = (reason: string) => {
@@ -572,13 +575,7 @@ export function connectorRoutes(deps: AppDeps) {
 
   /** A server connected by address: its tools are read; a one-click one gets our classification right away. */
   async function afterConnected(connection: Awaited<ReturnType<typeof completeOAuth>>["connection"], userId: string) {
-    if (!isCustom(connection)) return;
-    const judge = deps.extras?.context?.judge;
-    const custom = { ...connectorDeps, judge, blobs: adapters.platformBlobs, log: deps.log };
-    await syncCustomTools(custom, connection).catch(() => {});
-    if (presetForServer(connection.serverUrl)) {
-      await acceptCustomSuggestion(connectorDeps, userId, connection.orgId, connection.id).catch(() => {});
-    }
+    await afterOAuthConnected(customDepsOf(deps), connection, userId);
   }
 
   // ── Agent permissions (layer 2) ───────────────────────────────────────────

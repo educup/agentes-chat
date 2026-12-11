@@ -199,6 +199,31 @@ describe("create_agent", () => {
     expect(JSON.stringify(made)).not.toContain("Private instructions");
   });
 
+  test("every setting update_agent takes, in the one call: who talks to it from its first moment", async () => {
+    const { b, orgId, ownerId } = await setup();
+    const member = await joinByInvitation(t, b, orgId, "member@example.com");
+    const memberId = ((await (await member("/api/app/me")).json()) as { user: { id: string } }).user.id;
+    const app = await connectApp(t, b, orgId, MANAGE);
+    const made = data(
+      await callTool(t, app.access, "create_agent", {
+        name: "Confidant",
+        audience_user_ids: [ownerId, memberId],
+        avatar_color: "teal",
+        avatar_eyes: "round",
+        learns_skills: false,
+        media_replies: false,
+      }),
+    );
+    const [agent] = await t.db
+      .select()
+      .from(schema.agents)
+      .where(eq(schema.agents.id, String(made.id)));
+    // The people named alone mean "only these people", set in its insert: never everyone first.
+    expect(agent).toMatchObject({ audienceMode: "people", learnsSkills: false, mediaReplies: false });
+    expect(agent?.audienceUserIds.sort()).toEqual([ownerId, memberId].sort());
+    expect(agent?.appearance).toMatchObject({ color: "teal", eyes: "round" });
+  });
+
   test("a taken handle gets the next free one", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId, MANAGE);

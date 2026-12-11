@@ -59,10 +59,9 @@ export function Row({
   const { colors } = useTheme();
   const fontScale = useFontScale();
   // A subtitle that wraps or something under it: the leading sits at the top and the meta and chevron on the
-  // title's line (centred on the whole row they floated between lines). On iOS a one-line subtitle too: beside more
-  // than one line nothing is centred on the words. Only a row of one line keeps everything centred, and Android's
-  // two-line row, as Material's list item centres it.
-  const tall = subtitleLines > 1 || Boolean(below) || (!ANDROID && Boolean(subtitle));
+  // title's line (centred on the whole row they floated between lines). A title over a one-line subtitle stays centred,
+  // as a two-line row is on both systems: on the title's line the lead stood above the words.
+  const tall = subtitleLines > 1 || Boolean(below);
   const line = tall ? textLineOf(TITLE, fontScale) : null;
   // Android: Material's heights, by the lines under the title (none, one, two).
   const under = (subtitle ? 1 : 0) + (below ? 1 : 0);

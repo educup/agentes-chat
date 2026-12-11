@@ -27,7 +27,8 @@ describe("agent permissions model", () => {
     });
   });
 
-  test("a custom MCP server shows up with its read and write scopes", () => {
+  // Its tools work as they come in (ADR 0016 addendum of 2026-12-09): one no one saved yet is offered too.
+  test("a custom MCP server shows up with its read and write scopes, saved or not", () => {
     const server = {
       id: "conn-mcp",
       serverUrl: "https://app.himetrica.com/api/v1/mcp",
@@ -39,14 +40,15 @@ describe("agent permissions model", () => {
     };
     const g = scopeGroups(t, CATALOG, [], { name: "agentes", note: "" }, [
       server,
-      { ...server, id: "x", reviewedAt: null },
+      { ...server, id: "x", label: "suporte", reviewedAt: null },
     ]);
-    expect(g.map((x) => x.name)).toEqual(["agentes", "himetrica"]);
+    expect(g.map((x) => x.name)).toEqual(["agentes", "himetrica", "suporte"]);
     expect(g[1]?.scopes.map((s) => s.grant)).toEqual([
       { connectionId: "conn-mcp", scope: "custom:conn-mcp:read" },
       { connectionId: "conn-mcp", scope: "custom:conn-mcp:write" },
     ]);
     expect(g[1]?.scopes[1]?.sensitive).toBe(true);
+    expect(g[2]?.scopes.map((s) => s.grant.scope)).toEqual(["custom:x:read", "custom:x:write"]);
   });
 
   test("summary counts and approval-gated scopes", () => {

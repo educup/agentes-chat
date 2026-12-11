@@ -105,6 +105,23 @@ html:not([data-pointer]) .iw-chip:focus-visible {
   white-space: nowrap;
   font-weight: 600;
 }
+/* A view's button: its title wraps whole instead of being cut. */
+.iw-chip__t--wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Its icon stays on the first line of a title that wraps; one line still sits in the middle of the chip's 36px (an
+   engine without the line unit centres the icon on the whole title). */
+@supports (top: 1lh) {
+  .iw-chip:has(> .iw-chip__t--wrap) {
+    align-items: flex-start;
+    padding-block: calc((var(--space-8) + var(--space-1) - 1lh) / 2);
+  }
+  .iw-chip:has(> .iw-chip__t--wrap) > :first-child {
+    flex: none;
+    translate: 0 calc((1lh - 100%) / 2);
+  }
+}
 .iw-chip__agent {
   display: inline-flex;
   align-items: center;

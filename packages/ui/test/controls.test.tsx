@@ -324,13 +324,13 @@ describe("Tabs", () => {
     expect(body().getByRole("tabpanel").textContent).toBe("Lista decidida");
   });
 
-  test("a chosen tab past the strip's edge is scrolled into the strip", () => {
+  test("a chosen tab goes to the middle of a strip that slides, clear of its fades", async () => {
     // The tests' DOM lays nothing out: a 256px strip whose tabs are 150px each, from the strip's left edge.
     const native = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function () {
       const at = this.getAttribute("role") === "tab" ? [...(this.parentElement?.children ?? [])].indexOf(this) : -1;
       const left = at < 0 ? 0 : at * 150 - (this.parentElement?.scrollLeft ?? 0);
-      return { left, right: left + (at < 0 ? 256 : 150) } as DOMRect;
+      return { left, right: left + (at < 0 ? 256 : 150), width: at < 0 ? 256 : 150 } as DOMRect;
     };
     try {
       const items = ["a", "b", "c"].map((value) => ({ value, label: value }));
@@ -341,29 +341,181 @@ describe("Tabs", () => {
       );
       const view = render(strip("c"));
       const list = body().getByRole("tablist", { name: "Faixa" });
-      expect(list.scrollLeft).toBe(194);
-      view.rerender(strip("a"));
-      expect(list.scrollLeft).toBe(0);
+      // c's middle (375) on the strip's (128): its edge against the strip's edge would sit under the end's fade.
+      expect(list.scrollLeft).toBe(247);
+      // Another tab chosen glides there.
+      view.rerender(strip("b"));
+      await act(() => new Promise((done) => setTimeout(done, 0)));
+      expect(list.scrollLeft).toBe(97);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = native;
     }
   });
 
-  test("what follows the tabs goes in the strip's end, where it stays in view", () => {
-    render(
-      <Tabs
-        value="a"
-        onValueChange={() => {}}
-        label="Faixa"
-        items={[{ value: "a", label: "a" }]}
-        after={<button type="button">Mais</button>}
-      >
-        {null}
-      </Tabs>,
-    );
-    const end = body().getByRole("tablist", { name: "Faixa" }).lastElementChild as HTMLElement;
-    expect(end.className).toBe("ac-tabs__end");
-    expect(end.textContent).toBe("Mais");
+  test("with More, the tabs that don't fit go into it, the last first, and the chosen one stays whole", async () => {
+    // A 300px strip, tabs 100px wide and More 60: four tabs and More need 460.
+    const native = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const width = this.getAttribute("role") === "tab" ? 100 : this.textContent?.startsWith("Mais") ? 60 : 300;
+      return { left: 0, right: width, width } as DOMRect;
+    };
+    const room = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 300 });
+    try {
+      const strip = (value: string, more = [{ value: "x", label: "x" }]) => (
+        <Tabs
+          value={value}
+          onValueChange={() => {}}
+          label="Faixa"
+          items={["a", "b", "c", "d"].map((v) => ({ value: v, label: v }))}
+          more={{ label: "Mais", items: more }}
+        >
+          {null}
+        </Tabs>
+      );
+      const shown = () =>
+        body()
+          .getAllByRole("tab")
+          .filter((t) => !t.hasAttribute("data-over"))
+          .map((t) => t.textContent);
+      const held = async () => {
+        await act(async () =>
+          fireEvent.pointerDown(body().getByRole("button", { name: "Mais" }), { button: 0, ctrlKey: false }),
+        );
+        const names = within(await body().findByRole("menu", { name: "Mais" }))
+          .getAllByRole("menuitem")
+          .map((m) => m.textContent);
+        await act(async () => fireEvent.keyDown(body().getByRole("menu", { name: "Mais" }), { key: "Escape" }));
+        return names;
+      };
+      const view = render(strip("d"));
+      // The chosen one keeps its place after the first tab; b and c wait in the menu, before its own tab.
+      expect(shown()).toEqual(["a", "d"]);
+      expect(await held()).toEqual(["b", "c", "x"]);
+      // The menu's own tab, chosen, comes into the strip after the others.
+      view.rerender(strip("x"));
+      expect(shown()).toEqual(["a", "x"]);
+      expect(await held()).toEqual(["b", "c", "d"]);
+      // Room for all and nothing of the menu's own: no More.
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 460 });
+      view.rerender(strip("a", []));
+      expect(shown()).toEqual(["a", "b", "c", "d"]);
+      expect(body().getByRole("button", { name: "Mais", hidden: true }).hasAttribute("data-over")).toBe(true);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = native;
+      if (room) Object.defineProperty(HTMLElement.prototype, "clientWidth", room);
+    }
+  });
+
+  test("with More, the chosen tab giving up its start padding once those before it went into the menu changes nothing", () => {
+    // As the stylesheet does: the first tab, and the first one shown after it when it is in the menu, have no start
+    // padding (12 otherwise). Tabs are 76 of words and 12 of end padding, More 60, the strip 240: b chosen and More
+    // need 160 with b's padding, so a goes into the menu, and b would then leave room for a (88) to come back.
+    const start = (el: Element) => {
+      const first = el.parentElement?.firstElementChild;
+      const firstShown = first?.hasAttribute("data-over") && !el.hasAttribute("data-over");
+      return el === first || firstShown ? 0 : 12;
+    };
+    const native = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const width =
+        this.getAttribute("role") === "tab" ? 88 + start(this) : this.textContent?.startsWith("Mais") ? 60 : 240;
+      return { left: 0, right: width, width } as DOMRect;
+    };
+    const css = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = ((el: Element, pseudo?: string | null) =>
+      el.getAttribute("role") === "tab"
+        ? ({ paddingInlineStart: `${start(el)}px`, paddingInlineEnd: "12px" } as CSSStyleDeclaration)
+        : css(el, pseudo)) as typeof getComputedStyle;
+    const room = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 240 });
+    try {
+      render(
+        <Tabs
+          value="b"
+          onValueChange={() => {}}
+          label="Faixa"
+          items={["a", "b", "c", "d"].map((v) => ({ value: v, label: v }))}
+          more={{ label: "Mais", items: [] }}
+        >
+          {null}
+        </Tabs>,
+      );
+      expect(
+        body()
+          .getAllByRole("tab")
+          .filter((t) => !t.hasAttribute("data-over"))
+          .map((t) => t.textContent),
+      ).toEqual(["b"]);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = native;
+      globalThis.getComputedStyle = css;
+      if (room) Object.defineProperty(HTMLElement.prototype, "clientWidth", room);
+    }
+  });
+
+  test("with More, tabs that widen with no render (the web font arriving) send one into it, and no end fade stays", () => {
+    // A 300px strip whose row is its tabs still in it, More 60 once it holds one, and a ResizeObserver the test calls
+    // as the browser does when the tabs resize.
+    let wide = 70;
+    const native = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const width = this.getAttribute("role") === "tab" ? wide : this.textContent?.startsWith("Mais") ? 60 : 300;
+      return { left: 0, right: width, width } as DOMRect;
+    };
+    const callbacks: (() => void)[] = [];
+    const observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      render(
+        <Tabs
+          value="d"
+          onValueChange={() => {}}
+          label="Faixa"
+          items={["a", "b", "c", "d"].map((v) => ({ value: v, label: v }))}
+          more={{ label: "Mais", items: [] }}
+        >
+          {null}
+        </Tabs>,
+      );
+      const list = body().getByRole("tablist", { name: "Faixa" });
+      Object.defineProperty(list, "clientWidth", { value: 300, configurable: true });
+      Object.defineProperty(list, "scrollWidth", {
+        configurable: true,
+        get: () =>
+          [...list.children]
+            .filter((c) => !c.hasAttribute("data-over"))
+            .reduce((sum, c) => sum + c.getBoundingClientRect().width, 0),
+      });
+      // At its start: the tests' DOM keeps the centring's scroll to before it, which a browser clamps.
+      Object.defineProperty(list, "scrollLeft", { configurable: true, get: () => 0, set: () => {} });
+      const resize = () =>
+        act(() => {
+          for (const callback of [...callbacks]) callback();
+        });
+      resize();
+      expect(list.dataset.fadeEnd).toBe("false");
+      // 320px of tabs: the strip overflows until c goes into More, and nothing resizes when it does.
+      wide = 80;
+      resize();
+      expect(
+        body()
+          .getAllByRole("tab")
+          .filter((t) => !t.hasAttribute("data-over"))
+          .map((t) => t.textContent),
+      ).toEqual(["a", "b", "d"]);
+      expect(list.dataset.fadeEnd).toBe("false");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = native;
+      globalThis.ResizeObserver = observer;
+    }
   });
 
   test("a strip wider than its box marks the side with more to see, as it slides", () => {

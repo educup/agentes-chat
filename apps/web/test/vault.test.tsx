@@ -235,12 +235,9 @@ const rows = () => [...document.querySelectorAll<HTMLElement>(".vlt-row")];
 describe("Settings › Vault (ADR 0144)", () => {
   test("lists the team's items and mine, each view with its count, and the connections", async () => {
     const { t } = await openVault();
-    expect(document.querySelector(".settings__body h2")?.textContent).toBe(t("access.kind.connectors"));
-    expect(
-      screen()
-        .getByRole("tab", { name: t("settings.section.vault") })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
+    // An entry of its own in the list, no longer a tab of Connectors.
+    expect(document.querySelector(".settings__body h2")?.textContent).toBe(t("settings.section.vault"));
+    expect(screen().queryByRole("tab", { name: t("settings.section.vault") })).toBeNull();
     const views = screen().getByRole("radiogroup", { name: t("vault.tab.label") });
     const tab = (key: string) => within(views).getByRole("radio", { name: new RegExp(`^${t(key)}`) });
     expect(tab("vault.tab.team").textContent).toContain("2");

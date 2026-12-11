@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { TabPanel, Tabs } from "../src/components/Tabs";
 
 const meta = {
@@ -68,7 +68,33 @@ export const ManyTabs: Story = {
     ),
   ],
 };
+/** A strip with More never slides: what doesn't fit goes in the menu, the chosen tab (one of the menu's) stays whole. */
 export const WithMore: Story = {
-  name: "With a trailing More",
-  args: { after: <button type="button">More</button> },
+  name: "With More, in a narrow box",
+  args: {
+    value: "settings",
+    more: {
+      label: "More",
+      items: [
+        { value: "files", label: "Files" },
+        { value: "settings", label: "Settings" },
+      ],
+    },
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ width: 280, minHeight: 240 }}>
+        <Story />
+      </div>
+    ),
+  ],
+};
+export const WithMoreOpen: Story = {
+  ...WithMore,
+  name: "With More open: the tabs that didn't fit, then its own",
+  play: async () => {
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole("button", { name: "More" }));
+    await expect(await body.findByRole("menu", { name: "More" })).toBeVisible();
+  },
 };

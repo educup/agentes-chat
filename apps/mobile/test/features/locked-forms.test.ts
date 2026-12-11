@@ -32,7 +32,7 @@ describe("a form that is sending turns its controls off", () => {
 
   test("a card in the chat locks what it asks for while Send runs", () => {
     const card = read("features/chat/SecretCard.tsx");
-    expect(card).toContain("<Locked when={busy !== null}");
+    expect(card).toContain("<Locked when={busy !== null || looking}");
     expect(card.indexOf("</Locked>")).toBeLessThan(card.indexOf('label={t("secret.send")}'));
   });
 

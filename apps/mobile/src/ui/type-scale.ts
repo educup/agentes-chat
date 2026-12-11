@@ -264,6 +264,26 @@ export function variantMetrics(os: OS, variant: TextVariant, fontWeight?: Weight
 }
 
 /**
+ * A variant's role under a text that sets its own size or font (`Text`'s own style). A font of its own (code's mono, a
+ * document's) keeps that font's spacing: no tracking. On Android a size of its own takes Material 3's tracking for that
+ * size, not the variant's: body large's 0.5 belongs to 16, and the conversation's words at 17 carried it, a word or two
+ * less on each line than the same words on iOS (Material 3 tracks no size it doesn't set, so 17 has none). iOS's
+ * tracking is the system font's own, whatever the size.
+ */
+export function ownTracking(
+  os: OS,
+  role: TypeMetrics,
+  own: { fontSize?: number | undefined; fontFamily?: string | undefined } | null | undefined,
+): TypeMetrics {
+  if (own?.fontFamily != null && role.letterSpacing !== undefined) {
+    const { letterSpacing: _drop, ...rest } = role;
+    return rest;
+  }
+  if (os !== "android" || own?.fontSize == null) return role;
+  return { ...role, letterSpacing: materialTracking(own.fontSize, role.fontWeight) };
+}
+
+/**
  * A number in the chrome (unread badges, section counts, times, "expira em", the undo countdown): the system
  * font, semibold (medium on Android, `weightOn`), tabular figures so it doesn't jump as it changes. Doto is only for a
  * rare hero number.

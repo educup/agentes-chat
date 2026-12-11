@@ -210,11 +210,28 @@ export function writeFrame(out: string, css: string, reverse: string) {
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };
 }
 
-export async function launch(bin: string, profile: string) {
+/**
+ * What a page is told points at it, as Blink's settings (web_preferences.mojom: pointer none 1, coarse 2, fine 4; hover
+ * none 1, hover 2). Left to itself, headless Chrome on Linux finds no pointing device, and every width matches
+ * `(hover: none)`. Chrome lays these over its own on each new page and each time it sends a page its preferences again
+ * (a picture past the window's edge does), over a touch emulation too: one browser keeps one of them for good. Touch
+ * emulation turned off gives a live page Chrome's own pointer back, until it navigates.
+ */
+const POINTER = {
+  mouse: "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2",
+  touch: "primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
+};
+
+/**
+ * Headless Chrome with a mouse, or with a finger (`touch`): a phone's, whose tabs also turn touch emulation on for its
+ * touch events and `navigator.maxTouchPoints`.
+ */
+export async function launch(bin: string, profile: string, touch = false) {
   const chrome = Bun.spawn(
     [
       bin,
       "--headless=new",
+      `--blink-settings=${touch ? POINTER.touch : POINTER.mouse}`,
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--allow-file-access-from-files",
@@ -299,7 +316,8 @@ export async function openTab(send: Send, url: string) {
   }
   const resize = async (width: number, height = HEIGHT) => {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
-    // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to.
+    // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to. Turned off in this
+    // live page, it leaves Chrome's own pointer, not `launch`'s mouse: on Linux's headless one, none and no hover.
     await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640, maxTouchPoints: 1 }, sessionId);
   };
   return { run, resize, send: (method: string, params: object = {}) => send(method, params, sessionId) };
@@ -347,6 +365,7 @@ export const SELF_TESTED = [
   "panefill",
   "squeeze",
   "loneprimary",
+  "noticeact",
   "btngap",
   "btnsplit",
   "toolheight",
@@ -369,12 +388,18 @@ export const SELF_TESTED = [
   "dialogshell",
   "pieceout",
   "textclip",
+  "stripcut",
+  "band",
+  "optheight",
 ];
 
 /** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */
 export const DESKTOP_ONLY = ["floating", "toolorder"];
-/** Rules about a phone's layout only (a lone main button as wide as its card): a desktop keeps its own width. */
-export const PHONE_ONLY = ["loneprimary"];
+/**
+ * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words): a
+ * desktop keeps its own width and puts the action beside one line of words.
+ */
+export const PHONE_ONLY = ["loneprimary", "noticeact"];
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 

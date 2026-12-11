@@ -756,9 +756,37 @@ export function egressViaText(t: TFunction, m: Pick<Machine, "kind" | "online" |
   return via ? t("machines.egress.via", { name: via.name }) : null;
 }
 
-/** The workspace's own computer's agents have no internet: the computer they use only the internet of is offline. */
+/**
+ * The workspace's own computer's agents have no internet: the computer they use only the internet of is offline, or
+ * online but passing nothing on.
+ */
 export function egressOfflineText(t: TFunction, m: Pick<Machine, "kind" | "egressOffline">): string | null {
-  return m.kind === "managed" && m.egressOffline ? t("machines.egress.offline", { name: m.egressOffline.name }) : null;
+  const lent = m.kind === "managed" ? m.egressOffline : null;
+  if (!lent) return null;
+  return t(lent.stalled ? "machines.egress.stalled" : "machines.egress.offline", { name: lent.name });
+}
+
+/**
+ * A computer whose agents wait for its own internet (`Machine.noInternet`): ours reconnecting the workspace's computer,
+ * or the computer's own connection down. Null: nothing waits on it.
+ */
+export function noInternetText(t: TFunction, m: Pick<Machine, "kind" | "noInternet">): string | null {
+  if (m.noInternet === "ours" && m.kind === "managed") return t("machines.egress.waiting");
+  return m.noInternet === "own" && m.kind !== "managed" ? t("machines.egress.own") : null;
+}
+
+/**
+ * Who may go back to the usual connection from the workspace's computer's page or an agent's line: the lent
+ * computer's owner and who configures the workspace (`updateComputerDevice`), never anyone else. `undo`: only its
+ * owner may turn "use only" on again.
+ */
+export function usualConnectionRight(
+  lender: { userId?: string | null } | null | undefined,
+  me: string | null | undefined,
+  configures: boolean,
+): { may: boolean; undo: boolean } {
+  const owner = Boolean(me && lender?.userId === me);
+  return { may: owner || configures, undo: owner };
 }
 
 /**

@@ -57,6 +57,7 @@ import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from 
 import { pageScrollReset } from "./lib/page-scroll";
 import { rememberPublicUrl } from "./lib/public-origin";
 import { showReturnNotices } from "./lib/return-notices";
+import { holdSelectionsToWords } from "./lib/selection-words";
 import { snapshotStore } from "./lib/snapshot-store";
 import { installSounds } from "./lib/sounds";
 import { STORAGE_KEYS, sessionStore } from "./lib/storage";
@@ -248,6 +249,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", () => void checkAppVersion());
 document.addEventListener("copy", copyPillAddresses);
+holdSelectionsToWords();
 setInterval(() => void checkAppVersion(), VERSION_CHECK_MS);
 
 // Back from a provider's sign-in that didn't connect (a connector, the GitHub App, a mailbox): why, once.

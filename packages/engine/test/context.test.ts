@@ -18,6 +18,7 @@ import {
   insertMessage,
   type Message,
   nowLine,
+  OLDER_MESSAGES_NOTE,
   openAgentDm,
   ownFolderPath,
   PLAIN_WORDS_LINE,
@@ -287,6 +288,19 @@ test("history is capped at maxMessages, keeping the most recent", async () => {
   const runs = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
   const ctx = await buildRunContext(f.db, runs[0] as NonNullable<(typeof runs)[0]>, f.agent, { maxMessages: 3 });
   expect(ctx.messages[0]?.content).toBe("[ana]: m3\n\n[ana]: m4\n\n(current message) [ana]: @dev go");
+  // Older messages were left out: the agent is told they exist and how to read them, only when it has tools to.
+  expect(ctx.stats).toMatchObject({ truncated: false, earlierCut: true });
+  expect(systemText(ctx.system)).not.toContain(OLDER_MESSAGES_NOTE);
+  const run = runs[0] as NonNullable<(typeof runs)[0]>;
+  const withTools = await buildRunContext(f.db, run, f.agent, { maxMessages: 3, toolsAvailable: true });
+  expect(systemText(withTools.system)).toContain(OLDER_MESSAGES_NOTE);
+  expect(withTools.system.find((b) => b.text === OLDER_MESSAGES_NOTE)?.conversation).toBe(true);
+  // Everything fits: no such line.
+  const whole = await buildRunContext(f.db, run, f.agent, { maxMessages: 30, toolsAvailable: true });
+  expect(whole.stats.earlierCut).toBe(false);
+  expect(systemText(whole.system)).not.toContain(OLDER_MESSAGES_NOTE);
+  // "How you work" says to read back when a message continues something not explained above.
+  expect(systemText(whole.system)).toContain("read back first (`read_conversation`, `search_context`)");
 });
 
 test("the hand-offs block: where each colleague is, an answer's start until it was heard, and no @ to copy", () => {

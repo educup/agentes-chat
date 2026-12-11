@@ -1,0 +1,77 @@
+/*
+ * The overview's Commands (ADR 0215 §4, `CommandsPane`): the agent's commands as a terminal reads, in the Terminal
+ * section's colors and face (`.code-term`, code-terminal.css), on the page's own ground. Each command is its prompt
+ * line with its state at the end, then what it printed. The log scrolls; nothing here takes keys.
+ */
+.code-cmds {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  font-variant-ligatures: none;
+}
+.code-cmds__list {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The command keeps room for itself: where the line is too narrow for it and how it went, that goes under it. */
+.code-cmds__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
+.code-cmds__ps {
+  flex: none;
+  color: var(--code-term-2);
+  font-weight: 600;
+}
+.code-cmds__cmd {
+  flex: 1 1 20ch;
+  min-width: 0;
+  color: var(--code-term-ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* How it went, at the line's end in the app's own type: quieter than the command, in red when it failed. */
+.code-cmds__state {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.code-cmds__item[data-state="fail"] .code-cmds__state {
+  color: var(--code-term-1);
+}
+/* Which conversation ran it: a name can be its first message, so it wraps under the command rather than squeeze it. */
+.code-cmds__where {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.code-cmds__out {
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 var(--space-4);
+  color: var(--code-term-8);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-cmds__item[data-state="run"] .code-cmds__out {
+  color: var(--code-term-ink);
+}

@@ -20,8 +20,10 @@ import {
   renameMachineAccount,
   retryHeldAccount,
   sendAccountLoginCode,
+  setAccountCredits,
   setAccountPermissions,
   setAccountServes,
+  setOwnCredits,
   setPlanKeyFallback,
   takeBackPlan,
   ValidationError,
@@ -58,7 +60,7 @@ const LoginParams = MachineParams.extend({ loginId: z.uuid() });
 const AccountParams = MachineParams.extend({ accountId: z.uuid() });
 const PlanParams = OrgParams.extend({ accountId: z.uuid() });
 
-const AccountLogin = z
+export const AccountLogin = z
   .object({
     loginId: z.uuid(),
     kind: AccountKind,
@@ -75,7 +77,7 @@ const AccountLogin = z
   })
   .openapi("AccountLogin");
 
-const AccountLoginStatus = z
+export const AccountLoginStatus = z
   .object({
     state: z.enum(["waiting", "done", "failed", "expired"]),
     account: MachineAccount.optional().openapi({ description: "Once `done`: the account, stored." }),
@@ -553,6 +555,47 @@ export function machineAccountRoutes(deps: AppDeps) {
         c.req.valid("json").serves,
       );
       if (result.agentIds.length) await publishMachineAgentsChanged(pubsub, orgId);
+      return c.json(result, 200);
+    },
+  );
+
+  const creditsRoute = <P extends typeof PlanParams | typeof MachineParams>(path: string, params: P, whose: string) =>
+    createRoute({
+      method: "put",
+      path,
+      tags,
+      security,
+      summary: `Turn on or off going on into a ChatGPT plan's credits once its windows are full (${whose})`,
+      description:
+        "ADR 0118, addendum 2026-12-09: off by default. On, the plan's agents go on into its credits past a full window, which OpenAI's Automatic Reload may charge to its owner's card; off, they pause or move on at the limit. Every login of an account changes together. Audited as `account.credits`. Refusals: `account.not_owner`, `account.no_credits` (not a ChatGPT plan).",
+      request: { params, body: body(z.object({ on: z.boolean() })) },
+      responses: { 200: json(z.object({ on: z.boolean() })), ...errors },
+    });
+
+  app.openapi(
+    creditsRoute("/organizations/{orgId}/ai-accounts/{accountId}/credits", PlanParams, "the person who connected it"),
+    async (c) => {
+      const { orgId, accountId } = c.req.valid("param");
+      const result = await setAccountCredits(
+        { db, pubsub },
+        c.get("user").id,
+        orgId,
+        accountId,
+        c.req.valid("json").on,
+      );
+      return c.json(result, 200);
+    },
+  );
+
+  app.openapi(
+    creditsRoute(
+      "/organizations/{orgId}/machines/{machineId}/own-credits",
+      MachineParams,
+      "a computer's own sign-in, by the person who connected the computer",
+    ),
+    async (c) => {
+      const { orgId, machineId } = c.req.valid("param");
+      const result = await setOwnCredits({ db, pubsub }, c.get("user").id, orgId, machineId, c.req.valid("json").on);
       return c.json(result, 200);
     },
   );

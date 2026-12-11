@@ -1,5 +1,5 @@
 import { type Executor, rowsOf, type SQL, sql } from "@agenteschat/db";
-import { CLI_VERBS, type CliToolMeta, type CliToolStep, type CliVerb } from "./cli-tools";
+import { CLI_VERBS, type CliToolMeta, type CliToolStep, type CliVerb, verbOfTool } from "./cli-tools";
 import type { RunCall } from "./continuation";
 import { cutText, isJsonObject } from "./format";
 import type { AgentRun } from "./runs";
@@ -43,6 +43,11 @@ export function cliWorkSql(alias: string): SQL {
     and coalesce(${s}.data->'cliTool'->>'verb', '') not in (${valuesSql(CLI_QUIET_VERBS)})
     and lower(coalesce(${s}.data->'cliTool'->>'name', '')) not in (${valuesSql(CLI_PLAN_TOOLS)}))`;
 }
+
+/** `cliWorkSql` for a call's tool name before its step is kept: a call of work, not a read, a search or its plan. */
+export const isCliWork = (name: string) =>
+  !(CLI_QUIET_VERBS as readonly CliVerb[]).includes(verbOfTool(name)) &&
+  !(CLI_PLAN_TOOLS as readonly string[]).includes(name.trim().toLowerCase());
 
 const META_KEYS: readonly (keyof CliToolMeta)[] = ["added", "removed", "found", "files", "passed", "failed", "exit"];
 const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined);

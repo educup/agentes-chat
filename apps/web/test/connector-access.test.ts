@@ -8,14 +8,7 @@ import {
   resourcesOf,
 } from "@agenteschat/client/lib/access-levels";
 import { connectedIds, connectedItems } from "@agenteschat/client/lib/connected";
-import {
-  decisionsOf,
-  defaultAccess,
-  draftFrom,
-  exposedTools,
-  humanize,
-  toolsToReview,
-} from "@agenteschat/client/lib/custom-tools";
+import { exposedTools, humanize, toolsToReview } from "@agenteschat/client/lib/custom-tools";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { createI18n } from "@/i18n";
 import { CATALOG } from "./fake-api";
@@ -39,30 +32,19 @@ const server = (reviewedAt: string | null, accesses: (ToolDecision | null)[]): C
 });
 
 describe("what a custom server's tools do", () => {
-  test("undecided tools start with the suggestion (else read-only → Lê, the rest asks for approval)", () => {
-    expect(defaultAccess({ readOnlyHint: true })).toBe("read");
-    expect(defaultAccess({ readOnlyHint: null })).toBe("approval");
-    const drafts = draftFrom(server(null, [null, null, null]));
-    expect(drafts.map((d) => [d.access, d.on, d.label])).toEqual([
-      ["read", true, "Tool 0"],
-      ["write", true, "Tool 1"],
-      ["approval", true, "Tool 2"],
-    ]);
+  // Tools come in working at their level (ADR 0016 addendum of 2026-12-09): no save is waited for.
+  test("every tool that is on is offered, whether or not anyone saved the levels; off is never offered", () => {
     expect(humanize("list_tickets")).toBe("List tickets");
+    expect(exposedTools(server(null, ["read", "approval"])).map((t) => t.name)).toEqual(["tool_0", "tool_1"]);
+    const s = server("2026-10-14", ["read", "off", "write"]);
+    expect(exposedTools(s).map((t) => t.name)).toEqual(["tool_0", "tool_2"]);
+    expect(toolsToReview(s)).toBe(0);
   });
 
-  test("off is a decision: kept off, not offered, not waiting for review; saved as `off`", () => {
-    const s = server("2026-10-14", ["read", "off", null]);
-    const drafts = draftFrom(s);
-    expect(drafts.map((d) => [d.on, d.isNew])).toEqual([
-      [true, false],
-      [false, false],
-      [true, true],
-    ]);
-    expect(toolsToReview(s)).toBe(1);
+  test("a row stored with no level (before tools came in with one) is neither offered nor counted as a tool", () => {
+    const s = server(null, ["read", null]);
     expect(exposedTools(s).map((t) => t.name)).toEqual(["tool_0"]);
-    expect(exposedTools(server(null, ["read"]))).toEqual([]);
-    expect(decisionsOf(drafts).map((d) => d.access)).toEqual(["read", "off", "approval"]);
+    expect(toolsToReview(s)).toBe(1);
   });
 });
 
@@ -86,11 +68,14 @@ describe("Conectados: one row per connection, whatever its kind", () => {
       serverUrl: "https://oauth.zapier.example/mcp/",
       createdAt: "2026-10-03T00:00:00Z",
     };
-    const items = connectedItems([conn("c1", "github")], [server(null, [null]), zapier], CATALOG.connectors);
+    const fresh = { ...server(null, ["read", "approval"]), id: "n", createdAt: "2026-10-04T00:00:00Z" };
+    const items = connectedItems([conn("c1", "github")], [server(null, [null]), zapier, fresh], CATALOG.connectors);
+    // A server no one saved yet offers its tools as they came in; only rows with no level (from before) wait.
     expect(items.map((i) => [i.id, i.custom, i.def?.id ?? null, i.tools, i.pending, i.needsReview])).toEqual([
       ["s", true, null, 0, 1, true],
       ["c1", false, "github", 3, 0, false],
       ["z", true, "zapier", 1, 1, true],
+      ["n", true, null, 2, 0, false],
     ]);
     expect(items[2]?.account).toBe("oauth.zapier.example");
     expect([...connectedIds(items)].sort()).toEqual(["github", "zapier"]);

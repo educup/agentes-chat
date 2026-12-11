@@ -1853,11 +1853,12 @@ test("an inbox handed on carries no one's words but the asker's into a work wait
   await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
   // While the work runs, a reply turn of the owner's answers in its thread.
   const turn = await workingAs(f.owner.id, "e como está indo?", anchor.id);
-  // The work now waits on a person's help; her message and the owner's join that turn, unread when it ends.
+  // The work now waits on a person's help; the owner's message joins that turn, unread when it ends. Hers never
+  // joins a turn working for someone else: it starts one of its own.
   await finishRun(run.id, { status: "waiting_input" });
   const hers = await ask("aproveita e me manda a planilha da folha", anchor.id, bia.id);
   const mine = await ask("pronto, loguei", anchor.id);
-  expect((await runById(turn.id))?.pendingMessageIds).toEqual([hers.id, mine.id]);
+  expect((await runById(turn.id))?.pendingMessageIds).toEqual([mine.id]);
   await releaseInbox(f.db, f.pubsub, await finishRun(turn.id), { reason: "done" });
   // The owner's goes to the work; hers gets a run of its own.
   expect((await runById(run.id))?.pendingMessageIds).toEqual([mine.id]);

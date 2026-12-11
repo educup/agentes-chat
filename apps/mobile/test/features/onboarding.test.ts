@@ -75,54 +75,55 @@ test("a step that failed says why the server refused it, else that it didn't sav
 
 const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
 
-test("the phone's steps, its own until it takes the web's, read from the workspace's data (ADR 0162)", () => {
-  // The phone keeps its rail (`phoneRail`): no AI step, and a personal workspace opens once made.
-  const base = { orgId: "o1", standing: undefined, billingUrl: null, context: "", team: 0 };
+test("the phone's steps are the web's rail on screens, read from the workspace's data (ADR 0162, ADR 0264)", () => {
+  const base = { orgId: "o1", standing: undefined, billingUrl: null, agent: false } as const;
   // agentes.chat Cloud, before the workspace exists: its billing service is there, so the plan step will come.
-  expect(phoneRail({ ...base, orgId: null, billingUrl: "https://billing.example.com" }).steps).toEqual([
-    "name",
-    "business",
-    "team",
-    "plan",
-  ]);
-  // A server of one's own: no plan step, and the team made opens the workspace.
-  expect(phoneRail({ ...base, orgId: null }).steps).toEqual(["name", "business", "team"]);
-  expect(phoneRail({ ...base, context: "Loja online", team: 3 }).at).toBe("open");
-  // Waiting for its plan with its team made: the plan step, resumed there from any visit.
-  const held = { ...base, standing: { state: "hold" as const, reason: "payment" }, context: "Loja online", team: 3 };
-  expect(phoneRail(held)).toEqual({ steps: ["name", "business", "team", "plan"], at: "plan" });
-  // A team made with no AI still opens: the phone's card connects it.
-  expect(phoneRail({ ...base, context: "Loja online", team: 3 }).steps).not.toContain("ai");
-  expect(phoneRail({ ...base, personal: true }).at).toBe("open");
+  expect(phoneRail({ ...base, orgId: null, billingUrl: "https://billing.example.com" })).toEqual({
+    steps: ["name", "area", "agent", "plan"],
+    at: "name",
+  });
+  // A server of one's own: no plan step. "For me" has no name: it starts at the work.
+  expect(phoneRail({ ...base, orgId: null }).steps).toEqual(["name", "area", "agent"]);
+  expect(phoneRail({ ...base, orgId: null, personal: true })).toEqual({ steps: ["area", "agent"], at: "area" });
+  // Made, with no first agent yet: the work; with one, meeting it, until its Continue (or its delivery armed).
+  expect(phoneRail(base).at).toBe("area");
+  expect(phoneRail({ ...base, agent: true }).at).toBe("agent");
+  expect(phoneRail({ ...base, agent: true, passed: "agents" }).at).toBe("open");
+  expect(phoneRail({ ...base, agent: true, armed: true }).at).toBe("open");
+  // Waiting for its plan with its agent met: the plan step, resumed there from any visit.
+  const held = { ...base, standing: { state: "hold" as const, reason: "payment" }, agent: true, armed: true };
+  expect(phoneRail(held)).toEqual({ steps: ["name", "area", "agent", "plan"], at: "plan" });
+  // The AI and the team's photo come inside the app: never a phone step.
+  expect(phoneRail(held).steps).not.toContain("ai");
   const flow = src("onboarding/OnboardingFlow.tsx");
-  expect(flow).toContain("phoneRail({");
   // Nothing is finished behind the person's back: only an answered workspace with no plan to wait for opens by itself.
   // Only the step on screen opens it, once per first run (Tentar de novo asks again), never while it is opening.
   expect(flow).toContain(
     'if (!focused || !known || at !== "open" || !draft || draft.autoOpened || draft.finishing) return;',
   );
   expect(flow).toContain('void open("done");');
-  expect(flow).toContain('onEnter={() => void open("skipped")}');
-  // A step answered on the web meanwhile moves this one on as the app comes back, so it never makes a second team.
+  expect(flow).toContain('void open("skipped");');
+  // A step answered on the web meanwhile moves this one on as the app comes back, so it never makes a second agent.
   expect(flow.match(/refetchOnWindowFocus: "always"/g)).toHaveLength(3);
-  // Another business on step 2 starts the team step on its template again; the same one keeps the template picked.
-  expect(flow).toContain("if (picked !== kind) setTemplate(null);");
-  // Back on step 1, the workspace's own zone, sent again only when picked here.
+  // Back on the name, the workspace's own zone, sent again only when picked here.
   expect(flow).toContain("const zone = pickedZone ?? settings.data?.timezone ?? phoneTimezone();");
   expect(flow).toContain("...(pickedZone ? { timezone: pickedZone } : {})");
 });
 
-test("the phone's plan step: the team asleep and where to turn it on, with no price, no plan's name and no link", async () => {
-  const step = src("onboarding/steps.tsx");
-  expect(step).toContain('planHoldPhoneLine(t, mayPay, "team")');
-  expect(step).toContain('t("mobile.onb.enter")');
-  expect(src("onboarding/OnboardingFlow.tsx")).toContain('mode: "sleep" as const');
+test("the phone's plan step: the agent asleep and when it wakes, with no price, no plan's name and no link", async () => {
+  const screens = src("onboarding/screens.tsx");
+  expect(screens).toContain('t("mobile.onb.enter")');
+  expect(screens).toContain('f.mayPay ? t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") }) : wakes');
+  expect(src("onboarding/steps.tsx")).toContain('mode="sleep"');
   for (const lng of ["pt-BR", "en"] as const) {
     const t = await translator(lng);
+    const who = { name: "Iara", context: "female" };
     const said = [
-      t("onboarding.flow.plan.title"),
-      t("onboarding.flow.lodi.plan"),
-      planHoldPhoneLine(t, true, "team"),
+      t("onboarding.hire.title", { org: "Acme", agent: t("onboarding.hire.the", who) }),
+      t("onboarding.hire.leadAny", who),
+      t("mobile.onb.sleepingLine", who),
+      t("mobile.onb.wakes", who),
+      t("connectAi.billingWeb"),
       planHoldPhoneLine(t, false, "team"),
       t("mobile.onb.enter"),
     ];
@@ -141,7 +142,7 @@ test("the phone's plan step: the team asleep and where to turn it on, with no pr
     "onboarding.flow.plan.cta",
     "onboarding.flow.plan.all",
   ];
-  for (const file of ["onboarding/steps.tsx", "onboarding/OnboardingFlow.tsx"]) {
+  for (const file of ["onboarding/steps.tsx", "onboarding/screens.tsx", "onboarding/OnboardingFlow.tsx"]) {
     const code = src(file);
     expect({ file, found: banned.filter((b) => code.includes(b)) }).toEqual({ file, found: [] });
   }
@@ -156,10 +157,10 @@ test("the first question makes a personal workspace at once, named in the person
   expect(workspaceAnswer(pt, "personal", "")).toEqual({ name: pt("onboarding.personal.name"), mode: "personal" });
   // A company or team: the name typed, trimmed.
   expect(workspaceAnswer(pt, "team", "  Acme ")).toEqual({ name: "Acme", mode: "team" });
-  // Add workspace asks the same question; the footer stays the quiet Sign out (workspace-computer.test.ts).
-  const flow = readFileSync(new URL("../../src/features/onboarding/OnboardingFlow.tsx", import.meta.url), "utf8");
+  // Add workspace asks the same question (workspace-computer.test.ts).
+  const flow = src("onboarding/OnboardingFlow.tsx");
   expect(flow).toContain('t("mobile.onb.anotherPurpose")');
-  expect(flow).toContain("PURPOSES.map((mode) => {");
+  expect(src("onboarding/steps.tsx")).toContain("PURPOSES.map((mode) => {");
   expect(flow).toContain('workspaceAnswer(t, purpose ?? "team", orgName)');
 });
 

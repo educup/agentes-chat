@@ -74,6 +74,16 @@ export const routineHookUrl = (r: Pick<Routine, "trigger">) => (r.trigger.type =
 export const isRefusedHookCall = (outcome: RoutineHookOutcome) =>
   outcome === "bad_signature" || outcome === "too_large" || outcome === "rate_limited";
 
+/** The line a webhook routine's page shows about what its calls' runs reach: the creator's, when trusted, else nobody's. */
+export const hookAccessKey = (r: Pick<Routine, "trigger">) =>
+  r.trigger.type === "webhook" && r.trigger.trusted
+    ? ("routines.webhook.trusted" as const)
+    : ("routines.webhook.nobody" as const);
+
+/** Only its creator turns a webhook's trust on (the server's `requireTrustSetter`); whoever manages it turns it off. */
+export const canChangeHookTrust = (r: Pick<Routine, "trigger" | "createdByUserId">, meId: string | null) =>
+  (r.trigger.type === "webhook" && r.trigger.trusted) || (meId !== null && r.createdByUserId === meId);
+
 /**
  * A call to try a routine's address from a terminal. With `secret` (the signing secret, or a placeholder for it),
  * the body is signed the way a sending service signs it: its HMAC-SHA256 in `X-Agentes-Signature`.
@@ -247,13 +257,32 @@ export const routineZoneNote = (zone: string, locale?: string, here = browserTim
  */
 export function platformZoneName(timeZone: string, locale?: string): string | undefined {
   try {
-    const name = dateFormat(locale, { timeZone, timeZoneName: "longGeneric" })
-      .formatToParts(new Date())
-      .find((p) => p.type === "timeZoneName")?.value;
+    const name = zoneNameOf(timeZone, locale);
     return name && (timeZone.startsWith("Etc/") || !/^(GMT|UTC)/.test(name)) ? name : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** A date's ends, before and after its zone's name: spaces and commas (the Arabic one too). */
+const ZONE_EDGE = /^[\s,\u060c]+|[\s,\u060c]+$/gu;
+
+/**
+ * The zone's name, read from the whole date less the date ("10/12/2026, Horário de Brasília"): Hermes on iOS cuts
+ * `formatToParts` at every space and gave "Horário". Its part where the date doesn't come first or last.
+ */
+function zoneNameOf(timeZone: string, locale?: string): string | undefined {
+  const at = new Date();
+  const named = dateFormat(locale, { timeZone, timeZoneName: "longGeneric" });
+  const full = named.format(at);
+  const date = dateFormat(locale, { timeZone }).format(at);
+  const rest = full.startsWith(date)
+    ? full.slice(date.length)
+    : full.endsWith(date)
+      ? full.slice(0, -date.length)
+      : null;
+  if (rest !== null) return rest.replace(ZONE_EDGE, "") || undefined;
+  return named.formatToParts(at).find((p) => p.type === "timeZoneName")?.value;
 }
 
 /** A one-off's moment in its own zone: { weekday: "qui", date: "16/10", time: "09:00", zone: "horário de Brasília" }. */

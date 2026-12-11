@@ -1,6 +1,5 @@
 import type { WorkspaceMode } from "@agenteschat/client";
 import type { PhoneStep } from "@agenteschat/client/lib/onboarding";
-import type { BusinessType } from "@agenteschat/client/lib/team-plan";
 import { useSyncExternalStore } from "react";
 
 /*
@@ -21,8 +20,8 @@ export const ROOT_PARAM = "root";
 export const isRootPage = (params: unknown): boolean =>
   typeof params === "object" && params !== null && (params as Record<string, unknown>)[ROOT_PARAM] === "1";
 
-/** The steps pushed over the first page, each its own screen (the phone's rail: the web's own steps aside). */
-export const PUSHED_STEPS = ["name", "business", "team", "plan"] as const satisfies readonly PhoneStep[];
+/** The steps pushed over the first page, each its own screen (the web's rail, ADR 0264's addendum: `phoneRail`). */
+export const PUSHED_STEPS = ["name", "area", "agent", "plan"] as const satisfies readonly PhoneStep[];
 export type PushedStep = (typeof PUSHED_STEPS)[number];
 
 /** Whether a route param names a step the phone pushes. */
@@ -34,7 +33,7 @@ export const stepHref = (step: PushedStep) => `${ONBOARDING_ROUTE}/${step}`;
 
 /**
  * The steps to push after `from` to reach `to` (the step the workspace's data says), in order: a visit left at the
- * team's step resumes with the name's and what it does under it, so the system's back walks them as on the first
+ * agent's step resumes with the name's and the work's under it, so the system's back walks them as on the first
  * visit. Nothing when `to` is not further on, or is a step the phone doesn't push.
  */
 export function stepsBetween(steps: readonly PhoneStep[], from: PhoneStep, to: PhoneStep | "open"): PushedStep[] {
@@ -67,9 +66,13 @@ export interface OnboardingDraft {
   suggested: string | null;
   /** The zone picked on the name's step, if one was. */
   zone: string | null;
-  /** What the business step picked in this visit, and the template the team step picked. */
-  business: BusinessType | null;
-  template: string | null;
+  /**
+   * The logo picked on the name's step (a square image, base64), sent once the workspace exists; `sent` once it went,
+   * so the step coming back doesn't send it again.
+   */
+  logo: { uri: string; imageBase64: string; contentType: string; sent: boolean } | null;
+  /** "Other" on the work step: the agent's step asks its name and what it does, and makes it (before, no agent). */
+  custom: boolean;
   /** The earlier steps were pushed under the one a visit left off at (once per flow). */
   resumed: boolean;
   /** The workspace opened by itself once everything was answered (once, until Try again). */
@@ -97,8 +100,8 @@ export function openOnboarding(start: Pick<OnboardingDraft, "another" | "leave">
     name: "",
     suggested: null,
     zone: null,
-    business: null,
-    template: null,
+    logo: null,
+    custom: false,
     resumed: false,
     autoOpened: false,
     finishing: false,
@@ -144,4 +147,23 @@ export function useOnboardingFlow(): { id: number | null; finishing: boolean } {
   const id = useSyncExternalStore(subscribe, () => current?.id ?? null);
   const finishing = useSyncExternalStore(subscribe, () => current?.finishing === true);
   return { id, finishing };
+}
+
+/**
+ * The app's own link a first run's sign-in comes back on (a mailbox's, ADR 0264): the browser session hands it to the
+ * step that opened it, and no screen opens for it (`firstRunReturn`).
+ */
+export const FIRST_RUN_RETURN = "agenteschat://first-run/return";
+
+const RETURN_PATH = /^(?:agenteschat:\/\/\/?|\/)?(first-run\/return|connectors\/oauth)(?:[/?#]|$)/i;
+
+/**
+ * Whether a link the system opens the app with is a sign-in coming back to the first run, which the browser session
+ * already handed to its step: the first run's own return always (no screen has it), an app's sign-in while a first run
+ * is open (its screen is the workspace's, not there yet).
+ */
+export function firstRunReturn(path: string, open: boolean): boolean {
+  const m = RETURN_PATH.exec(path);
+  if (!m) return false;
+  return m[1]?.toLowerCase() === "first-run/return" || open;
 }

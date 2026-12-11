@@ -1,16 +1,17 @@
 import type { OrgSummary } from "@agenteschat/client";
-import { useComputerSetup } from "@agenteschat/client";
+import { useComputerSetup, useSetPlanCredits } from "@agenteschat/client";
 import { computerEdition } from "@agenteschat/client/lib/computer";
-import type { keyRefusal } from "@agenteschat/client/lib/errors";
+import { errorText, type keyRefusal } from "@agenteschat/client/lib/errors";
 import { planHoldOf, planHoldPhoneLine } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type CodingPlan, planReplies } from "@agenteschat/client/lib/plans";
 import * as Clipboard from "expo-clipboard";
 import type { TFunction } from "i18next";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { paysHere } from "@/lib/store";
+import { useOrg } from "@/providers/org";
 import {
   Button,
   fieldText,
@@ -25,12 +26,14 @@ import {
   Text,
   textLineOf,
   useTheme,
+  useToast,
 } from "@/ui";
 import { BUTTON_SIZES } from "@/ui/Button";
 import { router } from "@/ui/navigation";
 import { openLink } from "../links/open-link";
 import { usePersonalView } from "../settings/hooks";
 import { useColors } from "../shared/hooks";
+import { errorHaptic, successHaptic } from "../shared/parts";
 
 /** Our own website's pages in the in-app browser (its own module, for the links opened at launch). */
 export { openOwnPage } from "../links/own-page";
@@ -465,3 +468,57 @@ const styles = StyleSheet.create({
   insetInput: { flex: 1, minWidth: 0, paddingVertical: 8, ...fieldText("callout") },
   insetAction: { alignSelf: "center" },
 });
+
+/**
+ * "Usar créditos do ChatGPT" (ADR 0118, addendum 2026-12-09), the web's `CreditsRow`: past its Codex limit a ChatGPT
+ * plan's agents go on into its credits, which Automatic Reload may charge to a card, so it is off until the person who
+ * connected it turns it on. `accountId` an AI account, `machineId` a computer's own sign-in.
+ */
+export function CreditsRow({
+  target,
+  on,
+  mine,
+}: {
+  target: { accountId: string } | { machineId: string };
+  on: boolean;
+  mine: boolean;
+}) {
+  const { t } = useTranslation();
+  const { orgId } = useOrg();
+  const toast = useToast();
+  const save = useSetPlanCredits(orgId);
+  // What it saved shows at once: the own sign-in's comes back only with the usage views' refetch.
+  const [saved, setSaved] = useState(on);
+  useEffect(() => setSaved(on), [on]);
+  const label = t("aiHub.credits.label");
+  const hint = mine
+    ? t("aiHub.credits.hint")
+    : t("common.joinSentences", { a: t("aiHub.credits.hint"), b: t("aiHub.credits.ownerOnly") });
+  const shown = save.isPending ? save.variables.on : saved;
+  return (
+    <GroupedList>
+      <GroupedRow
+        label={label}
+        labelLines={2}
+        hint={{ name: t("common.about", { label }), text: hint }}
+        toggle={shown}
+        disabled={!mine || save.isPending}
+        onPress={() =>
+          save.mutate(
+            { target, on: !shown },
+            {
+              onSuccess: (r) => {
+                setSaved(r.on);
+                successHaptic();
+              },
+              onError: (e) => {
+                errorHaptic();
+                toast({ title: errorText(t, e), icon: "x" });
+              },
+            },
+          )
+        }
+      />
+    </GroupedList>
+  );
+}

@@ -27,14 +27,14 @@ const refused = (content: string): ToolOutput => ({ content, isError: true });
 
 /** What the run reads once it is background work: the same words on every brain (§0). */
 export const movedNote = (minutes: number) =>
-  `This is now background work (people were told). Keep going. Post short progress with ${POST_UPDATE_TOOL}; your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+  `This is now background work (people were told). Keep going until it is done. Post short progress with ${POST_UPDATE_TOOL}; your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
 
 /**
  * What the run reads when the server moved it (the safety net): the people saw a line it didn't write, so its first
  * update says, at once and in its own words, what it is doing, and names the work when nothing could.
  */
 export const autoMovedNote = (minutes: number, titled: boolean) =>
-  `This took a while, so the server moved it to the background and told the people it goes on there. Keep going. Right away, post one line with ${POST_UPDATE_TOOL} saying in your own words what you are doing${titled ? "" : ", with `title`: a few words naming the work (it has no name yet)"}; after it, your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
+  `This took a while, so the server moved it to the background and told the people it goes on there. Keep going until it is done. Right away, post one line with ${POST_UPDATE_TOOL} saying in your own words what you are doing${titled ? "" : ", with `title`: a few words naming the work (it has no name yet)"}; after it, your next update is due in ~${minutes} min. Your final message is your report: the result, what you checked, what is left.`;
 
 export const queuedNote =
   "This is now background work (people were told), but it waits in line: enough of your work is already running. Stop here without a reply; you'll be resumed here by yourself when it starts.";

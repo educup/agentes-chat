@@ -4,13 +4,13 @@ import { PLAN_CHOICES, type PlanChoice } from "@agenteschat/client/lib/no-ai";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { stillHref } from "../links/landing";
 import { changesAgentAi } from "../shared/owner";
-import { connectAiStartHref } from "./connect-flow";
 
 /*
  * An agent's own brain screens, as the web's "Who thinks" holds everything in one dialog (ADR 0032 §5): "Thinks with"
- * (its accounts), its "Add account", and Connect an AI's key or plan page as the step after that one, each a pushed
- * screen, so the system's back walks back through them. A notice about one agent opens them at the step it asked for.
- * Pure: the addresses, the step a notice lands on and who it opens for; `openAgentBrain` (`NoAiCard.tsx`) pushes them.
+ * (its accounts, picked in place), its "Add account", then that AI's own sign-in or the API key for this agent alone
+ * (no step count, no agent to pick, no last page: done goes back to "Thinks with"), each a pushed screen, so the
+ * system's back walks back through them. A notice about one agent opens them at the step it asked for. Pure: the
+ * addresses, the step a notice lands on and who it opens for; `openAgentBrain` (`NoAiCard.tsx`) pushes them.
  */
 
 /**
@@ -93,22 +93,42 @@ export const agentAddAccountHref = (agentId: string, from?: string) =>
   withQuery(`/agent-add-account/${agentId}`, { from });
 
 /**
- * A step past "Add account": Connect an AI's key or plan page for this one agent (`brain`: its Done leaves
- * "Add account" too, back on "Thinks with"), `from` answered once it connects.
+ * A plan's sign-in for one agent (`/agent-sign-in/<id>`): `again`, that login signed in again; `email`, one more login
+ * of the account with that email (other agents think with it); `back`, how many screens its end takes away, down to
+ * "Thinks with" (itself, and "Add account" under it).
  */
+export const agentSignInHref = (
+  agentId: string,
+  o: { plan: PlanChoice; again?: string; email?: string; from?: string | undefined; back?: number },
+) =>
+  withQuery(`/agent-sign-in/${agentId}`, {
+    plan: o.plan,
+    again: o.again,
+    email: o.email,
+    from: o.from,
+    back: o.back && o.back > 1 ? String(o.back) : undefined,
+  });
+
+/** The API key for one agent (`/agent-key/<id>`), the maker a notice named picked; `back` as a sign-in's. */
+export const agentKeyHref = (
+  agentId: string,
+  o: { provider?: string | undefined; from?: string | undefined; back?: number } = {},
+) =>
+  withQuery(`/agent-key/${agentId}`, {
+    provider: o.provider,
+    from: o.from,
+    back: o.back && o.back > 1 ? String(o.back) : undefined,
+  });
+
+/** A step past "Add account": that plan's sign-in or the key, whose end goes back to "Thinks with" past both. */
 export const brainStepHref = (
   agentId: string,
   step: Extract<BrainStep, { at: "key" | "plan" }>,
   from?: string,
 ): string =>
-  connectAiStartHref({
-    agentId,
-    ...(step.at === "key"
-      ? { intent: "api_key", ...(step.provider ? { provider: step.provider } : {}) }
-      : { plan: step.plan }),
-    ...(from ? { from } : {}),
-    brain: "1",
-  });
+  step.at === "key"
+    ? agentKeyHref(agentId, { provider: step.provider, from, back: 2 })
+    : agentSignInHref(agentId, { plan: step.plan, from, back: 2 });
 
 /**
  * The screens a notice pushes, in order: the ones under the step it asked for in place (`stillHref`, no slide), the
@@ -117,10 +137,7 @@ export const brainStepHref = (
 export function brainFlowHrefs(agentId: string, step: BrainStep, from?: string): string[] {
   if (step.at === "list") return [agentAiHref(agentId, { from })];
   if (step.at === "again")
-    return [
-      stillHref(agentAiHref(agentId, { from })),
-      connectAiStartHref({ agentId, plan: step.plan, ...(from ? { from } : {}) }),
-    ];
+    return [stillHref(agentAiHref(agentId, { from })), agentSignInHref(agentId, { plan: step.plan, from })];
   const ai = stillHref(agentAiHref(agentId, { from, adding: true }));
   if (step.at === "add") return [ai, agentAddAccountHref(agentId, from)];
   return [ai, stillHref(agentAddAccountHref(agentId, from)), brainStepHref(agentId, step, from)];

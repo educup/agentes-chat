@@ -8,8 +8,8 @@ import { replay } from "@/agent/skia-ctx";
 /** A face's side in pixels: the island's largest (34 points) at 3x. */
 export const FACE_PX = 102;
 
-/** What a face is drawn from: when it changes, its picture is drawn again. */
-export const faceKey = (look: AgentLookInput) => `${look.color}|${look.eyes ?? ""}|${look.accessory ?? ""}`;
+/** What a face is drawn from: when it changes, its picture is drawn again. `2`: the engine's drawing, raised with it. */
+export const faceKey = (look: AgentLookInput) => `2|${look.color}|${look.eyes ?? ""}|${look.accessory ?? ""}`;
 
 /**
  * One agent's still face on its night sky, `px` pixels square, as the app draws its tile on a dark page: in the

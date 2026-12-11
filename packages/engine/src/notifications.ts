@@ -156,6 +156,15 @@ export const NOTIFICATION_KINDS = [
    */
   "computer_no_chrome",
   /**
+   * A computer's agents have had no internet for `NO_INTERNET_NOTICE_MS` with a run waiting (ADR 0237, amendment
+   * 2026-12-10): a lent cause to who configures the workspace and the lender's owner, the computer's own cause to its
+   * owner. One row per outage (`no_internet:<orgId>:<machineId>:<since>`), pushed at most once a day per person and
+   * computer, `source.machineId` the computer cut
+   * off (the lender for a lent cause) with its name in `source.label`, the cause in `latest.reason`, when it began in
+   * `latest.since`. Done once nothing waits on its internet.
+   */
+  "agents_no_internet",
+  /**
    * A computer the workspace's agents work on has been away `DOWN_NOTICE_MS` (ADR 0241): who configures the workspace
    * (and who connected one they brought) hears it once per outage. `source.machineId` and its name in `source.label`,
    * `latest.since` when the outage began, `latest.runs` the runs waiting for it and `latest.calls` the webhook calls
@@ -659,6 +668,8 @@ export interface NotifyInput {
   actor?: NotificationActor | null;
   source: NotificationSource;
   latest?: NotificationLatest;
+  /** Never to their devices: these recipients were pushed this already (a cap the caller keeps). */
+  noPush?: Iterable<string>;
 }
 
 /**
@@ -715,7 +726,9 @@ export async function notifyMember(
     await publishCounts(committed, input.orgId, userId);
   });
   // Their phone and browsers too (ADR 0035, 0071), through the outbox. A group pushes once while unread.
-  if (row.count === 1) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+  // Never to their devices when the caller already pushed it to them (`noPush`).
+  const pushed = input.noPush ? new Set(input.noPush).has(userId) : false;
+  if (row.count === 1 && !pushed) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
   return view;
 }
 

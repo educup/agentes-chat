@@ -15,10 +15,10 @@
   position: relative;
   max-width: 100%;
   max-height: 100%;
-  /* A site is a light page in both themes: the name's tag is light on it too. */
-  --cursor-shadow: rgba(10, 20, 40, 0.38);
 }
+/* A site is a light page in both themes: the cursor's edge is paper on it too, and reads on a dark page by itself. */
 .brw-cur {
+  --cursor-shadow: rgba(10, 20, 40, 0.38);
   position: absolute;
   width: 0;
   height: 0;
@@ -32,79 +32,166 @@
 .brw-cur.is-placed {
   transition: none;
 }
-.brw-cur > svg {
+/* The pixel arrow (`AGENT_ARROW`), the system arrow's size: its tip, the top left pixel, on the point. */
+.brw-cur__arrow,
+.brw-cur__mark {
   position: absolute;
   left: 0;
   top: 0;
   display: block;
   overflow: visible;
+  filter: drop-shadow(1px 1px 0 var(--cursor-shadow));
+}
+.brw-cur__arrow {
   transform-origin: 0 0;
   transition: transform 0.09s;
-  filter: drop-shadow(1.5px 1.5px 0 var(--cursor-shadow));
 }
-.brw-cur.is-press > svg {
+/* A click squashes it for a moment; a drag holds it down. */
+.brw-cur.is-press > .brw-cur__arrow {
   transform: scale(0.84);
 }
 .brw-cur__edge {
   fill: var(--site-paper);
 }
-.brw-cur__body {
+.brw-cur__body,
+.brw-cur__faint {
   fill: var(--cursor);
 }
+.brw-cur__faint {
+  opacity: 0.35;
+}
+/* The gesture's mark beside the arrow's head (`CURSOR_MARKS`), turned its way; left of the tip with the bubble. */
+.brw-cur__mark {
+  left: 12px;
+}
+.brw-cur__mark > svg {
+  display: block;
+}
+.brw-cur.is-flip > .brw-cur__mark {
+  left: auto;
+  right: 3px;
+}
+.brw-cur__mark.is-caret > svg {
+  animation: brw-cur-blink 1s steps(1) infinite;
+}
+.brw-cur__mark.is-scroll > svg {
+  animation: brw-cur-scroll 0.8s ease-out infinite;
+}
+.brw-cur__mark.is-spin > svg {
+  animation: brw-cur-spin 0.8s steps(4) infinite;
+}
+.brw-cur__mark.is-open > svg {
+  animation: brw-cur-open 0.6s ease-out 2 forwards;
+}
+@keyframes brw-cur-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes brw-cur-scroll {
+  from {
+    transform: translateY(-2px);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(3px);
+    opacity: 0;
+  }
+}
+@keyframes brw-cur-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes brw-cur-open {
+  from {
+    transform: translateX(-2px);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(3px);
+    opacity: 0;
+  }
+}
+/* The bubble under the arrow's tail, never over the tip: the agent's face on paper, then the gesture's few words
+   (or its name), paper on its color with the arrow's paper edge so it reads on light and dark pages. */
 .brw-cur__who {
   position: absolute;
-  left: 11px;
-  top: 21px;
+  left: 10px;
+  top: 14px;
   display: flex;
   align-items: center;
-  height: 24px;
-  padding: 3px;
-  border-radius: 3px 9px 9px 9px;
-  background: var(--site-paper);
-  color: var(--site-ink);
+  gap: var(--space-1);
+  height: 20px;
+  padding: 2px;
+  border-radius: 2px 10px 10px 10px;
+  background: var(--cursor);
+  color: var(--site-paper);
   box-shadow:
-    0 0 0 1px rgba(20, 20, 20, 0.16),
-    1.5px 1.5px 0 1px var(--cursor-shadow);
-  font-size: 12px;
+    0 0 0 1px var(--site-paper),
+    1px 1px 0 1px var(--cursor-shadow);
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
+/* The bubble's radius less its padding; square in the bubble's small corner by the tip. */
+.brw-cur__face {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--site-paper);
+}
+.brw-cur:not(.is-flip, .is-lift) .brw-cur__face {
+  border-top-left-radius: 0;
+}
+.brw-cur.is-lift:not(.is-flip) .brw-cur__face {
+  border-bottom-left-radius: 0;
+}
+/* Paper all round the face, so its body reads on the bubble of its own color. */
+.brw-cur__look {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
 .brw-cur__who b {
   font-weight: 600;
-  max-width: 120px;
-  padding: 0 6px;
+  max-width: 110px;
+  padding-right: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition:
-    max-width 0.22s,
-    padding 0.22s,
-    opacity 0.18s;
 }
-.brw-cur.is-quiet .brw-cur__who b {
-  max-width: 0;
-  padding: 0;
-  opacity: 0;
+/* The gesture's words are short in every language: whole, never cut. */
+.brw-cur__who b.is-words {
+  max-width: none;
 }
 .brw-cur.is-flip .brw-cur__who {
   left: auto;
   right: 4px;
-  border-radius: 9px 3px 9px 9px;
+  border-radius: 10px 2px 10px 10px;
 }
-/* Near the picture's bottom the name opens above the arrow (`cursorTagLifts`), its small corner still on the tip. */
+/* Near the picture's bottom the bubble opens above the arrow (`cursorTagLifts`), its small corner still on the tip. */
 .brw-cur.is-lift .brw-cur__who {
   top: auto;
   bottom: 4px;
-  border-radius: 9px 9px 9px 3px;
+  border-radius: 10px 10px 10px 2px;
 }
 .brw-cur.is-lift.is-flip .brw-cur__who {
-  border-radius: 9px 9px 3px 9px;
+  border-radius: 10px 10px 2px 10px;
 }
 .brw-cur-ring {
   position: absolute;
-  width: 30px;
-  height: 30px;
-  margin: -15px 0 0 -15px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
   border: 2px solid var(--cursor);
   animation: brw-cur-ring 0.5s steps(5) forwards;
 }
@@ -118,11 +205,17 @@
     opacity: 0;
   }
 }
+/* No glide (`usePrefersReducedMotion`), no fade, still marks: each gesture shows at once, as it is. */
 @media (prefers-reduced-motion: reduce) {
   .brw-cur,
-  .brw-cur > svg,
-  .brw-cur__who b {
+  .brw-cur__arrow {
     transition: none;
+  }
+  .brw-cur__mark.is-caret > svg,
+  .brw-cur__mark.is-scroll > svg,
+  .brw-cur__mark.is-spin > svg,
+  .brw-cur__mark.is-open > svg {
+    animation: none;
   }
   .brw-cur-ring {
     animation-duration: 0.01s;

@@ -186,35 +186,51 @@ export function stepCount(
 }
 
 /**
- * The phone's onboarding steps (ADR 0162), its own until the phone takes the web's: the workspace's name, what it does,
- * its team from a template, and the plan it waits for, in words only. A personal workspace (ADR 0159) has no steps once
- * it exists: it opens, its right hand's card holds the rest.
+ * The phone's onboarding steps (ADR 0162, amended by ADR 0264's addendum of 2026-11-27): the web's rail on screens of
+ * its own, after what the workspace is for: a team's name (the step that makes it; "For me" is made at once, named in
+ * the person's language), the work its first agent does (`area`), meeting that agent and connecting its apps (`agent`)
+ * and, on agentes.chat Cloud, the plan it waits for, in words only. The AI the person already pays for and the team's
+ * photo come inside the app (the plan on, or no plan to wait for): the phone never sells the plan.
  */
-export type PhoneStep = "name" | "business" | "team" | "plan";
+export type PhoneStep = "name" | "area" | "agent" | "plan";
 
-/** Where a phone onboarding stands: its steps and the one its data reaches ("open" once it is ready to open). */
+/**
+ * Where a phone onboarding stands: its steps and the one its data reaches ("open" once it is ready to open), read as
+ * the web's rail reads it (`railState`), so one left at any step, here or on the web, resumes there.
+ */
 export function phoneRail(f: {
   orgId: string | null;
   standing: OrgStanding | undefined;
   billingUrl: string | null | undefined;
-  context: string;
-  team: number;
+  /** An agent besides the right hand is there (made on the work step, asked of the person's AI, brought). */
+  agent: boolean;
+  /** Its first delivery is armed (or went): the agent step was left for good (`railState`'s `armed`). */
+  armed?: boolean;
+  /** The furthest step the server stored (`onboarding.step`). */
+  passed?: OnboardingStepId | undefined;
+  /** A personal workspace (ADR 0159), or "For me" picked: no name step. */
   personal?: boolean;
 }): { steps: PhoneStep[]; at: PhoneStep | "open" } {
   const waitsForPlan = f.orgId ? billingHoldOf(f.standing) === "payment" : Boolean(f.billingUrl);
-  const steps: PhoneStep[] = ["name", "business", "team", ...(waitsForPlan ? (["plan"] as const) : [])];
+  const steps: PhoneStep[] = [
+    ...(f.personal ? [] : (["name"] as const)),
+    "area",
+    "agent",
+    ...(waitsForPlan ? (["plan"] as const) : []),
+  ];
+  const agentSeen = stepIndex(f.passed ?? "workspace") >= stepIndex("agents") || f.armed === true;
   const at: PhoneStep | "open" =
     f.orgId === null
-      ? "name"
-      : f.personal
-        ? "open"
-        : f.context.trim() === ""
-          ? "business"
-          : f.team === 0
-            ? "team"
-            : waitsForPlan
-              ? "plan"
-              : "open";
+      ? f.personal
+        ? "area"
+        : "name"
+      : !f.agent
+        ? "area"
+        : !agentSeen
+          ? "agent"
+          : waitsForPlan
+            ? "plan"
+            : "open";
   return { steps, at };
 }
 

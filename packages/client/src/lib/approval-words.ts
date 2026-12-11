@@ -249,7 +249,12 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
   // The action is guessed from any word of the tool's own name (never its connection's: Dropbox drops nothing, Resend
   // sends nothing): a read that names one ("list_merge_requests") is still a read.
   const action = approvalAction({ tool: own, scope: approval.scope ?? "" });
-  if (action !== "other" && parts && !looks(parts.verb)) return t(`approval.titles.action.${action}`);
+  if (action !== "other" && parts && !looks(parts.verb)) {
+    // A deletion names what goes when the call carries it plainly, so the approver knows what they let go. Never by a
+    // value called `name`, which may be another tool's (`innerTool`).
+    const target = action === "delete" ? oneLine(say(p.key ?? p.path ?? p.title)) : "";
+    return target ? t("approval.titles.deleteNamed", { target }) : t(`approval.titles.action.${action}`);
+  }
   // A custom server's tool someone named on its review keeps that name (the server's title says it after the colon).
   const named = approval.title.includes(": ") ? said : "";
   if (approval.connector?.startsWith("custom") && named && !labelIsName(named, own)) return null;

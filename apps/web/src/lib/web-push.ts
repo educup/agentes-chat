@@ -139,11 +139,14 @@ export const PUSH_OPEN_MESSAGE = "agentes.push.open";
  */
 export function inAppPath(url: unknown, origin: string | readonly string[]): string | null {
   if (typeof url !== "string" || !url) return null;
-  if (url.startsWith("/") && !url.startsWith("//")) return url.startsWith("/api/") ? null : url;
+  // `//host` and `/\host` are protocol-relative: they leave the site.
+  if (/^\/[/\\]/.test(url)) return null;
+  if (url.startsWith("/")) return url.startsWith("/api/") ? null : url;
   const origins: readonly string[] = typeof origin === "string" ? [origin] : origin;
   try {
     const parsed = new URL(url);
-    if (!origins.includes(parsed.origin) || parsed.pathname.startsWith("/api/")) return null;
+    if (!origins.includes(parsed.origin) || parsed.pathname.startsWith("/api/") || parsed.pathname.startsWith("//"))
+      return null;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;

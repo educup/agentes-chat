@@ -126,7 +126,7 @@ export type UsageReset = {
 };
 
 /** Percent and timing can come from different accounts when a run waits on an account chain. */
-async function publicPlanReading(db: Executor, orgId: string, resetKey: string | null | undefined) {
+export async function publicPlanReading(db: Executor, orgId: string, resetKey: string | null | undefined) {
   if (!resetKey) return false;
   const [, , kind, account] = resetKey.split(":");
   const plan = planOfWaitKey(resetKey);

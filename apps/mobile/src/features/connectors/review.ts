@@ -1,7 +1,7 @@
 import type { ConnectorDef, CustomServer, ToolDecision } from "@agenteschat/client";
 import { catalogToolClass } from "@agenteschat/client/lib/access-levels";
-import { type ConnectedItem, connectedSummary } from "@agenteschat/client/lib/connected";
-import { humanize, toolsToReview } from "@agenteschat/client/lib/custom-tools";
+import { connectedSummary } from "@agenteschat/client/lib/connected";
+import { humanize } from "@agenteschat/client/lib/custom-tools";
 import {
   bySubject,
   matchTool,
@@ -26,7 +26,7 @@ export type Step = "about" | "connect" | "done" | "review" | "who";
 
 /** A catalog service starts with what agents could do there; a server by its address with connecting. */
 export const CATALOG_STEPS: Step[] = ["about", "connect", "review", "who"];
-// A server's tools never hold its flow: what needs a decision waits on the connection's screen.
+// A server's tools never hold its flow: they work as they come in, and change on its Ferramentas.
 export const ADDRESS_STEPS: Step[] = ["connect", "who"];
 
 /** Each step's name for the progress dashes (the web's step names; "about" is the phone's own). */
@@ -38,15 +38,11 @@ export const STEP_KEYS: Record<Exclude<Step, "done">, string> = {
 };
 
 /**
- * Where a sheet opens. A new service: on what it does. A connection: on who uses it (a connection opens its own
- * screen from the gallery); `start` asks for a step (back from a sign-in, its confirmation; connecting again over a
- * connection, for an admin).
+ * Where a sheet opens. A new service (no `existing` connection): on what it does. A connection: on who uses it (a
+ * connection opens its own screen from the gallery); `start` asks for a step (back from a sign-in, its confirmation;
+ * connecting again over a connection, for an admin).
  */
-export function firstStep(
-  existing: Pick<ConnectedItem, "needsReview"> | undefined,
-  admin: boolean,
-  start?: Step,
-): Step {
+export function firstStep(existing: object | undefined, admin: boolean, start?: Step): Step {
   if (!existing) return "about";
   if (start === "connect") return admin ? "connect" : "who";
   if (start === "done" || start === "review") return admin ? start : "who";
@@ -78,23 +74,15 @@ export function reviewTarget(
 }
 
 /**
- * The confirmation's sentence for a connection just made (the web's): who can use it and how many actions ask, or,
- * for a server whose tools no one gave a level yet, that agents get them on Continuar (`waiting`: that server).
+ * The confirmation's sentence for a connection just made (the web's): who can use it and how many actions ask. A
+ * server's tools work as they come in (ADR 0016 addendum of 2026-12-09): nothing waits on the person here.
  * `unreadable`: why its tools couldn't be read, when they couldn't. Null while the lists catch up.
  */
-export function doneSummary(
-  t: TFunction,
-  target: ReviewTarget,
-): { text: string; waiting: CustomServer | null; unreadable: string | null } | null {
+export function doneSummary(t: TFunction, target: ReviewTarget): { text: string; unreadable: string | null } | null {
   if (target.kind === "loading") return null;
   const server = target.kind === "server" ? target.server : null;
-  const pending = server ? toolsToReview(server) : 0;
   const def = target.kind === "catalog" ? target.def : null;
-  return {
-    text: connectedSummary(t, { server, def, pending }),
-    waiting: pending > 0 ? server : null,
-    unreadable: server?.toolsError ?? null,
-  };
+  return { text: connectedSummary(t, { server, def }), unreadable: server?.toolsError ?? null };
 }
 
 /** A catalog connector's tools, read-only, classified by our scopes (the web's catalog review). */
@@ -117,45 +105,27 @@ export function catalogReviewTools(t: TFunction, def: ConnectorDef): ReviewTool[
   });
 }
 
-/** The person's choices so far (saved on Continuar): each tool's level, and the waiting ones they decided. */
-export interface ReviewState {
-  levels: Record<string, ToolDecision>;
-  decided: Set<string>;
-}
-
-export const emptyReview = (): ReviewState => ({ levels: {}, decided: new Set() });
-
-/** A tool's level: the person's choice, else the server's (its decision or our suggestion). */
-export const chosenLevel = (state: ReviewState, tool: ReviewTool): ToolDecision =>
-  state.levels[tool.name] ?? tool.level;
-
-/** Still in "Precisam da sua decisão": the name couldn't decide it and the person hasn't yet. */
-export const isWaiting = (state: ReviewState, tool: ReviewTool) => tool.pending && !state.decided.has(tool.name);
-
 /** The levels a tool can take (sensitive ones only ask or are off). */
 export const choicesOf = (tool: ReviewTool): ToolDecision[] =>
   tool.levels ?? (tool.sensitive ? SENSITIVE_LEVELS : REVIEW_LEVELS);
 
-/** Picking a level; on a waiting tool it is also the decision (it leaves the group). */
-export function choose(state: ReviewState, tool: ReviewTool, level: ToolDecision): ReviewState {
-  return {
-    levels: { ...state.levels, [tool.name]: level },
-    decided: tool.pending ? new Set([...state.decided, tool.name]) : state.decided,
-  };
+/**
+ * "Nova": a tool whose level was a guess and no person picked one yet (ADR 0016 addendum of 2026-12-09); it works
+ * meanwhile, asking for approval when the guess wasn't sure. `touched`: picked here, its save still on its way.
+ */
+export const isNew = (tool: ReviewTool, touched: ReadonlySet<string>) => tool.pending && !touched.has(tool.name);
+
+/** What the tools are filtered by: all of them, or the ones at one level. */
+export type ToolFilter = "all" | ToolDecision;
+
+/** The levels in the order they let an agent do more on its own, ending with off (the filter's order). */
+export const LEVEL_ORDER: ToolDecision[] = REVIEW_LEVELS;
+
+/** The levels the tools are at, in that order, each with how many: the filter's choices. */
+export function levelCounts(tools: ReviewTool[], levelOf: (tool: ReviewTool) => ToolDecision) {
+  const all = LEVEL_ORDER.map((level) => ({ level, count: tools.filter((x) => levelOf(x) === level).length }));
+  return all.filter((x) => x.count > 0);
 }
-
-/** "OK" on a waiting tool: keeps the level it shows. */
-export const confirm = (state: ReviewState, tool: ReviewTool): ReviewState =>
-  choose(state, tool, chosenLevel(state, tool));
-
-/** "Aceitar as sugestões": every waiting tool keeps its suggestion. */
-export function acceptAll(state: ReviewState, tools: ReviewTool[]): ReviewState {
-  const waiting = tools.filter((x) => isWaiting(state, x)).map((x) => x.name);
-  return { levels: state.levels, decided: new Set([...state.decided, ...waiting]) };
-}
-
-/** "Rever as sugestões": the decided ones wait again (their levels stay). */
-export const reviewAgain = (state: ReviewState): ReviewState => ({ levels: state.levels, decided: new Set() });
 
 export interface SubjectGroup {
   subject: string;
@@ -173,12 +143,26 @@ export function subjectsOf(t: TFunction, tools: ReviewTool[], query: string): Su
     .filter((g) => g.hits.length > 0);
 }
 
-/** The waiting tools the search matches. */
-export function waitingHits(state: ReviewState, tools: ReviewTool[], query: string) {
-  return tools
-    .filter((x) => isWaiting(state, x))
-    .map((tool) => ({ tool, ...matchTool(tool, query) }))
-    .filter((m) => m.ok);
+/** What the one list shows of the tools. */
+export interface RowsView {
+  query: string;
+  filter: ToolFilter;
+  levelOf: (tool: ReviewTool) => ToolDecision;
+  /**
+   * Tools given another level while this filter is on, kept in place until the filter changes: a row never vanishes
+   * from under the finger that changed it.
+   */
+  stay: ReadonlySet<string>;
+}
+
+/**
+ * The rows of the one list: the tools the search finds at the filter's level, a subject's tools together, in the
+ * subjects' order.
+ */
+export function toolRows(t: TFunction, tools: ReviewTool[], view: RowsView) {
+  return subjectsOf(t, tools, view.query)
+    .flatMap((g) => g.hits)
+    .filter(({ tool }) => view.filter === "all" || view.levelOf(tool) === view.filter || view.stay.has(tool.name));
 }
 
 /** Back from a sign-in that finished on the link route: Conectores opens that connection's confirmation. */

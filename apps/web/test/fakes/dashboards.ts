@@ -25,6 +25,7 @@ import type {
 import { ApiError } from "@agenteschat/client";
 import {
   chartBlockToWidgetSpec,
+  defaultSize,
   type ExampleWords,
   exampleWidgetSpec,
   sizeToLayout,
@@ -184,7 +185,7 @@ export function createFakeDashboards(
     kind: null,
     spec: null,
     sources: [],
-    layout: { position: d.widgets.length, w: 2, h: 1 },
+    layout: { position: d.widgets.length, w: 4, h: 2 },
     schedule: "manual",
     alert: { enabled: false, condition: "" },
     status: "building",
@@ -207,8 +208,8 @@ export function createFakeDashboards(
       d = newBoard({
         kind: "home",
         tiles: [
-          { key: "waiting", position: 0, w: 2, h: 1 },
-          { key: "working", position: 3, w: 2, h: 1 },
+          { key: "waiting", position: 0, w: 4, h: 3 },
+          { key: "working", position: 3, w: 4, h: 3 },
         ],
       });
       fake.boards.push(d);
@@ -334,7 +335,10 @@ export function createFakeDashboards(
           kind: input.format === "auto" ? null : input.format,
           schedule: input.schedule,
           alert: input.alert ?? { enabled: false, condition: "" },
-          layout: { position: d.widgets.length, ...sizeToLayout(input.size ?? "m") },
+          layout: {
+            position: d.widgets.length,
+            ...sizeToLayout(input.size ?? defaultSize(input.format === "auto" ? null : input.format)),
+          },
         });
         d.widgets.push(w);
         touch(d);
@@ -349,7 +353,10 @@ export function createFakeDashboards(
           prompt: input.prompt,
           format: input.format,
           kind: input.format === "auto" ? null : input.format,
-          layout: { position: 0, ...sizeToLayout(input.size ?? "m") },
+          layout: {
+            position: 0,
+            ...sizeToLayout(input.size ?? defaultSize(input.format === "auto" ? null : input.format)),
+          },
           draft: true,
         });
         fake.drafts.push(w);
@@ -404,7 +411,7 @@ export function createFakeDashboards(
           refreshedAt: at(),
           schedule: input.schedule,
           sourceMessageId: input.messageId,
-          layout: { position: d.widgets.length, ...sizeToLayout(input.size ?? "m") },
+          layout: { position: d.widgets.length, ...sizeToLayout(input.size ?? defaultSize(read.spec.kind)) },
         });
         d.widgets.push(w);
         touch(d);

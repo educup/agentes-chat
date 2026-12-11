@@ -55,9 +55,10 @@ export const WidgetPeek = memo(function WidgetPeek({
       agentId: w.agentId,
       refreshedAt: w.refreshedAt,
       schedule: w.schedule,
-      // On the strip too a medium or large widget takes two columns; every card there is one row tall.
+      // On the strip too a widget half the board wide or more takes two columns; every card there is as short as
+      // the shortest size, never drawn big.
       w: w.layout.w,
-      h: compact ? 1 : w.layout.h,
+      h: compact ? 2 : w.layout.h,
       needsAi: widgetNeedsAi(w),
       wait: w.wait,
       step: w.step ?? null,
@@ -104,7 +105,7 @@ export const WidgetPeek = memo(function WidgetPeek({
       <Link.Preview style={{ width: width - 32, height: PREVIEW_HEIGHT }}>
         {/* The card fills the preview; the surface behind it keeps its corners from showing white. */}
         <View style={[styles.preview, surface]}>
-          <WidgetCard big widget={{ ...data, w: 2, h: 2 }} />
+          <WidgetCard big widget={{ ...data, w: 8, h: 4 }} />
         </View>
       </Link.Preview>
       {/* Only for whoever edits the board: someone who only sees it gets the preview alone. */}

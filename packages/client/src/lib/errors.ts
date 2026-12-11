@@ -31,6 +31,8 @@ const KNOWN = {
   "plan_move.same": "errors.planMove.same",
   "plan_move.target_has_plan": "errors.planMove.targetHasPlan",
   "plan_move.target_deleting": "errors.planMove.targetDeleting",
+  // A plan's sign-in on a page opened from the outside chat, with no computer to sign in on.
+  "view.no_computer": "aiAccounts.connect.noComputer",
   // Linking an outside chat surface (ADR 0187). The lines name no surface: the server's errors carry no name.
   "surface.off": "errors.surface.off",
   "surface.not_allowed": "errors.surface.notAllowed",
@@ -42,6 +44,7 @@ const KNOWN = {
   "surface.code_gone": "errors.surface.codeGone",
   "surface.digits_wrong": "errors.surface.digitsWrong",
   "surface.digits_needed": "errors.surface.digitsNeeded",
+  "surface.digits_shared": "errors.surface.digitsShared",
   // A new-password link an owner can't make (ADR 0158).
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
@@ -243,6 +246,9 @@ const KNOWN = {
   "code_session.terminal_gone": "errors.codeSession.terminalGone",
   // One more conversation in a session that has as many as it takes (ADR 0215 §16).
   "code_session.too_many_conversations": "errors.codeSession.tooManyConversations",
+  // Closing one of its conversations: the main one closes with the session; one at work, only stopped first.
+  "code_session.main_conversation": "errors.codeSession.mainConversation",
+  "code_session.conversation_working": "errors.codeSession.conversationWorking",
   "mission.exec_disabled": "errors.mission.execDisabled",
   "mission.runner_outdated": "errors.mission.runnerOutdated",
   "mission.codex_windows": "errors.mission.codexWindows",
@@ -279,6 +285,7 @@ const KNOWN = {
   "routine.creator_cannot_post": "errors.routine.creatorCannotPost",
   "routine.take_over_no_access": "errors.routine.takeOverNoAccess",
   "routine.act_take_over": "errors.routine.actTakeOver",
+  "routine.trust_creator_only": "errors.routine.trustCreatorOnly",
   "routine.actions_need_approver": "errors.routine.actionsNeedApprover",
   "routine.editor_only": "errors.routine.editorOnly",
   "routine.widget_fixed": "errors.routine.widgetFixed",
@@ -641,6 +648,8 @@ const KNOWN = {
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",
   "agent.mail_loss_changed": "errors.said.changed",
+  // A card for several items, sent as one by an app that predates them.
+  "secret.several": "errors.said.changed",
   "mission.plan_conflict": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
@@ -1228,6 +1237,15 @@ export function signInCodeErrorText(
 }
 
 /**
+ * A code emailed for signing in refused (apps/server auth.ts `emailCodeSignIn`): a wrong, expired or spent code, or too
+ * many codes, in their own words rather than the general "too many tries". Null for any other refusal.
+ */
+export function emailCodeRefusalText(t: TFunction, refusal: { status: number; code?: string | null }): string | null {
+  if (!refusal.code?.startsWith("reauth.code")) return null;
+  return knownErrorText(t, new ApiError(refusal.status, refusal.code, ""));
+}
+
+/**
  * A sign-in, sign-up or reset Better Auth refused (`{ status, code, message }`, a block's kind on agentes.chat Cloud)
  * in the person's words: too many tries, a blocked account and the bot check by their codes, no answer (status 0, or
  * only the proxy's), else `untranslatedText`.
@@ -1299,6 +1317,8 @@ export function signInRefusalText(t: TFunction, code: string, emails: boolean): 
  */
 const OAUTH_RETURNS = {
   cancelled: "oauthReturn.cancelled",
+  // The provider's own word for it (OAuth's `error=access_denied`), as Better Auth and the phone's answer carry it.
+  access_denied: "oauthReturn.cancelled",
   expired: "oauthReturn.expired",
   "oauth.link_expired": "oauthReturn.expired",
   used: "oauthReturn.used",
@@ -1326,6 +1346,12 @@ const OAUTH_RETURNS = {
   account_already_linked_to_different_user: "githubApp.linkOtherUser",
   email_does_not_match: "signIns.emailMismatch",
 } as const;
+
+/**
+ * A provider's return called off at the provider, by the person or by the provider with nothing changed: our callbacks'
+ * `cancelled`, OAuth's own `access_denied`. News, never an error: the page or sheet comes back as it was.
+ */
+export const cancelledReturn = (code: string | null | undefined) => code === "cancelled" || code === "access_denied";
 
 /**
  * A provider's return that didn't connect, by its code, in the person's words (any other code: it failed). `params`:

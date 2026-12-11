@@ -91,6 +91,8 @@ export async function signInOneTime(token: string, place: string = placeKey()): 
  * the browser comes back with a code in place of the session, and the two together get the session here. A link that
  * brings a code this app didn't ask for signs in nobody, and the code alone is worth nothing to whoever sees the link.
  * A server from before this sends the session in the link itself, as it always did, and has nothing to trade.
+ * `refused`: the refusal's code a declined sign-in brings back the same way, null when nothing came back (the browser
+ * was closed), absent when the server didn't say (one from before it did, or no answer).
  */
 export async function signInWithBrowser(
   request: {
@@ -107,8 +109,12 @@ export async function signInWithBrowser(
     ...request,
     additionalData: { ...request.additionalData, challenge: challengeOf(verifier) },
   });
-  if (!res.error) await client.$fetch("/phone/redeem", { method: "POST", body: { verifier } }).catch(() => null);
-  return res;
+  const traded = res.error
+    ? null
+    : await client
+        .$fetch<{ refused?: string | null }>("/phone/redeem", { method: "POST", body: { verifier } })
+        .catch(() => null);
+  return { ...res, refused: traded?.data?.refused };
 }
 
 /**

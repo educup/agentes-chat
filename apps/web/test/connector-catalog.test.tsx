@@ -442,7 +442,6 @@ describe("the connectors store: one page", () => {
 });
 
 const REVIEW = "Revise o que o agente pode fazer sozinho";
-const WAITING = "Os agentes só recebem as ferramentas quando você continuar, nos níveis que sugerimos.";
 /** "Ajustar" on the confirmation: on to the detail. */
 const adjust = async () => {
   await click(within(screen().getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", { name: "Ajustar" }));
@@ -474,26 +473,24 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
     await click(within(flow()).getByRole("button", { name: "Conectar com a chave" }));
     await settle(4);
 
-    // The confirmation: no steps, one sentence. No one gave this server's tools a level yet, and it says so.
+    // The confirmation: no steps, one sentence. The tools already work at the levels they came in with (ADR 0016
+    // addendum of 2026-12-09): the sensitive one and the one the name couldn't decide ask.
     expect(screen().getByRole("dialog", { name: "Linear conectado" })).toBe(flow());
     expect(within(flow()).queryByRole("list", { name: "Passos" })).toBeNull();
-    expect(flow().querySelector(".cflow__text")?.textContent).toBe(`${WAITING} 1 ação pede aprovação no chat.`);
+    expect(flow().querySelector(".cflow__text")?.textContent).toBe(
+      "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
+    );
     expect(document.body.textContent).not.toContain("Linear conectado.");
     await adjust();
 
-    // Ajustar, step 2: everything comes classified; only the ambiguous tool waits for a decision.
+    // Ajustar, step 2: the levels they work at; nothing waits for a decision.
     expect(screen().getByRole("dialog", { name: REVIEW })).toBeTruthy();
     expect(flow().textContent).toContain("Classificamos as 5 ferramentas do Linear.");
-    const decide = within(flow()).getByRole("region", { name: "Precisam da sua decisão · 1" });
-    expect(decide.textContent).toContain("Fechar chamado");
-    expect(decide.textContent).toContain("Sugestão: muda coisas (não apaga nada nem gasta dinheiro)");
-    expect(flow().textContent).toContain("Falta 1 decisão. Se continuar, vale a sugestão.");
-    expect(within(flow()).queryByRole("region", { name: "Pronto. Tudo revisado." })).toBeNull();
-    await click(within(decide).getByRole("button", { name: "Aceitar as sugestões" }));
     expect(within(flow()).queryByRole("region", { name: /Precisam da sua decisão/ })).toBeNull();
-    const done = within(flow()).getByRole("region", { name: "Pronto. Tudo revisado." });
+    const done = within(flow()).getByRole("region", { name: "Pronto. Já está funcionando." });
     expect(done.textContent).toContain("2 só consultam");
-    expect(done.textContent).toContain("1 pede sua aprovação");
+    expect(done.textContent).toContain("1 muda coisas");
+    expect(done.textContent).toContain("2 pedem sua aprovação");
     expect(flow().textContent).toContain("Dá para mudar tudo isso depois.");
 
     // Sensitive: only "Aprovação" or "Desligada".
@@ -506,6 +503,16 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
     ).toEqual(["Aprovação", "Desligada"]);
     await click(within(del).getByRole("radio", { name: "Desligada" }));
     await click(within(flow()).getByRole("button", { name: /^Chamados/ }));
+    // The one the name couldn't decide sits in its subject, asking, marked "Nova" until a person picks its level.
+    const close = () => flow().querySelector('[data-row="close_ticket"]') as HTMLElement;
+    expect(close().textContent).toContain("Fechar chamado");
+    expect(close().querySelector(".tr-new")?.textContent).toBe("Nova");
+    await click(
+      within(within(flow()).getByRole("radiogroup", { name: "Nível de Fechar chamado" })).getByRole("radio", {
+        name: "Muda",
+      }),
+    );
+    expect(close().querySelector(".tr-new")).toBeNull();
     const create = within(flow()).getByRole("radiogroup", { name: "Nível de Criar chamado" });
     expect(
       within(create)
@@ -745,8 +752,8 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
       "Ler e escrever",
       "Ler e escrever",
     ]);
-    // Sensitive actions still ask, and the dialog says so.
-    expect(flow().textContent).toContain("1 ação sempre pede aprovação no chat.");
+    // Sensitive actions and the judge's guesses ask (ADR 0016 addendum of 2026-12-09), and the dialog says so.
+    expect(flow().textContent).toContain("2 ações sempre pedem aprovação no chat.");
     await click(within(flow()).getByRole("button", { name: "Liberar" }));
     await settle(8);
     expect(state.calls.filter((c) => c.method === "access.set")).toEqual([]);
@@ -967,7 +974,7 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
     expect(levels(flow(), ["Nível de Ada", "Nível de Atlas"])).toEqual(["Ler e escrever", "Ler e escrever"]);
   });
 
-  test("new tools on a reviewed server: its line asks for review; disconnecting always asks first", async () => {
+  test("new tools on a server come in working: its line asks nothing; disconnecting always asks first", async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);
     const res = await api.customConnectors.connect(ORG_ID, {
@@ -983,21 +990,25 @@ describe("the connect flow: conectar → conectado; Ajustar → o que faz → qu
     await api.customConnectors.refresh(ORG_ID, res.server.id);
     await renderApp(`/org/${ORG_ID}/settings/connectors`, { api });
     await settle(8);
-    // A server the catalog doesn't list is a line of the same list; what needs the person, in its color, with the
-    // button that settles it.
+    // A server the catalog doesn't list is a line of the same list. Its new tool already works at its level (ADR 0016
+    // addendum of 2026-12-09): nothing waits for the person.
     const suporte = connectionLine("Suporte");
-    expect(suporte.querySelector(".store-state[data-s='wait']")?.textContent).toBe("1 ferramenta nova para revisar");
-    await click(within(suporte).getByRole("button", { name: "Revisar Suporte" }));
+    expect(suporte.querySelector(".store-state[data-s='wait']")).toBeNull();
+    expect(within(suporte).queryByRole("button", { name: "Revisar Suporte" })).toBeNull();
+    await click(within(await openConnection("Suporte")).getByRole("button", { name: "Ferramentas de Suporte" }));
+    await settle(4);
     const review = screen().getByRole("dialog", { name: REVIEW });
-    // The new tool comes classified (the server says it only reads), in its subject.
+    // The new tool comes in at its level (the server says it only reads), in its subject, never "Nova".
     await type(within(review).getByRole("searchbox", { name: "Buscar ferramenta" }), "exportar");
     const fresh = review.querySelector('[data-row="export_tickets"]') as HTMLElement;
     expect(fresh.textContent).toContain("Exportar chamados");
+    expect(fresh.querySelector(".tr-new")).toBeNull();
     await click(within(review).getByRole("button", { name: "Cancelar" }));
     await settle(2);
 
     // Disconnect ends its page.
-    await click(within(await openConnection("Suporte")).getByRole("button", { name: "Desconectar Suporte" }));
+    const page = document.querySelector(".store-page") as HTMLElement;
+    await click(within(page).getByRole("button", { name: "Desconectar Suporte" }));
     const confirm = screen().getByRole("dialog", { name: "Desconectar Suporte?" });
     // Connected, it was every agent's.
     expect(confirm.textContent).toContain("2 agentes perdem o acesso na hora.");
@@ -1272,31 +1283,22 @@ describe("the confirmation that ends connecting", () => {
     expect(sentence()).toBe("Todos os agentes podem usar.");
   });
 
-  test("a server whose tools have no level yet: it says so, and Continuar saves the suggested ones", async () => {
+  test("a server just connected: its tools already work at their levels; Pronto closes and nothing is saved", async () => {
     const { state } = await open();
     await byAddress();
     await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://oauth.suporte.example.com");
     await type(within(flow()).getByLabelText("Nome"), "Suporte");
     await click(within(flow()).getByRole("button", { name: "Conectar" }));
     await settle(4);
-    expect(sentence()).toBe(`${WAITING} 1 ação pede aprovação no chat.`);
-    expect(buttons()).toEqual(["Ajustar", "Continuar"]);
-    await click(within(flow()).getByRole("button", { name: "Continuar" }));
+    // The sensitive tool and the one its name couldn't decide came in asking (ADR 0016 addendum of 2026-12-09).
+    expect(sentence()).toBe("Todos os agentes podem usar. 2 ações pedem aprovação no chat.");
+    expect(buttons()).toEqual(["Ajustar", "Pronto"]);
+    await click(within(flow()).getByRole("button", { name: "Pronto" }));
     await settle(6);
     expect(screen().queryByRole("dialog")).toBeNull();
-    const saved = state.calls.find((c) => c.method === "customConnectors.saveTools")?.args[2] as {
-      tools: { name: string; access: string; confirmed: boolean }[];
-    };
-    expect(Object.fromEntries(saved.tools.map((x) => [x.name, x.access]))).toEqual({
-      list_tickets: "read",
-      get_ticket: "read",
-      create_ticket: "write",
-      close_ticket: "write",
-      delete_customer: "approval",
-    });
-    // The one its name couldn't decide keeps waiting for a person, at our suggestion meanwhile.
-    expect(saved.tools.filter((x) => !x.confirmed).map((x) => x.name)).toEqual(["close_ticket"]);
-    expect(state.calls.filter((c) => c.method === "access.set")).toEqual([]);
+    expect(state.calls.filter((c) => c.method === "customConnectors.saveTools" || c.method === "access.set")).toEqual(
+      [],
+    );
   });
 
   test("a server whose tools already have their levels: Pronto, with what asks counted from them", async () => {
@@ -1331,14 +1333,14 @@ describe("the confirmation that ends connecting", () => {
     await click(within(flow()).getByRole("button", { name: "Conectar" }));
     await settle(4);
     expect(screen().getByRole("dialog", { name: `${long} conectado` })).toBe(flow());
-    expect(buttons()).toEqual(["Ajustar", "Continuar"]);
+    // Its tools came in working: nothing left to go on to.
+    expect(buttons()).toEqual(["Ajustar", "Pronto"]);
   });
 
   test("the sentence in both languages: one action, many, none", () => {
     const of = (lng: "pt-BR" | "en", sensitive: number) =>
       connectedSummary(createI18n(lng).t as TFunction, {
         server: null,
-        pending: 0,
         def: {
           ...(CATALOG.connectors.find((d) => d.id === "github") as ConnectorDef),
           tools: Array.from({ length: 3 }, (_, i) => ({

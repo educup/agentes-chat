@@ -3,7 +3,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { PERMISSION_TOOL } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
-import { accountablePerson, messageRoot, type RunAuthority } from "./authority";
+import { accountablePerson, messagePrincipal, messageRoot, type RunAuthority, runPrincipal } from "./authority";
 import {
   AUTONOMY_DEFAULTS,
   type AutonomySettings,
@@ -523,6 +523,7 @@ export async function brakeWakes(
   const root = await messageRoot(db, message.orgId, message.id);
   if (root.kind === "person") return { wake: agentIds, held };
   const sig = signatureOf(message.body);
+  const principal = sig?.alert ? await messagePrincipal(db, message.orgId, message.id) : null;
   let triage: "work" | "noise" | null = null;
   // A full computer defers new work that a routine or a webhook started; agents' own chains already wait in calm
   // wakes' inbox and ranks (ADR 0032).
@@ -536,6 +537,7 @@ export async function brakeWakes(
       message,
       agentId,
       sig,
+      principal,
       crowded.has(agentId),
       async () => {
         if (triage === null)
@@ -563,6 +565,8 @@ async function brakeOne(
   message: Message,
   agentId: string,
   sig: { key: string; title: string; alert: boolean } | null,
+  /** Whom the message is for (`messagePrincipal`): open work on the same item takes it only for the same one. */
+  principal: string | null,
   crowded: boolean,
   triage: () => Promise<"work" | "noise">,
   look: number,
@@ -592,9 +596,11 @@ async function brakeOne(
     const key = sig.key;
     const checked = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`autonomy:${agentId}:${key}`}))`);
-      // §4: open work on the same item (a run still at it, or one just starting) takes the new report.
-      const [open] = await tx
-        .select({ run: agentRuns })
+      // §4: open work on the same item (a run still at it, or one just starting) takes the new report, when it serves
+      // the same principal (ADR 0053 §9, addendum of 2026-12-10): another webhook conversation's or another routine's
+      // report of a look-alike item is never read by that run; it is a wake of its own.
+      const candidates = await tx
+        .select({ run: agentRuns, messageId: autonomySignals.messageId })
         .from(autonomySignals)
         .leftJoin(
           agentRuns,
@@ -616,7 +622,19 @@ async function brakeOne(
           ),
         )
         .orderBy(desc(autonomySignals.createdAt))
-        .limit(1);
+        .limit(20);
+      let open: (typeof candidates)[number] | undefined;
+      for (const c of principal === null ? [] : candidates) {
+        const theirs = c.run
+          ? await runPrincipal(tx, orgId, c.run.id)
+          : c.messageId
+            ? await messagePrincipal(tx, orgId, c.messageId)
+            : null;
+        if (theirs === principal) {
+          open = c;
+          break;
+        }
+      }
       if (open) {
         await record(tx, "linked", { runId: open.run?.id ?? null, doneAt: new Date() });
         return { linked: open.run };

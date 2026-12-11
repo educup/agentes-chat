@@ -336,7 +336,8 @@ describe("“Não fui eu”: the page the old address's notice opens", () => {
     await showIn(first.services, "de");
     await click(screen().getByRole("button", { name: /Das war ich nicht/ }));
     expect(document.body.textContent).toContain(`${back} ist wieder die E-Mail-Adresse deines Kontos`);
-    expect(document.body.textContent).toContain("Anmeldewege, die seit der Änderung hinzugekommen sind");
+    // The way on, once: what the undo removed was said on the page before.
+    expect(document.body.textContent).toContain("Leg zum Anmelden mit „Passwort vergessen“ ein neues Passwort fest.");
     cleanup();
     const state = seedState({ me: null });
     state.undoError = new ApiError(409, "email.undo_taken", "Another account has this address now", { email: back });

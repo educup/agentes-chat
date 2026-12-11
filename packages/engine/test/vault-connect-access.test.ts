@@ -95,7 +95,7 @@ test("a connection no agent uses stays as it is, and the agent says it is connec
   expect(text).toContain("Nothing in the Vault is shared with you for Bruno.");
   expect(text).toContain("Connected, but you have no access.");
   expect(text).toContain(
-    `- FakePass · "Agents" (team, has items): whoever manages the workspace's credentials gives you access in Settings, Vault, Connections, "Default access" of that connection.`,
+    `- FakePass · "Agents" (team, has items): whoever manages the workspace's credentials gives you access to all of it in [Settings › Vault › Connections](/settings/vault). For one login or key kept there, call request_secret: its card shares it with you in one press.`,
   );
   for (const secret of [TITLE, USERNAME, "payroll.acme.example", SOURCE_PASSWORD, SOURCE_TOKEN, "item-1"]) {
     expect(text).not.toContain(secret);

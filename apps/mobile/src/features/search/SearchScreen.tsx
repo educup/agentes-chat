@@ -117,14 +117,15 @@ function OwnSearch() {
 }
 
 /**
- * Android's search, laid out as Material 3's (SearchBar.kt): the search bar in the top bar's row, 8 from the screen's
- * sides and 4 above and under it (a 64 bar), with no title. While the search is on (the bar has the focus, words or
+ * Android's search, laid out as Material 3's (SearchBar.kt): the search bar in the top bar's row, on the page's own 16
+ * from its sides (its filters and results start there: Material's 8 left the bar standing out past them) and 4 above
+ * and under it (a 64 bar), with no title. While the search is on (the bar has the focus, words or
  * chips) it is the search view: the bar's own container grows edge to edge and up under the status bar, 72 tall with
  * the field 8 from its top and bottom (its words never move sideways), a 1dp line in the outline's tone under it, and
  * the bar's back arrow ends the search, as the system's back does. Growing into the view takes 600 ms on the emphasized
  * decelerate curve after 100 ms; going back, 350 ms after 100 ms.
  */
-const BAR_SIDE = 8;
+const BAR_SIDE = SCREEN_X;
 const BAR_ROOM = 4;
 const VIEW_ROOM = 8;
 const TOP_BAR = SEARCH_BAR.height + 2 * BAR_ROOM;

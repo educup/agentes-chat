@@ -10,6 +10,7 @@ import {
 import { type Config, connectorOAuthApps, githubAppConfig, mcpCallerIdentity } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
+  type ActionServices,
   AntigravityBrain,
   APP_FAULT_HINT,
   type ArtifactDeps,
@@ -104,6 +105,7 @@ import {
   createToolGateway,
   createUsageToolSource,
   createVaultToolSource,
+  createVideos,
   createWebhookCallToolSource,
   createWebToolSource,
   createWikiToolSource,
@@ -133,6 +135,7 @@ import {
   isAgentesCloud,
   type JobDeps,
   type Judge,
+  keepAgentPicture,
   type LiveDeps,
   type MailDeps,
   MCP_EVENT_DELIVERY_JOB,
@@ -413,6 +416,8 @@ export function buildEngine(o: EngineOptions) {
     wake: () => void adapters.pubsub.publish(WAKE_TOPIC, { type: "wake" }).catch(() => {}),
     log: o.log,
   });
+  // Clips agents make (ADR 0293): handed to their provider by `generate_video`, followed by the `video.check` job.
+  const videos = createVideos({ db, artifacts, gateway, pubsub: adapters.pubsub, log: o.log });
   const workspaceComputer =
     config.MACHINE_PROVISIONING === "external" ? { billing: Boolean(config.BILLING_URL) } : undefined;
   const sandbox: SandboxDeps = {
@@ -491,6 +496,16 @@ export function buildEngine(o: EngineOptions) {
   });
   // The workspace's cap of live background works (ADR 0121 §7).
   setWorkOrgCap(config.AGENT_WORK_MAX_PER_ORG);
+  // What the screens' routes pass (`actionServices` in routes/app/context.ts), from what this process holds: the right
+  // hand's catalog actions, and their Undo by words on an outside chat.
+  const actionServices: ActionServices = {
+    hooks: { hooks: hookConfig(config), keyWrappers, rateLimiter: adapters.rateLimiter },
+    routines: { context, mail: adapters.mail, hooks: hookConfig(config), connectors: connectorDeps },
+    connectors: { ...connectorDeps, resolveHost: o.resolveHost },
+    mail: { keyWrappers, mail: adapters.mail, publicUrl: config.PUBLIC_URL, resolveHost: o.resolveHost },
+    artifacts,
+    hub: machineHub,
+  };
   const tools = createToolGateway({
     sources: [
       // A question for what the agent could find, or a secret asked in the chat, is held first (ADR 0109).
@@ -560,6 +575,7 @@ export function buildEngine(o: EngineOptions) {
         artifacts,
         live,
         images,
+        videos,
         web: { resolveHost: o.resolveHost },
         // A canvas's screens are laid out by the agent's own browser when it has one (ADR 0276).
         screens: browserTools.screens,
@@ -578,11 +594,12 @@ export function buildEngine(o: EngineOptions) {
         catalog: { oauthApps: connectorDeps.oauthApps, mail: adapters.mail, composio },
         server: { publicUrl: config.PUBLIC_URL, secret: config.AGENTES_SECRET },
         probe: (url) => probeMcpServer({ ...connectorDeps, resolveHost: o.resolveHost }, url),
+        services: actionServices,
       }),
       // A link to a page of ours with the right hand's reply on an outside chat (ADR 0187 §12).
       createSurfaceViewToolSource(),
       // Undo by words of what the right hand made at once for the person on an outside chat (ADR 0187).
-      createSurfaceUndoToolSource({ pubsub: adapters.pubsub }),
+      createSurfaceUndoToolSource({ pubsub: adapters.pubsub, services: actionServices }),
       createIssueToolSource(artifacts),
       // Dashboards and widgets (ADR 0135 §10): boards for the person, and a widget run's only voice (`update_widget`).
       createDashboardToolSource({ db, pubsub: adapters.pubsub, context, ai: { gateway, machines: machineHub } }),
@@ -719,6 +736,9 @@ export function buildEngine(o: EngineOptions) {
   // The agent's Chrome started ahead of its first command (ADR 0040 §11): a head start, so a refusal costs nothing.
   const warmBrowser = (at: Parameters<typeof warmAgentBrowser>[2]) =>
     void warmAgentBrowser(db, machineHub, at).catch(() => {});
+  // The page's picture for the agent's card (ADR 0040 §22): without it, the one from before stays.
+  const keepPicture = (at: Parameters<typeof keepAgentPicture>[2]) =>
+    void keepAgentPicture(db, machineHub, at).catch(() => {});
   // The agent browser's live view (ADR 0040 §7): the runner's frames go to viewers in memory. Its log says how each
   // view's own socket went (§7.1).
   const browserLive = createBrowserLive({
@@ -726,6 +746,7 @@ export function buildEngine(o: EngineOptions) {
     pubsub: adapters.pubsub,
     hub: machineHub,
     warm: warmBrowser,
+    keepPicture,
     log: o.log,
   });
   // The agent's pointer on its desktop (ADR 0062): to each person who has that screen open, the newest kept here.
@@ -748,7 +769,7 @@ export function buildEngine(o: EngineOptions) {
   // Agents' desktops and terminals (ADR 0058): each person's stream paired with the runner's data socket for it,
   // its access checked again while open; control changing hands closes the views it hides. Where sessions are
   // screened no terminal opens: a shell nobody screens would be the way around it.
-  const egressRelay = createEgressRelay({ db, hub: machineHub, log: o.log });
+  const egressRelay = createEgressRelay({ db, hub: machineHub, pubsub: adapters.pubsub, log: o.log });
   const egressFetch = createEgressFetch(egressRelay);
   const streams = createStreamBroker({
     db,
@@ -806,8 +827,9 @@ export function buildEngine(o: EngineOptions) {
     // code session: Claude Code's `files` turn edits by itself and its `plan` turn has a shell with the agent's
     // secrets, which "Files only" never gives, while our file tools refuse that turn's writes (ADR 0215 §15).
     if (lock === "files" && agent?.brain === "claude_code" && !reads) return { mode: "files", ...(await asks()) };
-    // The team's right hand on a plan, a run an app's message started, and an agent whose Run code or computer's
-    // Commands switch is off: our tools and nothing else (ADR 0137 §4, ADR 0252 and its addendum).
+    // The team's right hand on a plan, a run outside text feeds (an app's message or a plain webhook's calls), and an
+    // agent whose Run code or computer's Commands switch is off: our tools and nothing else (ADR 0137 §4, ADR 0252 and
+    // its addenda).
     if (lock) return RIGHT_HAND_TURN;
     if (reads) return { mode: "plan", branchPrefix, ...(await asks()) };
     // A code session's conversation is never a mission's: its turns don't look for one.
@@ -1000,6 +1022,7 @@ export function buildEngine(o: EngineOptions) {
     // Tools on demand (ADR 0043): each run lists what the judge expects it to need; the rest behind `find_tools`.
     toolsOnDemand: o.toolsOnDemand ?? true,
     warmBrowser,
+    keepPicture,
     brains,
     prepareCode,
     // An image Codex's own tool made on the agent's computer goes to the Drive, as a shared screenshot does.

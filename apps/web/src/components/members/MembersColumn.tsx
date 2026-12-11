@@ -98,7 +98,6 @@ export function MembersColumn({
         {/* Unseen with its count until the files are in too, so their section never pushes it down. */}
         <SideSection
           id="members"
-          icon="members"
           title={t("members.title")}
           count={lists.people.length + lists.agents.length}
           className={waiting ? "members-side__sec is-waiting" : "members-side__sec"}

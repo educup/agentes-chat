@@ -57,6 +57,8 @@ export interface ImageModelInfo {
   refs: boolean;
   /** The most pictures it starts from, when its API takes fewer than `MAX_IMAGE_REFERENCES` (it refuses more). */
   maxRefs?: number;
+  /** Its API takes no resolution: the gateway sends no `size` (its pictures come at the size it picks). */
+  noSize?: true;
   price: ImagePrice;
   /** The day its price was read on the maker's page (prices change often; each call is priced at its time). */
   pricedAt: string;
@@ -191,6 +193,20 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     maxRefs: 3,
     price: { per: "reported", typical: usd(0.039), worst: usd(0.06) },
     pricedAt: "2026-11-17",
+  },
+  "openrouter:meta/muse-image": {
+    provider: "openrouter",
+    label: "Muse Image (OpenRouter)",
+    apiModel: "meta/muse-image",
+    aspects: ALL_ASPECTS,
+    sizes: ["1K"],
+    noSize: true,
+    maxCount: MAX_IMAGES_PER_REQUEST,
+    perCall: MAX_IMAGES_PER_REQUEST,
+    refs: true,
+    // Meta's price is a cent a picture (OpenRouter's model page, 2026-12-09); it reports each call's cost.
+    price: { per: "reported", typical: usd(0.01), worst: usd(0.02) },
+    pricedAt: "2026-12-09",
   },
   "openrouter:openai/gpt-image-2": {
     provider: "openrouter",

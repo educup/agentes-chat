@@ -770,6 +770,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 2,
     waitingRuns: 1,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   const mac = {
     id: MAC,
@@ -793,6 +798,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 0,
     waitingRuns: 0,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   expect(await ok(await get(`/orgs/${ADA}/machines`))).toEqual({
     machines: [box, mac],

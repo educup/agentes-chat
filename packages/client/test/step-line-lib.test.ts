@@ -42,9 +42,12 @@ test("its own words for the call show quoted, only once the turn has gone on for
 });
 
 test("a new call without words of its own replaces them with its verb", () => {
-  expect(stepAfter([call("b1", "browser_open", "Vou abrir o Play Console"), call("b2", "search_context")], 9000)).toBe(
-    "buscando no histórico…",
-  );
+  expect(
+    stepAfter(
+      [call("b1", "browser_open", "Vou abrir o Play Console"), ended("b1"), call("b2", "search_context")],
+      9000,
+    ),
+  ).toBe("buscando no histórico…");
 });
 
 test("a computer brain's own call, which no agent.tool told, says what it did until the next one", () => {

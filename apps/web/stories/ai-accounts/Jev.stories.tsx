@@ -73,7 +73,7 @@ export const RemoveKey: StoryObj = screen(PATH, {
   state: jev({}),
   play: async () => {
     await userEvent.click(within(await card()).getByRole("button", { name: "Delete" }));
-    await body().findByRole("dialog", { name: "Remove the Jev key?" }, { timeout: 5000 });
+    await body().findByRole("dialog", { name: "Delete the Jev key?" }, { timeout: 5000 });
   },
 });
 

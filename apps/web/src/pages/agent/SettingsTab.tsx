@@ -30,8 +30,10 @@ import {
   randomAppearance,
   Select,
   SettingNote,
+  useCentreCurrent,
+  useScrollSides,
 } from "@agenteschat/ui";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AudienceChoice, EditorsChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -50,6 +52,7 @@ import { AgentImageButton } from "@/components/AgentImage";
 import { AgentSecretsList } from "@/components/AgentSecrets";
 import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { agentLightGround } from "@/components/Sky";
 import { ReportsList, ReportsToField } from "@/components/team/ReportsTo";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -270,12 +273,17 @@ export function SettingsTab({
   // Where I may put it or take it out (the channels' ⓘ says so when some aren't).
   const placeable = visibleChannels.filter((c) => addsAgentsTo(c, me.user.id, org));
   const look = draft.look;
+  // On a narrow page the list is a strip that slides, as the workspace settings' is: the current section in its middle,
+  // a fade at the side with more.
+  const strip = useRef<HTMLElement>(null);
+  useCentreCurrent(strip, section ?? "");
+  const more = useScrollSides(strip);
   return (
     <>
       <ReadOnlyNote />
       <div className="agp-cfg" data-part={part === "basic" ? "basic" : undefined}>
         {part !== "basic" && (
-          <nav className="agp-subnav" aria-label={t("agentPage.settings.sections")}>
+          <nav ref={strip} className="agp-subnav" data-more={more} aria-label={t("agentPage.settings.sections")}>
             {sections.map((s) => {
               const n = changes.filter((c) => FIELD_PLACE[c.field].sec === s).length;
               return (
@@ -330,6 +338,7 @@ export function SettingsTab({
                   <AgentAvatar
                     size="lg"
                     framed={false}
+                    ground={agentLightGround(look.color)}
                     name={draft.name || agent.name}
                     appearance={withImageOf(look, agent)}
                   />

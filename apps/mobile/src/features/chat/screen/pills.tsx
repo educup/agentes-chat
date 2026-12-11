@@ -201,14 +201,16 @@ export const ChannelPill = memo(function ChannelPill({
   // A group's "+N" and empty tiles take the sunken tone, which in light is the bars' tone too: on Android's opaque bar
   // they take the tonal step off it instead, as the kit's fills on a bar do.
   const tile = Platform.OS === "android" ? c.tonal : undefined;
+  // A pair's second face is ringed in what the pill stands on, as the DM's presence badge is.
+  const ring = Platform.OS === "android" ? c.chrome : c.glassSolid;
   const lead = useMemo(
     () =>
       group ? (
-        <GroupFace agentIds={group.agentIds} count={group.count} size={32} tile={tile} />
+        <GroupFace agentIds={group.agentIds} count={group.count} size={32} tile={tile} ring={ring} />
       ) : (
         <Icon name={locked ? "lock" : "hash"} size={18} color={c.muted} />
       ),
-    [c.muted, group, tile, locked],
+    [c.muted, group, tile, ring, locked],
   );
   const trailing = useMemo(
     () =>

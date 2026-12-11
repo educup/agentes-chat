@@ -13,11 +13,9 @@ import { statusPill } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind } from "@agenteschat/client/lib/machines";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Button,
-  ComputerIcon,
   Icon,
   isApple,
   Menu,
@@ -38,6 +36,7 @@ import { useDevices } from "@/components/devices/queries";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { CommandsPane, useCommandsLine } from "./CodeCommands";
 import { FilesPane } from "./CodeFiles";
 import { type GitOpened, GitPane } from "./CodeGit";
 import { ComputerScreenBody, PhoneScreenBody } from "./CodeScreen";
@@ -56,6 +55,7 @@ import {
 import { useCodeKey } from "./shortcuts";
 import {
   changesSummary,
+  commandsSummary,
   computerSummary,
   filesSummary,
   phoneSummary,
@@ -218,6 +218,8 @@ export function CodeOverview({
   const terminals = useCodeTerminals(org.id, session.id, shellFolded).data?.terminals;
   const terminalN = terminals?.find((x) => x.mine && x.keep === drawerKeep)?.n;
   const terminalName = terminalN ? t("codeSessions.tabs.terminalN", { n: terminalN }) : null;
+  // The command running now, and how many ran: the Commands header's line, open or folded.
+  const commands = useCommandsLine(session, org.id);
 
   const titleOf = (s: Section): string => {
     switch (s.kind) {
@@ -227,24 +229,12 @@ export function CodeOverview({
         return agent ? t("codeSessions.screen.computer", agentGrammar(agent.name)) : computer;
       case "phone":
         return phoneOf(s)?.phone.name ?? t("codeSessions.section.phone");
+      case "commands":
+        return t("codeSessions.commands.title");
       case "files":
         return t("codeSessions.files.label");
       case "terminal":
         return t("codeTerminal.label");
-    }
-  };
-  const iconOf = (s: Section): ReactNode => {
-    switch (s.kind) {
-      case "changes":
-        return <Icon name="gitPull" size={16} />;
-      case "computer":
-        return home ? <ComputerIcon kind={computerKind(home.os)} size={16} /> : <Icon name="computer" size={16} />;
-      case "phone":
-        return <Icon name="phone" size={16} />;
-      case "files":
-        return <Icon name="file" size={16} />;
-      case "terminal":
-        return <Icon name="codeBlock" size={16} />;
     }
   };
   // Its line in the header: folded, always; open, unless the panel is narrow (an open computer has its live line).
@@ -270,6 +260,8 @@ export function CodeOverview({
         const found = phoneOf(s);
         return found ? phoneSummary(t, found.phone, found.host, room) : null;
       }
+      case "commands":
+        return commandsSummary(t, commands, room);
       case "files":
         return filesSummary(t, fileCount, i18n.language);
       case "terminal":
@@ -451,7 +443,7 @@ export function CodeOverview({
       case "changes":
         return (
           <>
-            <GitPane session={session} onOpen={onDiff} />
+            <GitPane session={session} onOpen={onDiff} acts={acts} />
             {/* The agents' sky rises from the section's foot, with the session's agent on it (where there's room). */}
             {agent && (
               <>
@@ -499,8 +491,10 @@ export function CodeOverview({
             altId={altId}
           />
         ) : null;
+      case "commands":
+        return <CommandsPane session={session} orgId={org.id} agentName={agent?.name ?? ""} />;
       case "files":
-        return <FilesPane session={session} onOpen={onFile} shown={shown} />;
+        return <FilesPane session={session} onOpen={onFile} shown={shown} acts={acts} />;
       case "terminal":
         return session.worktree.state === "ready" ? (
           <TerminalPane
@@ -562,7 +556,6 @@ export function CodeOverview({
               key={s.key}
               section={s}
               title={titleOf(s)}
-              icon={iconOf(s)}
               summary={summaryOf(s)}
               live={s.kind === "computer" && s.expanded && agent !== null && !elsewhere}
               described={s.kind === "computer" ? agent !== null && !elsewhere : phoneOf(s) !== null}

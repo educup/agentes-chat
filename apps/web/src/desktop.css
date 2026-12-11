@@ -163,10 +163,6 @@ html[data-desktop] .shell {
 html[data-desktop] :is(.sidebar__collapse, .sidebar__head-collapse) {
   display: none;
 }
-/* Sign-in: the logo clears the window's buttons. */
-html[data-desktop] .auth__logo {
-  top: calc(var(--titlebar-h) + 16px);
-}
 /* A new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the system's title bar above
    the page). */
 html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail {

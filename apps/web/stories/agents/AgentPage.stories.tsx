@@ -1,7 +1,9 @@
+import type { AgentSignedOut } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { type FakeState, LODI_ID, withRightHand } from "../../test/fake-api";
 import { ADA_ID, ORG_ID, screen } from "../app";
+import { onPage } from "../plays";
 
 const meta = {
   title: "Web/Agents/Agent page",
@@ -70,19 +72,37 @@ export const Memory: StoryObj = screen(page("?tab=memory"));
 export const Activity: StoryObj = screen(page("?tab=activity"));
 export const Files: StoryObj = screen(page("?tab=files"));
 export const Usage: StoryObj = screen(page("?tab=usage"));
-export const Settings: StoryObj = screen(page("?tab=settings"));
+/**
+ * The chosen tab from More, at the bar's end: whole on the narrowest phone and in German, the tabs that don't fit in
+ * More. The sections' strip under it fades where it goes on.
+ */
+export const Settings: StoryObj = { ...screen(page("?tab=settings")), tags: ["long-text", "narrow"] };
+/** In a headset, on a light color: its look tile is its own gradient in either theme, the band reads on it. */
+export const SettingsHeadset: StoryObj = screen(page("?tab=settings"), {
+  state: (state) => {
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) ada.appearance = { color: "violet", eyes: "round", accessory: "headset" };
+    return state;
+  },
+});
 
 export const SettingsBudget: StoryObj = screen(page("?tab=settings&sec=budget"));
 export const SettingsOwner: StoryObj = screen(page("?tab=settings&sec=owner"));
 export const SettingsAudience: StoryObj = screen(page("?tab=settings&sec=audience"));
 export const SettingsEditors: StoryObj = screen(page("?tab=settings&sec=editors"));
-export const SettingsChannels: StoryObj = screen(page("?tab=settings&sec=channels"));
+/** A section far along the strip: the page opens at its card, the tab bar held on top. */
+export const SettingsChannels: StoryObj = {
+  ...screen(page("?tab=settings&sec=channels")),
+  tags: ["long-text", "narrow"],
+};
 
 /** The workspace's own right hand has its own, shorter set of tabs. */
 export const RightHand: StoryObj = screen(page("", LODI_ID), { state: (state) => withRightHand(state) });
-export const RightHandMemory: StoryObj = screen(page("?tab=memory", LODI_ID), {
-  state: (state) => withRightHand(state),
-});
+/** Its last tab chosen: on a narrow phone the tabs that don't fit go into More, the chosen one stays whole. */
+export const RightHandMemory: StoryObj = {
+  ...screen(page("?tab=memory", LODI_ID), { state: (state) => withRightHand(state) }),
+  tags: ["narrow"],
+};
 export const RightHandInstructions: StoryObj = screen(page("?tab=instructions", LODI_ID), {
   state: (state) => withRightHand(state),
 });
@@ -96,6 +116,49 @@ export const PersonalCanUse: StoryObj = screen(page("?tab=access"), { state: per
 export const AsMember: StoryObj = screen(page(), { state: asMember });
 export const AsMemberInstructions: StoryObj = screen(page("?tab=instructions"), { state: asMember });
 export const AsMemberActivity: StoryObj = screen(page("?tab=activity"), { state: asMember });
+
+/** The account Ada thinks with, signed out or put on hold by its provider: Walter's unless said. */
+const account = (over: Partial<AgentSignedOut>) => (state: FakeState) => {
+  const signedOut = {
+    accountId: "acc-work",
+    label: "walter@example.com",
+    machineId: "m-mac",
+    ownerUserId: "u-walter",
+    ...over,
+  };
+  state.aiStatus = {
+    any: true,
+    agents: state.agents.map((a) =>
+      a.id === ADA_ID
+        ? {
+            agentId: a.id,
+            state: "no_ai" as const,
+            reason: over.hold ? ("account_on_hold" as const) : ("not_signed_in" as const),
+            signedOut,
+          }
+        : { agentId: a.id, state: "ready" as const },
+    ),
+  };
+  return state;
+};
+const lineShown = async () => {
+  await expect(await onPage(".noai-banner")).toBeVisible();
+};
+
+/** Walter's account signed out: the line over her page, Sign in again under its words on a phone. */
+export const AccountSignedOut: StoryObj = screen(page(), { state: account({}), play: lineShown });
+
+/** Walter's account on hold: Appeal and Choose another account, together under the words once they don't fit. */
+export const AccountOnHold: StoryObj = screen(page(), {
+  state: account({ hold: { appealUrl: "https://example.com/appeal" } }),
+  play: lineShown,
+});
+
+/** João's account on hold: Walter's one way out, Choose another account, as wide as the line on a phone. */
+export const AccountOnHoldNotYours: StoryObj = screen(page(), {
+  state: account({ ownerUserId: "u-joao", label: "joao@example.com", hold: {} }),
+  play: lineShown,
+});
 
 export const NotFound: StoryObj = screen(page("", "00000000-0000-4000-8000-0000000000ff"), {
   play: async () => {

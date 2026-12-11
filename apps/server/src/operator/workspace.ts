@@ -12,10 +12,11 @@ import {
   operatorConnections,
   operatorRoutines,
   SYSTEM_STOP_REASONS,
+  setRoutineHookTrusted,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../http/errors";
-import { iso, json, OrgParams } from "../routes/app/context";
+import { body, iso, json, OrgParams } from "../routes/app/context";
 import type { OperatorDeps } from "./app";
 import { dated } from "./jobs";
 import { Next, paging, word } from "./lookups";
@@ -393,6 +394,31 @@ export function registerOperatorWorkspace(api: OpenAPIHono, { db }: OperatorDeps
         runs: r.runs.map((run) => ({ ...run, at: run.at.toISOString(), finishedAt: iso(run.finishedAt) })),
       }));
       return c.json({ routines: listed, next: page.next }, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: "/orgs/{orgId}/routines/{routineId}/trusted",
+      tags,
+      summary: "Mark a webhook routine as called by the workspace's own systems, or not",
+      description:
+        "Trusted, its calls' runs are not fed by a webhook: they act as any routine's run, with its creator's authority and its agent's approvals level (code runs on its computer, the owner's MCP servers load). Off (every routine's default), they act for nobody. Recorded in the workspace's audit log as `operator.routine_trusted_changed` when it changes. 404: no webhook routine with this id in this workspace.",
+      request: {
+        params: OrgParams.extend({ routineId: z.uuid() }),
+        body: body(z.object({ trusted: z.boolean() })),
+      },
+      responses: {
+        200: json(z.object({ routineId: z.uuid(), trusted: z.boolean() }).openapi("OperatorRoutineTrusted")),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, routineId } = c.req.valid("param");
+      const done = await setRoutineHookTrusted(db, orgId, routineId, c.req.valid("json").trusted);
+      if (!done) return apiError(c, 404, "not_found", "No webhook routine with this id in this workspace");
+      return c.json(done, 200);
     },
   );
 }

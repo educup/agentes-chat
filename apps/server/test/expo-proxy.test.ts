@@ -223,3 +223,50 @@ test("with a challenge: the link brings a code, and only the code with the app's
   expect(await email(app)).toBe("ana@example.com");
   expect(await signedIn(await redeem(browser(t), second.verifier, second.code))).toBe(false);
 });
+
+test("a refusal comes back as a code too: the app learns why with its verifier, and a closed browser brings nothing", async () => {
+  await signUp(browser(t), "owner@example.com");
+  const answer = async (res: Response) => (await res.json()) as { signedIn: boolean; refused?: string | null };
+
+  /** The way back to the app from a provider sign-in that `finish` ends in the phone's browser. */
+  const declined = async (finish: (system: Browser, url: string) => Promise<Response>) => {
+    const { verifier, challenge } = pair();
+    const url = await phoneStart("google", challenge, { errorCallbackURL: APP });
+    const system = browser(t);
+    expect((await proxy(system, url)).status).toBe(302);
+    const back = await finish(system, url);
+    expect(back.status).toBe(302);
+    const link = new URL(back.headers.get("location") ?? "");
+    expect(`${link.protocol}//${link.pathname}`).toBe(APP);
+    expect(back.headers.getSetCookie()).toEqual([]);
+    return { verifier, code: brought(back).split(";")[0] ?? "", error: link.searchParams.get("error") };
+  };
+
+  // The person said no at the provider.
+  const said = await declined((system, url) => {
+    const state = new URL(url).searchParams.get("state") ?? "";
+    return system(`/api/auth/callback/google?error=access_denied&state=${state}`, { origin: null });
+  });
+  expect(said.error).toBe("access_denied");
+  expect(said.code).toMatch(/phone_code=[A-Za-z0-9_-]{43}$/);
+  // Only with its verifier, once.
+  expect(await answer(await redeem(browser(t), pair().verifier, said.code))).toEqual({ signedIn: false });
+  const fresh = await declined((system, url) => {
+    const state = new URL(url).searchParams.get("state") ?? "";
+    return system(`/api/auth/callback/google?error=access_denied&state=${state}`, { origin: null });
+  });
+  expect(await answer(await redeem(browser(t), fresh.verifier, fresh.code))).toEqual({
+    signedIn: false,
+    refused: "access_denied",
+  });
+  expect(await answer(await redeem(browser(t), fresh.verifier, fresh.code))).toEqual({ signedIn: false });
+
+  // Refused by this server (sign-up closed for a new address): its code, as the web's sign-in page gets it.
+  const closed = await declined((system, url) => callback(system, url, "bia@example.com"));
+  expect(closed.error).toBeTruthy();
+  const why = await answer(await redeem(browser(t), closed.verifier, closed.code));
+  expect(why).toEqual({ signedIn: false, refused: closed.error });
+
+  // The browser closed before the provider answered: nothing came back, which the server says plainly.
+  expect(await answer(await redeem(browser(t), pair().verifier))).toEqual({ signedIn: false, refused: null });
+});

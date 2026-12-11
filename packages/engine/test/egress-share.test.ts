@@ -136,7 +136,7 @@ test("a lent connection: the workspace's computer asks, the lending computer dia
   const computer = (await listMachines(f.db, f.owner.id, f.org.id)).find((m) => m.id === managed.machineId);
   expect(computer?.egressVia).toMatchObject({ machineId: laptop, name: "Ana's laptop", userName: "ana" });
   const lent = (await listDevices(f.db, f.org.id, ana.id)).devices.find((d) => d.id === laptop);
-  expect(lent?.shareInternet).toEqual({ on: true, inUse: true, only: false });
+  expect(lent?.shareInternet).toEqual({ on: true, inUse: true, only: false, stalled: false });
 
   held.side?.closed();
   expect(cloud.closed).toMatchObject({ code: STREAM_CLOSE.normal });
@@ -485,7 +485,12 @@ describe("on a self-hosted server (ADR 0237): people's computers lend to this se
     expect(computer?.egressVia).toMatchObject({ machineId: laptop, name: "Ana's laptop", userName: "ana" });
     const list = await listDevices(f.db, f.org.id, ana.id);
     expect(list.lendsInternet).toBe(true);
-    expect(list.devices.find((d) => d.id === laptop)?.shareInternet).toEqual({ on: true, inUse: true, only: false });
+    expect(list.devices.find((d) => d.id === laptop)?.shareInternet).toEqual({
+      on: true,
+      inUse: true,
+      only: false,
+      stalled: false,
+    });
   });
 
   test("a computer marked the workspace's borrows with its switch off; on, it lends and is refused as a borrower", async () => {

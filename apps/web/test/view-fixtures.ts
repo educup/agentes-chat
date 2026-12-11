@@ -1,5 +1,15 @@
-import type { DesktopStatus } from "@agenteschat/client";
-import type { SurfaceView, ViewActor, ViewBoard, ViewScreen, ViewTask } from "@agenteschat/client/lib/surface-view";
+import type { Approval, DesktopStatus } from "@agenteschat/client";
+import type {
+  SurfaceView,
+  ViewActor,
+  ViewApproval,
+  ViewBoard,
+  ViewConnect,
+  ViewConnectAi,
+  ViewScreen,
+  ViewSecret,
+  ViewTask,
+} from "@agenteschat/client/lib/surface-view";
 import { ADA_ID, type FakeState, NOW, ORG_ID } from "./fake-api";
 
 /** What the pages opened from an outside chat show, for the tests and the stories: Acme's board, a task, Ada's screen. */
@@ -13,12 +23,27 @@ export const viewOf = (kind: SurfaceView["kind"], over: Partial<SurfaceView> = {
   control: false,
   orgId: ORG_ID,
   orgName: "Acme",
-  title: kind === "screen" ? "Ada's screen" : kind === "task" ? "#131 Fix the sign-in on Safari" : "Tasks",
+  title:
+    kind === "screen"
+      ? "Ada's screen"
+      : kind === "task"
+        ? "#131 Fix the sign-in on Safari"
+        : kind === "plan"
+          ? "Plan for Acme"
+          : kind === "secret"
+            ? "Type OpenAI key privately"
+            : kind === "connect_ai"
+              ? "Connect an AI"
+              : kind === "connect"
+                ? "Connect Linear"
+                : kind === "approval"
+                  ? "Approve or refuse: Deploy to prod"
+                  : "Tasks",
   agentId: kind === "screen" ? ADA_ID : null,
   agentName: kind === "screen" ? "Ada" : null,
   taskId: kind === "task" ? "00000000-0000-4000-8000-000000000131" : null,
-  expiresAt: at(kind === "screen" ? 30 : 60),
-  closesInMs: (kind === "screen" ? 30 : 60) * 60_000,
+  expiresAt: at(kind === "secret" ? 10 : kind === "screen" || kind === "plan" ? 30 : 60),
+  closesInMs: (kind === "secret" ? 10 : kind === "screen" || kind === "plan" ? 30 : 60) * 60_000,
   locale: "en",
   surface: "Example Chat",
   ...over,
@@ -155,6 +180,128 @@ export const screenOf = (over: Partial<DesktopStatus> = {}): ViewScreen => ({
   status: { ...STATUS, ...over },
 });
 
+const BACK = { surface: "Example Chat", backUrl: "https://chat.example.com/open?text=" };
+
+/** A secret view's page that saves a key in the Vault, for Ada and Atlas. */
+export const SECRET_FOR_VAULT: ViewSecret = {
+  draft: {
+    kind: "key",
+    title: "OpenAI key",
+    website: null,
+    username: null,
+    keyName: "MY_OPENAI_API_KEY",
+    scope: "personal",
+    canTeam: true,
+    agents: ["Ada", "Atlas"],
+    replaces: { personal: false, team: false },
+  },
+  request: null,
+  agent: null,
+  ...BACK,
+};
+
+/** A secret view's page that answers Ada's request for a site's password. */
+export const SECRET_FOR_REQUEST: ViewSecret = {
+  draft: null,
+  request: {
+    id: "00000000-0000-4000-8000-00000000a5c1",
+    agentId: ADA_ID,
+    channelId: "00000000-0000-4000-8000-00000000c4a1",
+    threadId: null,
+    messageId: null,
+    requestedForUserId: "u-walter",
+    name: "ACME_PASSWORD",
+    label: "Acme admin",
+    purpose: "Sign in to export the report",
+    target: { kind: "site", site: "https://acme.example.com" },
+    site: "https://acme.example.com",
+    machineId: null,
+    publicKey: "BPAKE0000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    status: "pending",
+    expiresAt: at(15),
+    deliveredAt: null,
+    removed: false,
+    endReason: null,
+    supersededBy: null,
+    replaces: false,
+    username: "walter@acme.example.com",
+    codeDigits: null,
+  },
+  agent: "Ada",
+  ...BACK,
+};
+
+/** A connect_ai page offered for Ada and Atlas, to someone who may also add the workspace's key. */
+/** The workspace's computer a plan signs in on, where every plan runs. */
+export const VIEW_COMPUTER: NonNullable<ViewConnectAi["computer"]> = {
+  machineId: "00000000-0000-4000-8000-0000000000e1",
+  name: "Acme's computer",
+  os: "linux",
+  online: true,
+  keys: true,
+  canAdd: true,
+  brains: {
+    claude_code: true,
+    codex: true,
+    cursor: true,
+    opencode: true,
+    grok: true,
+    antigravity: true,
+    devin: true,
+  },
+  off: {},
+};
+
+export const CONNECT_AI: ViewConnectAi = {
+  what: null,
+  provider: null,
+  canKey: true,
+  agents: ["Ada", "Atlas"],
+  computer: VIEW_COMPUTER,
+  have: null,
+  ...BACK,
+};
+
+/** A connect page for the team's Linear. */
+export const CONNECT_LINEAR: ViewConnect = {
+  connector: "linear",
+  label: "Linear",
+  personal: false,
+  way: "oauth",
+  ...BACK,
+};
+
+/** A connect page for a database, whose connection string is typed on it. */
+export const CONNECT_DATABASE: ViewConnect = {
+  connector: "database",
+  label: "Postgres",
+  personal: false,
+  way: "database",
+  ...BACK,
+};
+
+/** Ada's request to deploy, waiting on the person, as its approval page shows it. */
+export const APPROVAL: ViewApproval = {
+  approval: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    agentId: ADA_ID,
+    tool: "deploy_app",
+    scope: "",
+    title: "Deploy to prod",
+    detail: "",
+    params: { target: "prod" },
+    kind: "deploy_app",
+    titleParams: {},
+    status: "pending",
+    why: "The release passed every check.",
+    connector: null,
+    email: null,
+    canDecide: true,
+  } as unknown as Approval,
+  agent: "Ada",
+  ...BACK,
+};
+
 /** The fake server's page for a link: the view, and what it reads. */
 export const viewState = (
   kind: SurfaceView["kind"],
@@ -165,5 +312,12 @@ export const viewState = (
   board: BOARD,
   tasks: [TASK],
   ...(kind === "screen" ? { screen: screenOf() } : {}),
+  ...(kind === "plan"
+    ? { plan: { orgName: "Acme", held: true, surface: "Example Chat", backUrl: "https://chat.example.com/open?text=" } }
+    : {}),
+  ...(kind === "secret" ? { secret: SECRET_FOR_VAULT } : {}),
+  ...(kind === "connect_ai" ? { connectAi: CONNECT_AI } : {}),
+  ...(kind === "connect" ? { connect: CONNECT_LINEAR } : {}),
+  ...(kind === "approval" ? { approval: APPROVAL } : {}),
   ...over,
 });

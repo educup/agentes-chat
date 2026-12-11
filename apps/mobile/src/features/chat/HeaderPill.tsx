@@ -18,7 +18,8 @@ import { Glass, haptics, motion, PressScale, Text, useReducedMotion, useTheme } 
 import { usePane } from "@/ui/pane";
 import { rippleOf } from "@/ui/ripple";
 import { useFontScale } from "@/ui/text-scale";
-import { centredRoom, materialPanePill, panePillRoom, pillRoom } from "./pill-room";
+import { WordCutText } from "@/ui/WordCutText";
+import { centredRoom, materialBarTitleRoom, materialPanePill, panePillRoom, pillRoom } from "./pill-room";
 
 /** iOS 26's bar, whose buttons are the system's glass ones; before it our own 44-point buttons side by side. */
 const LIQUID = Platform.OS === "ios" && !needsHeaderBlur(Platform.OS, Platform.Version);
@@ -34,6 +35,8 @@ const PAD_LEFT = (HEIGHT - LEAD) / 2 - BORDER;
 const PAD_RIGHT = 16;
 const GAP = 9;
 const TRAILING_GAP = 2;
+/** Android's title: from the face to the words, a list item's 16. */
+const BAR_GAP = 16;
 const MIN_WIDTH = 120;
 /**
  * The lead's corner: a circle, as the notice island's closed pill has at its end, so the face's tile and its aura
@@ -256,9 +259,9 @@ function GlassPill({
             importantForAccessibility="no-hide-descendants"
             pointerEvents="none"
           >
-            <Text variant="callout" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
+            <WordCutText room={room - chrome} variant="callout" maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
               {title}
-            </Text>
+            </WordCutText>
             {subtitle ? (
               <StatusLine
                 text={subtitle}
@@ -286,8 +289,9 @@ function GlassPill({
  * The title on Android: Material 3's small app bar title, with no container (AppBarSmallTokens, AppBarTokens). From the
  * bar's start past the back arrow: the face (`LEAD`, the avatar's 32), 16 of room (a list item's, from its avatar to
  * its words), then the name in Title Large (22/28, regular) over its line in Label Medium (12/16, medium, +0.5,
- * muted), each on one line and cut at its end. It takes the room the native bar gives a title, from the back arrow to
- * the buttons, so it needs no `pillRoom`; in a pane it stands in the pane's middle (`materialPanePill`). One ripple
+ * muted), each on one line, the name cut after its last whole word (`WordCutText`), before the bar's buttons
+ * (`materialBarTitleRoom`: the native bar laid a long title, a thread's first words, out under "⋮"); in a pane it
+ * stands in the pane's middle (`materialPanePill`). One ripple
  * over the whole block answers a tap, and a hold (the conversation switcher) with the system's long-press tick; a tap
  * gives none. What only the glass pill does stays on iOS: closing to the face while reading up, a step that rolls in,
  * and a channel's faces after its name (its line here says who is in).
@@ -307,9 +311,16 @@ function BarTitle({
   // In a pane (ADR 0212) there is no back button beside it: the pane's bar holds it centred on the pane, by Material's
   // numbers (its keyline, its 48-point icon buttons), and clear of the buttons when the pane is short of room.
   const pane = usePane();
+  const { width: screen } = useWindowDimensions();
+  const inset = useSafeAreaInsets();
   const box = pane ? materialPanePill(pane.width, extraActions, leadRoom) : null;
+  const room = pane ? null : materialBarTitleRoom(screen - inset.left - inset.right, extraActions, leadRoom);
+  const words = (box ? box.room : (room ?? 0)) - (lead ? LEAD + BAR_GAP : 0);
   return (
-    <View style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : null} pointerEvents="box-none">
+    <View
+      style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : { maxWidth: room ?? undefined }}
+      pointerEvents="box-none"
+    >
       <Pressable
         onPress={onPress}
         disabled={!onPress && !onHold}
@@ -330,9 +341,9 @@ function BarTitle({
       >
         {lead ? <View style={styles.lead}>{lead}</View> : null}
         <View style={styles.barWords} importantForAccessibility="no-hide-descendants">
-          <Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>
+          <WordCutText room={words} variant="title2" maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>
             {title}
-          </Text>
+          </WordCutText>
           {subtitle ? (
             <Text
               variant="caption"
@@ -446,7 +457,7 @@ const styles = StyleSheet.create({
   line: { position: "absolute", top: 0, left: 0, right: 0 },
   trailing: { flexDirection: "row", alignItems: "center", marginLeft: TRAILING_GAP },
   // Android's title: the face, 16, the words; at least a finger's 48 tall, its ripple over all of it.
-  bar: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },
+  bar: { flexDirection: "row", alignItems: "center", gap: BAR_GAP, minHeight: 48 },
   // Their own width, cut at the bar's end (a growing basis of zero would squeeze them to nothing in a row as wide as
   // its content).
   barWords: { flexShrink: 1, minWidth: 0 },

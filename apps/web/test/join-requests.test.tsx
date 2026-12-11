@@ -870,7 +870,7 @@ describe("People › Convites › Esperando você", () => {
     });
     const ana = card("Ana Souza");
     expect(stateOf(ana)).toBe("Pediu pelo link de Marina Alves há 2 h");
-    expect(ana.textContent).toContain("Com o link: Admin · Ada.");
+    expect(ana.textContent).toContain("Com o link: Admin · #general · Ada.");
     expect(within(ana).getByRole("button", { name: "Cargos para Ana Souza" }).textContent).toBe("Admin");
     await click(within(ana).getByRole("button", { name: "Aprovar" }));
     await settle(4);
@@ -985,7 +985,7 @@ describe("People › Convites › Esperando você", () => {
     await renderApp(`/org/${ORG_ID}/settings/invites`, { api });
     await settle(6);
     const ana = card("Ana Souza");
-    expect(ana.textContent).toContain("Com o link: Financeiro e Admin.");
+    expect(ana.textContent).toContain("Com o link: Financeiro e Admin · #general.");
     expect(ana.textContent).toContain("Financeiro fica de fora: está acima do seu cargo.");
     const picker = within(ana).getByRole("button", { name: "Cargos para Ana Souza" }) as HTMLButtonElement;
     expect(picker.textContent).toBe("Admin");

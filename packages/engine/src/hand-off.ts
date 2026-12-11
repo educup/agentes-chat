@@ -398,7 +398,7 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
   const t = (run.transcript ?? {}) as RunTranscript;
   const used = Math.max(t.continuation?.count ?? 0, await handOffHolds(ctx.db, run));
   if (used >= CONTINUE.routineMaxPerRun) return null;
-  const { request, means, tried } = await runEvidence(deps, ctx, run);
+  const { request, means, tried, names } = await runEvidence(deps, ctx, run);
   const verdict = await continuationVerdict(deps.judge, {
     orgId: ctx.orgId,
     agentId: ctx.agentId,
@@ -414,7 +414,7 @@ async function holdUntried(deps: HandOffDeps, ctx: ToolContext, text: string): P
     continuation: { outcome: "continue", rule: "untried", verdict, held: HAND_OFF_TOOL, count: used + 1 },
     nudged: "untried",
   });
-  return `Not posted yet. ${untriedNudge(means, tried)} Then call hand_off again: that one posts.`;
+  return `Not posted yet. ${untriedNudge(means, tried, names)} Then call hand_off again: that one posts.`;
 }
 
 /**

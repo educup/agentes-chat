@@ -56,11 +56,12 @@ describe("the live calls", () => {
       applyChannelEvent,
       emptyStreams,
     );
-    // A new call ended the one before.
+    // Calls may run side by side: a new one ends nothing, each end names its own.
     expect(calls(s.runs.r1?.work)).toEqual([
-      { id: "a", running: false, failed: false },
+      { id: "a", running: true, failed: false },
       { id: "b", running: true, failed: false },
     ]);
+    s = applyChannelEvent(s, end("a"));
     s = applyChannelEvent(s, end("b", true));
     expect(calls(s.runs.r1?.work)).toEqual([
       { id: "a", running: false, failed: false },
@@ -392,6 +393,7 @@ describe("a computer command (its permission check)", () => {
         detail: "Rerun new unit tests after formatting",
         command: "npx jest a.test.ts",
       }),
+      end("a"),
       start("b", "permission_prompt", { detail: "rm /etc/agentes", command: "rm -rf /etc/agentes" }),
     ].reduce(applyChannelEvent, emptyStreams);
     s = applyChannelEvent(s, { ...end("b", true), why: REFUSAL } as Ev);

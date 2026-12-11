@@ -85,7 +85,7 @@ const emails = async (kind: string) =>
     .map((j) => j.payload as { to: string[]; template: Record<string, unknown> & { kind: string } })
     .filter((p) => p.template.kind === kind);
 
-const post = (text: string, inboundId: string) =>
+const post = (text: string, inboundId: string, nudge?: string) =>
   postFromSurface(
     {
       db: f.db,
@@ -95,7 +95,7 @@ const post = (text: string, inboundId: string) =>
       voice: null,
       rateLimiter: createMemoryRateLimiter(),
     },
-    { externalId: SENDER, inboundId, text, files: [] },
+    { externalId: SENDER, inboundId, text, files: [], nudge },
   );
 
 test("a sender linked to one account adds another: confirmed in that account's own app, which reads that the sender is shared", async () => {
@@ -297,10 +297,11 @@ test("switching takes a place: an account's link and a workspace of it, and that
   expect((await activeLink(f.db, SENDER))?.id).toBe(mine.id);
 });
 
-test("a message is posted in the current place, and its answer names the account once there are several", async () => {
+test("a message is posted in the current place, and its answer names its account, alone or among several", async () => {
   await link(f.owner.id, f.org.id);
   const alone = await post("oi", "in-1");
-  expect(alone).toMatchObject({ orgId: f.org.id, orgName: "Acme", accounts: 1, account: null });
+  expect(alone).toMatchObject({ orgId: f.org.id, orgName: "Acme", accounts: 1, account: { current: true } });
+  expect(alone.account?.email).toMatch(/^.•••@/);
 
   // An account added beside it takes nothing the sender writes until they choose it.
   const hers = await link(bea.id, beta.id);
@@ -330,6 +331,34 @@ test("a message is posted in the current place, and its answer names the account
     .from(schema.messages)
     .where(eq(schema.messages.id, back.messageId ?? ""));
   expect(again?.authorUserId).toBe(f.owner.id);
+});
+
+test("a tap on a nudge's summary button goes to that nudge's place, whatever the sender talks to now", async () => {
+  const mine = await link(f.owner.id, f.org.id);
+  const hers = await link(bea.id, beta.id);
+  await switchSenderWorkspace(deps(), { externalId: SENDER, linkId: hers.id, orgId: beta.id });
+  const [nudge] = await f.db
+    .insert(surfaceDeliveries)
+    .values({ orgId: f.org.id, linkId: mine.id, kind: "nudge" })
+    .returning({ id: surfaceDeliveries.id });
+  const asked = await post("resuma o que eu tenho de não lido", "in-nudge", nudge?.id);
+  expect(asked).toMatchObject({ orgId: f.org.id, orgName: "Acme", accounts: 2, account: { current: false } });
+  const [message] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, asked.messageId ?? ""));
+  expect([message?.orgId, message?.authorUserId]).toEqual([f.org.id, f.owner.id]);
+  // The sender still talks to the place they chose.
+  expect(await post("e aqui?", "in-after")).toMatchObject({ orgId: beta.id });
+
+  // A nudge that is not this sender's, or whose link ended (its account linked another chat since), takes nothing.
+  const elsewhere = await link(f.owner.id, f.org.id, deps(), "sender-other");
+  const [theirs] = await f.db
+    .insert(surfaceDeliveries)
+    .values({ orgId: f.org.id, linkId: elsewhere.id, kind: "nudge" })
+    .returning({ id: surfaceDeliveries.id });
+  expect(await errorOf(post("resuma", "in-theirs", theirs?.id))).toBe("surface.no_workspace");
+  expect(await errorOf(post("resuma", "in-gone", nudge?.id))).toBe("surface.no_workspace");
 });
 
 test("an account the sender never chose gets nothing they write, even when the one they talked to is unlinked", async () => {
@@ -427,8 +456,10 @@ test("a reply from the place the sender left still arrives, named with its works
   const first = await replyInAcme(mine.id);
   expect(await queueSurfaceDelivery(f.db, f.org.id, first.id)).toBe(true);
   const list = () => listSurfaceDeliveries({ ...deps(), artifacts: f.artifactDeps }, 10);
-  // One account: nothing to tell apart.
-  expect((await list()).map((d) => [d.orgName, d.accounts, d.account])).toEqual([["Acme", 1, null]]);
+  // One account: named all the same, for the lines that confirm a link.
+  expect((await list()).map((d) => [d.orgName, d.accounts, d.account])).toEqual([
+    ["Acme", 1, { email: "a•••@example.com", name: "ana", current: true }],
+  ]);
 
   const hers = await link(bea.id, beta.id);
   // The notice of the new link speaks for its own account, which the sender doesn't talk to yet.
@@ -496,7 +527,7 @@ test("an account taken off the list of who may use the surface carries nothing: 
   expect((await senderWorkspaces(f.db, SENDER)).accounts.map((a) => a.linkId)).toEqual([mine.id]);
   expect(await errorOf(post("oi", "in-8"))).toBe("surface.choose_place");
   await switchSenderWorkspace(deps(), { externalId: SENDER, linkId: mine.id, orgId: f.org.id });
-  expect(await post("oi", "in-9")).toMatchObject({ orgId: f.org.id, accounts: 1, account: null });
+  expect(await post("oi", "in-9")).toMatchObject({ orgId: f.org.id, accounts: 1, account: { current: true } });
   expect(await errorOf(switchSenderWorkspace(deps(), { externalId: SENDER, linkId: hers.id, orgId: beta.id }))).toBe(
     "surface.link_gone",
   );

@@ -51,6 +51,8 @@ export type ReceiptWords =
   | "receipts.outage"
   | "receipts.queued"
   | "receipts.away"
+  | "receipts.offline"
+  | "receipts.reconnecting"
   | "receipts.plan"
   | "receipts.budget"
   | "receipts.line"
@@ -102,6 +104,8 @@ export function receiptLine(receipt: MessageReceipt | undefined): ReceiptLine | 
     case "outage":
     case "queued":
     case "away":
+    case "offline":
+    case "reconnecting":
     case "plan":
     case "budget": {
       const words = { key: `receipts.${status.kind}` as const, agents: status.agents };

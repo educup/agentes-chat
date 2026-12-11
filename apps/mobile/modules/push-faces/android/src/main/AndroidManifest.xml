@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!--
+      expo-notifications sends its work to the first receiver of this action, by the intent filter's priority (its own
+      is -1): this one presents a push from someone as their conversation, with their face, and leaves the rest as it
+      was (ADR 0071, addendum of 2026-12-10).
+    -->
+    <receiver
+      android:name="chat.agentes.pushfaces.FacesNotificationsService"
+      android:enabled="true"
+      android:exported="false">
+      <intent-filter android:priority="0">
+        <action android:name="expo.modules.notifications.NOTIFICATION_EVENT" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

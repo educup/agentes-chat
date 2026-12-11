@@ -26,6 +26,11 @@
       "emailLead": "Para iniciar sesión o crear tu cuenta.",
       "signUp": "Mucho gusto. ¿Cómo te llama el equipo?"
     },
+    "cover": {
+      "title": "Inicia sesión en tu espacio de trabajo",
+      "lead": "Personas y agentes de IA, trabajando juntos.",
+      "email": "Continuar con correo"
+    },
     "server": {
       "line": "Servidor: {{host}} ·",
       "change": "Cambiar",
@@ -44,6 +49,13 @@
       "footCloud": "Entrando a agentes.chat Cloud",
       "footOn": "Iniciando sesión en {{host}}",
       "footSwitch": "Cambiar",
+      "menuCloud": "Cloud",
+      "menuTitle": "¿Dónde está tu espacio de trabajo?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mi servidor",
+      "menuOwnSub": "Escribe su dirección",
+      "menuGet": "Ten tu propio servidor",
+      "menuGetSub": "En tu computadora o en un servidor",
       "now": "Ahora en {{host}}",
       "invalid": "Revisa la dirección, algo como agentes.example.com.",
       "unreachable": "No logramos conectar con {{host}}. Revisa la dirección y tu conexión, e inténtalo de nuevo.",

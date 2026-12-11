@@ -10,7 +10,13 @@ import {
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { runMessageLink } from "@agenteschat/client/lib/routine-view";
-import { GROUP_BY_EXAMPLE, hookCurl, isRefusedHookCall } from "@agenteschat/client/lib/routines";
+import {
+  canChangeHookTrust,
+  GROUP_BY_EXAMPLE,
+  hookAccessKey,
+  hookCurl,
+  isRefusedHookCall,
+} from "@agenteschat/client/lib/routines";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
@@ -28,7 +34,7 @@ import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
 import { CommandBlock, confirmAction } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useOrgId } from "../shared/hooks";
+import { useColors, useMeId, useOrgId } from "../shared/hooks";
 import { useFailed } from "./hooks";
 
 /** The changes that break the services calling the address, each asked first: what stops working. */
@@ -63,6 +69,7 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
   const hook = useRoutineHook(orgId, r.id);
   const action = useRoutineHookAction(orgId, r.id);
   const save = useRoutineAction(orgId);
+  const meId = useMeId();
   const [secret, setSecret] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const data = hook.data;
@@ -94,6 +101,8 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
       { onError: failed },
     );
   };
+  // Only its creator turns trust on (the server's `requireTrustSetter`); whoever manages it turns it off.
+  const trustable = canChangeHookTrust(r, meId);
   const ask = (what: keyof typeof QUESTIONS) =>
     confirmAction({
       title: t(QUESTIONS[what].title),
@@ -107,7 +116,7 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
       <GroupedHeader>{t("routines.webhook.address")}</GroupedHeader>
       <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} />
       <GroupedFooter>
-        {t("common.joinSentences", { a: t("routines.webhook.addressHelp"), b: t("routines.webhook.nobody") })}
+        {t("common.joinSentences", { a: t("routines.webhook.addressHelp"), b: t(hookAccessKey(r)) })}
       </GroupedFooter>
       <View style={styles.gap} />
       <GroupedList>
@@ -165,6 +174,28 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
           <CommandBlock command={secret} copiedTitle={t("routines.webhook.secretCopied")} sensitive />
         </>
       ) : null}
+
+      <View style={styles.gap} />
+      <GroupedList>
+        <GroupedRow
+          label={t("routines.webhook.trustedSwitch")}
+          labelLines={0}
+          hint={{
+            name: t("common.about", { label: t("routines.webhook.trustedSwitch") }),
+            text: t("routines.webhook.trustedSwitchHelp"),
+          }}
+          {...(trustable ? {} : { status: t("routines.webhook.trustedCreatorOnly") })}
+          subLines={0}
+          toggle={data.trusted}
+          disabled={save.isPending || !trustable}
+          onPress={() =>
+            save.mutate(
+              { type: "update", id: r.id, patch: { trigger: { type: "webhook", trusted: !data.trusted } } },
+              { onError: failed },
+            )
+          }
+        />
+      </GroupedList>
 
       <GroupedHeader
         hint={{

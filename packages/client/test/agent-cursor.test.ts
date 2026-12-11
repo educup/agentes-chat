@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   AGENT_ARROW,
+  BROWSER_POINTER_ACTS,
   type BrowserPointer,
-  CURSOR_FLIP_AT,
   CURSOR_IDLE_MS,
+  CURSOR_MARKS,
   CURSOR_REST_OPACITY,
   CURSOR_TAG_BELOW,
+  CURSOR_TAG_WIDE,
+  cursorLook,
+  cursorTagFlips,
   cursorTagLifts,
   desktopPointerOf,
   frameView,
@@ -55,13 +59,61 @@ describe("the agent's cursor on its way to a point", () => {
     expect(cursorTagLifts(10, 0)).toBe(false);
   });
 
-  test("its look: rests after 4 s, the name opens to the left past 0.74 of the width, an 8×12 pixel arrow", () => {
+  test("its bubble opens to the left where the box's right edge leaves it no room, never in a box not laid out", () => {
+    expect(cursorTagFlips(1280 - CURSOR_TAG_WIDE, 1280)).toBe(false);
+    expect(cursorTagFlips(1281 - CURSOR_TAG_WIDE, 1280)).toBe(true);
+    // A phone's card: past its middle there's no room for the widest bubble.
+    expect(cursorTagFlips(150, 358)).toBe(false);
+    expect(cursorTagFlips(250, 358)).toBe(true);
+    expect(cursorTagFlips(10, 0)).toBe(false);
+  });
+
+  test("its look: rests after 4 s, a 10×17 pixel arrow (the system's size at 1x), each mark a closed grid", () => {
     expect(CURSOR_IDLE_MS).toBe(4000);
-    expect(CURSOR_FLIP_AT).toBe(0.74);
-    expect(AGENT_ARROW).toHaveLength(12);
-    for (const row of AGENT_ARROW) expect(row).toMatch(/^[Xo.]{8}$/);
+    expect(AGENT_ARROW).toHaveLength(17);
+    for (const row of AGENT_ARROW) expect(row).toMatch(/^[Xo.]{10}$/);
     // The tip, where the gesture lands, is the top left pixel.
     expect(AGENT_ARROW[0]?.[0]).toBe("X");
+    for (const rows of Object.values(CURSOR_MARKS)) {
+      const wide = rows[0]?.length;
+      for (const row of rows) expect(row).toMatch(new RegExp(`^[Xo.-]{${wide}}$`));
+      // Clearly seen beside the system-size arrow (10 to 12 px on its long side), and above the bubble hung at 14 px.
+      expect(Math.max(rows.length, wide ?? 0)).toBeGreaterThanOrEqual(10);
+      expect(Math.max(rows.length, wide ?? 0)).toBeLessThanOrEqual(12);
+    }
+  });
+});
+
+describe("each gesture's shape and words", () => {
+  test("a move is the plain arrow with the agent's name; every other gesture says what it does", () => {
+    expect(cursorLook("move")).toEqual({ presses: 0, held: false, mark: null, turn: 0, words: null });
+    expect(cursorLook("click")).toMatchObject({ presses: 1, mark: null, words: "click" });
+    expect(cursorLook("double")).toMatchObject({ presses: 2, words: "double" });
+    expect(cursorLook("type")).toMatchObject({ presses: 0, mark: "caret", words: "type" });
+    expect(cursorLook("drag")).toMatchObject({ held: true, mark: null, words: "drag" });
+    expect(cursorLook("wait")).toMatchObject({ mark: "spin", words: "wait" });
+    expect(cursorLook("open")).toMatchObject({ mark: "open", words: "open" });
+  });
+
+  test("a scroll's chevrons point its way, all with the same words", () => {
+    const turns = ["scroll-down", "scroll-left", "scroll-up", "scroll-right"].map((a) => {
+      const look = cursorLook(a as BrowserPointer["act"]);
+      expect(look).toMatchObject({ mark: "scroll", words: "scroll", presses: 0 });
+      return look.turn;
+    });
+    expect(turns).toEqual([0, 90, 180, 270]);
+  });
+
+  test("every act has a look and only a kind of gesture for words, never anything from the page", () => {
+    const words = new Set(BROWSER_POINTER_ACTS.map((a) => cursorLook(a).words));
+    expect(words).toEqual(new Set([null, "click", "double", "drag", "open", "scroll", "type", "wait"] as const));
+  });
+
+  test("a new act reaches an app that knows it; an unknown one is dropped, as an older app drops it", () => {
+    for (const act of BROWSER_POINTER_ACTS) {
+      expect(parseBrowserPointer({ x: 1, y: 2, width: 10, height: 10, act })?.act).toBe(act);
+    }
+    expect(parseBrowserPointer({ x: 1, y: 2, width: 10, height: 10, act: "fly" })).toBeNull();
   });
 });
 
@@ -115,7 +167,7 @@ describe("each gesture of the agent's pointer", () => {
     expect(
       desktopPointerOf({ ...event, pointer: { x: 1, y: 2, width: 0, height: 800, act: "move" } }, "a1"),
     ).toBeNull();
-    expect(desktopPointerOf({ ...event, pointer: { ...point(1, 2), act: "drag" } }, "a1")).toBeNull();
+    expect(desktopPointerOf({ ...event, pointer: { ...point(1, 2), act: "swipe" } }, "a1")).toBeNull();
     expect(desktopPointerOf({ type: "agent.desktop.pointer" }, "a1")).toBeNull();
   });
 

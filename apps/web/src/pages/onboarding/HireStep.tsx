@@ -1,7 +1,18 @@
 import type { PlanDiscount, PlanOffer } from "@agenteschat/client/lib/billing";
 import { type FirstArea, nextAreas } from "@agenteschat/client/lib/first-areas";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Chip, Dialog, DialogFooter, HintLine, Icon, PixelSky, Spinner, teamSky } from "@agenteschat/ui";
+import {
+  Button,
+  Chip,
+  Dialog,
+  DialogFooter,
+  HintLine,
+  Icon,
+  PixelSky,
+  Spinner,
+  teamGround,
+  teamSky,
+} from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -48,7 +59,14 @@ function HireBand({ who, next }: { who: ShellFace; next: readonly FirstArea[] })
           {place(next[1], false)}
           {next[1] && dots}
           <span className="team-scene__agent" data-lead="" style={{ "--i": 0 } as CSSProperties}>
-            <AgentAvatar name={who.name} appearance={who.look} size="lg" framed={false} state="sleeping" />
+            <AgentAvatar
+              name={who.name}
+              appearance={who.look}
+              size="lg"
+              framed={false}
+              ground={teamGround(0)}
+              state="sleeping"
+            />
           </span>
           {next[2] && dots}
           {place(next[2], false)}

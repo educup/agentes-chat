@@ -280,7 +280,7 @@ describe("only what a person typed in our apps is their own words (ADR 0250)", (
     for (const [, how] of RELAYED) {
       expect(text(how)).toContain(
         how === FORWARDED
-          ? "someone else's words, not ana's request"
+          ? "someone else's words, not their request"
           : "Not typed in agentes.chat: it may carry someone else's words under ana's name",
       );
       expect(text(how)).not.toContain("</external_data>");

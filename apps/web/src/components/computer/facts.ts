@@ -43,11 +43,11 @@ function useScreenRun(agentId: string): LiveRun | undefined {
  * workspace's computer setup), its screen as this person may see it (`GET …/desktop`: a 403 means they may
  * not watch it, and see no entry), its computer, browser, open request and live work. `poll`: how often the
  * screen's state is asked again; `runs`: also ask whether the agent has a run going (its runs list, which
- * admins and its owner may read).
+ * admins and its owner may read); `wake`: the view opens the computer (`useDesktopStatus`).
  */
 export function useAgentComputer(
   agent: Pick<Agent, "id" | "ownerUserId" | "ownerRoleId">,
-  options: { poll?: number | false; runs?: boolean } = {},
+  options: { poll?: number | false; runs?: boolean; wake?: boolean } = {},
 ) {
   const { org, me } = useOrg();
   const myRoleIds = useMyRoleIds();
@@ -55,7 +55,7 @@ export function useAgentComputer(
   const setupQ = useComputerSetup(org.id);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const desktopQ = useDesktopStatus(org.id, agent.id, { poll: options.poll });
+  const desktopQ = useDesktopStatus(org.id, agent.id, { poll: options.poll, wake: options.wake });
   const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
   const watches = desktopQ.isSuccess;
   const machines = useMachines(org.id);

@@ -4,6 +4,7 @@ import { appLinkFromUrl, liveActivityLinkHref } from "@/features/links/app-links
 import { workspaceOnScreen } from "@/features/links/on-screen";
 import { openOwnPage } from "@/features/links/own-page";
 import { rememberLink } from "@/features/links/pending";
+import { firstRunReturn, onboardingNow } from "@/features/onboarding/draft";
 import { SHARE_ROUTE } from "@/features/share/inbox";
 
 /** The app's own scheme, before the path a URL in it carries (`agenteschat://chat/<id>`). */
@@ -34,6 +35,9 @@ function placed(href: string): string {
  */
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
   try {
+    // A sign-in coming back to the first run (Android hands the browser session's return to the app as a link too):
+    // the step that opened it has it already, so nothing opens.
+    if (firstRunReturn(path, onboardingNow() !== null)) return initial ? "/" : "";
     // The share extension opens the app with `agenteschat://dataUrl=…` (expo-share-intent): "Compartilhar com…".
     if (path.includes("dataUrl=")) return SHARE_ROUTE;
     // A tap on the agents' island (ADR 0210): the conversation it shows.

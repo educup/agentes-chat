@@ -2,7 +2,7 @@ import { decodeEntities, htmlToText } from "@agenteschat/adapters";
 import { bytesToBase64, type ToolImage } from "@agenteschat/providers";
 import { type ArtifactActor, type ArtifactDeps, createFileArtifact } from "./artifacts";
 import { MODEL_IMAGE_BYTES } from "./avatars";
-import { cutText } from "./format";
+import { cutText, escapeRegExp, foldAccentsInPlace } from "./format";
 import { pictureSize } from "./image-size";
 import { rasterPicture, SVG_TYPE, sanitizeSvg } from "./live/svg";
 import { fetchWebPicture } from "./live/web-pictures";
@@ -107,7 +107,14 @@ export interface WebToolDeps {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PAGE_CHARS = 20_000;
+/** `find`: characters kept on each side of a match, and passages one call returns. */
+const FIND_CONTEXT = 300;
+const FIND_PASSAGES = 6;
 const MAX_REDIRECTS = 5;
+const RECENT_PAGES = 8;
+const RECENT_PAGE_MS = 5 * 60_000;
+
+type Page = { ok: true; text: string; url: string; status: number };
 const USER_AGENT = "Mozilla/5.0 (compatible; agentes.chat; +https://agentes.chat)";
 
 /** A page that is a wall, not content: a captcha, a bot check, a sign-in gate. */
@@ -197,6 +204,121 @@ function resultSnippet(block: string): string | null {
   const gt = block.indexOf(">", at + SNIPPET_CLASS.length);
   const close = gt < 0 ? -1 : block.indexOf("</a>", gt + 1);
   return close < 0 ? null : block.slice(gt + 1, close);
+}
+
+/**
+ * What `web_fetch` shows of a page's text: `MAX_PAGE_CHARS` from `offset`, or with `find` the passages around its
+ * words. Offsets count characters of the same text, so a cut's or a passage's offset reads on from there. A cut always
+ * says what is left: a model that isn't told the page goes on takes the part for the whole.
+ */
+function pageExcerpt(text: string, offset: number, find: string): string {
+  const total = text.length;
+  if (offset >= total) return `(the text has ${total} characters: offset ${offset} is past its end)`;
+  if (find) return findPassages(text, offset, find);
+  const start = /[\uDC00-\uDFFF]/.test(text.charAt(offset)) ? offset + 1 : offset;
+  const shown = cutText(text.slice(start), MAX_PAGE_CHARS);
+  const end = start + shown.length;
+  const from = start > 0 ? `(characters ${start} to ${end} of ${total})\n` : "";
+  const rest =
+    end < total
+      ? `\n\n[page continues: ${total - end} characters more; call again with offset ${end} to read on, or with find: <words> for the passages that mention them]`
+      : "";
+  return `${from}${shown}${rest}`;
+}
+
+const LETTER_BEFORE = "(?<![\\p{L}\\p{N}])";
+const LETTER_AFTER = "(?![\\p{L}\\p{N}])";
+/** `words` one after the other, as whole words: "pro" never matches inside "process". */
+const wholeWords = (words: string[]) =>
+  `${/^[\p{L}\p{N}]/u.test(words[0] ?? "") ? LETTER_BEFORE : ""}${words.map(escapeRegExp).join("\\s+")}${/[\p{L}\p{N}]$/u.test(words.at(-1) ?? "") ? LETTER_AFTER : ""}`;
+
+type Passage = { start: number; end: number };
+
+/**
+ * `find` in the text from `offset`, whole words in any case, with or without accents: the exact phrase's matches in
+ * page order, up to `FIND_PASSAGES` passages and where the next ones start; else the places where most of its words
+ * meet (`bestPlaces`).
+ */
+function findPassages(text: string, offset: number, find: string): string {
+  const folded = foldAccentsInPlace(text);
+  const words = foldAccentsInPlace(find).toLowerCase().split(/\s+/).filter(Boolean);
+  const pattern = new RegExp(wholeWords(words), "giu");
+  pattern.lastIndex = offset;
+  let passages: Passage[] = [];
+  let more = "";
+  for (let m = pattern.exec(folded); m; m = pattern.exec(folded)) {
+    // A match the last passage already shows adds nothing; passages never grow past one match's width, so a word
+    // on every line still returns a few short passages.
+    const shownTo = passages.at(-1)?.end ?? offset;
+    if (m.index + m[0].length <= shownTo) continue;
+    if (passages.length === FIND_PASSAGES) {
+      more = `\n\n[more matches from offset ${m.index}: call again with the same find and offset ${m.index}]`;
+      break;
+    }
+    passages.push({
+      start: Math.max(shownTo, m.index - FIND_CONTEXT),
+      end: Math.min(text.length, m.index + m[0].length + FIND_CONTEXT),
+    });
+  }
+  let title = "Passages that match";
+  if (passages.length === 0 && words.length > 1) {
+    const best = bestPlaces(folded, offset, [...new Set(words)]);
+    passages = best.passages;
+    title = "Those words are not together anywhere; where most of them meet, best first";
+    if (best.more) more = "\n\n[other places have fewer of the words: change find, or read on from a passage's offset]";
+  }
+  const where = `${text.length} characters${offset > 0 ? `, from offset ${offset}` : ""}`;
+  if (passages.length === 0) {
+    return `Nothing in the text (${where}) matches those words. Try other words, or read it with offset.`;
+  }
+  const shown = passages.map(({ start, end }) => {
+    const body = text
+      .slice(start, end)
+      .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return `[offset ${start}] ${start > 0 ? "…" : ""}${body}${end < text.length ? "…" : ""}`;
+  });
+  return `${title} (${where}):\n\n${shown.join("\n\n")}${more}`;
+}
+
+/**
+ * The passages around `words` from `offset` that hold most of them, best first. A word weighs less the more often
+ * the text has it, so "the", "of" or "de" all over the page never crowd out the one place with the rare words; a
+ * passage under a quarter of the best one's weight is left out.
+ */
+function bestPlaces(folded: string, offset: number, words: string[]): { passages: Passage[]; more: boolean } {
+  const hits: { at: number; end: number; word: number }[] = [];
+  const times = words.map(() => 0);
+  words.forEach((word, i) => {
+    const pattern = new RegExp(wholeWords([word]), "giu");
+    pattern.lastIndex = offset;
+    for (let m = pattern.exec(folded); m; m = pattern.exec(folded)) {
+      hits.push({ at: m.index, end: m.index + m[0].length, word: i });
+      times[i] = (times[i] ?? 0) + 1;
+    }
+  });
+  hits.sort((a, b) => a.at - b.at);
+  const places = hits.map((hit, h) => {
+    const start = Math.max(offset, hit.at - FIND_CONTEXT);
+    const end = Math.min(folded.length, hit.end + FIND_CONTEXT);
+    const present = new Set<number>();
+    for (let j = h; j >= 0 && (hits[j]?.at ?? -1) >= start; j--) present.add(hits[j]?.word ?? 0);
+    for (let j = h + 1; j < hits.length && (hits[j]?.at ?? end) < end; j++) present.add(hits[j]?.word ?? 0);
+    let weight = 0;
+    for (const w of present) weight += 1 / (times[w] ?? 1);
+    // Among equal places, the one centered on its rarest word shows the most around it.
+    return { start, end, weight, own: 1 / (times[hit.word] ?? 1) };
+  });
+  places.sort((a, b) => b.weight - a.weight || b.own - a.own || a.start - b.start);
+  const floor = (places[0]?.weight ?? 0) / 4;
+  const passages: Passage[] = [];
+  for (const place of places) {
+    if (passages.some((p) => place.start < p.end && place.end > p.start)) continue;
+    if (place.weight < floor || passages.length === FIND_PASSAGES) return { passages, more: true };
+    passages.push({ start: place.start, end: place.end });
+  }
+  return { passages, more: false };
 }
 
 type Found = { results: SearchResult[] } | { page: string; url: string | null };
@@ -347,15 +469,34 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     },
   };
 
+  /**
+   * The text a run last read at an address, for its `offset` and `find` calls: offsets count characters of one
+   * download, which a page that changes between requests (ads, times) would shift, and a long page read in parts
+   * would otherwise be fetched once a part.
+   */
+  const recentPages = new Map<string, { at: number; page: Page }>();
   const fetchTool: ToolDefinition = {
     name: WEB_FETCH_TOOL,
     scope: "",
     external: true,
     description:
-      "Read a public web page or file by its address (GET only): its text. When a site blocks you or shows a captcha, try another source, a search, or your browser.",
+      "Read a public web page or file by its address (GET only): its text, 20,000 characters a call. For a long page, `find` is cheaper than reading it all. When a site blocks you or shows a captcha, try another source, a search, or your browser.",
     inputSchema: {
       type: "object",
-      properties: { url: { type: "string", minLength: 1, maxLength: 2048, description: "Full address (https://…)." } },
+      properties: {
+        url: { type: "string", minLength: 1, maxLength: 2048, description: "Full address (https://…)." },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "Character of the text to start from, as a cut or passage named.",
+        },
+        find: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Words to look for: returns only the passages that mention them, with their offsets.",
+        },
+      },
       required: ["url"],
       additionalProperties: false,
     },
@@ -365,21 +506,37 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         .replace(/^http:\/\//i, "https://");
       const refused = await outboundRefusal(ctx, asked);
       if (refused) return refused;
-      const page = await getPage(asked, ctx);
-      await record(ctx, "fetch");
-      if (!page.ok) return { content: page.text, isError: true, data: { url: asked } };
-      return { content: page.text, data: { url: page.url, status: page.status, urls: [asked, page.url] } };
+      const offset = typeof input.offset === "number" && input.offset > 0 ? Math.floor(input.offset) : 0;
+      const find = typeof input.find === "string" ? input.find.trim() : "";
+      const key = `${ctx.runId} ${asked}`;
+      const kept = recentPages.get(key);
+      let page: Page;
+      if ((offset || find) && kept && Date.now() - kept.at < RECENT_PAGE_MS) page = kept.page;
+      else {
+        const got = await getPage(asked, ctx);
+        await record(ctx, "fetch");
+        if (!got.ok) return { content: got.text, isError: true, data: { url: asked } };
+        page = got;
+        recentPages.delete(key);
+        recentPages.set(key, { at: Date.now(), page });
+        // ponytail: bounded by count, not size (8 pages of at most 2 MB of text); weigh by length if memory matters.
+        for (const old of recentPages.keys()) if (recentPages.size > RECENT_PAGES) recentPages.delete(old);
+      }
+      return {
+        content: `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
+        data: { url: page.url, status: page.status, urls: [asked, page.url] },
+      };
     },
   };
 
   /**
-   * One GET through the public-URL guard on every hop, at most `MAX_BYTES`, as text. A redirect's target needs no
-   * outbound check: the site chose it, and its `Page:` line makes it seen for the rest of the run.
+   * One GET through the public-URL guard on every hop, at most `MAX_BYTES`, as its whole text. A redirect's target
+   * needs no outbound check: the site chose it, and its `Page:` line makes it seen for the rest of the run.
    */
   async function getPage(
     raw: string,
     ctx: Pick<ToolContext, "signal" | "orgId">,
-  ): Promise<{ ok: true; text: string; url: string; status: number } | { ok: false; text: string }> {
+  ): Promise<Page | { ok: false; text: string }> {
     let next = raw;
     const wait = timeout(ctx.signal);
     // Not `http`: that one also reaches the search service the operator set, which may be on this server's network.
@@ -424,7 +581,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         ok: true,
         status: res.status,
         url: at.toString(),
-        text: `Page: ${at.toString()}\n${cutText(text.trim() || "(the page is empty)", MAX_PAGE_CHARS)}`,
+        text: text.trim() || "(the page is empty)",
       };
     }
   }

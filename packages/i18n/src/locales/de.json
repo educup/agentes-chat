@@ -684,6 +684,15 @@
       "ownerWaitsLead": "Öffne den Inhaber-Link dieses Servers (er endet auf /owner#claim=…), auf diesem Computer oder auf deinem Handy.",
       "noPassword": "Dieses Konto meldet sich über die agentes.chat-App an.",
       "noPasswordLead": "Öffne auf dem Computer, auf dem dieser Server läuft, die App und wähle Passwort hinzufügen unter Einstellungen › Dein Konto.",
+      "noPasswordEmail": "Dieses Konto hat noch kein Passwort.",
+      "noPasswordEmailLead": "Ich schicke dir einen Code per E-Mail zum Anmelden.",
+      "sendCode": "Code senden",
+      "codeInstead": "Lieber einen Code per E-Mail",
+      "emailCode": "Gib den Code ein, den ich dir per E-Mail geschickt habe.",
+      "emailCodeLead": "Er hat 6 Ziffern und gilt 10 Minuten lang. Nach 1 Minute nichts da? Schau im Spam nach.",
+      "emailCodeLabel": "Code aus der E-Mail",
+      "resendCode": "Neuen Code senden",
+      "codeResent": "Ein neuer ist unterwegs. Schau noch mal in dein Postfach.",
       "backToSignIn": "Zurück zur Anmeldung",
       "backToAccount": "Zurück zu {{name}}",
       "toAuthorizeApp": "Um eine App mit agentes.chat zu verbinden."
@@ -754,7 +763,6 @@
       "done": "Neues Passwort gespeichert.",
       "doneLead": "Deine anderen Sitzungen wurden abgemeldet.",
       "expired": "Dieser Link ist abgelaufen.",
-      "expiredLead": "Links sind 1 Stunde gültig.",
       "askAgain": "Neuen Link anfordern"
     },
     "owner": {
@@ -780,7 +788,6 @@
     "signedInAs": "Du bist als {{email}} angemeldet.",
     "wrongAccount": "Diese Einladung ging an {{email}}. Melde dich ab und mit dieser E-Mail-Adresse an, um sie anzunehmen.",
     "expiredTitle": "Diese Einladung ist abgelaufen",
-    "expiredText": "Einladungen gelten 7 Tage.",
     "askNew": "Neue Einladung anfordern",
     "askedNew": "Anfrage gesendet",
     "askNewFailed": "Von hier aus konnten wir nicht anfragen. Vielleicht hat jemand diesen Link storniert oder eine neuere Einladung geschickt. Such nach der neuesten Einladungs-E-Mail oder frag die Person, die dich eingeladen hat.",
@@ -809,7 +816,6 @@
     "switch": "Als {{email}} anmelden",
     "fullTitle": "In {{org}} ist gerade kein Platz frei.",
     "fullLead": "Deine Einladung gilt weiterhin. Bitte die Person, die dich eingeladen hat, einen Platz freizumachen, dann trittst du über denselben Link bei.",
-    "fullFine": "Es wurde kein Konto erstellt. Bis ein Platz frei wird, gibt es nichts zu tun.",
     "usedTitle": "Du bist schon in {{org}}.",
     "usedLead": "Diese Einladung wurde am {{date}} genutzt. Öffne einfach den Workspace.",
     "open": "{{org}} öffnen",
@@ -1262,7 +1268,7 @@
       "fileLabel": "Dateien zum Importieren",
       "folderLabel": "Ordner zum Importieren",
       "paste": "Oder füge einen GitHub-Link oder die Antwort der anderen App ein",
-      "pastePlaceholder": "https://github.com/… oder das JSON der Antwort",
+      "pastePlaceholder": "https://github.com/… oder JSON",
       "readPasted": "Lesen",
       "privacy": "Wird in deinem Browser gelesen. Schlüssel- und Login-Dateien werden nie geöffnet.",
       "privacyLabel": "Datenschutz",
@@ -2744,21 +2750,23 @@
     "view": {
       "title": {
         "screen": "Bildschirm von {{name}}",
-        "board": "Aufgaben"
+        "board": "Aufgaben",
+        "plan": "Plan für {{org}}",
+        "secret": "{{title}} vertraulich eingeben",
+        "connect": "{{name}} verbinden",
+        "approval": "Freigeben oder ablehnen: {{title}}",
+        "approvalSealed": "Eine Anfrage freigeben oder ablehnen"
       },
-      "closes": "Schließt um {{time}}",
+      "closes": "Funktioniert bis {{when}}",
       "opening": "Seite wird geöffnet",
       "gone": {
-        "title": "Dieser Link ist abgelaufen",
-        "lead": "Ein Link öffnet sich einmal, innerhalb von 10 Minuten. Bitte im Chat um einen neuen."
+        "title": "Dieser Link ist abgelaufen"
       },
-      "opened": {
-        "title": "Dieser Link wurde schon geöffnet",
-        "lead": "Ein Link öffnet sich nur einmal. Bitte im Chat um einen neuen."
+      "done": {
+        "title": "Das wurde hier schon erledigt"
       },
       "closed": {
-        "title": "Diese Seite wurde geschlossen",
-        "lead": "Bitte in {{surface}} um einen neuen Link."
+        "title": "Diese Seite wurde geschlossen"
       },
       "failed": {
         "title": "Diese Seite wurde nicht geladen"
@@ -2768,6 +2776,62 @@
       },
       "task": {
         "all": "Alle Aufgaben"
+      },
+      "plan": {
+        "lead": "Wähle einen Plan für {{org}}. Du bezahlst auf unserer Abrechnungsseite und kommst dann hierher zurück.",
+        "choose": "Plan wählen",
+        "paid": {
+          "title": "Zahlung erhalten",
+          "waiting": "{{org}} wird gestartet",
+          "ready": "{{org}} ist bereit. Ich antworte dir in {{surface}}."
+        },
+        "back": "Zurück zu {{surface}}",
+        "has": "{{org}} hat schon einen Plan.",
+        "paidNoSession": "Zahlung erhalten. Du kannst jetzt zurück zum Chat."
+      },
+      "secret": {
+        "lead": {
+          "vault": "Es geht direkt in den Vault, nie durch den Chat. Agenten nutzen es, ohne es zu sehen.",
+          "request": "{{agent}} hat danach gefragt. Es geht direkt auf seinen Computer, nie durch den Chat."
+        },
+        "usedBy": "Genutzt von {{agents}}",
+        "replaces": "Das ersetzt den Wert, der schon im Vault ist. Wer ihn nutzen darf, bleibt gleich.",
+        "scope": {
+          "personal": "Nur ich",
+          "team": "Mein Team"
+        },
+        "keep": "Auch im Vault speichern",
+        "save": "Speichern",
+        "send": "Senden",
+        "notNow": "Jetzt nicht",
+        "done": {
+          "saved": "Im Vault gespeichert",
+          "sent": "An {{agent}} gesendet",
+          "notSaved": "Nicht im Vault gespeichert."
+        },
+        "back": "Zurück zu {{surface}}"
+      },
+      "connected": {
+        "lead": "Du kannst jetzt zurück zum Chat."
+      },
+      "connectAi": {
+        "lead": "Melde dich mit deinem KI-Abo an oder füge einen API-Schlüssel hinzu.",
+        "forAgents": "{{agents}} denkt damit. Melde dich mit deinem KI-Abo an oder füge einen API-Schlüssel hinzu."
+      },
+      "connect": {
+        "lead": {
+          "personal": "Deine eigene Verbindung. Deine Agenten nutzen sie, wenn du sie darum bittest.",
+          "team": "Für das ganze Team. Agenten nutzen sie im Rahmen ihrer Rechte."
+        },
+        "signIn": "Bei {{name}} anmelden",
+        "failed": "Die Anmeldung bei {{name}} wurde nicht abgeschlossen. Versuch es noch einmal.",
+        "notYet": "{{name}} ist noch nicht verbunden. Versuch es noch einmal.",
+        "database": {
+          "empty": "Füge zuerst den Verbindungsstring ein."
+        }
+      },
+      "approval": {
+        "lead": "Ein Agent wartet auf deine Antwort"
       },
       "screen": {
         "hint": "Ziehen zum Bewegen. Tippen zum Klicken. Halten zum Ziehen. Zwei Finger zum Scrollen.",
@@ -3304,6 +3368,10 @@
     "queued_other": "{{names}} stehen in der Warteschlange",
     "away_one": "{{names}} wartet auf den Computer",
     "away_other": "{{names}} warten auf den Computer",
+    "offline_one": "{{names}} hat kein Internet · antwortet, sobald es zurück ist",
+    "offline_other": "{{names}} haben kein Internet · antworten, sobald es zurück ist",
+    "reconnecting_one": "{{names}} verbindet sich neu · antwortet, sobald es zurück ist",
+    "reconnecting_other": "{{names}} verbinden sich neu · antworten, sobald es zurück ist",
     "plan_one": "{{names}} wartet auf das Abo",
     "plan_other": "{{names}} warten auf das Abo",
     "budget_one": "{{names}} antwortet, wenn sich das Budget erneuert",
@@ -3322,6 +3390,8 @@
       "outage": "Die KI antwortet nicht · versucht es von selbst erneut",
       "queued": "In der Warteschlange",
       "away": "Wartet auf den Computer",
+      "offline": "Kein Internet · antwortet, sobald es zurück ist",
+      "reconnecting": "Verbindet neu · antwortet, sobald es zurück ist",
       "plan": "Wartet auf das Abo",
       "budget": "Antwortet, wenn sich das Budget erneuert",
       "line": "Beginnt, wenn eine andere Arbeit endet",
@@ -3565,7 +3635,12 @@
       "look": "Aussehen",
       "group": "Abteilung",
       "reports_to": "Berichtet an",
-      "skill": "Skill {{name}}"
+      "skill": "Skill {{name}}",
+      "handle": "Im Chat",
+      "owner_role": "Verantwortlich",
+      "editors": "Wer bearbeiten darf",
+      "media_replies": "GIFs und Sticker",
+      "learns_skills": "Lernt selbstständig"
     },
     "value": {
       "lookDefault": "Das Standardaussehen",
@@ -3681,6 +3756,7 @@
       "set_agent_approvals_level": "Freigaben von <b>{{agent}}</b> auf <b>{{level}}</b> setzen",
       "set_agent_approvals_level_workspace": "<b>{{agent}}</b> wieder den Freigaben des Workspace folgen lassen",
       "approve_always": "<b>{{actions}}</b> für <b>{{agent}}</b> immer freigeben",
+      "approve_always_off": "Vor <b>{{actions}}</b> für <b>{{agent}}</b> wieder fragen",
       "invite_people": "<b>{{emails}}</b> in den Workspace einladen.",
       "invite_roles_one": "Mit der Rolle {{roles}}.",
       "invite_roles_other": "Mit den Rollen {{roles}}.",
@@ -3692,7 +3768,85 @@
       "kpiWidget": "{{name}}, aus dem Widget {{source}}",
       "kpiRoutine": "{{name}}, aus den Berichten von {{source}}",
       "kpiDatabase": "{{name}}, aus einer Abfrage in {{source}}",
-      "kpiLower": "weniger ist besser"
+      "kpiLower": "weniger ist besser",
+      "department": "Abteilung <b>{{name}}</b> ändern",
+      "department_create": "Abteilung <b>{{name}}</b> erstellen",
+      "department_delete": "Abteilung <b>{{name}}</b> endgültig löschen",
+      "duplicate_channel": "<b>#{{channel}}</b> ohne Nachrichten duplizieren",
+      "my_channel_join": "<b>#{{channel}}</b> beitreten",
+      "my_channel_leave": "<b>#{{channel}}</b> verlassen",
+      "my_channel_mute": "<b>#{{channel}}</b> stummschalten",
+      "my_channel_unmute": "Stummschaltung von <b>#{{channel}}</b> aufheben",
+      "my_channel_pin": "Nachricht in <b>#{{channel}}</b> anheften",
+      "my_channel_unpin": "Nachricht in <b>#{{channel}}</b> lösen",
+      "follow_thread_on": "Dem Thread folgen",
+      "follow_thread_off": "Dem Thread nicht mehr folgen",
+      "routine_run_duplicate": "Routine <b>{{name}}</b> duplizieren",
+      "routine_run_stop": "Stoppen, was die Routine <b>{{name}}</b> gerade tut",
+      "routine_run_continue": "Routine <b>{{name}}</b> weiterlaufen lassen",
+      "routine_run_take_over": "Routine <b>{{name}}</b> übernehmen",
+      "routine_webhook_new_address": "Routine <b>{{name}}</b> eine neue Adresse geben und die alte stoppen",
+      "routine_webhook_signature_off": "Signatur der Routine <b>{{name}}</b> ausschalten",
+      "routine_webhook_test": "Testaufruf an die Routine <b>{{name}}</b> senden",
+      "update_connection": "<b>{{name}}</b> in <b>{{to}}</b> umbenennen",
+      "update_connection_team": "Deine Verbindung <b>{{name}}</b> endgültig ans Team übergeben",
+      "disconnect_connection": "<b>{{name}}</b> trennen",
+      "disconnect_mailbox": "Postfach <b>{{name}}</b> trennen",
+      "disconnect_database": "Datenbank <b>{{name}}</b> trennen",
+      "set_connector_tools": "Ändern, was Agenten mit <b>{{name}}</b> tun dürfen: {{tools}}",
+      "mailbox": "Postfach <b>{{name}}</b> ändern",
+      "database": "Datenbank <b>{{name}}</b> ändern",
+      "browser_profile_rename": "Browserprofil <b>{{name}}</b> umbenennen",
+      "browser_profile_agents": "Ändern, welche Agenten das Browserprofil <b>{{name}}</b> nutzen",
+      "browser_profile_delete": "Browserprofil <b>{{name}}</b> endgültig löschen",
+      "integration_app_rename": "App <b>{{name}}</b> umbenennen",
+      "integration_app_delete": "App <b>{{name}}</b> endgültig löschen, ihre Nachrichten bleiben",
+      "remove_oauth_client": "OAuth-Client des Workspace für <b>{{name}}</b> entfernen",
+      "ai_key": "<b>{{name}}</b> zum Standardschlüssel des Workspace machen",
+      "plan_settings_serves_everyone": "Alle im Workspace dein Abo <b>{{name}}</b> nutzen lassen",
+      "plan_settings_serves_owner": "Dein Abo <b>{{name}}</b> nur für dich behalten",
+      "plan_settings_take_back": "Dein Abo <b>{{name}}</b> von den Agenten anderer zurückholen",
+      "plan_settings_release": "Die Agenten von deinem Abo <b>{{name}}</b> nehmen",
+      "plan_settings_fallback_on": "Agenten mit dem Schlüssel des Workspace weitermachen lassen, wenn ihr Abo am Limit ist",
+      "plan_settings_fallback_off": "Agenten am Limit ihres Abos stoppen, ohne den Schlüssel des Workspace",
+      "approval_cancel": "Freigabe für <b>{{tool}}</b> zurückziehen",
+      "approval_run_now": "<b>{{tool}}</b> jetzt ausführen, vor der Reihe",
+      "my_cover": "<b>{{name}}</b> für dich freigeben lassen",
+      "my_cover_end": "Niemanden mehr für dich freigeben lassen",
+      "right_hand_approvals": "Ändern, was ich für dich erstelle und anpasse",
+      "right_hand_approvals_off": "Mich keine Agenten mehr für dich erstellen und anpassen lassen",
+      "invite_link_renew": "Einladungslink um 30 Tage verlängern",
+      "invite_link_off": "Einladungslink ausschalten",
+      "suggest_person": "Vorschlagen, <b>{{email}}</b> einzuladen",
+      "suggest_person_cancel": "Deinen Vorschlag für <b>{{email}}</b> zurückziehen",
+      "workspace_accent": "Akzentfarbe des Workspace auf <b>{{color}}</b> setzen",
+      "workspace_accent_default": "Akzentfarbe des Workspace auf den Standard zurücksetzen",
+      "usage_limits": "Monatliche KI-Ausgabenlimits der Personen ändern",
+      "sandbox_settings": "Code-Sandbox des Workspace ändern",
+      "computer_rename": "Computer <b>{{name}}</b> umbenennen",
+      "computer_pause": "Computer <b>{{name}}</b> pausieren",
+      "computer_resume": "Computer <b>{{name}}</b> fortsetzen",
+      "computer_remove": "Computer <b>{{name}}</b> aus dem Workspace entfernen",
+      "set_my_profile": "Dein Profil ändern",
+      "wiki_page_rename": "Wiki-Seite <b>{{title}}</b> umbenennen",
+      "wiki_page_move": "Wiki-Seite <b>{{title}}</b> in einen anderen Ordner verschieben",
+      "wiki_page_delete": "Wiki-Seite <b>{{title}}</b> in den Papierkorb legen",
+      "wiki_page_restore": "Wiki-Seite <b>{{title}}</b> wiederherstellen",
+      "drive_file_rename": "Datei <b>{{title}}</b> umbenennen",
+      "drive_file_delete": "Datei <b>{{title}}</b> löschen",
+      "drive_file_restore": "Datei <b>{{title}}</b> wiederherstellen",
+      "skill_admin_delete": "Skill <b>{{name}}</b> löschen",
+      "skill_admin_restore": "Skill <b>{{name}}</b> wiederherstellen",
+      "skill_admin_lock": "Skill <b>{{name}}</b> sperren",
+      "skill_admin_unlock": "Skill <b>{{name}}</b> entsperren",
+      "skill_admin_auto_update_on": "Skill <b>{{name}}</b> sich selbst aktualisieren lassen",
+      "skill_admin_auto_update_off": "Skill <b>{{name}}</b> sich nicht mehr selbst aktualisieren lassen",
+      "dashboard_delete": "Dashboard <b>{{name}}</b> mit seinen Widgets endgültig löschen",
+      "dashboard_remove_widget": "<b>{{widget}}</b> mit seinem Verlauf vom Dashboard <b>{{name}}</b> entfernen",
+      "delete_issue": "Aufgabe <b>#{{number}} {{title}}</b> mit ihrer Unterhaltung endgültig löschen",
+      "calendar_event_create": "Termin <b>{{title}}</b> in deinem Kalender erstellen",
+      "calendar_event_update": "Termin <b>{{title}}</b> ändern",
+      "calendar_event_delete": "Termin <b>{{title}}</b> endgültig löschen"
     }
   },
   "teamWeek": {
@@ -4307,7 +4461,7 @@
     },
     "never": {
       "title": "Nie fragen",
-      "text": "Fragt nie, auch nicht bei Merge, Deploy, Zahlungen und Routinen.",
+      "text": "Fragt nie, auch nicht bei Merge, Deploy und Zahlungen. Ausnahme: In einem Lauf, den der Webhook einer Routine oder eine verbundene App gestartet hat, führt er keine Befehle auf dem Computer aus und ändert verbundene Apps nur mit den eigenen Aktionen der Routine, außer der Webhook kommt von einem eurer Systeme.",
       "when": "Nie"
     },
     "change": "Ändern, wann gefragt wird",
@@ -4682,10 +4836,89 @@
       "changed_set_agent_approvals_level": "Freigaben von <b>{{agent}}</b> auf <b>{{level}}</b> gesetzt",
       "changed_set_agent_approvals_level_workspace": "<b>{{agent}}</b> folgt wieder den Freigaben des Workspace",
       "changed_approve_always": "<b>{{agent}}</b> macht <b>{{actions}}</b> ohne zu fragen",
+      "changed_approve_always_off": "<b>{{agent}}</b> fragt vor <b>{{actions}}</b> wieder nach",
       "changed_invite_people": "<b>{{invited}}</b> in den Workspace eingeladen",
       "changed_remove_ai_key": "API-Schlüssel <b>{{name}}</b> gelöscht",
       "changed_track_kpi": "Deine Wochenkarte beginnt jetzt mit <b>{{names}}</b>",
-      "changed_stop_kpi": "<b>{{name}}</b> wird nicht mehr verfolgt"
+      "changed_stop_kpi": "<b>{{name}}</b> wird nicht mehr verfolgt",
+      "changed_department": "Abteilung <b>{{name}}</b> geändert",
+      "changed_department_create": "Abteilung <b>{{name}}</b> erstellt",
+      "changed_department_delete": "Abteilung <b>{{name}}</b> gelöscht",
+      "changed_duplicate_channel": "<b>#{{channel}}</b> dupliziert",
+      "changed_my_channel_join": "Dich zu <b>#{{channel}}</b> hinzugefügt",
+      "changed_my_channel_leave": "Dich aus <b>#{{channel}}</b> entfernt",
+      "changed_my_channel_mute": "<b>#{{channel}}</b> für dich stummgeschaltet",
+      "changed_my_channel_unmute": "Stummschaltung von <b>#{{channel}}</b> für dich aufgehoben",
+      "changed_my_channel_pin": "Nachricht in <b>#{{channel}}</b> angeheftet",
+      "changed_my_channel_unpin": "Nachricht in <b>#{{channel}}</b> gelöst",
+      "changed_follow_thread_on": "Du folgst jetzt dem Thread",
+      "changed_follow_thread_off": "Du folgst dem Thread nicht mehr",
+      "changed_routine_run_duplicate": "Routine als <b>{{name}}</b> dupliziert, pausiert",
+      "changed_routine_run_stop": "Gestoppt, was die Routine <b>{{name}}</b> gerade tat",
+      "changed_routine_run_continue": "Routine <b>{{name}}</b> läuft weiter",
+      "changed_routine_run_take_over": "Die Routine <b>{{name}}</b> gehört jetzt dir",
+      "changed_routine_webhook_new_address": "Routine <b>{{name}}</b> hat eine neue Adresse",
+      "changed_routine_webhook_signature_off": "Signatur der Routine <b>{{name}}</b> ausgeschaltet",
+      "changed_routine_webhook_test": "Testaufruf an die Routine <b>{{name}}</b> gesendet",
+      "changed_update_connection": "<b>{{name}}</b> in <b>{{to}}</b> umbenannt",
+      "changed_update_connection_team": "Deine Verbindung <b>{{name}}</b> ans Team übergeben",
+      "changed_disconnect_connection": "<b>{{name}}</b> getrennt",
+      "changed_disconnect_mailbox": "Postfach <b>{{name}}</b> getrennt",
+      "changed_disconnect_database": "Datenbank <b>{{name}}</b> getrennt",
+      "changed_set_connector_tools": "Geändert, was Agenten mit <b>{{name}}</b> tun dürfen: {{tools}}",
+      "changed_mailbox": "Postfach <b>{{name}}</b> geändert",
+      "changed_database": "Datenbank <b>{{name}}</b> geändert",
+      "changed_browser_profile_rename": "Browserprofil <b>{{name}}</b> umbenannt",
+      "changed_browser_profile_agents": "Geändert, welche Agenten das Browserprofil <b>{{name}}</b> nutzen",
+      "changed_browser_profile_delete": "Browserprofil <b>{{name}}</b> gelöscht",
+      "changed_integration_app_rename": "App <b>{{name}}</b> umbenannt",
+      "changed_integration_app_delete": "App <b>{{name}}</b> gelöscht",
+      "changed_remove_oauth_client": "OAuth-Client des Workspace für <b>{{name}}</b> entfernt",
+      "changed_ai_key": "<b>{{name}}</b> ist jetzt der Standardschlüssel des Workspace",
+      "changed_plan_settings_serves_everyone": "Alle im Workspace nutzen jetzt dein Abo <b>{{name}}</b>",
+      "changed_plan_settings_serves_owner": "Nur du nutzt jetzt dein Abo <b>{{name}}</b>",
+      "changed_plan_settings_take_back": "Dein Abo <b>{{name}}</b> von den Agenten anderer zurückgeholt",
+      "changed_plan_settings_release": "Die Agenten von deinem Abo <b>{{name}}</b> genommen",
+      "changed_plan_settings_fallback_on": "Agenten machen jetzt mit dem Schlüssel des Workspace weiter, wenn ihr Abo am Limit ist",
+      "changed_plan_settings_fallback_off": "Agenten stoppen jetzt am Limit ihres Abos",
+      "changed_approval_cancel": "Freigabe für <b>{{tool}}</b> zurückgezogen",
+      "changed_approval_run_now": "<b>{{tool}}</b> vor der Reihe ausgeführt",
+      "changed_my_cover": "<b>{{name}}</b> gibt jetzt für dich frei",
+      "changed_my_cover_end": "Niemand gibt jetzt mehr für dich frei",
+      "changed_right_hand_approvals": "Geändert, was ich für dich erstelle und anpasse",
+      "changed_right_hand_approvals_off": "Ich erstelle und ändere keine Agenten mehr für dich",
+      "changed_invite_link_renew": "Einladungslink um 30 Tage verlängert",
+      "changed_invite_link_off": "Einladungslink ausgeschaltet",
+      "changed_suggest_person": "Vorgeschlagen, <b>{{email}}</b> einzuladen",
+      "changed_suggest_person_cancel": "Deinen Vorschlag für <b>{{email}}</b> zurückgezogen",
+      "changed_workspace_accent": "Akzentfarbe des Workspace auf <b>{{color}}</b> gesetzt",
+      "changed_workspace_accent_default": "Akzentfarbe des Workspace auf den Standard zurückgesetzt",
+      "changed_usage_limits": "Monatliche KI-Ausgabenlimits der Personen geändert",
+      "changed_sandbox_settings": "Code-Sandbox des Workspace geändert",
+      "changed_computer_rename": "Computer <b>{{name}}</b> umbenannt",
+      "changed_computer_pause": "Computer <b>{{name}}</b> pausiert",
+      "changed_computer_resume": "Computer <b>{{name}}</b> fortgesetzt",
+      "changed_computer_remove": "Computer <b>{{name}}</b> aus dem Workspace entfernt",
+      "changed_set_my_profile": "Dein Profil geändert",
+      "changed_wiki_page_rename": "Wiki-Seite <b>{{title}}</b> umbenannt",
+      "changed_wiki_page_move": "Wiki-Seite <b>{{title}}</b> verschoben",
+      "changed_wiki_page_delete": "Wiki-Seite <b>{{title}}</b> in den Papierkorb gelegt",
+      "changed_wiki_page_restore": "Wiki-Seite <b>{{title}}</b> wiederhergestellt",
+      "changed_drive_file_rename": "Datei <b>{{title}}</b> umbenannt",
+      "changed_drive_file_delete": "Datei <b>{{title}}</b> gelöscht",
+      "changed_drive_file_restore": "Datei <b>{{title}}</b> wiederhergestellt",
+      "changed_skill_admin_delete": "Skill <b>{{name}}</b> gelöscht",
+      "changed_skill_admin_restore": "Skill <b>{{name}}</b> wiederhergestellt",
+      "changed_skill_admin_lock": "Skill <b>{{name}}</b> gesperrt",
+      "changed_skill_admin_unlock": "Skill <b>{{name}}</b> entsperrt",
+      "changed_skill_admin_auto_update_on": "Skill <b>{{name}}</b> aktualisiert sich jetzt selbst",
+      "changed_skill_admin_auto_update_off": "Skill <b>{{name}}</b> aktualisiert sich nicht mehr selbst",
+      "changed_dashboard_delete": "Dashboard <b>{{name}}</b> gelöscht",
+      "changed_dashboard_remove_widget": "Ein Widget vom Dashboard <b>{{name}}</b> entfernt",
+      "changed_delete_issue": "Aufgabe <b>#{{number}} {{title}}</b> gelöscht",
+      "changed_calendar_event_create": "Termin <b>{{title}}</b> in deinem Kalender erstellt",
+      "changed_calendar_event_update": "Termin <b>{{title}}</b> geändert",
+      "changed_calendar_event_delete": "Termin <b>{{title}}</b> gelöscht"
     },
     "other": "Eine Änderung vorgenommen",
     "copyWebhook": "Webhook-Adresse kopieren",
@@ -5138,7 +5371,21 @@
     "failed": "Konnte es nicht übermitteln. Sende es noch einmal. Klappt es wieder nicht, bitte {{agent}}, es neu anzufragen.",
     "changed": "Diese Anfrage hat sich geändert, während du geantwortet hast. Nichts wurde gesendet. Sende sie noch einmal.",
     "empty": "Gib den Wert ein.",
-    "tooLarge": "Zu groß (höchstens 16 KB)."
+    "tooLarge": "Zu groß (höchstens 16 KB).",
+    "items": {
+      "step": "{{n}} von {{total}}",
+      "save": "Speichern",
+      "next": "Weiter",
+      "skip": "Überspringen",
+      "back": "Zurück",
+      "stop": "Hier aufhören",
+      "help": "So bekommst du es auf {{host}}",
+      "keyPlaceholder": "Schlüssel einfügen",
+      "where": "Bleibt in deinem Vault, nur für {{agent}}.",
+      "saved": "In deinem Vault gespeichert.",
+      "skipped": "Übersprungen.",
+      "kept": "{{saved}} von {{total}} in deinem Vault für {{agent}} gespeichert"
+    }
   },
   "agentSecrets": {
     "title": "Secrets",
@@ -5567,6 +5814,8 @@
     },
     "card": {
       "save": "Im Vault speichern",
+      "already": "Schon im Vault. Mit {{agent}} teilen:",
+      "another": "Etwas anderes eingeben",
       "saveFor": "Im Vault für {{agent}} speichern",
       "saveText": "Beim nächsten Mal verwenden deine Agenten es, ohne dich zu fragen.",
       "scope": "Speichern als",
@@ -5867,6 +6116,7 @@
         "send": "Eine Nachricht nach außen senden",
         "draft": "Einen Entwurf speichern"
       },
+      "deleteNamed": "{{target}} löschen",
       "vault_make_password": "Ein Passwort erstellen",
       "pg_query": "{{target}} abfragen",
       "request_approval": {
@@ -7712,7 +7962,7 @@
       "role": {
         "name": "Rolle",
         "title": "Welche Rolle bekommt er?",
-        "lead": "Wähle einen Ausgangspunkt: Den Rest füllen wir aus."
+        "lead": "Wähle einen Ausgangspunkt. Den Rest füllen wir aus."
       },
       "identity": {
         "name": "Identität",
@@ -9469,6 +9719,10 @@
       "newShort": "Die Routine bekommt eine eigene Adresse.",
       "hidden": "Nur wer die Routine ändern darf, sieht ihre Adresse.",
       "nobody": "Durch einen Aufruf gestartete Ausführungen arbeiten ohne die E-Mails, den Vault und das Gedächtnis der Person, die die Routine erstellt hat.",
+      "trusted": "Die Aufrufe kommen von den eigenen Systemen deines Workspace: Die von ihnen gestarteten Ausführungen arbeiten mit den E-Mails, dem Vault und dem Gedächtnis der Person, die die Routine erstellt hat.",
+      "trustedSwitch": "Kommt von einem unserer Systeme",
+      "trustedSwitchHelp": "Schalte das nur ein, wenn ein System deines Teams diese Adresse aufruft, etwa eine Warnung oder ein Deploy. Dann führt die Routine Befehle auf dem Computer aus wie bei ihren anderen Ausführungen. Lass es aus, wenn der Text von Kunden oder von außen kommen kann.",
+      "trustedCreatorOnly": "Nur wer die Routine erstellt hat, kann das einschalten.",
       "methods": "Akzeptierte Methoden",
       "methodsHelp": "Die Adresse antwortet nur auf die markierten Methoden. Bei GET sind die Query-Parameter der URL die Daten des Aufrufs.",
       "methodsLine": "Akzeptiert {{methods}}.",
@@ -11856,7 +12110,7 @@
       "modelsUnavailable": "Modelle konnten nicht geladen werden. Versuche es erneut."
     },
     "remove": {
-      "title": "Jev-Schlüssel entfernen?",
+      "title": "Jev-Schlüssel löschen?",
       "text": "Die Agenten arbeiten ohne ihn weiter."
     }
   },
@@ -11900,6 +12154,11 @@
       "skipped": "Übersprungen",
       "fallback": "Mit dem API-Schlüssel weitermachen, wenn alle Abos am Limit sind",
       "fallbackHint": "Aus: Die Agenten warten, bis sich das erste Abo erneuert. An: Sie machen mit dem API-Schlüssel des Workspace weiter, der pro Nutzung bezahlt wird. Eine Mission nie."
+    },
+    "credits": {
+      "label": "ChatGPT-Guthaben nach dem Limit nutzen",
+      "hint": "Wenn das Codex-Limit des Abos aufgebraucht ist, arbeiten die Agenten mit dem ChatGPT-Guthaben weiter. Ist Automatic Reload in ChatGPT aktiviert, kann das die hinterlegte Karte belasten. Aus: Sie warten, bis sich das Limit erneuert.",
+      "ownerOnly": "Nur die Person, die es verbunden hat, kann das ändern."
     },
     "detail": {
       "limits": "Limits",
@@ -12149,6 +12408,15 @@
       "almost": "Fast am Limit",
       "limited": "Am Limit",
       "limitedUntil": "Am Limit bis {{when}}",
+      "paid": {
+        "credits": "Guthaben wird genutzt",
+        "extra": "Zusatznutzung läuft"
+      },
+      "credits": {
+        "name": "Guthaben",
+        "unlimited": "Unbegrenzt",
+        "some": "Verfügbar"
+      },
       "updated": "Aktualisiert {{ago}}",
       "ago": "aktualisiert {{ago}}",
       "stale": "alte Zahlen, aktualisiert {{ago}}",
@@ -12599,6 +12867,7 @@
     "agentKeywords": "agent optionen einstellungen settings",
     "settingsKeywords": "einstellungen optionen präferenzen settings",
     "keysKeywords": "modell ki schlüssel api abo anbieter claude codex chatgpt key",
+    "vaultKeywords": "passwort anmeldung schlüssel zugang geheimnis vault cofre password login key senha",
     "themeOption": "Design: {{theme}}",
     "themeKeywords": "design aussehen hell dunkel nachtmodus theme dark light",
     "accountKeywords": "design aussehen hell dunkel nachtmodus sprache theme language",
@@ -12691,7 +12960,7 @@
       "closeDirty_other": "{{count}} geöffnete Dateien haben Änderungen, die du nicht gespeichert hast. Sie gehen beim Schließen verloren.",
       "failed": "Der Worktree konnte nicht vorbereitet werden.",
       "retry": "Erneut versuchen",
-      "githubAccess": "Dieser Workspace hat keinen Zugriff auf dieses Repository. Verbinde den Ort, an dem es liegt (GitHub, GitLab oder Bitbucket), unter Einstellungen › Konnektoren oder starte eine Sitzung in einem Projekt auf dem Computer (nur ein Name)."
+      "githubAccess": "Dieser Workspace hat keinen Zugriff auf dieses Repository. Verbinde es unter Einstellungen › Konnektoren."
     },
     "leave": {
       "title": "Ohne Speichern verlassen?",
@@ -12700,7 +12969,7 @@
     },
     "writer": {
       "main": "{{agent}} ändert gerade Dateien in der Hauptunterhaltung. Hier liest er nur, bis das erledigt ist.",
-      "other": "{{agent}} ändert gerade Dateien in Unterhaltung {{n}}. Hier liest er nur, bis das erledigt ist.",
+      "other": "{{agent}} ändert gerade Dateien in „{{name}}“. Hier liest er nur, bis das erledigt ist.",
       "task": "Die Aufgabe „{{title}}“ ändert gerade Dateien. Hier liest {{agent}} nur, bis sie fertig ist."
     },
     "panel": {
@@ -12755,7 +13024,25 @@
       "phone": "an {{host}} · {{status}}",
       "terminalClosed": "Öffnet eine Shell im Ordner der Sitzung",
       "terminalOpen": "{{name}} · offen",
-      "open": "offen"
+      "open": "offen",
+      "running": "läuft"
+    },
+    "commands": {
+      "title": "Befehle",
+      "label": "Befehle von {{name}}",
+      "label_female": "Befehle von {{name}}",
+      "empty": "Die Befehle, die {{name}} ausführt, erscheinen hier live.",
+      "empty_female": "Die Befehle, die {{name}} ausführt, erscheinen hier live.",
+      "running": "läuft seit {{time}}",
+      "runningLabel": "Läuft",
+      "passed_one": "{{count}} bestanden",
+      "passed_other": "{{count}} bestanden",
+      "failedTests_one": "{{count}} fehlgeschlagen",
+      "failedTests_other": "{{count}} fehlgeschlagen",
+      "exit": "mit {{code}} beendet",
+      "failed": "fehlgeschlagen",
+      "count_one": "{{count}} Befehl",
+      "count_other": "{{count}} Befehle"
     },
     "gitTab": {
       "openFile": "Datei öffnen",
@@ -12822,6 +13109,11 @@
       "label": "Tabs der Sitzung",
       "talk": "Unterhaltung",
       "conversationN": "Unterhaltung {{n}}",
+      "rename": "Umbenennen",
+      "nameLabel": "Name der Unterhaltung",
+      "closeWorking": "{{name}} arbeitet gerade in dieser Unterhaltung.",
+      "stopAndClose": "Stoppen und schließen",
+      "closedTalks": "Geschlossene Unterhaltungen",
       "terminalN": "Terminal {{n}}",
       "inOverview": "{{name}} (in der Übersicht)",
       "close": "{{name}} schließen",
@@ -15354,14 +15646,9 @@
     "toolsCount_other": "{{count}} Tools",
     "active": "Aktiv",
     "noToolsNow": "Gerade keine Tools",
-    "notReviewed": "Wartet auf Prüfung",
-    "toReview_one": "{{count}} neues Tool zu prüfen",
-    "toReview_other": "{{count}} neue Tools zu prüfen",
     "usedBy_one": "{{count}} von {{total}} Agenten",
     "usedBy_other": "{{count}} von {{total}} Agenten",
     "usedByNone": "Noch keine Agenten",
-    "review": "Prüfen",
-    "reviewName": "{{name}} prüfen",
     "who": "Wer ihn nutzt",
     "whoName": "Wer {{name}} nutzt",
     "tools": "Tools",
@@ -16382,8 +16669,8 @@
   },
   "toolReview": {
     "title": "Prüfe, was der Agent selbst tun darf",
-    "lead_one": "Wir haben das {{count}} Tool von {{name}} eingeordnet. Prüfe nur, was dich braucht.",
-    "lead_other": "Wir haben die {{count}} Tools von {{name}} eingeordnet. Prüfe nur, was dich braucht.",
+    "lead_one": "Wir haben das {{count}} Tool von {{name}} eingeordnet. Was wir nicht erkennen konnten, fragt nach deiner Freigabe.",
+    "lead_other": "Wir haben die {{count}} Tools von {{name}} eingeordnet. Was wir nicht erkennen konnten, fragt nach deiner Freigabe.",
     "catalogLead": "Die Tools von {{name}}, die Agenten bekommen können. Alles Sensible fragt immer nach Freigabe.",
     "all_one": "Das {{count}} Tool, nach Thema",
     "all_other": "Alle {{count}} Tools, nach Thema",
@@ -16393,15 +16680,9 @@
     "noTools": "Der Server hat keine Tools angeboten.",
     "unreadable": "Die Tools des Connectors konnten nicht gelesen werden: {{reason}}",
     "refresh": "Nach neuen Tools suchen",
-    "decideTitle": "Brauchen deine Entscheidung · {{count}}",
-    "decideHelp": "Ihre Namen verraten nicht, was sie tun. Bestätige den Vorschlag oder wähle etwas anderes.",
-    "acceptAll": "Vorschläge annehmen",
-    "accepted_one": "{{count}} Vorschlag angenommen",
-    "accepted_other": "{{count}} Vorschläge angenommen",
-    "suggestion": "Vorschlag: <b>{{level}}</b> ({{reason}})",
-    "ok": "OK",
-    "confirm": "{{name}} bestätigen",
-    "moved": "„{{name}}“ nach {{subject}} verschoben",
+    "new": "Neu",
+    "newCount_one": "{{count}} neues",
+    "newCount_other": "{{count}} neue",
     "levelOf": "Stufe von {{name}}",
     "otherSubject": "Sonstiges",
     "short": {
@@ -16421,12 +16702,6 @@
       "write": "Ändert Dinge: erstellt und bearbeitet ohne zu fragen",
       "approval": "Fragt nach deiner Freigabe: fragt zuerst im Chat",
       "off": "Aus: Agenten bekommen es nicht"
-    },
-    "one": {
-      "read": "schaut nur",
-      "write": "ändert Dinge",
-      "approval": "fragt nach Freigabe",
-      "off": "aus"
     },
     "many": {
       "read_one": "{{count}} schaut nur",
@@ -16451,12 +16726,8 @@
     "subjectCount_one": "{{count}} Tool",
     "subjectCount_other": "{{count}} Tools",
     "subjectHits": "{{hits}} von {{count}} Tools",
-    "doneTitle": "Fertig. Alles geprüft.",
+    "doneTitle": "Fertig. Es funktioniert schon.",
     "doneSub": "Der Agent weiß, was er in {{name}} selbst tun darf.",
-    "review_one": "Vorschlag prüfen",
-    "review_other": "Die {{count}} Vorschläge prüfen",
-    "missing_one": "{{count}} Entscheidung offen. Wenn du weitermachst, gilt der Vorschlag.",
-    "missing_other": "{{count}} Entscheidungen offen. Wenn du weitermachst, gelten die Vorschläge.",
     "later": "Du kannst das alles später ändern.",
     "sensitive": "Sensible Aktion: Sie kann nur nach Freigabe fragen oder aus sein.",
     "reason": {
@@ -16613,7 +16884,6 @@
     "done": {
       "title": "{{name}} verbunden",
       "everyone": "Jeder Agent kann ihn nutzen.",
-      "waiting": "Agenten bekommen die Tools erst, wenn du fortfährst, mit den Stufen, die wir vorschlagen.",
       "asks_one": "{{count}} Aktion fragt im Chat nach Freigabe.",
       "asks_other": "{{count}} Aktionen fragen im Chat nach Freigabe.",
       "adjust": "Anpassen",
@@ -17310,7 +17580,8 @@
       "undoGone": "Dieser Rückgängig-Link wurde schon benutzt oder ist abgelaufen. Heb die Verknüpfung stattdessen in deinen Benachrichtigungseinstellungen auf.",
       "codeGone": "Dieser Code ist falsch, schon benutzt oder nach 10 Minuten abgelaufen. Erstelle einen neuen Code und sende ihn noch einmal.",
       "digitsWrong": "Das waren nicht die richtigen Ziffern, deshalb wurde die Anfrage abgebrochen. Frag in der Chat-App noch einmal an oder erstelle hier einen Code.",
-      "digitsNeeded": "Gib die zwei Ziffern ein, die die Chat-App dir zeigt, und bestätige dann."
+      "digitsNeeded": "Gib die zwei Ziffern ein, die die Chat-App dir zeigt, und bestätige dann.",
+      "digitsShared": "Eine andere Anfrage wartete mit denselben Ziffern, deshalb wurden die Anfragen abgebrochen. Frag in der Chat-App noch einmal an oder erstelle hier einen Code."
     },
     "export": {
       "tooLarge": "Dieser Workspace passt nicht in eine Exportdatei (bis zu {{maxMb}} MB), selbst ohne sein Gedächtnis, seine Skills und Routinen. Archiviere die Agenten, die du nicht mehr nutzt, oder kürze ihre Anweisungen und exportiere dann erneut."
@@ -17409,7 +17680,9 @@
       "deviceGone": "Dieses Handy ist nicht mehr im Workspace.",
       "terminalNotYours": "Nur wer dieses Terminal geöffnet hat, wer die Sitzung geöffnet hat, oder ein Admin kann es schließen.",
       "terminalGone": "Dieses Terminal ist schon geschlossen.",
-      "tooManyConversations": "Diese Sitzung hat schon so viele Unterhaltungen, wie sie zulässt."
+      "tooManyConversations": "Diese Sitzung hat schon so viele Unterhaltungen, wie sie zulässt.",
+      "mainConversation": "Die Hauptunterhaltung wird mit der Sitzung geschlossen.",
+      "conversationWorking": "Der Agent arbeitet noch in dieser Unterhaltung. Stoppe ihn zuerst, um sie zu schließen."
     },
     "webhook": {
       "githubNoAccess": "Das GitHub dieses Workspace kann keine Webhooks in {{repo}} anlegen. Folge den Schritten unten, um ihn von Hand anzulegen.",
@@ -17615,6 +17888,7 @@
       "tooMany": "Dieser Agent hat schon 20 aktive Routinen. Pausier oder lösch zuerst eine.",
       "creatorCannotPost": "Wer die Routine erstellt, muss in der Unterhaltung sein und dort posten dürfen.",
       "actTakeOver": "Übernimm die Routine, bevor du ihre Anweisungen oder ihren Agent änderst.",
+      "trustCreatorOnly": "Nur wer die Routine erstellt hat, kann „Kommt aus einem unserer Systeme“ einschalten. Bitte diese Person darum oder übernimm die Routine zuerst.",
       "takeOverNoAccess": "Tritt der Unterhaltung der Routine bei, bevor du sie übernimmst.",
       "agentNotInChannel": "Füg den Agent zuerst zur Unterhaltung hinzu.",
       "githubRepoInvalid": "Schreib jedes Repository als inhaber/name ({{repo}} ist keins).",
@@ -17899,7 +18173,15 @@
       "waiting": "Die Internetverbindung der Agenten wird wiederhergestellt. Ihre Verbindungen warten, bis sie zurück ist.",
       "via": "Agenten nutzen die Internetverbindung von {{name}}",
       "viaHint": "Websites sehen den Standort dieses Computers. Wer ihn verbunden hat, kann das auf seiner Seite ausschalten.",
-      "offline": "Agenten haben kein Internet: {{name}} ist offline"
+      "offline": "Agenten haben kein Internet: {{name}} ist offline",
+      "stalled": "Agenten haben kein Internet: {{name}} teilt sein Internet gerade nicht",
+      "lenderStalled": "Teilt sein Internet gerade nicht. Die Agenten haben kein Internet.",
+      "own": "Kein Internet auf diesem Computer. Die Agenten warten, bis es zurück ist."
+    },
+    "noInternetNotice": {
+      "lent_offline": "Agenten haben kein Internet. Sie nutzen nur das Internet von {{name}}, und der ist offline.",
+      "lent_stalled": "Agenten haben kein Internet. Sie nutzen nur das Internet von {{name}}, und er teilt es gerade nicht.",
+      "own": "Agenten haben kein Internet. {{name}} hat kein Internet. Prüfe seine Verbindung."
     },
     "maintenance": {
       "short": {
@@ -18949,7 +19231,9 @@
       "moved": "Ich habe den Computer gewechselt"
     },
     "sidebar": {
-      "tip": "Wartet auf {{name}}"
+      "tip": "Wartet auf {{name}}",
+      "noInternet": "Gerade kein Internet",
+      "reconnecting": "Verbindet neu"
     },
     "titleCloud": "{{name}} antwortet seit {{ago}} nicht mehr",
     "cloudSub": "Wir kümmern uns darum"
@@ -19355,20 +19639,18 @@
     },
     "consent": {
       "title": {
-        "verified": "<b>{{name}}</b> möchte auf dein Konto zugreifen",
+        "named": "<b>{{name}}</b> möchte auf dein Konto zugreifen",
         "https": "Eine App unter <b>{{name}}</b> möchte auf dein Konto zugreifen",
-        "loopback": "Ein Programm <b>{{name}}</b> möchte auf dein Konto zugreifen",
-        "app_scheme": "<b>{{name}}</b> möchte auf dein Konto zugreifen"
+        "loopback": "Ein Programm <b>{{name}}</b> möchte auf dein Konto zugreifen"
       },
       "thisComputer": "auf diesem Computer",
       "second": {
         "verified": "Identität bestätigt unter {{host}}",
         "https": "Nennt sich {{name}}, nicht bestätigt",
-        "loopback": "Nennt sich {{name}}",
+        "loopback": "Ein Programm auf diesem Computer",
         "app_scheme": "Kehrt zur Cursor-App auf diesem Computer zurück"
       },
       "reservedName": "Dieser Name wurde nicht bestätigt. Prüf die Adresse oben.",
-      "reservedNameLoopback": "Dieser Name wurde nicht bestätigt. Nichts beweist, dass dieses Programm wirklich {{name}} ist.",
       "as": "Verbinden als",
       "asHelp": "Ein externer Agent, den du verwaltest, arbeitet über diese App als er selbst, nie als du.",
       "asMe": "Ich ({{name}})",
@@ -19388,28 +19670,30 @@
       "can": "Darf",
       "canSee": "Die Agenten, Kanäle und Wiki-Seiten sehen, die du siehst.",
       "canSend": "Nachrichten in deinem Namen senden, markiert mit „via {{app}}“.",
+      "canSendNameless": "Nachrichten in deinem Namen senden.",
       "canRead": "Die Antworten lesen und sehen, was Agenten tun.",
       "canManage": "Die Änderungen in deinem Namen vornehmen, die du in agentes.chat vornehmen kannst: Agenten, Routinen, Kanäle, Konnektoren und Einstellungen, jeweils mit dem Namen dieser App protokolliert.",
       "never": "Niemals",
       "neverApprove": "Eine Freigabe entscheiden, die du selbst nicht entscheiden könntest.",
       "neverSettings": "Etwas ändern, das deine Berechtigungen nicht erlauben.",
       "neverHidden": "Sehen, was du nicht sehen kannst.",
-      "loopbackWarning": "Jedes Programm auf diesem Computer kann diesen Zugriff erhalten. Mach nur weiter, wenn du das gerade in Claude Code oder einer anderen App auf diesem Computer gestartet hast.",
       "startedNow": "Mach nur weiter, wenn du diese Verbindung gerade eben gestartet hast.",
+      "startedIn": "Mach nur weiter, wenn du das gerade eben in {{app}} gestartet hast.",
       "returnsTo": "Kehrt zurück zu {{place}}",
       "allow": "Erlauben",
       "cancel": "Abbrechen",
-      "footer": "Du kannst die Verbindung unter Einstellungen › KI-Apps trennen.",
       "loading": "Anfrage wird geladen",
       "doneTitle": "Fertig",
       "done": "Du kannst zu {{app}} zurückkehren.",
+      "doneNameless": "Du kannst zum Programm zurückkehren.",
       "cancelledTitle": "Verbindung abgebrochen",
       "cancelled": "Es wurde nichts geteilt.",
       "goHome": "Zu agentes.chat",
       "language": "Sprache",
       "error": {
         "app_desconhecido": "Wir kennen diese App nicht",
-        "app_desconhecidoText": "Die App hat eine Registrierung gespeichert, die nicht mehr gültig ist. Lösche ihre gespeicherte Verbindung und verbinde neu. In Claude Code gib /mcp ein, wähle agentes und Clear authentication. In Cursor melde dich unter Settings › MCP vom Server agentes ab.",
+        "app_desconhecidoText": "Die App hat eine Registrierung gespeichert, die nicht mehr gültig ist. Lösche ihre gespeicherte Verbindung und verbinde neu.",
+        "app_desconhecidoHow": "In Claude Code gib /mcp ein, wähle agentes und Clear authentication. In Cursor melde dich unter Settings › MCP vom Server agentes ab.",
         "endereco_de_retorno": "Rücksprungadresse nicht registriert",
         "endereco_de_retornoText": "Diese App wollte zu einer Adresse zurück, die sie nicht registriert hat. Zur Sicherheit haben wir hier angehalten.",
         "pedido_invalido": "Wir konnten diese Anfrage nicht verwenden",
@@ -20000,12 +20284,12 @@
     },
     "saveKey": "Schlüssel speichern",
     "rotate": "Schlüssel ersetzen",
-    "rotateTitle": "Schlüssel {{label}} ersetzen",
+    "rotateTitle": "{{label}} ersetzen",
     "rotateHelp": "Agenten, die diesen Schlüssel nutzen, wechseln sofort zum neuen.",
     "rotated": "Schlüssel ersetzt.",
     "revoke": "Widerrufen",
     "remove": "Löschen",
-    "removeTitle": "Schlüssel {{label}} löschen",
+    "removeTitle": "{{label}} löschen?",
     "removeText": "Der Schlüssel ist endgültig weg. Wenn ein Agent ihn noch nutzt, lehnt der Server ab: Ändere zuerst den Schlüssel dieser Agenten.",
     "removeUnused": "Der Schlüssel ist endgültig weg. Kein Agent denkt damit.",
     "removeUsedOther_one": "{{agents}} denkt mit diesem Schlüssel. Ohne ihn wechselt der Agent zu einem anderen Schlüssel oder bittet um eine KI, wenn keiner zu seinem Modell passt.",
@@ -20029,7 +20313,8 @@
       "router": "Router",
       "embedding": "Suche",
       "summary": "Zusammenfassungen",
-      "image": "Bilder"
+      "image": "Bilder",
+      "video": "Videos"
     },
     "usageCalls_one": "{{count}} Aufruf",
     "usageCalls_other": "{{count}} Aufrufe",
@@ -20084,7 +20369,7 @@
         },
         "invalid": "GIPHY hat diesen Schlüssel nicht akzeptiert. Kopiere ihn noch einmal von GIPHY Developers.",
         "remove": {
-          "title": "GIPHY-Schlüssel entfernen?",
+          "title": "GIPHY-Schlüssel löschen?",
           "text": "GIFs verschwinden aus der Auswahl in jedem Workspace auf diesem Server. Sticker bleiben."
         },
         "jev": "Agenten senden nur mit Jev von selbst Sticker.",
@@ -20520,6 +20805,15 @@
       "cant": "Mit {{via}} geantwortet: {{plan}} kann gerade nicht denken.",
       "change": "Ändern"
     },
+    "noInternet": {
+      "back": "Wieder online · {{time}}",
+      "useUsual": "Übliche Verbindung nutzen",
+      "usedUsual": "Die Agenten nutzen wieder die übliche Verbindung.",
+      "ownerTurnsOn": "{{owner}} kann es auf der Seite von {{computer}} wieder einschalten.",
+      "undo": "Rückgängig"
+    },
+    "automatic": "Automatisch",
+    "automaticTip": "Von agentes.chat geschrieben, nicht von der KI des Agenten",
     "spilled": {
       "full": "Hat auf {{to}} gedacht: {{from}} war voll.",
       "away": "Hat auf {{to}} gedacht: {{from}} war weg.",
@@ -20765,6 +21059,7 @@
         "rules": "Außerhalb dessen, was Agenten selbstständig tun dürfen",
         "noAccess": "Der Agent hat keinen Zugriff darauf",
         "policy": "Bei dieser Art Arbeit nicht erlaubt",
+        "outsideFed": "Von einem Webhook oder der Nachricht einer App gestartet, daher nicht erlaubt",
         "credential": "Es sendet etwas, das wie ein Schlüssel aussieht",
         "repo": "Dieses Repository steht nicht auf der Liste des Agenten"
       },
@@ -20779,6 +21074,7 @@
         "every": "die MCP-Server des Computerbesitzers",
         "why": {
           "app": "eine Nachricht einer Integrations-App hat diesen Lauf gestartet",
+          "webhook": "ein Webhook-Aufruf hat diesen Lauf gestartet",
           "notLent": "die Routine leiht {{keys}} nicht aus",
           "computer": "der Computer konnte seine Vault-Schlüssel nicht annehmen",
           "vaultOff": "Vault sehen ist für diesen Agenten aus",
@@ -20820,6 +21116,7 @@
         "browsing": "Den Browser genutzt",
         "pcFiles": "An den Dateien auf dem PC gearbeitet",
         "creatingImage": "Ein Bild erstellt",
+        "creatingVideo": "Ein Video gestartet",
         "exportingFile": "Eine Datei in Drive gespeichert",
         "importingFile": "Eine Datei aus Drive geholt",
         "runningSkillScript": "Ein Skript des Skills {{app}} ausgeführt",
@@ -20946,6 +21243,7 @@
       "browsing": "Nutzen des Browsers",
       "pcFiles": "Arbeiten mit den Dateien des PCs",
       "creatingImage": "Erstellen eines Bildes",
+      "creatingVideo": "Starten eines Videos",
       "exportingFile": "Speichern einer Datei in Drive",
       "importingFile": "Holen einer Datei aus Drive",
       "runningSkillScript": "Ausführen eines Skripts des Skills {{app}}",
@@ -21126,6 +21424,11 @@
       "brain_unavailable_plan_owner": "{{brain}} würde mit einem Abo denken, das nicht meinem Besitzer gehört, deshalb nutze ich es nicht. Verbinde das Konto meines Besitzers auf meiner Seite.",
       "brain_unavailable_shared_login": "Mein Computer kann Claudes Anmeldung für alle Agenten gerade nicht nutzen. Ich antworte, sobald es geht. Wenn es weiter fehlschlägt, verbinde Claude in KI-Konten neu.",
       "brain_unavailable_lent_offline": "Ich habe gerade kein Internet: {{computer}} ist offline, und die Agenten dieses Workspace nutzen nur sein Internet. Ich antworte, sobald er zurück ist oder sobald „Nur das Internet dieses Computers nutzen“ auf seiner Seite aus ist.",
+      "brain_unavailable_lent_stalled": "Ich habe gerade kein Internet: {{computer}} ist online, gibt seine Verbindung aber nicht weiter, und die Agenten dieses Workspace nutzen nur sein Internet. Ich antworte, sobald er sie wieder weitergibt oder sobald „Nur das Internet dieses Computers nutzen“ auf seiner Seite aus ist.",
+      "no_internet_lent": "Ich habe kein Internet. Ich nutze nur das Internet von {{computer}}, und er teilt es gerade nicht. Ich antworte, sobald es zurück ist, oder sofort, wenn ich wieder die übliche Verbindung nutze.",
+      "no_internet_ours": "Meine Verbindung ist abgebrochen und stellt sich von selbst wieder her. Ich antworte, sobald sie zurück ist.",
+      "no_internet_own": "{{computer}} hat kein Internet, deshalb erreiche ich meine KI nicht. Prüfe seine Verbindung. Ich antworte, sobald sie zurück ist.",
+      "no_internet_gave_up": "Ich hatte 24 Stunden kein Internet und habe nicht geantwortet. Frag noch einmal, sobald es zurück ist.",
       "provider_unavailable": "Mein KI-Anbieter antwortet gerade nicht. Ich antworte, sobald er wieder da ist.",
       "provider_wait_rate_limit": "{{provider}} begrenzt gerade die Anfragen dieses Schlüssels. Ich antworte, sobald es wieder geht.",
       "provider_wait_down": "{{provider}} ist gerade ausgefallen oder überlastet. Ich antworte, sobald es wieder da ist.",
@@ -21155,6 +21458,7 @@
       "plan_model_off_wait": "OpenCode hat {{model}} mit diesem Schlüssel abgelehnt: Das Modell oder das Konto ist dort ausgeschaltet. Schalte es in OpenCode ein oder wechsle das Modell von {{agent}}.",
       "plan_inactive_wait": "OpenCode Go ist im OpenCode-Konto dieses Schlüssels nicht aktiv, daher antwortet keines seiner Modelle. Prüfe das Go-Abo in OpenCode, oder verbinde einen Schlüssel des Kontos, das Go hat.",
       "budget_wait": "Mein Monatsbudget ist aufgebraucht. Ich mache {{when}} weiter, oder früher, wenn ein Admin es erhöht.",
+      "usage_credits_ended": "Das {{plan}}-Guthaben ist auch aufgebraucht.",
       "usage_wait_canceled": "Abgebrochen. Es läuft nicht, wenn das Limit zurückgesetzt ist.",
       "usage_wait_archived": "Es läuft nicht: Der Agent wurde archiviert.",
       "usage_wait_closed_solved": "Ich habe nicht geantwortet: {{name}} hat sich schon darum gekümmert.",
@@ -21228,6 +21532,14 @@
       "surfaceShared": "Dein {{surface}} wurde gerade auch mit einem anderen agentes.chat-Konto verknüpft. Deine eigene Verknüpfung funktioniert wie bisher. Wenn du das nicht warst, heb sie in den Einstellungen auf.",
       "surfaceRelay": "{{name}} hat mich gebeten, dir zu sagen:",
       "surfaceVoiceDropped": "Ich konnte die Sprachnachricht nicht verstehen. Kannst du sie noch mal schicken oder es schreiben?",
+      "surfacePlanHold": "Ich habe deine Nachricht behalten. Wähle einen Plan für {{org}}, dann antworte ich direkt hier.",
+      "surfacePlanHoldAsk": "Ich habe deine Nachricht behalten. Ich antworte hier, sobald ein Owner oder Admin {{org}} in der App einen Plan gibt.",
+      "surfacePlanStarted": "{{org}} ist bereit.",
+      "surfacePlanNoAi": "Verbinde eine KI mit {{org}}, dann antworte ich hier.",
+      "surfacePlanNoAiApp": "Verbinde in der App eine KI mit {{org}}, dann antworte ich hier: {{url}}",
+      "surfaceAnswerAgain": "Ich konnte deine frühere Nachricht nicht beantworten. Schick sie noch einmal, dann antworte ich hier.",
+      "surfaceSecretSaved": "{{title}} ist im Vault gespeichert. Der Wert ging nie durch diesen Chat.",
+      "surfaceConnected": "{{name}} ist verbunden. Nichts, was du dort eingegeben hast, ging durch diesen Chat.",
       "done": "Fertig.",
       "no_reply": "Die KI hat ihren Zug beendet, ohne eine Antwort zu schreiben. Was sie geändert hat, steht unten. Frag noch einmal nach ihrer Antwort.",
       "no_reply_limit": "Die KI hat ihr Ausgabelimit erreicht, bevor sie eine Antwort geschrieben hat. Was sie geändert hat, steht unten. Frag noch einmal nach ihrer Antwort.",
@@ -21392,6 +21704,10 @@
     "generate_image": {
       "label": "Bilder erstellen",
       "description": "Erstellt Bilder mit der Bild-KI des Workspace, in der Unterhaltung oder auf einem Whiteboard. Wird aus seinem Budget bezahlt."
+    },
+    "generate_video": {
+      "label": "Videos erstellen",
+      "description": "Erstellt kurze Videoclips mit der Video-KI des Workspace, gepostet in der Unterhaltung. Wird aus seinem Budget bezahlt."
     },
     "list_issues": {
       "label": "Aufgaben ansehen",
@@ -21953,10 +22269,6 @@
       "noRole": "Deine Rolle gibt dir keinen Zugang zu den Browsern der Agenten.",
       "tooMany": "Zu viele Browser gleichzeitig offen. Dieser erscheint, sobald ein anderer geschlossen wird.",
       "unavailable": "Der Browser kann gerade nicht angezeigt werden. Neuer Versuch…",
-      "closed": "Der Browser von {{name}} ist geschlossen.",
-      "closedHelp": "Anmeldungen bleiben fürs nächste Mal gespeichert.",
-      "closedControl": "Gib oben eine Adresse ein, um eine Website zu öffnen.",
-      "subClosed": "Geschlossen",
       "subStuck": "Nicht geöffnet · versuch es noch einmal",
       "openBrowser": "Browser öffnen",
       "hiddenHelp": "Aus Datenschutzgründen bleibt der Bildschirm verborgen, bis er wieder bei {{name}} ist.",
@@ -21995,6 +22307,15 @@
     "now": {
       "ready": "Bereit auf {{computer}}",
       "handedBack": "An {{name}} zurückgegeben."
+    },
+    "cursor": {
+      "click": "Klickt",
+      "double": "Doppelklickt",
+      "type": "Tippt",
+      "scroll": "Scrollt",
+      "drag": "Zieht",
+      "wait": "Wartet",
+      "open": "Öffnet Seite"
     },
     "watch": {
       "title": "Im Browser",
@@ -22140,10 +22461,10 @@
   },
   "emailUndo": {
     "title": "Hol deine E-Mail-Adresse zurück",
-    "lead": "Die Adresse, an die dieser Link ging, wird wieder die E-Mail-Adresse deines Kontos. Alle Sitzungen werden abgemeldet, die KI-Apps getrennt, und Anmeldewege, die seit der Änderung hinzugekommen sind, funktionieren nicht mehr. Auch das Passwort wird gelöscht: Mit „Passwort vergessen“ legst du das nächste fest.",
+    "lead": "Die Adresse, an die dieser Link ging, wird wieder die E-Mail-Adresse deines Kontos. Das meldet alle Sitzungen ab, trennt die KI-Apps und löscht das Passwort und jeden Anmeldeweg, der seit der Änderung hinzugekommen ist.",
     "button": "Das war ich nicht",
     "done": "Deine E-Mail-Adresse ist zurück",
-    "doneLead": "{{email}} ist wieder die E-Mail-Adresse deines Kontos. Alle Sitzungen sind abgemeldet, Anmeldewege, die seit der Änderung hinzugekommen sind, funktionieren nicht mehr, und das Passwort wurde gelöscht: Mit „Passwort vergessen“ legst du beim Anmelden das nächste fest.",
+    "doneLead": "{{email}} ist wieder die E-Mail-Adresse deines Kontos. Leg zum Anmelden mit „Passwort vergessen“ ein neues Passwort fest.",
     "gone": "Dieser Link funktioniert nicht mehr",
     "goneLead": "Er wurde schon benutzt, oder seine 7 Tage sind vorbei.",
     "taken": "Ein anderes Konto nutzt diese E-Mail-Adresse",
@@ -22928,19 +23249,14 @@
     },
     "sizes": {
       "label": "Größe",
-      "s": "S",
-      "m": "M",
-      "l": "L"
-    },
-    "sizeNames": {
-      "s": "Klein",
-      "m": "Mittel",
-      "l": "Groß"
-    },
-    "sizeHints": {
-      "s": "Eine Spalte",
-      "m": "Zwei Spalten",
-      "l": "Zwei Spalten, größere Diagramme"
+      "wide": {
+        "quarter": "Ein Viertel der Breite",
+        "half": "Halbe Breite",
+        "full": "Volle Breite"
+      },
+      "rows_one": "{{count}} Zeile",
+      "rows_other": "{{count}} Zeilen",
+      "hint": "{{wide}} · {{rows}}"
     },
     "status": {
       "building": "{{name}} baut das Widget und die Routine, die es aktualisieren wird…",
@@ -22959,6 +23275,8 @@
     },
     "failure": {
       "resolve": "Beheben",
+      "said": "Ich konnte das nicht aktualisieren",
+      "saidNoAi": "Ich brauche eine KI, um das zu aktualisieren",
       "agent_reported": "{{detail}}",
       "no_update": "Die letzte Aktualisierung endete ohne Daten.",
       "error": "Die letzte Aktualisierung ist fehlgeschlagen.",

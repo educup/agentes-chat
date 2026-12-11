@@ -105,8 +105,12 @@ export const composioUserId = (orgId: string, personId?: string | null) =>
 const COMPOSIO_USER = /^org_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_u_[A-Za-z0-9_-]+)?$/;
 /** The organization of one of our Composio user ids (`composioUserId`), or null for anything else. */
 export const orgOfComposioUser = (userId: string) => COMPOSIO_USER.exec(userId)?.[1] ?? null;
-/** Where a mailbox connected on the way in goes back to (ADR 0264 addendum): the onboarding, or a member's welcome. */
-export type MailConnectBack = "onboarding" | "welcome";
+/**
+ * Where a mailbox connected on the way in goes back to (ADR 0264 addendum): the onboarding, or a member's welcome, or
+ * the phone app's first run (`app`, its sign-in session's deep link). Or `view`: a connect page of the outside chat
+ * (ADR 0187 §12), whose tab says how it went.
+ */
+export type MailConnectBack = "onboarding" | "welcome" | "view" | "app";
 
 /**
  * `from=desktop`: started in the desktop app's window, so the callback hands the return back to the app. Otherwise

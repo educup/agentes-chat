@@ -374,6 +374,21 @@ export const en = {
       ],
     },
   },
+  /** A sign-in for an account with no password (`sign_in_code`): the code to type on the sign-in page. */
+  signInCode: {
+    subject: (code: string) => `${code} is your code to sign in to ${brand.name}`,
+    preheader: "Type it on the sign-in page. It works for 10 minutes.",
+    headline: "Your sign-in code",
+    body: (email: string): Text => ["Type this code on the sign-in page to sign in to the account ", { b: email }, "."],
+    support: (address: string): Text => [
+      "It works for 10 minutes. If it wasn't you, don't share it and write to ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "It works for 10 minutes. If it wasn't you, don't share it and tell the people who run this server." as Text,
+    why: `You got this email because someone asked to sign in to your ${brand.name} account with a code.`,
+  },
   emailChange: {
     code: {
       subject: (code: string) => `${code} is your code to change your email`,
@@ -791,6 +806,36 @@ export const en = {
       small: "It works for 10 minutes. If it wasn't you, ignore this email. No account is created.",
       why: (surface: string) =>
         `You got this email because someone on ${surface} typed this address to create an ${brand.name} account.`,
+    },
+    /** The same code to an account with no workspace yet: typing it makes the person's workspace and links it. */
+    codeAccount: {
+      preheader: "Type it in the chat to link your account. It works for 10 minutes.",
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to talk to your assistant as you. If that's you, type this code in the chat there. Your own workspace is made and the chat is linked to it.`,
+      ],
+      onlyYou: "Not you? Give this code to nobody. Whoever types it talks to your assistant as you.",
+      small: "It works for 10 minutes. If it wasn't you, ignore this email. Nothing is linked.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} asked to link your ${brand.name} account.`,
+    },
+    /** A sender asked to link an account whose workspaces' assistants may not talk to it (`requestLink`). */
+    unavailable: {
+      subject: (surface: string) => `Your assistant can't talk to you on ${surface} yet`,
+      preheader: "Nothing was linked. An admin of your workspace can change it.",
+      headline: (surface: string) => `${surface} wasn't linked`,
+      body: (surface: string, display: string): Text => [
+        { b: display },
+        ` on ${surface} asked to talk to your assistant as you. In your workspaces, the assistant isn't open to you, so nothing was linked.`,
+      ],
+      askAdmin:
+        "To use it, ask an admin of your workspace to let the assistant talk to you. Then ask again from the chat.",
+      button: `Open ${brand.name}`,
+      small: "If it wasn't you, ignore this email.",
+      why: (surface: string) =>
+        `You got this email because someone on ${surface} asked to link your ${brand.name} account.`,
+      /** The picture's alt text: the assistant beside the phone, switched off. */
+      picture: "Your assistant, not on your phone yet",
     },
   },
   /** The answer of whoever runs the server to a member's request for help (ADR 0056). */

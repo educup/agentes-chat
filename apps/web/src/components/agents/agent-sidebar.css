@@ -53,6 +53,18 @@
   object-fit: cover;
   object-position: left top;
 }
+/* Its computer is away: what it showed last (or the agent on its sky), dimmed. */
+.dm-side__screen[data-away] :is(img, .cmp-sky, .dm-side__face) {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+/* Away with no picture kept: the agent itself on its still sky. */
+.dm-side__face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
 .dm-side__shot[data-blank] {
   visibility: hidden;
 }

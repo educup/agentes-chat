@@ -1,6 +1,7 @@
 import type { MissingConnector } from "../connectors/listing";
 import { cutText } from "../format";
 import { oneLine } from "../mail/text";
+import { place } from "../places";
 import { PASS_TOOL } from "../reply-policy";
 import type { JsonSchema } from "./json-schema";
 import type { ToolDefinition } from "./types";
@@ -445,6 +446,7 @@ export const LIVE_FILE_TOOLS: ReadonlySet<string> = new Set([
   "read_document",
   "edit_document",
   "generate_image",
+  "generate_video",
   // Pictures from the web to put in a live file (ADR 0196 §8): no scope, like the web's other tools.
   "image_search",
   // Comments on a picture, a video or a PDF (ADR 0208), listed only in such a file's conversation.
@@ -669,17 +671,17 @@ export function compactSchema(schema: JsonSchema) {
   return text.length > SCHEMA_CHARS ? `${cutText(text, SCHEMA_CHARS)}…` : text;
 }
 
-/** How a person gets a connector the agent lacks, in the app's words (and the Portuguese the app shows). */
+/** How a person gets a connector the agent lacks, with the place in the app. */
 export const HOW_TO_GET: Record<MissingConnector["state"], (label: string) => string> = {
   not_connected: (label) =>
-    `Not connected in this workspace: an admin connects it in Settings › Connectors and MCPs › Browse connectors › ${label} (in Portuguese, Configurações › Conectores e MCPs › Ver conectores › ${label}).`,
+    `Not connected in this workspace: an admin connects it in ${place("connectors_browse")}, under ${label}.`,
   not_given: () =>
-    "Connected in this workspace but not given to you: an admin gives you access on your page, in Tools and access (in Portuguese, Ferramentas e acesso).",
+    `Connected in this workspace but not given to you: an admin gives you access on your page, in ${place("agent_access")}.`,
   unavailable: () => "Not available on this installation: whoever runs the installation has to turn it on first.",
   soon: () =>
-    "Not open to agentes.chat yet: it only lets apps it approved connect in one click. If it gives an API key, an admin connects it with that by its address, in Settings › Connectors and MCPs › Add MCP (in Portuguese, Configurações › Conectores e MCPs › Adicionar MCP).",
+    `Not open to agentes.chat yet: it only lets apps it approved connect in one click. If it gives an API key, an admin connects it with that by its address, in ${place("connectors_address")}.`,
   needs_reconnect: () =>
-    "Connected in this workspace but needs reconnecting: an admin clicks Reconnect on its row in Settings › Connectors and MCPs (in Portuguese, Configurações › Conectores e MCPs › Reconectar).",
+    `Connected in this workspace but needs reconnecting: an admin reconnects it on its row in ${place("connectors")}.`,
 };
 
 /** The connectors the agent lacks that the query names (every word of a label or of an id), with how to get each. */
@@ -778,7 +780,7 @@ function findTools(
   const beyond = notAllowed.flatMap(({ tool, permissions }) => (permissions?.length === 0 ? [named(tool)] : []));
   if (beyond.length > 0) {
     parts.push(
-      `Beyond your access to their connector; only an admin can change it, on your page in Tools and access (in Portuguese, Ferramentas e acesso):\n${beyond.join("\n")}`,
+      `Beyond your access to their connector; only an admin can change it, on your page in ${place("agent_access")}:\n${beyond.join("\n")}`,
     );
   }
   if (general) parts.push(general);
@@ -811,12 +813,35 @@ export const HAND_OVER_TOOLS = [
   "request_permission",
 ] as const;
 
+/** Each kind of step a person does, with the requests that hand it over, in the order `handOverStep` names them. */
+const HAND_OVER_WAYS: [what: string, tools: string[], after?: string][] = [
+  ["on a page or app: ", ["browser_ask_person", "desktop_ask_person"], " once at that step"],
+  ["a key, or a password or code for a page in your browser: ", ["request_secret"]],
+  ["an approval only someone else can give: ", ["request_approval"]],
+  ["a permission: ", ["request_permission"]],
+  ["else ", ["ask_user"]],
+];
+
 /**
  * What a run reads when a step needs a person: it is handed over with the request made for it, never a reason to stop
- * (ADR 0097 addendum). The controller's nudges and the mission prompts say it the same way.
+ * (ADR 0097 addendum). `names`: the tools the run has; a request it lacks (held back by its run's policy) is never
+ * named, since a call to it is refused and the agent would then guess at another way.
  */
-export const HAND_OVER_STEP =
-  "A step only a person can do (sign in, scan a QR code, type a code sent to them, a captcha, approve, grant a permission, a key, a file or a fact only they have, something done by hand) is never a blocker or a reason to say you can't: do everything up to it, hand it over with its request (on a page or app: `browser_ask_person` or `desktop_ask_person` once at that step; a key, or a password or code for a page in your browser: `request_secret`; an approval only someone else can give: `request_approval`; a permission: `request_permission`; else `ask_user`), then go on.";
+export function handOverStep(names?: ReadonlySet<string>): string {
+  const ways = HAND_OVER_WAYS.flatMap(([what, tools, after = ""]) => {
+    const has = tools.filter((t) => !names || names.has(t));
+    if (has.length === 0) return [];
+    return [`${what}${has.map((t) => `\`${t}\``).join(" or ")}${after}`];
+  });
+  const what =
+    "A step only a person can do (sign in, scan a QR code, type a code sent to them, a captcha, approve, grant a permission, a key, a file or a fact only they have, something done by hand) is never a blocker or a reason to say you can't: do everything up to it,";
+  return ways.length > 0
+    ? `${what} hand it over with its request (${ways.join("; ").replace(/^else /, "")}), then go on.`
+    : `${what} then say in one line the one step they must do.`;
+}
+
+/** `handOverStep` with every request: the prompt's rule, read beside the run's own tool list. */
+export const HAND_OVER_STEP = handOverStep();
 
 /** The run's general means; `personal`: a personal workspace's words (ADR 0159), its other agents not "teammates". */
 export function turnMeans(names: ReadonlySet<string>, teammates: string[] = [], personal = false): string[] {

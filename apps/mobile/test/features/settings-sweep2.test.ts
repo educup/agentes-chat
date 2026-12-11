@@ -139,11 +139,16 @@ describe("lists read again on a pull, and searches make room for the keyboard", 
       });
   });
 
-  test("Ferramentas is the settings page, its Save docked over the keyboard", () => {
+  test("Ferramentas is pushed under the clear bar over whose tools they are, with no Save to dock", () => {
     const tools = src("features/connectors/ToolsScreen.tsx");
-    expect(tools).toContain("<SettingsPage");
-    expect(tools).not.toContain("<BottomBar");
-    expect(tools).not.toContain("<PushedHeader");
+    const screen = tools.slice(
+      tools.indexOf("export function ToolsScreen"),
+      tools.indexOf("export function InstructionsScreen"),
+    );
+    expect(screen).toContain("<PushedHeader");
+    expect(screen).not.toContain("<SettingsPage");
+    expect(screen).not.toContain("<BottomBar");
+    expect(screen).not.toContain("<Button");
   });
 
   test("a profile's live view and a channel's sector show their shape while they load", () => {

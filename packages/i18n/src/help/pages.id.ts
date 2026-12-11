@@ -429,7 +429,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "what",
         heading: "Apa yang meminta izin dulu",
         blocks: [
-          "Saat agen ingin melakukan merge, deploy, rollback, mengirim sesuatu ke luar, atau menghapus data, agen meminta izin dulu. Itulah tingkat **Hanya yang berisiko**, tingkat awal setiap agen. Di halaman agen, pada **Persetujuan**, **Selalu tanya** membuat agen bertanya sebelum mengubah apa pun, dan **Jangan pernah tanya** membuatnya tidak bertanya sama sekali, termasuk untuk merge, deploy, pembayaran, dan rutinitas. Permintaannya muncul di **Persetujuan** dan di percakapan, dengan tindakan persisnya dan alasannya.",
+          "Saat agen ingin melakukan merge, deploy, rollback, mengirim sesuatu ke luar, atau menghapus data, agen meminta izin dulu. Itulah tingkat **Hanya yang berisiko**, tingkat awal setiap agen. Di halaman agen, pada **Persetujuan**, **Selalu tanya** membuat agen bertanya sebelum mengubah apa pun, dan **Jangan pernah tanya** membuatnya tidak bertanya sama sekali, termasuk untuk merge, deploy, dan pembayaran. Satu-satunya pengecualian adalah yang datang dari luar: dalam eksekusi yang dimulai oleh webhook rutinitas atau pesan dari aplikasi terintegrasi, agen tidak menjalankan perintah di komputernya dan tidak mengubah aplikasi terhubung di luar tindakan rutinitas itu sendiri. Jika hanya sistem timmu yang memanggil webhook itu, pembuat rutinitas bisa menyalakan **Dari sistem kita sendiri** di pengaturan webhook, dan eksekusinya berjalan seperti rutinitas lain. Permintaannya muncul di **Persetujuan** dan di percakapan, dengan tindakan persisnya dan alasannya.",
         ],
       },
       {
@@ -437,7 +437,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Sekali, atau selalu",
         blocks: [
           "Menyetujui berlaku untuk satu tindakan persis, dengan nilai-nilainya. Kalau agen mengubah apa pun, agen meminta lagi.",
-          "**Selalu setujui** membuat agen boleh melakukan jenis tindakan itu mulai sekarang, dengan nilai apa pun, tanpa meminta. Pada permintaan rutinitas, **Selalu di rutinitas ini** melakukan hal yang sama hanya untuk rutinitas itu. **Selalu setujui** ditawarkan untuk jenis tindakan apa pun, termasuk merge dan deploy, selama agen berada di tingkat **Hanya yang berisiko**. **Selalu di rutinitas ini** tidak ditawarkan untuk merge, deploy, rollback, dan sejenisnya. Untuk membatalkannya, buka **Alat dan akses** di halaman agen, atau pengaturan rutinitas.",
+          "**Selalu setujui** membuat agen boleh melakukan jenis tindakan itu mulai sekarang, dengan nilai apa pun, tanpa meminta. Pada permintaan rutinitas, **Selalu di rutinitas ini** melakukan hal yang sama hanya untuk rutinitas itu. **Selalu setujui** ada di menu **⋯** permintaan, bukan di kartunya sendiri. Pilihan ini hanya ada selama agen berada di tingkat **Hanya yang berisiko**, termasuk untuk merge dan deploy, tetapi tidak pernah untuk pengiriman dari kotak surat (pemiliknya yang memutuskan), untuk permintaan yang sengaja diajukan agen kepada seseorang, atau saat sesuatu dari luar memulai eksekusi, seperti webhook rutinitas. **Selalu di rutinitas ini** tidak ditawarkan untuk merge, deploy, rollback, dan sejenisnya. Untuk membatalkannya, buka **Alat dan akses** di halaman agen, atau pengaturan rutinitas.",
         ],
       },
       {
@@ -453,7 +453,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Mati**: agen tidak mendapatkannya.",
             ],
           },
-          "**Jangan pernah tanya** di halaman agen berlaku di atas semua ini: agen di level itu tidak meminta apa pun, termasuk untuk alat di **Minta persetujuanmu**. Jika level berubah saat ada permintaan yang menunggu, permintaan yang tidak akan bertanya lagi dibatalkan, dan agen mengerjakannya lagi tanpa kartu.",
+          "**Jangan pernah tanya** di halaman agen berlaku di atas semua ini: agen di level itu tidak meminta apa pun, termasuk untuk alat di **Minta persetujuanmu**. Jika level berubah saat ada permintaan yang menunggu, permintaan yang tidak akan bertanya lagi dibatalkan, dan agen mengerjakannya lagi tanpa kartu. Yang datang dari luar, seperti dijelaskan di atas, justru ditolak.",
         ],
       },
       {

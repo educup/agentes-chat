@@ -22,6 +22,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useTheme } from "@/ui";
+import { cropLine } from "@/ui/crop";
 import { Face } from "../../shared/Face";
 import {
   boxOnScreen,
@@ -808,7 +809,6 @@ const CellView = memo(
             <RNText
               allowFontScaling={false}
               numberOfLines={v.wrap ? 0 : 1}
-              ellipsizeMode="clip"
               style={[
                 styles.text,
                 {
@@ -816,8 +816,9 @@ const CellView = memo(
                   lineHeight: Math.round(v.size * 1.25 * k),
                   color: v.error ? c.danger : (v.color ?? c.ink),
                   textAlign: v.align === "r" ? "right" : v.align === "c" ? "center" : "left",
-                  width: v.spill > 0 ? undefined : "100%",
                 },
+                // Text that doesn't wrap is cut at its box's edge (the cell's, or the empty cells' it runs over).
+                v.wrap ? styles.wrapped : cropLine(v.align),
                 v.bold && styles.bold,
                 v.italic && styles.italic,
                 (v.underline || v.strike) && {
@@ -946,6 +947,7 @@ const styles = StyleSheet.create({
   cell: { position: "absolute" },
   textBox: { overflow: "hidden" },
   text: { fontVariant: ["tabular-nums"] },
+  wrapped: { width: "100%" },
   bold: { fontWeight: "600" },
   italic: { fontStyle: "italic" },
   colLabels: { position: "absolute", top: 0, right: 0, height: HEADER_H, overflow: "hidden" },

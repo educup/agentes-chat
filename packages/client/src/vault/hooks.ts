@@ -270,6 +270,22 @@ export function useDeleteVaultConnection(orgId: string) {
   });
 }
 
+/**
+ * What the person asked already keeps in the Vault for an open request (ADR 0144 §6), which its card offers to share
+ * instead of the fields. `loading` only while that may still change the card.
+ */
+export function useSavedForSecret(orgId: string, requestId: string, open: boolean) {
+  const api = useApi();
+  const saved = useQuery({
+    queryKey: [...keys.vault(orgId), "secret-request", requestId],
+    queryFn: () => api.secrets.saved?.(orgId, requestId) ?? [],
+    enabled: open && api.secrets.saved !== undefined,
+    retry: false,
+    meta: { quiet: true },
+  });
+  return { saved: open ? (saved.data ?? []) : [], loading: saved.isLoading };
+}
+
 /** "Save to the Vault" on a secret request's card, after the value was delivered. */
 export function useSaveSecretToVault(orgId: string) {
   const api = useApi();

@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { createMemoryRateLimiter, createPostgresRateLimiter } from "@agenteschat/adapters";
 import { eq, like, schema } from "@agenteschat/db";
-import { CODE_TTL_MS, createOrganization, renderEmail, sendDeletionCode, spendDeletionCode } from "../src";
+import {
+  CODE_TTL_MS,
+  createOrganization,
+  renderEmail,
+  sendDeletionCode,
+  sendProofCode,
+  spendDeletionCode,
+  spendProofCode,
+} from "../src";
 import { addUser, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -70,6 +79,33 @@ describe("the code that proves it's you before deleting (ADR 0088 §2)", () => {
     expect([account.email, "orgName" in account]).toEqual([f.owner.email, false]);
   });
 
+  test("kept with a slow salted hash, and a code kept as SHA-256 before that still works once", async () => {
+    const c = clock();
+    const deps = await codes(c);
+    await sendDeletionCode(deps, f.owner.id, f.org.id, c.now());
+    const code = await lastCode();
+    const id = `deletion-code:${f.owner.id}:workspace:${f.org.id}`;
+    const [row] = await f.db.select().from(schema.verifications).where(eq(schema.verifications.identifier, id));
+    const { hash } = JSON.parse(row?.value ?? "{}") as { hash: string };
+    expect(hash).toStartWith("$argon2id$");
+    const wrong = code === "000000" ? "111111" : "000000";
+    expect(await answer(spendDeletionCode(deps, f.owner.id, f.org.id, wrong, c.now()))).toBe("reauth.code_wrong");
+    expect(await answer(spendDeletionCode(deps, f.owner.id, f.org.id, code, c.now()))).toBe("ok");
+
+    c.pass(61_000);
+    await sendDeletionCode(deps, f.owner.id, f.org.id, c.now());
+    const legacy = await lastCode();
+    const sha = createHash("sha256").update(`${id}:${legacy}`).digest("hex");
+    await f.db
+      .update(schema.verifications)
+      .set({ value: JSON.stringify({ hash: sha, tries: 0 }) })
+      .where(eq(schema.verifications.identifier, id));
+    const other = legacy === "000000" ? "111111" : "000000";
+    expect(await answer(spendDeletionCode(deps, f.owner.id, f.org.id, other, c.now()))).toBe("reauth.code_wrong");
+    expect(await answer(spendDeletionCode(deps, f.owner.id, f.org.id, legacy, c.now()))).toBe("ok");
+    expect(await answer(spendDeletionCode(deps, f.owner.id, f.org.id, legacy, c.now()))).toBe("reauth.code_wrong");
+  });
+
   test("bound to the person and what it deletes, and spent once", async () => {
     const c = clock();
     const deps = await codes(c);
@@ -128,6 +164,55 @@ describe("the code that proves it's you before deleting (ADR 0088 §2)", () => {
     expect(await answer(sendDeletionCode(deps, f.owner.id, null, c.now()))).toBe("reauth.code_limit");
     expect(await sentMail()).toHaveLength(mails);
     c.pass(86_400_000);
+    await sendDeletionCode(deps, f.owner.id, null, c.now());
+    expect(await answer(spendDeletionCode(deps, f.owner.id, null, await lastCode(), c.now()))).toBe("ok");
+  });
+
+  test("a sign-in code's asks and wrong tries are its own: whoever types the address never locks the account out", async () => {
+    const c = clock();
+    const deps = await codes(c);
+    const signIn = () =>
+      answer(
+        sendProofCode(
+          deps,
+          f.owner.id,
+          "sign-in",
+          {
+            bound: f.owner.email,
+            template: (code, account) => ({
+              kind: "sign_in_code",
+              locale: account.locale,
+              code,
+              email: account.email,
+              support: null,
+              url: "https://chat.example.com",
+            }),
+          },
+          c.now(),
+        ),
+      );
+    const signInCode = async () => {
+      const rows = await f.db.select().from(schema.outbox).where(like(schema.outbox.dedupeKey, "email:sign-in-code:%"));
+      rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      return String((rows.at(-1)?.payload as { template?: { code?: string } } | undefined)?.template?.code ?? "");
+    };
+    const spend = (code: string) => answer(spendProofCode(deps, f.owner.id, "sign-in", code, f.owner.email, c.now()));
+    // Ten wrong tries on two codes: past the day's for the codes a signed-in person asks for, not for this one.
+    for (let round = 0; round < 2; round++) {
+      expect(await signIn()).toBe("ok");
+      const right = await signInCode();
+      for (let i = 0; i < 5; i++) await spend(right === "000000" ? "111111" : "000000");
+      c.pass(61_000);
+    }
+    expect(await signIn()).toBe("ok");
+    expect(await spend(await signInCode())).toBe("ok");
+    // Five an hour of its own: the sixth is refused, and the deletion code still goes and works.
+    for (let i = 0; i < 2; i++) {
+      c.pass(61_000);
+      expect(await signIn()).toBe("ok");
+    }
+    c.pass(61_000);
+    expect(await signIn()).toBe("reauth.code_limit");
     await sendDeletionCode(deps, f.owner.id, null, c.now());
     expect(await answer(spendDeletionCode(deps, f.owner.id, null, await lastCode(), c.now()))).toBe("ok");
   });

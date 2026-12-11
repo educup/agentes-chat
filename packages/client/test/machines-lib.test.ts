@@ -937,6 +937,10 @@ test("whose internet a borrowing computer uses: the computer in the line, who co
   expect(egressOfflineText(t, { kind: "managed", egressOffline: via })).toBe(
     'machines.egress.offline{"name":"Ana\'s iMac"}',
   );
+  // Online, but passing nothing on: said as that, not as offline.
+  expect(egressOfflineText(t, { kind: "managed", egressOffline: { ...via, stalled: true } })).toBe(
+    'machines.egress.stalled{"name":"Ana\'s iMac"}',
+  );
   expect(egressOfflineText(t, { kind: "managed", egressOffline: null })).toBeNull();
   expect(egressOfflineText(t, { kind: "managed" })).toBeNull();
   expect(egressViaText(t, { kind: "managed", online: true, egressVia: null })).toBeNull();

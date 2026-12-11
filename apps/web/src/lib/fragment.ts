@@ -13,3 +13,20 @@ export function takeFragmentParam(name: string): string | null {
   }
   return value && SECRET.test(value) ? value : null;
 }
+
+/** The same secret, read and left in the address; null when there is none, or it isn't one. */
+export function fragmentParam(name: string): string | null {
+  const value = new URLSearchParams(window.location.hash.slice(1)).get(name);
+  return value && SECRET.test(value) ? value : null;
+}
+
+/**
+ * Every value a return carries in the fragment (`/v/connect#oauth_state=…&oauth_code=…`), read once and taken out of the
+ * address bar and the history; null when there is none.
+ */
+export function takeFragment(): URLSearchParams | null {
+  const hash = window.location.hash.slice(1);
+  if (!hash) return null;
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  return new URLSearchParams(hash);
+}

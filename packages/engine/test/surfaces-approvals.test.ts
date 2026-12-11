@@ -371,6 +371,16 @@ test("the buttons come with a text that fits whole: otherwise the card and its l
   expect((await f.db.select().from(approvals).where(eq(approvals.id, over.row.id)))[0]?.status).toBe("pending");
 });
 
+test("a request with buttons carries its page too, for a service that may decline to draw them", async () => {
+  await start();
+  const linkId = await link();
+  const asked = await request();
+  await cardOf(asked, linkId);
+  const [listed] = await listSurfaceDeliveries(deps(), 10, { pages: true });
+  expect(listed?.approval).toEqual({ id: asked.row.id, title: ITEM_TEXT });
+  expect([listed?.card, listed?.views.map((v) => v.kind)]).toEqual([null, ["approval"]]);
+});
+
 test("two requests waiting on one card are decided in the app: the surface offers buttons for neither", async () => {
   await start();
   const linkId = await link();

@@ -97,6 +97,7 @@ import {
   setApprovalWording,
   setFontsDir,
   setMessageLinkBase,
+  setPlacesUrl,
   setRestrictionNotices,
   setScreenJudgments,
   setServerLending,
@@ -175,6 +176,7 @@ export interface StartOptions {
 export function applyBootSwitches(config: Config, log?: Logger) {
   // On agentes.chat Cloud a restriction names its kind and how to contest it, elsewhere it reads as before.
   setRestrictionNotices(config.PUBLIC_URL);
+  setPlacesUrl(config.PUBLIC_URL, isAgentesCloud(config.PUBLIC_URL));
   // The links to messages that agents write and their tools return.
   setMessageLinkBase(config.PUBLIC_URL);
   // The operator API's events feed records only while that API is on (ADR 0056).

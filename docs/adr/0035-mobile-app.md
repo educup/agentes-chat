@@ -66,6 +66,7 @@ Adds to decision 3. The browser that runs a provider's page is not the app: it s
 - The callback of a sign-in that goes back to the app sets no cookie in the browser: a session the app asked for is the app's alone.
 - With a challenge, the link back carries a one-time code (5 minutes) in place of the session, in the `cookie` parameter the Expo client already reads, so the app keeps it and sends it with its next request. `POST /api/auth/phone/redeem { verifier }` trades the code and the verifier for the session the callback made. The code is spent on its first try. The code alone (what another app that takes the link sees) signs in nobody, and neither does the verifier alone (what someone holds who started a sign-in and sent another person its link).
 - The app asks for the trade after every browser sign-in. A server from before this answers 404 and has already sent the session in the link, so a new app signs in on an old server as before.
+- A refusal comes back the same way (2026-12-10): its code (what the web's sign-in page gets as `?error=`) is kept under a one-time code of its own, and the trade answers `{ signedIn: false, refused }`, so the app says why in the web's words. With no code to trade the answer is `refused: null`: nothing came back because the browser was closed. The app shows nothing for that cancel, nor for a no at the provider (`access_denied`). An answer with no `refused`, from a server before this, still reads "didn't finish".
 
 **Apps from before the challenge.** They send none and expect the session in the link, so the server still sends it there while `LEGACY_PHONE_SIGN_IN` (same file) is `true`. Their browser gets no session either. What stays as it was for them: the link back carries the session, so another app on the same phone that takes the `agenteschat://` scheme could read it. Setting the constant to `false` retires them: the proxy refuses a sign-in without a challenge and no link carries a session; a person on an old build then updates the app or signs in another way. Apple's native sign-in on iOS never goes through the browser and is unchanged.
 
@@ -327,3 +328,28 @@ it in Stack v4, so our react-native-screens patch handles it:
   says "pop-end" only if the app is still up.
 - **Readable reports.** The production build sends R8's map with the bundle: without it the Play Store showed renamed
   classes and filed one crash under two issues.
+
+## Addendum (2026-12-09): the conversation dissolves under its bars
+
+A conversation on the iPhone read as cut, not as passing under its header and field: the page's color stood solid
+through the header's height and faded in 28 points, the field was three shapes with send as the darkest spot on the
+screen, and a message carried boxes of its own.
+
+- **The soft edge.** `ui/EdgeBlur` lays a blur that grows toward the screen's edge under a wash of the page's color.
+  iOS draws no variable blur a view can ask for, and a blur under a gradient mask loses its effect, so the band is
+  cut into twelve thin strips of the system's blur (`EDGE_STRIPS`), each a step stronger toward the edge, the last too
+  faint to show where it stops. Layers stacked from the edge (the first build) left a line where each one ended. At
+  the top it runs 44 points past the header, the wash strong only behind the status bar (`edgeWash`), so the header's
+  glass shows what passes behind it; the list draws it under its floating day, which stays sharp. At the foot it
+  runs from 32 points above the field's ground to where that ground is solid. Over a background the blur alone, under
+  the background's own band. The system's soft edge (react-native-screens' `scrollEdgeEffects`) wasn't used: it applies to the scroll
+  view the screen finds, and under the toolbar it found none (addendum of 2026-12-01). Android keeps Material's
+  opaque bar and plain fade; with Reduce Transparency only the wash. One switch turns the blur off (`EDGE_BLUR`).
+- **One capsule.** On iOS the "+" is inside the field at its start, a quiet button as the mic is at its end, with no
+  circle of its own; Android keeps Material's tonal circle beside the field. In a conversation with an agent, send
+  (and stop) takes the agent's color in its deep tone (`actionTone`, white passing AA on it, as on the approval
+  buttons); elsewhere it stays in ink.
+- **No boxes in a message.** A collapsed block (ADR 0147) has no outline: its summary is a quiet, regular line of its
+  words with the chevron right after them. A link to a message or a file the reader can't open is a quiet, regular
+  line after a lock, with no plate (`UnreachableRef`; the web's `.message-ref--none`), so it never reads as a pill to
+  tap; a link that opens keeps its pill. Web and phone alike.

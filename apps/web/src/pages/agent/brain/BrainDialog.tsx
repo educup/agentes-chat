@@ -857,7 +857,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
 
   /** What the account in use and the last change say, under the account. */
   const accountNotes = (): ReactNode => {
-    const until = s.usage ? planState(s.usage).until : null;
+    const until = s.usage ? planState(s.usage, Date.now(), false).until : null;
     const inUse = s.currentAccount ? accountInLine(t, s.currentAccount) : (s.currentRow?.title ?? "");
     return (
       <>

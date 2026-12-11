@@ -1292,6 +1292,24 @@ describe("hub", () => {
     await expect(hubB.call(paired.machineId, { op: "list", path: "", depth: 1 })).rejects.toThrow(MachineOfflineError);
   });
 
+  test("a picture of a screen sent through machine_rpc is read once and not kept there", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+
+    const { picture } = await hubB.call(paired.machineId, {
+      op: "browser.picture",
+      agent: { id: f.agent.id, handle: f.agent.handle },
+    });
+    expect(picture?.width).toBe(1);
+    const [row] = await f.db.select().from(schema.machineRpc);
+    expect(row).toMatchObject({ status: "done", reply: null });
+  });
+
   test("a reply whose signal was lost waits for the caller's next read, which a pub/sub that missed events brings now", async () => {
     f = await setup({ machines: true });
     const hubA = f.machineHub as MachineHub;

@@ -14,7 +14,7 @@ export const BRAND_POLICIES = {
   },
   mobile: {
     literal: ["me.addWorkspaceCreateSub"],
-    cloud: ["auth.server.footCloud", "me.addWorkspaceCreateSub"],
+    cloud: ["auth.server.footCloud", "auth.server.menuCloudRow", "me.addWorkspaceCreateSub"],
   },
 } satisfies Record<string, Policy>;
 

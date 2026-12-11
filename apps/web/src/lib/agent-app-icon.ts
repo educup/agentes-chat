@@ -53,7 +53,7 @@ async function scene(px: number, look: AgentAppearance) {
     color: look.color,
     eyes: look.eyes,
     cells,
-    after: accessory ? (ctx, side, frame) => drawAccessory(ctx, side, accessory, frame) : undefined,
+    after: accessory ? (ctx, side, frame) => drawAccessory(ctx, side, accessory, frame, 0, false, true) : undefined,
   });
   return c;
 }

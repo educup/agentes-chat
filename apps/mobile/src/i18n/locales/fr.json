@@ -26,6 +26,11 @@
       "emailLead": "Pour vous connecter ou créer votre compte.",
       "signUp": "Enchanté. Comment l'équipe vous appelle-t-elle ?"
     },
+    "cover": {
+      "title": "Connectez-vous à votre espace de travail",
+      "lead": "Des personnes et des agents d'IA qui travaillent ensemble.",
+      "email": "Continuer avec l'e-mail"
+    },
     "server": {
       "line": "Serveur : {{host}} ·",
       "change": "Changer",
@@ -44,6 +49,13 @@
       "footCloud": "Connexion à agentes.chat Cloud",
       "footOn": "Connexion à {{host}}",
       "footSwitch": "Changer",
+      "menuCloud": "Cloud",
+      "menuTitle": "Où se trouve votre espace de travail ?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mon serveur",
+      "menuOwnSub": "Saisissez son adresse",
+      "menuGet": "Héberger votre propre serveur",
+      "menuGetSub": "Sur votre ordinateur ou sur un serveur",
       "now": "Maintenant sur {{host}}",
       "invalid": "Vérifiez l'adresse, du type agentes.example.com.",
       "unreachable": "Impossible de joindre {{host}}. Vérifiez l'adresse et votre connexion, puis réessayez.",

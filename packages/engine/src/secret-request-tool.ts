@@ -1,4 +1,4 @@
-import { isReservedSecretName, type PubSub } from "@agenteschat/adapters";
+import { isReservedSecretName, type PubSub, SECRET_NAME } from "@agenteschat/adapters";
 import { and, eq, gt, isNull, ne, or, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { isAbsoluteMachinePath, pathInOwnFolder } from "./machine-access";
@@ -11,10 +11,14 @@ import {
   secretLabelOf,
   secretOnComputer,
   secretStillHeld,
+  severalItemsText,
   supersedeOlderSecretRequests,
 } from "./secrets";
 import { sessionFolder, shownPath } from "./session-paths";
+import { grantedScopeKeys, isAllowed, toolAccess, VAULT_LIST_TOOL, VAULT_READ_SCOPE } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import { vaultItemName } from "./vault/refusals";
+import { unusedSharedItem } from "./vault/requests";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -28,6 +32,8 @@ export const CODE_DIGITS = { min: 4, max: 12 } as const;
 export const MAX_SECRET_USERNAME = 200;
 /** Longest label a card shows. */
 export const MAX_SECRET_LABEL = 80;
+/** Most logins and keys one card walks through. */
+export const MAX_SECRET_ITEMS = 8;
 
 /** The agent's label as people read it; a variable-style one (`LIA_GOOGLE_PASSWORD`, `lia_google_pw`) is no label at all. */
 export function friendlyLabel(raw: unknown): string | null {
@@ -48,6 +54,13 @@ export function secretSite(raw: string): string | null {
 /** Asking again under a held name is how a refused key gets replaced: the newest delivery wins on the computer. */
 const AGAIN =
   "If a key you were given is refused (a 401, or a 403 saying the key is invalid or expired), first check you sent it as the API's docs say (header, prefix, test or live address); if you did, ask once for a new one under the same `name`, with a `purpose` that says in one line, in the person's language, what failed: it replaces the old one. If the new one is refused too, don't ask again: say what failed and stop.";
+
+/** When to ask: at once, with the card itself, never as steps or an offer in words. */
+const ASK_NOW =
+  "Call it in the same turn you find you need it: the card is the request, never an offer in words or steps in settings. It shows under your reply, asks for the username when you give none, offers what they keep in the Vault in one press, and you go on once it is answered.";
+
+/** The answer's code when the Vault already has it for the agent: said once per run and name, then the card opens. */
+const IN_VAULT = "secret.in_vault";
 
 const failed = (error: unknown): ToolOutput => ({
   content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -104,7 +117,7 @@ export function requestSecretTool(opts: {
     type: "string",
     maxLength: MAX_SECRET_USERNAME,
     description:
-      "With `site`: the account's username or email. Always give it when you know it (the address you typed, your own mailbox's): the card shows it and keeps it with the password.",
+      "With `site`: the account's username or email, only when you know it (the address you typed, your own mailbox's): the card shows it and keeps it with the password. Without it, the card asks the person for both.",
   } as const;
   const code = {
     type: "object",
@@ -125,12 +138,43 @@ export function requestSecretTool(opts: {
     maxLength: 300,
     description: "Why you need it, in one sentence, shown to the person",
   } as const;
+  const items = {
+    type: "array",
+    minItems: 2,
+    maxItems: MAX_SECRET_ITEMS,
+    description:
+      "Several logins and keys at once, instead of `name`: one card walks the person through them, each kept in the Vault and shared with you.",
+    items: {
+      type: "object",
+      properties: {
+        name: { type: "string", pattern: "^[A-Z][A-Z0-9_]{0,63}$" },
+        kind: { enum: ["login", "key"] },
+        label: { type: "string", maxLength: MAX_SECRET_LABEL },
+        site: { type: "string", maxLength: 300, description: "A login's sign-in page" },
+        username: { type: "string", maxLength: MAX_SECRET_USERNAME },
+        purpose: { type: "string", minLength: 1, maxLength: 300 },
+        help: { type: "string", maxLength: 500, description: "The page where they get or make it (https://…)" },
+      },
+      required: ["name", "kind", "purpose"],
+      additionalProperties: false,
+    },
+  } as const;
+  // The browser types only logins: each needs its site.
+  const logins = {
+    ...items,
+    items: {
+      ...items.items,
+      properties: { ...items.items.properties, kind: { enum: ["login"] } },
+      required: ["name", "kind", "site", "purpose"],
+    },
+  } as const;
   return {
     name: REQUEST_SECRET_TOOL,
     description: [
       opts.browserOnly
-        ? "Ask the person who asked you for a password or code to sign in on a site in your browser, and whenever they ask to send one privately. They type it in a private card; it goes encrypted straight to your computer, never through the chat or you, and it will only ever be typed on that one site (`site`, the login page's address). Never ask for passwords or codes in a normal message. `name` is UPPER_SNAKE_CASE. Give `label`, `username` when you know the account, and `code` for a one-time code. Your run pauses until they answer (15 minutes at most); you then get only whether it arrived. Type it with `browser_type_secret`. Not for an account you make yourself: `browser_make_password`."
-        : "Ask the person who asked you for a secret your computer needs: a key no connector covers, the code that finishes a sign-in, .env values. They type it in a private card; it goes encrypted straight to your computer, never through the chat or you. Never ask for passwords, tokens or codes in a normal message. `name` is UPPER_SNAKE_CASE; `target` is `env` (an environment variable in your commands) or `file` (a path in your workspace, e.g. `.npmrc` or `.env`, written with mode 600). Give `label`. For a site your browser signs in to, give `site` (and `username` when you know it, or `code` for a one-time code). Your run pauses until they answer (15 minutes at most); you then get only whether it arrived. Use it by name, never print it. Look in the Vault first (`vault_list`) when you have it: a saved login or key needs no request. Not for a password you can make yourself: `browser_make_password`, `vault_make_password`.",
+        ? "Ask the person who asked you for a password or code to sign in on a site in your browser, and whenever they ask to send one privately. They type it in a private card; it goes encrypted straight to your computer, never through the chat or you, and it will only ever be typed on that one site (`site`, the login page's address). Never ask for passwords or codes in a normal message. `name` is UPPER_SNAKE_CASE. Give `label`, `username` when you know the account, and `code` for a one-time code. Your run pauses until they answer (15 minutes at most); you then get only whether it arrived. Type it with `browser_type_secret`. Several sign-ins: one call with `items`. Not for an account you make yourself: `browser_make_password`."
+        : "Ask the person who asked you for a secret your computer needs: a key no connector covers, the code that finishes a sign-in, .env values. They type it in a private card; it goes encrypted straight to your computer, never through the chat or you. Never ask for passwords, tokens or codes in a normal message. `name` is UPPER_SNAKE_CASE; `target` is `env` (an environment variable in your commands) or `file` (a path in your workspace, e.g. `.npmrc` or `.env`, written with mode 600). Give `label`. For a site your browser signs in to, give `site` (and `username` when you know it, or `code` for a one-time code). Your run pauses until they answer (15 minutes at most); you then get only whether it arrived. Use it by name, never print it. Several logins or keys: one call with `items`. Not for a password you can make yourself: `browser_make_password`, `vault_make_password`.",
+      ASK_NOW,
       AGAIN,
     ].join(" "),
     scope: opts.scope,
@@ -144,8 +188,9 @@ export function requestSecretTool(opts: {
             site,
             username,
             code,
+            items: logins,
           },
-          required: ["name", "purpose", "site"],
+          required: ["purpose"],
           additionalProperties: false,
         }
       : {
@@ -159,8 +204,9 @@ export function requestSecretTool(opts: {
             site,
             username,
             code,
+            items,
           },
-          required: ["name", "purpose"],
+          required: ["purpose"],
           additionalProperties: false,
         },
     describe: (input) => ({ title: `Ask for ${friendlyLabel(input.label) ?? "a secret"}` }),
@@ -173,7 +219,9 @@ export function requestSecretTool(opts: {
             isError: true,
           };
         }
+        if (input.items !== undefined) return await askSeveral(ctx, requester, input);
         const name = str(input.name);
+        if (!SECRET_NAME.test(name)) return { content: "Give `name` (UPPER_SNAKE_CASE), or `items`.", isError: true };
         if (isReservedSecretName(name)) {
           return {
             content: `${name} is reserved: it would change where an AI sign-in or its requests go. Pick another name.`,
@@ -249,6 +297,24 @@ export function requestSecretTool(opts: {
           return {
             content: `${name} was already delivered to your computer in this task: use it by name, don't ask again.`,
           };
+        }
+        // What the Vault already shares with the agent needs no card, unless this run tried it.
+        if (!given && !file && digits === null && !(await saidInVault(ctx, name))) {
+          const item = await unusedSharedItem(ctx.db, {
+            orgId: ctx.orgId,
+            agentId: ctx.agentId,
+            runId: ctx.runId,
+            requestedForUserId: requester,
+            name,
+            site: origin,
+            username: user || null,
+          });
+          if (item) {
+            return {
+              content: `No card was opened: the Vault already shares ${vaultItemName(item)} with you. ${origin ? "Sign in with it (a type_secret step, or browser_type_secret, with `login` set to its id; vault_list shows its username)" : "Give it to a command through run_code's `keys`, by its name"}. If it is refused or can't be used there, call request_secret again: the card opens.`,
+              data: { code: IN_VAULT, name },
+            };
+          }
         }
         const open = await ctx.db
           .select({ id: schema.secretRequests.id })
@@ -369,6 +435,136 @@ export function requestSecretTool(opts: {
   };
 }
 
+const refuse = (content: string): ToolOutput => ({ content, isError: true });
+
+/** A `help` link as the card opens it (beside its host), or null when it isn't an https address. */
+function helpLink(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `request_secret` with `items`: one card that walks the person through several logins and keys, each kept in the
+ * Vault for this agent as they answer it (`answerSecretItem`), never on the computer. What the Vault already shares
+ * with the agent, unused in this run, isn't asked again.
+ */
+async function askSeveral(ctx: ToolContext, requester: string, input: Record<string, unknown>): Promise<ToolOutput> {
+  const raw = Array.isArray(input.items) ? (input.items as Record<string, unknown>[]) : [];
+  if (raw.length < 2 || raw.length > MAX_SECRET_ITEMS) {
+    return refuse(`\`items\` takes 2 to ${MAX_SECRET_ITEMS} logins or keys. For one, give \`name\` instead.`);
+  }
+  const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+  if (!isAllowed(toolAccess(granted, { name: VAULT_LIST_TOOL, scope: VAULT_READ_SCOPE }))) {
+    return refuse("`items` keeps them in the Vault, which you can't use: ask for each one alone, with `name`.");
+  }
+  const items: schema.SecretRequestItem[] = [];
+  for (const it of raw) {
+    const name = str(it.name);
+    if (!SECRET_NAME.test(name) || isReservedSecretName(name)) {
+      return refuse(`${name || "An item's name"} can't be used: pick another UPPER_SNAKE_CASE name.`);
+    }
+    if (items.some((i) => i.name === name)) return refuse(`${name} is asked twice: give each item its own name.`);
+    const login = it.kind === "login";
+    const site = login ? secretSite(str(it.site).trim()) : null;
+    if (login && !site) return refuse(`${name}: a login needs \`site\`, its sign-in page (https://…).`);
+    const rawHelp = str(it.help).trim();
+    const help = rawHelp ? helpLink(rawHelp) : null;
+    if (rawHelp && !help) return refuse(`${name}: \`help\` must be an https:// address.`);
+    items.push({
+      name,
+      kind: login ? "login" : "key",
+      label: friendlyLabel(it.label),
+      site,
+      username: (login && str(it.username).trim().slice(0, MAX_SECRET_USERNAME)) || null,
+      purpose: str(it.purpose).trim().slice(0, 300),
+      help,
+      state: null,
+      itemId: null,
+    });
+  }
+  const name = items.map((i) => i.name).join(",");
+  const [open] = await ctx.db
+    .select({ id: schema.secretRequests.id })
+    .from(schema.secretRequests)
+    .where(
+      and(
+        eq(schema.secretRequests.runId, ctx.runId),
+        eq(schema.secretRequests.name, name),
+        eq(schema.secretRequests.status, "pending"),
+        gt(schema.secretRequests.expiresAt, sql`now()`),
+      ),
+    );
+  if (open) {
+    return {
+      content: "This is the same request that is still open: waiting for the person's answer to it.",
+      waitForSecret: { requestId: open.id },
+    };
+  }
+  for (const item of items) {
+    const shared = await unusedSharedItem(ctx.db, {
+      orgId: ctx.orgId,
+      agentId: ctx.agentId,
+      runId: ctx.runId,
+      requestedForUserId: requester,
+      name: item.name,
+      site: item.site,
+      username: item.username,
+    });
+    if (shared) Object.assign(item, { state: "shared", itemId: shared.id });
+  }
+  if (items.every((i) => i.state === "shared")) {
+    return {
+      content: severalItemsText("No card was opened: the Vault already shares all of them with you.", items),
+      data: { code: IN_VAULT, name },
+    };
+  }
+  const pending = await ctx.db
+    .select({ id: schema.secretRequests.id })
+    .from(schema.secretRequests)
+    .where(and(eq(schema.secretRequests.runId, ctx.runId), eq(schema.secretRequests.status, "pending")));
+  if (pending.length >= MAX_PENDING_SECRETS) return refuse(`At most ${MAX_PENDING_SECRETS} secret requests at a time.`);
+  const id = Bun.randomUUIDv7();
+  const label =
+    friendlyLabel(input.label) ??
+    items
+      .map((i) => secretLabelOf(i))
+      .join(", ")
+      .slice(0, MAX_SECRET_LABEL);
+  const [row] = await ctx.db
+    .insert(schema.secretRequests)
+    .values({
+      id,
+      orgId: ctx.orgId,
+      runId: ctx.runId,
+      agentId: ctx.agentId,
+      channelId: ctx.channelId,
+      toolUseId: ctx.toolUseId ?? id,
+      requestedForUserId: requester,
+      name,
+      label,
+      purpose: str(input.purpose).trim(),
+      // Nothing goes to a computer: each value is sealed by the Vault as the person answers it.
+      targetKind: "env",
+      publicKey: "",
+      items,
+      expiresAt: new Date(Date.now() + SECRET_TTL_MS),
+    })
+    .returning();
+  if (!row) throw new Error("the request was not saved");
+  await recordAudit(ctx.db, {
+    orgId: ctx.orgId,
+    actor: { type: "agent", id: ctx.agentId },
+    action: "secret.requested",
+    target: { type: "agent", id: ctx.agentId },
+    details: { requestId: id, name: label, target: { kind: "vault" }, items: items.length, requestedFor: requester },
+  });
+  return { content: "", waitForSecret: { requestId: id } };
+}
+
 /** Whether the run called a tool other than `request_secret` after `since` (so a key given then could have been refused). */
 async function triedSince(ctx: ToolContext, since: Date) {
   const steps = schema.agentRunSteps;
@@ -385,6 +581,24 @@ async function triedSince(ctx: ToolContext, since: Date) {
     )
     .limit(1);
   return call !== undefined;
+}
+
+/** Whether this run already heard that the Vault has `name` for it. */
+async function saidInVault(ctx: ToolContext, name: string) {
+  const steps = schema.agentRunSteps;
+  const [said] = await ctx.db
+    .select({ id: steps.id })
+    .from(steps)
+    .where(
+      and(
+        eq(steps.runId, ctx.runId),
+        eq(steps.kind, "tool_result"),
+        sql`${steps.data}->'data'->>'code' = ${IN_VAULT}`,
+        sql`${steps.data}->'data'->>'name' = ${name}`,
+      ),
+    )
+    .limit(1);
+  return said !== undefined;
 }
 
 /** `code.digits` as the request keeps it, or null when it isn't a whole number of boxes the card can show. */

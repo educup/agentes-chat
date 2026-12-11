@@ -1,11 +1,15 @@
 import {
+  answerSecretItem,
   declineSecret,
   deliverSecret,
   getSecretRequest,
   listAgentSecrets,
   NotFoundError,
   removeAgentSecret,
+  savedForSecretRequest,
   saveSecretRequestToVault,
+  shareSavedWithRequest,
+  VAULT_LIMITS,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import {
@@ -19,7 +23,7 @@ import {
   requireSession,
   security,
 } from "./context";
-import { SecretToVaultInput, VaultItem, vaultCall, vaultDepsOf } from "./vault";
+import { SecretToVaultInput, SecretValue, Username, VaultItem, vaultCall, vaultDepsOf } from "./vault";
 
 const tags = ["Secrets"];
 
@@ -34,7 +38,23 @@ const Target = z
       "Where it goes on the computer: an environment variable of the agent's commands, a file in its folder, or `site`: only the agent's browser types it, on that site, never its commands.",
   });
 
-const SecretRequest = z
+const SecretItem = z
+  .object({
+    name: z.string(),
+    kind: z.enum(["login", "key"]),
+    label: z.string().nullable(),
+    site: z.string().nullable(),
+    username: z.string().nullable(),
+    purpose: z.string(),
+    help: z.string().nullable().openapi({ description: "Where the person gets it." }),
+    state: z
+      .enum(["saved", "skipped", "shared"])
+      .nullable()
+      .openapi({ description: "`shared`: the Vault already shared it with the agent, so the card skips it." }),
+  })
+  .openapi("SecretRequestItem");
+
+export const SecretRequest = z
   .object({
     id: z.uuid(),
     agentId: z.uuid(),
@@ -79,6 +99,10 @@ const SecretRequest = z
       description:
         "A verification code (ADR 0144): how many digits, one box each on the card. Never saved to the Vault. Null otherwise.",
     }),
+    items: z
+      .array(SecretItem)
+      .optional()
+      .openapi({ description: "Several logins and keys, answered one by one into the Vault (`/items/{index}`)." }),
   })
   .openapi("SecretRequest");
 
@@ -104,6 +128,15 @@ const AgentSecret = z
     deliveredByUserId: z.string(),
   })
   .openapi("AgentSecret");
+
+const SavedItem = z
+  .object({
+    id: z.uuid(),
+    title: z.string(),
+    username: z.string().nullable(),
+    index: z.number().int().optional().openapi({ description: "On a card for several items: the one it answers." }),
+  })
+  .openapi("SecretRequestSaved");
 
 const RequestParams = OrgParams.extend({ requestId: z.uuid() });
 const AgentParams = OrgParams.extend({ agentId: z.uuid() });
@@ -147,17 +180,30 @@ export function secretRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Send the sealed secret to the agent's computer; the agent continues",
-      request: { params: RequestParams, body: body(z.object({ box: SecretBox })) },
+      request: {
+        params: RequestParams,
+        body: body(
+          z.object({
+            box: SecretBox,
+            username: z.string().max(VAULT_LIMITS.username).optional().openapi({
+              description:
+                "For a site's password asked with no `username`: the account the person typed beside it. The agent reads it, the card never shows it.",
+            }),
+          }),
+        ),
+      },
       responses: { 200: json(SecretRequest), ...errors },
     }),
     async (c) => {
       const { orgId, requestId } = c.req.valid("param");
+      const { box, username } = c.req.valid("json");
       const view = await deliverSecret(
         { ...sandbox(), pubsub: adapters.pubsub },
         c.get("user").id,
         orgId,
         requestId,
-        c.req.valid("json").box,
+        box,
+        username,
       );
       deps.wakeWorkers?.();
       return c.json(view, 200);
@@ -189,6 +235,49 @@ export function secretRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/secret-requests/{requestId}/saved",
+      tags,
+      security,
+      summary: "What you already keep in the Vault that answers a request, to share in one press",
+      description:
+        "Logins for its site or keys with its name that you manage and the agent that asked can't use yet. Empty once it is closed, and for a file or a code. Never a value.",
+      request: { params: RequestParams },
+      responses: { 200: json(z.object({ items: z.array(SavedItem) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, requestId } = c.req.valid("param");
+      return c.json({ items: await savedForSecretRequest(db, c.get("user").id, orgId, requestId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/secret-requests/{requestId}/share",
+      tags,
+      security,
+      summary: "Share a saved Vault item with the agent that asked; the agent continues with it",
+      description: "One of the request's `saved` items (404 otherwise). No value is read or sent to the computer.",
+      request: { params: RequestParams, body: body(z.object({ itemId: z.uuid() })) },
+      responses: { 200: json(SecretRequest), ...errors },
+    }),
+    async (c) => {
+      const { orgId, requestId } = c.req.valid("param");
+      const view = await shareSavedWithRequest(
+        { db, pubsub: adapters.pubsub },
+        c.get("user").id,
+        orgId,
+        requestId,
+        c.req.valid("json").itemId,
+      );
+      deps.wakeWorkers?.();
+      return c.json(view, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/organizations/{orgId}/secret-requests/{requestId}/vault",
       tags,
@@ -206,6 +295,37 @@ export function secretRoutes(deps: AppDeps) {
         saveSecretRequestToVault(vaultDepsOf(deps), c.get("user").id, orgId, requestId, input),
       );
       return c.json(item, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/secret-requests/{requestId}/items/{index}",
+      tags,
+      security,
+      summary: "Answer one item of a request for several: keep it in the Vault for the agent, or skip it",
+      description:
+        "Kept as your own item, shared with the agent that asked. Once every item is answered the agent continues. An item already answered is left as it is.",
+      request: {
+        params: RequestParams.extend({ index: z.coerce.number().int().min(0).max(20) }),
+        body: body(
+          z.object({
+            value: SecretValue.optional(),
+            username: Username.optional(),
+            skip: z.boolean().optional(),
+          }),
+        ),
+      },
+      responses: { 200: json(SecretRequest), ...errors },
+    }),
+    async (c) => {
+      const { orgId, requestId, index } = c.req.valid("param");
+      const view = await vaultCall(
+        answerSecretItem(vaultDepsOf(deps), c.get("user").id, orgId, requestId, index, c.req.valid("json")),
+      );
+      deps.wakeWorkers?.();
+      return c.json(view, 200);
     },
   );
 

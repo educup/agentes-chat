@@ -93,6 +93,7 @@ import { ApprovalRead } from "@/components/ApprovalRead";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { DeviceNoticeActions, deviceNoticeLine } from "@/components/devices/DeviceNotice";
 import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
+import { NoInternetNoticeActions } from "@/components/NoInternet";
 import { useNotificationHref, useNotificationOpener } from "@/components/NotificationOpen";
 import { type Dir, Face, Headline, joinerOf, nameOf, SystemFace, sayWords } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
@@ -1040,6 +1041,7 @@ function InboxRead({
         {n.kind === "change_request" && <ChangeRequestCard n={n} />}
         {n.kind === "usage_limit" && <UsageLimitActions n={n} />}
         <DeviceNoticeActions n={n} />
+        <NoInternetNoticeActions n={n} />
         <AdminAskActions n={n} />
         <TalkRequestActions n={n} />
         {n.kind === "agent_unreached" && n.source.agentId && n.source.userId && (

@@ -16,6 +16,7 @@ import {
 } from "@agenteschat/adapters/page-layout";
 import { BrowserManager, type BrowserManagerOptions, type StreamSocket } from "../../runner/browser";
 import { fitLayout, layoutPage, layoutRequestProblem } from "../../runner/browser-layout";
+import { secretNodes } from "../../runner/browser-picture";
 import { RunnerError } from "../../runner/errors";
 import { handleRequest, type RequestScope } from "../../runner/handlers";
 import { agentWorkspace } from "../../runner/paths";
@@ -477,3 +478,118 @@ test.if(posix)(
     expect(page.closed).toBe(true);
   },
 );
+
+// ── The last picture (ADR 0040 §22) ───────────────────────────────────────────
+
+test.if(posix)("a Chrome only warmed has no live view; `tab` connects to it, going nowhere", async () => {
+  const t = setup(layoutAnswers());
+  const folder = await t.folder();
+  await t.manager.warm(dev, folder, false);
+  expect(await errorCode(() => t.manager.streamStart(dev, "watch"))).toBe("browser_closed");
+  const tab = { op: "browser.act" as const, command: "tab", args: [], timeoutSeconds: 30, person: true };
+  expect(await t.manager.act(dev, folder, tab)).toMatchObject({ success: true });
+  expect(await t.manager.streamStart(dev, "watch")).toEqual({ mode: "watch" });
+  expect(t.chromes).toHaveLength(1);
+});
+
+const node = (nodeName: string, attributes: string[] = [], rest: object = {}) => ({
+  nodeId: 1,
+  nodeName,
+  attributes,
+  ...rest,
+});
+
+test("a page's secrets: password, code and card fields, in shadow roots and frames too, and frames it can't look into", () => {
+  const found = (...children: ReturnType<typeof node>[]) => secretNodes(node("BODY", [], { children })).length;
+  expect(found(node("INPUT", ["type", "search", "name", "q"]), node("P"), node("TEXTAREA", ["name", "note"]))).toBe(0);
+  expect(found(node("INPUT", ["type", "Password"]))).toBe(1);
+  expect(found(node("INPUT", ["autocomplete", "section-a one-time-code"]))).toBe(1);
+  expect(found(node("INPUT", ["autocomplete", "cc-number"]))).toBe(1);
+  // A password its page shows as text, and a code's plain input.
+  expect(found(node("INPUT", ["type", "text", "id", "user_password"]), node("INPUT", ["name", "otp"]))).toBe(2);
+  const secret = node("INPUT", ["type", "password"]);
+  expect(found(node("MY-FORM", [], { shadowRoots: [node("#document-fragment", [], { children: [secret] })] }))).toBe(1);
+  expect(found(node("IFRAME", [], { contentDocument: node("#document", [], { children: [secret] }) }))).toBe(1);
+  expect(found(node("IFRAME", ["src", "https://pay.example.net"]))).toBe(1);
+  expect(found(node("IFRAME", [], { contentDocument: node("#document") }))).toBe(0);
+});
+
+test.if(posix)("browser.picture: small, of the agent's own page, and none of what isn't kept", async () => {
+  const shot = Buffer.from("jpeg").toString("base64");
+  const page = {
+    context: "own",
+    url: "https://shop.example.com/",
+    body: [] as object[],
+    box: true,
+    born: 0,
+    size: shot,
+  };
+  const t = setup((m) => {
+    switch (m.method) {
+      case "Target.getTargetInfo":
+        return { targetInfo: { browserContextId: page.context } };
+      case "Target.getBrowserContexts":
+        return { browserContextIds: [], defaultBrowserContextId: "own" };
+      case "Target.attachToTarget":
+        return { sessionId: "S1" };
+      case "Page.getFrameTree":
+        return { frameTree: { frame: { id: "F1", loaderId: "L1", url: page.url } } };
+      case "Page.createIsolatedWorld":
+        return { executionContextId: 7 };
+      case "Runtime.evaluate":
+        return { result: { value: page.born } };
+      case "DOM.getDocument":
+        return { root: node("#document", [], { children: page.body }) };
+      case "DOM.getBoxModel":
+        return page.box ? { model: { width: 200, height: 30 } } : new Error("Could not compute box model.");
+      case "Page.getLayoutMetrics":
+        return { cssVisualViewport: { pageX: 0, pageY: 300, clientWidth: 1280, clientHeight: 800 } };
+      case "Page.captureScreenshot":
+        return { data: page.size };
+      default:
+        return {};
+    }
+  });
+  const take = (domains?: string[]) => t.manager.picture(dev, domains);
+  // Nothing open: none, and no browser is started for it.
+  expect(await take()).toBeNull();
+  expect(t.chromes).toHaveLength(0);
+  await t.open(page.url);
+  t.listed.list = [{ type: "page", id: "P1", url: page.url }];
+  expect(await take(["shop.example.com"])).toEqual({ data: shot, width: 640, height: 400 });
+  const asked = t.devtools.at(-1)?.sent.find((m) => m.method === "Page.captureScreenshot");
+  expect(asked?.params).toMatchObject({ format: "jpeg", quality: 50, clip: { y: 300, width: 1280, scale: 0.5 } });
+
+  const without = async (change: Partial<typeof page>) => {
+    const before = { ...page };
+    Object.assign(page, change);
+    const picture = await take();
+    Object.assign(page, before);
+    return picture === null;
+  };
+  expect(await take(["other.example"])).toBeNull();
+  expect(await without({ url: "about:blank" })).toBe(true);
+  expect(await without({ context: "private" })).toBe(true);
+  expect(await without({ size: Buffer.alloc(65 * 1024).toString("base64") })).toBe(true);
+  const body = [node("INPUT", ["type", "password"])];
+  expect(await without({ body })).toBe(true);
+  // A sign-in form kept hidden isn't on the picture.
+  expect(await without({ body, box: false })).toBe(false);
+
+  // A secret typed: no picture until a document loaded after it.
+  await t.manager
+    .act(dev, await t.folder(), {
+      op: "browser.act",
+      command: "agentes:type_secret",
+      args: ["@e1", "CODE", page.url],
+      timeoutSeconds: 30,
+    })
+    .catch(() => undefined);
+  page.born = Date.now() - 60_000;
+  expect(await take()).toBeNull();
+  page.born = Date.now() + 60_000;
+  expect(await take()).not.toBeNull();
+  // A person in control.
+  await t.manager.streamStart(dev, "control");
+  expect(await take()).toBeNull();
+});

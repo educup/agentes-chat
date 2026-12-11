@@ -55,14 +55,16 @@ import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 
 /**
- * Refusals a fresh code gets past: the link ran out, was canceled (wrong digits cancel one asked for from the
- * surface), or its sender is linked to as many accounts as it can be and one was unlinked meanwhile.
+ * Refusals a fresh code gets past: the link ran out, was canceled (typed digits that confirm none of the
+ * requests asked for from the surface cancel them), or its sender is linked to as many accounts as it can be and one
+ * was unlinked meanwhile.
  */
 const NEW_CODE_FIXES = new Set([
   "surface.link_gone",
   "surface.code_gone",
   "surface.accounts_full",
   "surface.digits_wrong",
+  "surface.digits_shared",
 ]);
 /** Refusals to make a code that a retry can't get past: the way out is elsewhere, so the dialog offers Close. */
 const MINT_FINAL = new Set(["surface.off", "surface.not_allowed", "surface.no_assistant", "surface.no_workspace"]);

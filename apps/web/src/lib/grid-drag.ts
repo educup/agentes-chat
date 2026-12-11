@@ -30,8 +30,9 @@ import {
 
 export interface GridItem {
   id: string;
-  w: 1 | 2;
-  h: 1 | 2;
+  /** Its span: columns and rows of the grid. */
+  w: number;
+  h: number;
 }
 
 /** A card moved: `index` counts the grid's cards without it, as on screen; `order` is every id after the move. */
@@ -44,7 +45,7 @@ export interface GridMove {
 
 export type GridEntry<T> =
   | { kind: "item"; item: T; state?: "hidden" | "landing" | "picked" }
-  | { kind: "spot"; key: string; w: 1 | 2; h: 1 | 2; style: CSSProperties };
+  | { kind: "spot"; key: string; w: number; h: number; style: CSSProperties };
 
 interface GridWords<T> {
   picked: (item: T) => string;

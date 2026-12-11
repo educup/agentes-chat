@@ -138,7 +138,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     expect(calls(member, "browser.settings")).toEqual([]);
   });
 
-  test("Abrir shows the page live; a closed browser keeps its sign-ins; Assumir opens it and the address bar a site", async () => {
+  test("Abrir shows the page live, or opens it; a stopped one waits for Assumir; the address bar opens a site", async () => {
     const s = await setup({ sites: ["loja.example.com"] });
     const { push } = await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     await click(within(entry() as HTMLElement).getByRole("button", { name: "Abrir" }));
@@ -154,25 +154,34 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     expect(within(dialog() as HTMLElement).queryByRole("button", { name: "Recolher" })).toBeNull();
     expect(within(dialog() as HTMLElement).queryByRole("button", { name: "Parar" })).toBeNull();
 
-    // Closed after 15 unused minutes: never "it opens when", nothing about waking.
-    await push({ type: "browser.unavailable", agentId: ADA_ID, reason: "closed" });
-    expect(card().textContent).toContain("O navegador da Ada está fechado.");
-    expect(card().textContent).toContain("Os logins continuam salvos para a próxima vez.");
-    expect(card().textContent).not.toContain("Abre quando");
-    // One surface: the agent's sky over the whole stage, its card on it, no frost over a blank page.
+    // Ada is idle: Assumir is on the picture, not in the head.
+    expect(card().querySelector(".brw-ac__stage > .cmp-over button")?.textContent).toBe("Assumir o controle");
+    expect(document.querySelector(".cmp-take")).toBeNull();
+
+    // Closed (the agent closed it, 15 unused minutes): it opens by itself, and nothing says closed or live meanwhile.
+    await push({ type: "browser.ended", agentId: ADA_ID, reason: "closed" });
+    expect(card().textContent).toContain("Abrindo o computador da Ada…");
+    expect(card().querySelector(".brw-ac__page img")).toBeNull();
+    expect(dialog()?.textContent).not.toMatch(/fechad|Ao vivo/i);
+    await push({ ...frame(), seq: 2 });
+    expect(card().querySelector(".brw-ac__page img")).toBeTruthy();
+
+    // Someone stopped it: it stays so, with Assumir on the sky.
+    await push({ type: "browser.ended", agentId: ADA_ID, reason: "stopped", byUserId: "u-joao" });
+    expect(dialog()?.textContent).not.toMatch(/fechad|Ao vivo|Abrindo/i);
+    // One surface: the agent's sky over the whole stage, no frost over a blank page.
     expect(card().querySelector(".brw-ac__stage > .brw-dim--sky > .cmp-sky")).not.toBeNull();
-    expect(sub()).toBe("Ao vivo");
     // The dialog's page is its stage, not a card in a message: one sky, under the dialog's head.
     expect(card().classList.contains("is-surface")).toBe(true);
     expect(card().querySelector(".ac-sky-strip")).toBeNull();
-    // Closed, so with nothing on the line under it the sky takes that room too (computer.css).
+    // Stopped, so with nothing on the line under it the sky takes that room too (computer.css).
     expect(card().classList.contains("is-closed")).toBe(true);
 
     // Take control opens it, to sign in ahead of time.
     await click(within(dialog() as HTMLElement).getByRole("button", { name: "Assumir o controle" }));
     expect(calls(s, "browser.takeover")).toEqual([[ORG_ID, ADA_ID]]);
     expect(card().classList.contains("is-control")).toBe(true);
-    expect(card().textContent).toContain("Digite um endereço acima para abrir um site.");
+    expect(card().textContent).toContain("Abrindo o computador da Ada…");
     expect(sub()).toBe("Você no controle · a\u00a0Ada espera");
 
     // Outside the agent's sites: said under the field, nothing opens. Enter opens what is typed: no button for it.

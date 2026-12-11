@@ -228,6 +228,15 @@ export interface VaultConnectionPatch {
   input?: Record<string, string>;
 }
 
+/** An item the person keeps in the Vault that answers an agent's request: what they know it by, never its value. */
+export interface SecretRequestSaved {
+  id: string;
+  title: string;
+  username: string | null;
+  /** On a card for several items: the one it answers. */
+  index?: number;
+}
+
 /** "Save to the Vault" on a secret request's card, sent after the box was delivered. */
 export interface SecretToVaultInput {
   value: string;

@@ -38,6 +38,7 @@ import {
   rolesAfter,
   ruleChoiceDecision,
   ruleChoicePicked,
+  settingKey,
   skillUpdateState,
   stretchCardOf,
   stretchCardText,
@@ -199,6 +200,46 @@ test("what a proposed agent gets, a line each: who gives what the viewer can't, 
   expect(proposalLines(reviewed, { userId: "u-ana", admin: true }).every((l) => l.given === null && !l.needs)).toBe(
     true,
   );
+});
+
+test("a proposed agent's settings show on its card: who talks to it as the creator sets it, approvals for an admin", () => {
+  const audience = {
+    field: "audience" as const,
+    to: { mode: "people", userIds: ["u-ana", "u-rui"], roleIds: [] },
+    label: { to: "Ana, Rui" },
+  };
+  const draft = { ...card().params.draft, settings: [audience], approvals: "always" as const };
+  const at = (lines: ReturnType<typeof proposalLines>) => lines.map((l) => [l.key, l.given, l.needs]);
+  const open = card({ params: { draft, why: "x" }, expiresAt: new Date(Date.now() + HOUR).toISOString() });
+  expect(at(proposalLines(open, { userId: "u-bia", admin: false })).slice(-2)).toEqual([
+    ["setting:audience:", null, null],
+    ["approvals:approvals", null, { who: "admin" }],
+  ]);
+  // Created by a member: who talks to it came with it, how much it asks waits for an admin.
+  const made = card({
+    params: { draft, why: "x" },
+    state: "created",
+    agentId: "a-ada",
+    applied: { channelIds: [], connectionIds: [], mailAccountIds: [], settings: [settingKey(audience)] },
+  });
+  expect(at(proposalLines(made, { userId: "u-bia", admin: false })).slice(-2)).toEqual([
+    ["setting:audience:", true, null],
+    ["approvals:approvals", false, { who: "admin" }],
+  ]);
+  // An AI account is given by the person it was proposed for (their own plan), not by any admin.
+  const plan = { field: "ai_account" as const, to: { brain: "claude_code", accountId: "m-1" } };
+  const mine = card({
+    forUserId: "u-ana",
+    params: { draft: { ...draft, settings: [plan] }, why: "x" },
+    state: "created",
+    agentId: "a-ada",
+    applied: { channelIds: [], connectionIds: [], mailAccountIds: [], settings: [] },
+  });
+  expect(at(proposalLines(mine, { userId: "u-bia", admin: true })).slice(-2)[0]).toEqual([
+    "setting:ai_account:",
+    false,
+    { who: "person", userId: "u-ana" },
+  ]);
 });
 
 test("a stretch's pause card (ADR 0089): read safely, said with the agents' names, Continuar for the right people", () => {

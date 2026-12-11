@@ -26,6 +26,11 @@
       "emailLead": "Aby się zalogować albo utworzyć konto.",
       "signUp": "Miło mi. Jak mówi do ciebie zespół?"
     },
+    "cover": {
+      "title": "Zaloguj się do swojej przestrzeni roboczej",
+      "lead": "Osoby i agenci AI pracują razem.",
+      "email": "Kontynuuj z e-mailem"
+    },
     "server": {
       "line": "Serwer: {{host}} ·",
       "change": "Zmień",
@@ -44,6 +49,13 @@
       "footCloud": "Logowanie do agentes.chat Cloud",
       "footOn": "Logowanie na {{host}}",
       "footSwitch": "Zmień",
+      "menuCloud": "Cloud",
+      "menuTitle": "Gdzie jest twoja przestrzeń robocza?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mój serwer",
+      "menuOwnSub": "Wpisz jego adres",
+      "menuGet": "Postaw własny serwer",
+      "menuGetSub": "Na swoim komputerze albo na serwerze",
       "now": "Teraz na {{host}}",
       "invalid": "Sprawdź adres, na przykład agentes.example.com.",
       "unreachable": "Nie możemy połączyć się z {{host}}. Sprawdź adres i połączenie, a potem spróbuj ponownie.",

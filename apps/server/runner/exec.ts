@@ -89,6 +89,14 @@ export interface ExecOptions {
   redact?: (text: string) => string;
   /** Live output holds back this many characters (the longest secret − 1), so a value split between chunks never leaves in pieces. */
   redactHold?: number;
+  /** Kept per stream in the result, in place of `MAX_OUTPUT_BYTES`. */
+  maxOutputBytes?: number;
+  /**
+   * Ends whatever the command left running in its process group once it exits: Vault keys live in its environment
+   * for this one command only (ADR 0144). Out of reach: a process that made a session of its own (`setsid`), and on
+   * Windows anything at all once the command ended (`taskkill /T` follows a tree only while its root lives).
+   */
+  endGroup?: boolean;
 }
 
 /** The platform shell, the way Node's own `shell: true` does it. */
@@ -102,6 +110,9 @@ export function shellCommand(command: string): { file: string; args: string[]; v
 /** `taskkill` by its full path: a bare name is looked for in the current folder first. */
 export const windowsTaskkill = () =>
   path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+
+/** How long a command that left a background process holding its output is waited for after it exits. */
+export const BACKGROUND_WAIT_MS = 200;
 
 /** Kills the command and everything it started. */
 export function killTree(
@@ -222,8 +233,8 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
   return new Promise<ExecReply>((resolve) => {
     const shell = shellCommand(opts.command);
     const clean = opts.redact ?? ((text: string) => text);
-    const stdout = new OutputBuffer();
-    const stderr = new OutputBuffer();
+    const stdout = new OutputBuffer(opts.maxOutputBytes);
+    const stderr = new OutputBuffer(opts.maxOutputBytes);
     let timedOut = false;
     let canceled = false;
     let done = false;
@@ -296,7 +307,8 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
 
     const stop = () => {
       killTree(child, "SIGTERM");
-      timers.push(setTimeout(() => killTree(child, "SIGKILL"), KILL_GRACE_MS));
+      // Not in `timers`: the shell may exit before a child that ignores SIGTERM, and finish() must not spare it.
+      setTimeout(() => killTree(child, "SIGKILL"), KILL_GRACE_MS).unref?.();
     };
 
     const finish = (code: number | null, signal: NodeJS.Signals | null, spawnError?: Error) => {
@@ -312,9 +324,14 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
       if (opts.redact) {
         for (const stream of ["stdout", "stderr"] as const) keep(stream, keepDecoders[stream].end(), true);
       }
-      // A background process may hold the pipes open; don't wait for it.
-      child.stdout?.destroy();
-      child.stderr?.destroy();
+      // A background process may hold the pipes open; don't wait for it. Closing them would kill it (SIGPIPE at its
+      // next write, `nohup` or not), so they are drained instead. A command given Vault keys gets its group ended.
+      for (const pipe of [child.stdout, child.stderr]) {
+        pipe?.removeAllListeners("data");
+        pipe?.resume();
+        (pipe as { unref?: () => void } | null)?.unref?.();
+      }
+      if (opts.endGroup) endTree(child, KILL_GRACE_MS);
       if (spawnError) {
         resolve({ exitCode: 127, stdout: clean(stdout.text()), stderr: spawnError.message, timedOut: false });
         return;
@@ -360,7 +377,7 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
     events.on("close", (code: number | null, signal: NodeJS.Signals | null) => finish(code, signal));
     events.on("exit", (code: number | null, signal: NodeJS.Signals | null) => {
       // `close` waits for the pipes; give them a moment, then answer anyway.
-      timers.push(setTimeout(() => finish(code, signal), 1000));
+      timers.push(setTimeout(() => finish(code, signal), BACKGROUND_WAIT_MS));
     });
   });
 }

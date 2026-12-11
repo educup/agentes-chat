@@ -765,7 +765,7 @@ describe("the rest of the app through the right hand", () => {
     expect(none.isError).toBe(true);
   });
 
-  test("the workspace's name and time zone at once, undone; the action check always on a card", async () => {
+  test("the workspace's name, time zone and action check at once, undone together", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
     const before = await getOrgSettings(f.db, f.owner.id, f.org.id);
@@ -780,21 +780,16 @@ describe("the rest of the app through the right hand", () => {
       timezone: "America/Sao_Paulo",
     });
     const check = await act(f, ctx, { action: "set_action_check", input: { on: false } });
-    expect(check.content).toContain("Posted a card");
-    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(true);
-    const posted = await lastCard(f);
-    if (!posted) throw new Error("no card");
-    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(check.content).toContain("Done at once, with Undo");
     expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(false);
+    expect(await lastCard(f)).toBeNull();
     const messageId = await reply(f, ctx);
     expect((await undoMessageActions(deps, f.owner.id, f.org.id, messageId)).failed).toEqual([]);
     expect(await getOrgSettings(f.db, f.owner.id, f.org.id)).toMatchObject({
       name: before.name,
       timezone: before.timezone,
+      actionCheck: true,
     });
-    const [receipt] = (await actionsFor(f.db, f.org.id, [posted.id])).get(posted.id) ?? [];
-    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
-    expect((await getOrgSettings(f.db, f.owner.id, f.org.id)).actionCheck).toBe(true);
     const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
     const hers = await act(f, await lodiRun(f, bia.id, "muda o fuso"), {
       action: "update_workspace",
@@ -803,30 +798,40 @@ describe("the rest of the app through the right hand", () => {
     expect(hers.content).toContain("They can't make this change");
   });
 
-  test("the workspace's approvals level: always a card, applied by an admin, undone with each agent's own choice back", async () => {
+  test("the workspace's approvals level: at once on the owner's words, undone with each agent's own choice back; a member's goes to an admin", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
     await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "always" });
     const ctx = await lodiRun(f, f.owner.id, "pode aprovar tudo daqui pra frente, pra todos os agentes");
     const out = await act(f, ctx, { action: "set_approvals_level", input: { level: "never", every_agent: true } });
-    expect(out.content).toContain("Posted a card");
-    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
-    const posted = await lastCard(f);
-    if (!posted) throw new Error("no card");
-    expect(posted.card.params).toMatchObject({ needs: "administrator", words: { level: "never", variant: "every" } });
-    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(out.content).toContain("Done at once, with Undo");
+    expect(await lastCard(f)).toBeNull();
     expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("never");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "never",
       approvalsLevelOwn: false,
     });
-    const [receipt] = (await actionsFor(f.db, f.org.id, [posted.id])).get(posted.id) ?? [];
-    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
+    const messageId = await reply(f, ctx);
+    expect((await undoMessageActions(deps, f.owner.id, f.org.id, messageId)).failed).toEqual([]);
     expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "always",
       approvalsLevelOwn: true,
     });
+    // A member who isn't an admin: a card an admin applies.
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
+    const hers = await act(f, await lodiRun(f, bia.id, "pode aprovar tudo daqui pra frente"), {
+      action: "set_approvals_level",
+      input: { level: "never" },
+    });
+    expect(hers.content).toContain("They can't make this change");
+    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("risky");
+    const posted = await lastCard(f);
+    if (!posted) throw new Error("no card");
+    expect(posted.card.params).toMatchObject({ needs: "administrator", words: { level: "never" } });
+    await askWorkspaceAction(deps, bia.id, f.org.id, posted.id);
+    await decideWorkspaceAction(deps, f.owner.id, f.org.id, posted.id, "apply");
+    expect(await workspaceApprovalsLevel(f.db, f.org.id)).toBe("never");
   });
 
   test("the approvals level comes only from the person's own words, and a member sends it to an admin", async () => {

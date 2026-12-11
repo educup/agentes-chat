@@ -1,3 +1,4 @@
+import { sizeToLayout } from "@agenteschat/ui/widgets/spec";
 import type { TFunction } from "i18next";
 import type { AiStatus } from "../api/types";
 import { activityVerb, toolActivity } from "../lib/activity";
@@ -14,10 +15,13 @@ import type {
   Widget,
   WidgetCostEstimate,
   WidgetFailure,
+  WidgetHeight,
   WidgetSchedule,
+  WidgetSize,
   WidgetStatus,
   WidgetStep,
   WidgetWait,
+  WidgetWidth,
 } from "./types";
 
 /**
@@ -155,8 +159,8 @@ export function editorsText(t: TFunction, summary: EditorsSummary): string {
 
 /** One cell of a board: a widget, or a home board's fixed tile. */
 export type BoardItem =
-  | { type: "widget"; id: string; position: number; w: 1 | 2; h: 1 | 2; widget: Widget }
-  | { type: "tile"; id: HomeTile["key"]; position: number; w: 1 | 2; h: 1 | 2; tile: HomeTile };
+  | { type: "widget"; id: string; position: number; w: WidgetWidth; h: WidgetHeight; widget: Widget }
+  | { type: "tile"; id: HomeTile["key"]; position: number; w: WidgetWidth; h: WidgetHeight; tile: HomeTile };
 
 /** A board's widgets and tiles in their order (a tile first on a tie). */
 export function boardItems(widgets: readonly Widget[], tiles: readonly HomeTile[] = []): BoardItem[] {
@@ -192,13 +196,26 @@ export function moveItem<T extends { id: string }>(items: readonly T[], id: stri
   return next;
 }
 
-/** `items` with one resized. */
-export function resizeItem<T extends { id: string; w: 1 | 2; h: 1 | 2 }>(
+/** `items` with one resized (width and height in the board's cells). */
+export function resizeItem<T extends { id: string; w: WidgetWidth; h: WidgetHeight }>(
   items: readonly T[],
   id: string,
-  size: { w: 1 | 2; h: 1 | 2 },
+  size: { w: WidgetWidth; h: WidgetHeight },
 ): T[] {
   return items.map((x) => (x.id === id ? { ...x, w: size.w, h: size.h } : x));
+}
+
+/**
+ * What a size takes, in words, for a picker (ADR 0135 §23): its share of the board's width and its rows, "Half the
+ * width · 3 rows" (its cells, "4 × 3", are `sizeText`'s).
+ */
+export function widgetSizeHint(t: TFunction, size: WidgetSize): string {
+  const { w, h } = sizeToLayout(size);
+  const wide = w >= 8 ? "full" : w >= 4 ? "half" : "quarter";
+  return t("widgets.sizes.hint", {
+    wide: t(`widgets.sizes.wide.${wide}`),
+    rows: t("widgets.sizes.rows", { count: h }),
+  });
 }
 
 /** What "Done" in Organize saves: positions 0, 1, 2… in the order shown, and each size. */

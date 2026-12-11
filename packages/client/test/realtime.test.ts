@@ -1166,6 +1166,33 @@ describe("live agent runs: their words show whole, once posted", () => {
     expect(runsInChannel(s, "c1")).toEqual([]);
   });
 
+  test("reads side by side: each line ends by its own id, and the bar stays on one still running", () => {
+    const start = { type: "agent.tool", ...base, tool: "list_issues", toolUseId: "t1", said: "Olhando" } as Ev;
+    let s = play([start, tool("web_search", "t2")]);
+    let row = runsInChannel(s, "c1")[0];
+    expect(row?.work).toMatchObject([
+      { id: "t1", running: true },
+      { id: "t2", running: true },
+    ]);
+    expect(row?.step).toEqual({ said: "Olhando" });
+    s = play([tool(null, "t2")], s);
+    row = runsInChannel(s, "c1")[0];
+    expect(row?.tool).toBe("list_issues");
+    s = play([{ type: "agent.tool", ...base, tool: null, toolUseId: "t1", failed: true } as Ev], s);
+    row = runsInChannel(s, "c1")[0];
+    expect(row?.work).toMatchObject([
+      { id: "t1", running: false, failed: true },
+      { id: "t2", running: false },
+    ]);
+    expect(row?.tool).toBeNull();
+  });
+
+  test("a call with no id of its own ends when the next one starts", () => {
+    const anon = { type: "agent.tool", ...base, tool: "prepare_cli" } as Ev;
+    const s = play([anon, tool("web_search", "t2")]);
+    expect(runsInChannel(s, "c1")[0]?.work).toMatchObject([{ running: false }, { id: "t2", running: true }]);
+  });
+
   test("a message read mid-run joins its work, and the work never holds what it said", () => {
     const read = { type: "agent.run.read", ...base, messageIds: ["m9"] } as Ev;
     const s = play([{ type: "agent.typing", ...base } as Ev, tool("check_env", "t1"), tool(null, "t1"), read]);

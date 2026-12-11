@@ -344,16 +344,20 @@ export function SkillPage({ id }: { id: string }) {
         ? messagePath(org.id, { id: u.messageId, channelId: u.channelId, threadId: u.threadId })
         : null;
     return (
-      <li key={`${u.at}-${i}`} className="sk-line ac-iconline">
-        <AgentAvatar agentId={u.agentId} name={agent} size="sm" />
-        <span className="sk-line__text">
+      <li key={`${u.at}-${i}`} className="sk-line ac-mediarow ac-mediarow--row">
+        <span className="ac-mediarow__face">
+          <AgentAvatar agentId={u.agentId} name={agent} size="sm" />
+        </span>
+        <span className="ac-mediarow__head">
           {to ? (
             <button type="button" className="sk-line__open" onClick={() => void navigate({ href: to })}>
               {u.excerpt ? t("skills.one.quoted", { words: u.excerpt }) : t("skills.one.openConversation")}
             </button>
           ) : (
-            <b>{t("skills.one.usedPrivately")}</b>
+            <b className="sk-line__title">{t("skills.one.usedPrivately")}</b>
           )}
+        </span>
+        <span className="ac-mediarow__body">
           <small>
             {place} · {when(u.at)}
           </small>
@@ -693,10 +697,12 @@ export function SkillPage({ id }: { id: string }) {
               {history.length > 0 ? (
                 <ul className="sk-lines">
                   {history.map((e) => (
-                    <li key={e.id} className="sk-line ac-iconline" data-undone={e.undone || undefined}>
-                      {byFace(e)}
-                      <span className="sk-line__text">
-                        <b>{eventText(e)}</b>
+                    <li key={e.id} className="sk-line ac-mediarow ac-mediarow--row" data-undone={e.undone || undefined}>
+                      <span className="ac-mediarow__face">{byFace(e)}</span>
+                      <span className="ac-mediarow__head">
+                        <b className="sk-line__title">{eventText(e)}</b>
+                      </span>
+                      <span className="ac-mediarow__body">
                         <small>
                           {when(e.at)}
                           {e.undone && <> · {t("skills.history.undone")}</>}

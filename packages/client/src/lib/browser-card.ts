@@ -70,7 +70,8 @@ export function browserCardLine(t: TFunction, v: BrowserCardLine): string {
     return v.hidden
       ? t("browser.inCard.subHidden", { person: v.controllerName })
       : t("browser.inCard.subOther", { person: v.controllerName });
-  if (v.closed) return t("browser.inCard.subClosed");
+  // Its button says the rest: nobody reads that a browser is closed.
+  if (v.closed) return "";
   if (v.stuck) return t("browser.inCard.subStuck");
   if (v.reconnecting) return t("browser.inCard.subReconnect", g);
   if (v.starting) return t("browser.inCard.subStarting", g);

@@ -1,4 +1,4 @@
-import type { ComputerMaintenance, PlanDropped } from "@agenteschat/client";
+import type { MachineOutages as ClientOutages, ComputerMaintenance, PlanDropped } from "@agenteschat/client";
 import {
   maintenanceLine,
   maintenanceNamed,
@@ -55,6 +55,8 @@ export type MachineOutageTarget = OutageTargetLike;
 export interface MachineOutages {
   outages: MachineOutage[];
   targets: MachineOutageTarget[];
+  /** Computers online whose agents have no internet (`noInternetAgents`): never outages, no notice for them. */
+  noInternet?: ClientOutages["noInternet"];
 }
 /** `POST …/machines/{machineId}/move-agents`. */
 export interface MoveAgentsResult {

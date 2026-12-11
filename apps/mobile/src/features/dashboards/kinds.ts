@@ -1,4 +1,5 @@
 import type { WidgetSpec } from "@agenteschat/client";
+import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 
 /**
  * The newer widget kinds on the phone (ADR 0135), without React: what each draws from its spec (rows with their share,
@@ -33,14 +34,14 @@ export function snapHeight(natural: number, gap: number, step = MOSAIC_STEP): nu
 }
 
 /**
- * Half-width widgets of a board in two columns, in order (left, right, left…): a 2-wide widget closes the run and
- * takes the row; the next ones start a new pair of columns under it.
+ * Half-width widgets of a board in two columns, in order (left, right, left…): a widget half the board wide or more
+ * (`phoneSpan`) closes the run and takes the row; the next ones start a new pair of columns under it.
  */
 export function mosaicRuns<T extends { w: number }>(items: readonly T[]): ({ wide: T } | { left: T[]; right: T[] })[] {
   const runs: ({ wide: T } | { left: T[]; right: T[] })[] = [];
   let open: { left: T[]; right: T[] } | null = null;
   for (const item of items) {
-    if (item.w >= 2) {
+    if (phoneSpan(item.w) === 2) {
       open = null;
       runs.push({ wide: item });
       continue;

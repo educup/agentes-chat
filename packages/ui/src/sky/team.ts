@@ -96,6 +96,12 @@ const isDark = (surface: string) => {
 export const teamTones = (day: number, surface: string) =>
   TEAM_NIGHT.map((n, i) => mix(n, (isDark(surface) ? DAY_DARK : DAY)[i] ?? n, day));
 
+/**
+ * What the team stands on at `day`, for the ink beside their bodies (`Avatar`'s `ground`): the night, dark in either
+ * theme, until the day is half in; then the page's own (undefined), as the day's tones follow the theme.
+ */
+export const teamGround = (day: number): "dark" | undefined => (day < 0.5 ? "dark" : undefined);
+
 /** The sky's options at `day` (0 night, 1 day), drawn by the shared sky engine. */
 export function teamSky(day: number, quiet = 0): SkyOptions {
   return {

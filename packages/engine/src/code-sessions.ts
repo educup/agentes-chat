@@ -36,7 +36,8 @@ import { isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
 import { stopRun } from "./cancel";
 import { peopleAllIn, postRefusal, requireChannelAccess } from "./channels";
-import { cliWorkLine, lastCliWork } from "./cli-work";
+import type { CliToolMeta } from "./cli-tools";
+import { cliStepOf, cliWorkLine, lastCliWork } from "./cli-work";
 import {
   CODE_SESSION_DEVICES_MAX,
   type CodeSessionDeviceView,
@@ -61,7 +62,8 @@ import { agentRepositoryList } from "./git/repos";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
 import { getMachine, MachineOfflineError, MachinePausedError } from "./machines";
-import { getMessage } from "./messages";
+import { readableBody } from "./message-preview";
+import { getMessage, replyExcerpt } from "./messages";
 import { branchSlug } from "./mission-worktree";
 import type { Notice } from "./notices";
 import { can, getMembership } from "./organizations";
@@ -90,6 +92,8 @@ const {
   machines,
   machinePhones,
   deviceAccessRequests,
+  threads,
+  agentRunSteps,
 } = schema;
 
 export type CodeSessionRow = typeof codeSessions.$inferSelect;
@@ -1546,6 +1550,9 @@ export async function closeCodeWorktree(deps: CodeSessionDeps, row: CodeSessionR
 /** Most conversations a session has: its main one and the ones people add. */
 export const CODE_SESSION_CONVERSATIONS_MAX = 20;
 
+/** A conversation's name from its first message, at most (characters): a tab's worth. */
+const CONVERSATION_LINE_MAX = 48;
+
 /** One conversation of a session: its thread's root, its number (1: the main one), and what it does now. */
 export interface CodeSessionConversation {
   rootId: string;
@@ -1554,6 +1561,12 @@ export interface CodeSessionConversation {
   createdAt: string;
   /** Working (a live run in it), waiting (on the reader), or idle. */
   work: "working" | "waiting" | "idle";
+  /** Its thread's title: a person's, or the one the thread's assessment wrote (`threads.assess`); null until then. */
+  title: string | null;
+  /** Its first message from a person, as one short line: its name until it has a title. */
+  firstLine: string | null;
+  /** Closed by someone (its thread's state): off the tab row, kept to open again. */
+  closed: boolean;
 }
 
 /**
@@ -1616,6 +1629,141 @@ export async function createCodeConversation(
   return made;
 }
 
+/** A conversation's name, at most (characters): a thread's title. */
+export const CODE_CONVERSATION_TITLE_MAX = 80;
+
+/** One of the session's conversations by its root, for whoever may post there; null when the root isn't one. */
+async function requireCodeConversation(
+  db: Database,
+  userId: string,
+  orgId: string,
+  sessionId: string,
+  rootId: string,
+): Promise<{ row: CodeSessionRow; n: number }> {
+  const row = await requireCodeSession(db, userId, orgId, sessionId);
+  const { membership, workspace } = await requireChannelAccess(db, userId, orgId, row.channelId);
+  if (!can(membership, "post")) throw postRefusal(workspace);
+  if (!isUuid(rootId)) throw new NotFoundError("Conversation not found");
+  const [root] = await db
+    .select({ id: messages.id, meta: messages.meta, threadId: messages.threadId, createdAt: messages.createdAt })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.channelId, row.channelId),
+        eq(messages.id, rootId),
+        isNull(messages.deletedAt),
+      ),
+    )
+    .limit(1);
+  const n = !root || root.threadId ? null : root.id === row.rootMessageId ? 1 : codeSessionOf(root.meta)?.conversation;
+  // An added one is from the session's time (the main one's root may be written just before its row).
+  if (!root || !n || (n !== 1 && root.createdAt < row.createdAt)) throw new NotFoundError("Conversation not found");
+  return { row, n };
+}
+
+/** Writes a conversation's thread row (its title, its state), made on first need as `threads.ts` makes it. */
+async function writeConversationThread(
+  db: Executor,
+  row: CodeSessionRow,
+  rootId: string,
+  set: Partial<typeof threads.$inferInsert>,
+) {
+  await db
+    .insert(threads)
+    .values({ orgId: row.orgId, channelId: row.channelId, rootMessageId: rootId })
+    .onConflictDoNothing({ target: [threads.orgId, threads.rootMessageId] });
+  await db
+    .update(threads)
+    .set({ ...set, updatedAt: new Date() })
+    .where(and(eq(threads.orgId, row.orgId), eq(threads.rootMessageId, rootId)));
+}
+
+/**
+ * Names one of the session's conversations (ADR 0215 §16): its thread's title, a person's, which the thread's
+ * assessment never writes over. Empty gives the assessment the name again. Whoever may post in the session, any of
+ * its conversations.
+ */
+export async function renameCodeConversation(
+  deps: Pick<CodeSessionDeps, "db" | "pubsub">,
+  userId: string,
+  orgId: string,
+  sessionId: string,
+  rootId: string,
+  title: string,
+): Promise<void> {
+  const { row } = await requireCodeConversation(deps.db, userId, orgId, sessionId, rootId);
+  const clean = title.replace(/\s+/g, " ").trim();
+  if (clean.length > CODE_CONVERSATION_TITLE_MAX)
+    throw new ValidationError(
+      `A conversation's name has at most ${CODE_CONVERSATION_TITLE_MAX} characters`,
+      "thread.title_too_long",
+      { max: CODE_CONVERSATION_TITLE_MAX },
+    );
+  await writeConversationThread(deps.db, row, rootId, { title: clean || null, titleAuto: false });
+  await publishChannelEvent(deps.pubsub, {
+    type: "thread.updated",
+    channelId: row.channelId,
+    threadId: rootId,
+    change: "title",
+    state: "open",
+  });
+  await announceCodeSession(deps, row);
+}
+
+/**
+ * Closes one of the session's added conversations, or opens it again (ADR 0215 §16): its thread closed, off the tab
+ * row for everyone, its messages kept; the main one never closes (closing the session does). Its agent at work there
+ * is stopped only when the person said so (`stop`), else 409 `code_session.conversation_working`. A person's reply in
+ * it opens it again, as any closed thread. Whoever may post in the session.
+ */
+export async function setCodeConversationClosed(
+  deps: Pick<CodeSessionDeps, "db" | "pubsub">,
+  userId: string,
+  orgId: string,
+  sessionId: string,
+  rootId: string,
+  closed: boolean,
+  options: { stop?: boolean } = {},
+): Promise<void> {
+  const { row, n } = await requireCodeConversation(deps.db, userId, orgId, sessionId, rootId);
+  if (closed && n === 1)
+    throw new ConflictError("The main conversation closes with the session", "code_session.main_conversation");
+  if (closed) {
+    const live = await deps.db
+      .select()
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.orgId, orgId),
+          eq(agentRuns.channelId, row.channelId),
+          eq(agentRuns.threadRootId, rootId),
+          inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
+        ),
+      );
+    if (live.length > 0 && !options.stop)
+      throw new ConflictError("Its agent is working there", "code_session.conversation_working");
+    for (const run of live) await stopRun(deps, orgId, run, "code", { type: "person", id: userId }).catch(() => null);
+  }
+  const now = new Date();
+  await writeConversationThread(
+    deps.db,
+    row,
+    rootId,
+    closed
+      ? { state: "closed", closedBy: userId, closedAt: now, resolvedSuggestedAt: null }
+      : { state: "open", closedBy: null, closedAt: null },
+  );
+  await publishChannelEvent(deps.pubsub, {
+    type: "thread.updated",
+    channelId: row.channelId,
+    threadId: rootId,
+    change: closed ? "closed" : "reopened",
+    state: closed ? "closed" : "open",
+  });
+  await announceCodeSession(deps, row);
+}
+
 /**
  * A session's conversations, the main one first: the roots of its channel since it was opened, each with what it does
  * now, read per thread like the session's own work: a live run in it, or something there waiting on `userId` (what
@@ -1643,7 +1791,7 @@ export async function codeSessionConversations(
     .limit(CODE_SESSION_CONVERSATIONS_MAX);
   if (roots.length === 0) return [];
   const ids = roots.map((r) => r.id);
-  const [live, waiting] = await Promise.all([
+  const [live, waiting, named, firsts] = await Promise.all([
     db
       .selectDistinct({ rootId: agentRuns.threadRootId })
       .from(agentRuns)
@@ -1669,22 +1817,123 @@ export async function codeSessionConversations(
             ),
           )
       : Promise.resolve<{ threadId: string | null }[]>([]),
+    db
+      .select({ rootId: threads.rootMessageId, title: threads.title, state: threads.state })
+      .from(threads)
+      .where(and(eq(threads.orgId, row.orgId), inArray(threads.rootMessageId, ids))),
+    // Each one's first message from a person (its name until the thread has a title), one row per thread.
+    db
+      .selectDistinctOn([messages.threadId], { threadId: messages.threadId, body: messages.body, meta: messages.meta })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.orgId, row.orgId),
+          eq(messages.channelId, row.channelId),
+          inArray(messages.threadId, ids),
+          eq(messages.authorType, "person"),
+          isNull(messages.deletedAt),
+        ),
+      )
+      .orderBy(messages.threadId, asc(messages.createdAt)),
   ]);
   const working = new Set(live.map((r) => r.rootId));
   const waits = new Set(waiting.map((w) => w.threadId ?? row.rootMessageId));
+  const threadOf = new Map(named.map((x) => [x.rootId, x]));
+  const firstOf = new Map(
+    firsts.map((m) => [m.threadId, replyExcerpt(readableBody(m.body, m.meta), CONVERSATION_LINE_MAX)]),
+  );
   const list: CodeSessionConversation[] = [];
   for (const root of roots) {
     const n = root.id === row.rootMessageId ? 1 : codeSessionOf(root.meta)?.conversation;
     if (!n) continue;
+    const thread = threadOf.get(root.id);
     list.push({
       rootId: root.id,
       n,
       createdBy: root.createdBy,
       createdAt: root.createdAt.toISOString(),
       work: waits.has(root.id) ? "waiting" : working.has(root.id) ? "working" : "idle",
+      title: thread?.title ?? null,
+      firstLine: firstOf.get(root.id) || null,
+      closed: thread !== undefined && thread.state !== "open",
     });
   }
   return list.sort((a, b) => a.n - b.n);
+}
+
+/* ───────── the agent's commands, for the panel ───────── */
+
+/** The commands a session's panel reads back, at most: the newest. */
+export const CODE_SESSION_COMMANDS_MAX = 60;
+
+/**
+ * One command the session's agent ran (ADR 0215 §4, the overview's Commands): its CLI's own call as the run keeps it
+ * (`cliTool`, verb `run`), with the start of what it printed (masked, `CLI_OUTPUT_MAX`), how it went and in which
+ * conversation (its thread's root).
+ */
+export interface CodeSessionCommand {
+  id: string;
+  runId: string;
+  threadId: string | null;
+  command: string;
+  ok: boolean;
+  meta?: CliToolMeta;
+  output?: string;
+  ms?: number;
+  /** When it ended. */
+  at: string;
+}
+
+/**
+ * The session's latest commands, oldest first (ADR 0215 §4): every conversation's, from its runs' steps, for whoever
+ * reads the session. Its live ones come from the chat's own events (`agent.step`, `agent.tool.output`).
+ */
+export async function codeSessionCommands(
+  db: Database,
+  userId: string,
+  orgId: string,
+  sessionId: string,
+): Promise<{ commands: CodeSessionCommand[] }> {
+  const row = await requireCodeSession(db, userId, orgId, sessionId);
+  const rows = await db
+    .select({
+      runId: agentRunSteps.runId,
+      data: agentRunSteps.data,
+      at: agentRunSteps.createdAt,
+      threadId: agentRuns.threadRootId,
+    })
+    .from(agentRunSteps)
+    .innerJoin(agentRuns, eq(agentRuns.id, agentRunSteps.runId))
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.channelId, row.channelId),
+        // The session's own agent: another agent's run in its channel is no command of this CLI.
+        eq(agentRuns.agentId, row.agentId),
+        eq(agentRunSteps.orgId, orgId),
+        eq(agentRunSteps.kind, "context"),
+        sql`${agentRunSteps.data}->'cliTool'->>'verb' = 'run'`,
+      ),
+    )
+    .orderBy(desc(agentRunSteps.createdAt))
+    .limit(CODE_SESSION_COMMANDS_MAX);
+  const commands: CodeSessionCommand[] = [];
+  for (const r of rows.reverse()) {
+    const step = cliStepOf(r.data);
+    if (!step?.id || !step.target) continue;
+    commands.push({
+      id: step.id,
+      runId: r.runId,
+      threadId: r.threadId,
+      command: step.target,
+      ok: step.ok,
+      ...(step.meta ? { meta: step.meta } : {}),
+      ...(step.output ? { output: step.output } : {}),
+      ...(step.ms !== undefined ? { ms: step.ms } : {}),
+      at: r.at.toISOString(),
+    });
+  }
+  return { commands };
 }
 
 /* ───────── git in the worktree, for the panel ───────── */

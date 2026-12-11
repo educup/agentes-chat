@@ -280,8 +280,33 @@ html:not([data-pointer]) .brw-site button:focus-visible {
   width: 100%;
   height: 100%;
 }
-.brw-dim--sky .brw-dim__box {
+.brw-dim--sky :is(.brw-dim__box, .brw-dim__act) {
   position: relative;
+}
+/* The last picture of the agent's computer behind a cover: whole while it opens, dimmed where it can't be reached. */
+.brw-dim__last {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+.brw-dim__last.is-dim {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+/* Take control on the picture of an agent that is idle: the rest of the picture takes its own clicks. */
+.cmp-over {
+  position: absolute;
+  inset: auto 0 var(--space-6);
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.cmp-over > * {
+  pointer-events: auto;
 }
 .brw-typer {
   flex: 1 1 320px;

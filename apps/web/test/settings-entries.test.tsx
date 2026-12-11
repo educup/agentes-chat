@@ -27,14 +27,23 @@ const tabs = () => [...document.querySelectorAll(`${STRIP} [role="tab"]`)].map((
 const chosen = () => document.querySelector(`${STRIP} [role="tab"][aria-selected="true"]`)?.textContent;
 
 describe("the list", () => {
-  test("a self-hosted team's: six entries with no group names, then Advanced, closed, with Devices under it", async () => {
+  test("a self-hosted team's: seven entries with no group names, then Advanced, closed, with Devices under it", async () => {
     await go("settings", seedState({ authConfig: { cloud: false } }));
-    expect(rows()).toEqual(["Sua conta", "Workspace", "Pessoas", "Cargos", "IA e uso", "Conectores", "Avançado"]);
+    expect(rows()).toEqual([
+      "Sua conta",
+      "Workspace",
+      "Pessoas",
+      "Cargos",
+      "IA e uso",
+      "Conectores",
+      "Cofre",
+      "Avançado",
+    ]);
     expect(marked()).toBe("Workspace");
     const advanced = within(nav()).getByRole("button", { name: "Avançado" });
     expect(advanced.getAttribute("aria-expanded")).toBe("false");
     await act(async () => fireEvent.click(advanced));
-    expect(rows().slice(7)).toEqual([
+    expect(rows().slice(8)).toEqual([
       "Dispositivos",
       "Armazenamento",
       "Importar e exportar",
@@ -43,7 +52,7 @@ describe("the list", () => {
     ]);
   });
 
-  test("on agentes.chat Cloud Devices is the seventh entry, and Advanced holds the rest", async () => {
+  test("on agentes.chat Cloud Devices is the last entry, and Advanced holds the rest", async () => {
     await go("settings", seedState({ authConfig: { cloud: true } }));
     expect(rows()).toEqual([
       "Sua conta",
@@ -52,19 +61,31 @@ describe("the list", () => {
       "Cargos",
       "IA e uso",
       "Conectores",
+      "Cofre",
       "Dispositivos",
       "Avançado",
     ]);
     await act(async () => fireEvent.click(within(nav()).getByRole("button", { name: "Avançado" })));
-    expect(rows().slice(8)).toEqual(["Armazenamento", "Importar e exportar", "Auditoria"]);
+    expect(rows().slice(9)).toEqual(["Armazenamento", "Importar e exportar", "Auditoria"]);
   });
 
   test("a member keeps the entries they open, each with only their tabs", async () => {
     const state = seedState({ authConfig: { cloud: true } });
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await go("settings/connectors", state);
-    expect(rows()).toEqual(["Sua conta", "Pessoas", "IA e uso", "Conectores", "Dispositivos"]);
-    expect(tabs()).toEqual(["Conectores e MCPs", "Cofre"]);
+    expect(rows()).toEqual(["Sua conta", "Pessoas", "IA e uso", "Conectores", "Cofre", "Dispositivos"]);
+    expect(tabs()).toEqual([]);
+  });
+
+  test("⌘K finds the Vault by what it keeps, in any of the words people use for it", async () => {
+    await go("home");
+    await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
+    const palette = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
+    for (const word of ["senha", "login", "chave", "cofre", "vault", "password"]) {
+      await act(async () => fireEvent.change(palette, { target: { value: word } }));
+      const found = within(screen().getByRole("listbox", { name: "Resultados" })).getAllByRole("option");
+      expect({ word, found: found.some((o) => o.textContent?.includes("Cofre")) }).toEqual({ word, found: true });
+    }
   });
 
   test("the tile grid is gone from Geral", async () => {
@@ -88,7 +109,7 @@ describe("every old address opens its new home", () => {
     ["roles", "Cargos", undefined],
     ["usage", "IA e uso", undefined],
     ["connectors", "Conectores", "Conectores e MCPs"],
-    ["vault", "Conectores", "Cofre"],
+    ["vault", "Cofre", undefined],
     ["access", "Conectores", "Agentes e acesso"],
     ["devices", "Dispositivos", undefined],
     ["storage", "Armazenamento", undefined],

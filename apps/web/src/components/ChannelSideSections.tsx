@@ -3,10 +3,11 @@ import { useChannelThreads, usePins } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { pinPreview } from "@agenteschat/client/lib/pins";
 import { threadMessageCount, threadTitle } from "@agenteschat/client/lib/threads";
-import { Button, type IconName, KindMark } from "@agenteschat/ui";
+import { Avatar, Button } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ActorAvatar } from "@/components/AgentAvatar";
 import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { SideSection } from "@/components/SideColumn";
@@ -54,12 +55,9 @@ export function ChannelThreadsSection({ channelId, read }: { channelId: string; 
   const actions = useChannelActions();
   const now = useNow(60_000);
   const { threads } = read;
+  const starter = (thread: ThreadInfo) => dir.authorName(thread.rootAuthor as Parameters<typeof dir.authorName>[0]);
   // No title and a first message with no words (a file, a GIF, a card): named by who started it.
-  const titleOf = (thread: ThreadInfo) =>
-    threadTitle(thread) ||
-    t("sideColumn.threadBy", {
-      name: dir.authorName(thread.rootAuthor as Parameters<typeof dir.authorName>[0]),
-    });
+  const titleOf = (thread: ThreadInfo) => threadTitle(thread) || t("sideColumn.threadBy", { name: starter(thread) });
   if (threads.length === 0) return null;
   const go = (threadId: string) => {
     if (actions?.openThread) actions.openThread(threadId);
@@ -68,7 +66,6 @@ export function ChannelThreadsSection({ channelId, read }: { channelId: string; 
   return (
     <SideSection
       id="threads"
-      icon="thread"
       title={t("threads.popover.title")}
       count={read.moreThreads ? t("threads.popover.many", { count: threads.length }) : threads.length}
       action={
@@ -86,7 +83,8 @@ export function ChannelThreadsSection({ channelId, read }: { channelId: string; 
         {threads.slice(0, THREADS).map((thread) => (
           <SideLine
             key={thread.id}
-            icon="thread"
+            author={thread.rootAuthor}
+            authorName={starter(thread)}
             title={titleOf(thread)}
             at={thread.lastActivityAt}
             when={relativeTime(t, i18n.language, thread.lastActivityAt, new Date(now))}
@@ -117,12 +115,13 @@ export function ChannelPinsSection({ read }: { read: ChannelSideRead }) {
     else actions?.jumpTo?.(p.messageId);
   };
   return (
-    <SideSection id="pins" icon="pin" title={t("channel.pins.title")} count={pins.length}>
+    <SideSection id="pins" title={t("channel.pins.title")} count={pins.length}>
       <ul className="side-rows">
         {pins.map((p) => (
           <SideLine
             key={p.messageId}
-            icon="pin"
+            author={p.message.author}
+            authorName={dir.authorName(p.message.author, p.message.meta)}
             title={pinPreview(t, p)}
             at={p.message.createdAt}
             when={relativeTime(t, i18n.language, p.message.createdAt, new Date(now))}
@@ -135,16 +134,21 @@ export function ChannelPinsSection({ read }: { read: ChannelSideRead }) {
   );
 }
 
-/** One row of the column, as a file's (`SideColumn`): its mark, its one line cut with "…" and when, a line under it. */
+/**
+ * One row of the column, as a file's (`SideColumn`) and a member's: the face of who started it (or wrote the pinned
+ * message) in the faces' place, its one line cut with "…" and when, a line under it.
+ */
 function SideLine({
-  icon,
+  author,
+  authorName,
   title,
   at,
   when,
   sub,
   onOpen,
 }: {
-  icon: IconName;
+  author: { type: string; id: string | null };
+  authorName: string;
   title: string;
   at: string;
   when: string;
@@ -154,9 +158,13 @@ function SideLine({
   return (
     <li>
       <Button variant="ghost" className="side-row side-row--press" title={title} onClick={onOpen}>
-        <KindMark size={20} color="graphite" icon={icon} />
+        {(author.type === "person" || author.type === "agent") && author.id ? (
+          <ActorAvatar actor={{ type: author.type, id: author.id }} name={authorName} size="sm" />
+        ) : (
+          <Avatar size="sm" name={authorName} />
+        )}
         <span className="side-row__text">
-          <span className="side-row__line">
+          <span className="side-row__line ac-captop">
             <span className="side-row__title">{title}</span>
             <time className="side-row__time" dateTime={at}>
               {when}

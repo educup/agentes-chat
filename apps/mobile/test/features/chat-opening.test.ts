@@ -77,7 +77,8 @@ describe("a conversation opening", () => {
     expect(chatFile).toContain("{listUp ? <AskProbes messages={shownMessages} /> : null}");
     // An empty conversation's greeting, the skeleton and the dock never wait for it.
     expect(chatFile).toContain("{showList ? null : (");
-    expect(chatFile).toContain("{loading || (showList && !placed) ? (");
+    expect(chatFile).toContain("const skeleton = loading || (showList && !placed);");
+    expect(chatFile).toContain("{skeleton ? (");
     expect(chatFile).toContain("showList={showList}");
   });
 

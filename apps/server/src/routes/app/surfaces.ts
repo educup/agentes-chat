@@ -165,7 +165,7 @@ export function surfaceRoutes(deps: AppDeps) {
       security,
       summary: "Confirm a pending link: the sender it shows is me",
       description:
-        "Replaces my other link (or moves this sender's link to the pending one's workspace). The surface then says the link is active. A sender linked to other accounts (`shared`) keeps those links, up to 5 accounts in all, and each of those accounts is told that another one was linked to the same sender. A link that was `asked` for from the surface takes `digits`, the two its chat shows, in one try: wrong ones end the request.",
+        "Replaces my other link (or moves this sender's link to the pending one's workspace). The surface then says the link is active. A sender linked to other accounts (`shared`) keeps those links, up to 5 accounts in all, and each of those accounts is told that another one was linked to the same sender. A link that was `asked` for from the surface takes `digits`, the two its chat shows, in one try. They are checked against every request of mine still waiting, each of which they spend: the one whose digits they are is confirmed, even when it is not `{id}`, and the answer is that link. None: every request ends. Several: every request ends too, and the sender asks again.",
       request: { params: LinkParams, body: body(z.object({ digits: Digits.optional() })) },
       responses: {
         200: json(SurfaceLink),
@@ -177,7 +177,7 @@ export function surfaceRoutes(deps: AppDeps) {
           "Not among who may link now (`surface.not_allowed`), or wrong digits, which end the request (`surface.digits_wrong`)",
         ),
         409: errorResponse(
-          "The sender is linked to 5 other accounts already (`surface.accounts_full`), `surface.no_workspace`, `surface.no_assistant`, or an asked link sent without digits (`surface.digits_needed`)",
+          "The sender is linked to 5 other accounts already (`surface.accounts_full`), `surface.no_workspace`, `surface.no_assistant`, an asked link sent without digits (`surface.digits_needed`), or digits that two waiting requests share, which end them all (`surface.digits_shared`)",
         ),
       },
     }),

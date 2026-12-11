@@ -2,18 +2,23 @@ import {
   AGENT_ARROW,
   type CountedPointer,
   CURSOR_IDLE_MS,
+  CURSOR_MARKS,
   CURSOR_REST_OPACITY,
+  type CursorLook,
+  type CursorMarkKind,
   type CursorSpot,
   desktopPointerOf,
   glideMs,
   glidePoint,
   glideStart,
   nextPointer,
+  pixelCells,
   pointerInView,
 } from "@agenteschat/client";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
-import { gradientOf } from "@agenteschat/ui/agent/engine";
+import { actionTone } from "@agenteschat/ui/agent/engine";
 import { memo, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
@@ -23,6 +28,7 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
   withDelay,
+  withRepeat,
   withSequence,
   withTiming,
 } from "react-native-reanimated";
@@ -33,17 +39,12 @@ import { AgentFace } from "../shared/Face";
 import { useConnection } from "../shared/hooks";
 import { type PointerBox, pointerStep } from "./agent-pointer";
 
-/** A site is a light page in both themes, so the arrow's edge and the name's tag are light on it too. */
+/** A site is a light page in both themes, so the arrow's edge and the bubble's are light on it too. */
 const PAPER = "#ffffff";
-const INK = "#111111";
 const SHADOW = "#0a1428";
-/** Points per arrow pixel, and the hard shadow's offset in pixels (the web's 1.5 px). */
-const CELL = 2;
-const DROP = 0.75;
-const ARROW_CELLS = AGENT_ARROW.flatMap((row, y) =>
-  [...row].flatMap((c, x) => (c === "." ? [] : [{ x, y, edge: c === "X" }])),
-);
-const RING = 30;
+/** The hard shadow's offset, in the grids' pixels of one point each (the web's 1 px). */
+const DROP = 1;
+const RING = 22;
 const RING_MS = 500;
 const FADE_MS = 600;
 
@@ -76,21 +77,74 @@ function ringLook(k: number, at: CursorSpot) {
   };
 }
 
-/** The pixel arrow and its hard shadow, the same between gestures. */
-const Arrow = memo(function Arrow({ deep }: { deep: string }) {
+/** A pixel grid of the cursor's (`AGENT_ARROW`, `CURSOR_MARKS`), one point a cell, with its hard shadow. */
+export const Pixels = memo(function Pixels({ rows, tone }: { rows: readonly string[]; tone: string }) {
+  const cells = pixelCells(rows);
+  const [wide, tall] = [(rows[0]?.length ?? 0) + DROP, rows.length + DROP];
   return (
-    <Svg width={(8 + DROP) * CELL} height={(12 + DROP) * CELL} viewBox={`0 0 ${8 + DROP} ${12 + DROP}`}>
+    <Svg width={wide} height={tall} viewBox={`0 0 ${wide} ${tall}`}>
       <G opacity={0.38}>
-        {ARROW_CELLS.map((c) => (
+        {cells.map((c) => (
           <Rect key={`s${c.x}-${c.y}`} x={c.x + DROP} y={c.y + DROP} width={1.02} height={1.02} fill={SHADOW} />
         ))}
       </G>
-      {ARROW_CELLS.map((c) => (
-        <Rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1.02} height={1.02} fill={c.edge ? PAPER : deep} />
+      {cells.map((c) => (
+        <Rect
+          key={`${c.x}-${c.y}`}
+          x={c.x}
+          y={c.y}
+          width={1.02}
+          height={1.02}
+          fill={c.kind === "edge" ? PAPER : tone}
+          opacity={c.kind === "faint" ? 0.35 : 1}
+        />
       ))}
     </Svg>
   );
 });
+
+/**
+ * The gesture's mark beside the arrow's head, as the web's `.brw-cur__mark`: a blinking caret, chevrons sliding the
+ * page's way, a spinner turning in quarter steps, an arrow on its way to a page (twice, then gone). Still with
+ * reduced motion. Mounted again for each gesture, so each starts from its beginning.
+ */
+function Mark({ kind, turn, flip, tone }: { kind: CursorMarkKind; turn: number; flip: boolean; tone: string }) {
+  const reduced = useReducedMotion();
+  const k = useSharedValue(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: started once, as it mounts.
+  useEffect(() => {
+    if (reduced) return;
+    const once = (ms: number, easing = Easing.out(Easing.quad)) => withTiming(1, { duration: ms, easing });
+    const from0 = (to: number) => withSequence(withTiming(0, { duration: 0 }), to);
+    if (kind === "caret")
+      k.value = withRepeat(
+        withSequence(withDelay(500, withTiming(1, { duration: 0 })), withDelay(500, withTiming(0, { duration: 0 }))),
+        -1,
+      );
+    if (kind === "scroll") k.value = withRepeat(from0(once(800)), -1);
+    if (kind === "spin") k.value = withRepeat(from0(once(800, Easing.steps(4, false))), -1);
+    if (kind === "open") k.value = withRepeat(from0(once(600)), 2);
+  }, []);
+  const motion = useAnimatedStyle(() => {
+    if (reduced) return {};
+    const v = k.value;
+    // In and out as it slides: full at a third of its way.
+    const seen = v < 0.35 ? v / 0.35 : (1 - v) / 0.65;
+    if (kind === "caret") return { opacity: 1 - v };
+    if (kind === "spin") return { transform: [{ rotate: `${v * 360}deg` }] };
+    if (kind === "scroll") return { opacity: seen, transform: [{ translateY: -2 + 5 * v }] };
+    return { opacity: seen, transform: [{ translateX: -2 + 5 * v }] };
+  });
+  const rows = CURSOR_MARKS[kind];
+  const wide = rows[0]?.length ?? 0;
+  return (
+    <View style={[styles.mark, { left: flip ? -3 - wide : 12, transform: [{ rotate: `${turn}deg` }] }]}>
+      <Animated.View style={motion}>
+        <Pixels rows={rows} tone={tone} />
+      </Animated.View>
+    </View>
+  );
+}
 
 type PointerProps = {
   agentId: string;
@@ -101,9 +155,10 @@ type PointerProps = {
 
 /**
  * The agent's cursor over the picture of its page or its desktop (ADR 0040 §7.2), as the web's `AgentCursor`: the
- * pixel arrow in the agent's deep color with its face and name, gliding on an arc to each point its computer says as
- * the gesture starts, a ring on a click (two on a double), only the face while it types, dimmed where it rests after a
- * quiet while.
+ * pixel arrow in the agent's color, the system arrow's size, gliding on an arc to each point its computer says as the
+ * gesture starts, a ring on a click (two on a double), held down while it drags, the gesture's mark beside its head,
+ * and a bubble with its face and the gesture's few words in the person's language (its name once it rests), dimmed
+ * where it rests after a quiet while.
  * `view` is how the box shows the picture (a desktop's camera, which a pinch or a pan moves, or a letterboxed page),
  * so the arrow follows the picture at its own fixed size. Null `pointer` draws nothing. Decoration: never touched,
  * skipped by screen readers, the steps under the picture already say what the agent does.
@@ -116,6 +171,7 @@ export const AgentPointer = memo(function AgentPointer({
   view,
 }: PointerProps & { pointer: CountedPointer | null }) {
   const reduced = useReducedMotion();
+  const { t: say } = useTranslation();
   const from = useSharedValue<CursorSpot>({ x: 0, y: 0 });
   const to = useSharedValue<CursorSpot>({ x: 0, y: 0 });
   const t = useSharedValue(1);
@@ -126,7 +182,11 @@ export const AgentPointer = memo(function AgentPointer({
   const ringA = useSharedValue(1);
   const ringB = useSharedValue(1);
   const placed = useRef(false);
-  const [look, setLook] = useState({ quiet: false, flip: false, lift: false });
+  const [look, setLook] = useState<{ gesture: (CursorLook & { n: number }) | null; flip: boolean; lift: boolean }>({
+    gesture: null,
+    flip: false,
+    lift: false,
+  });
   const latest = useRef(pointer);
   latest.current = pointer;
 
@@ -171,14 +231,16 @@ export const AgentPointer = memo(function AgentPointer({
       from.value = step.to;
       to.value = step.to;
       t.value = 1;
-      setLook({ quiet: step.quiet, flip: step.flip, lift: step.lift });
+      squash.value = 1;
+      setLook({ gesture: null, flip: step.flip, lift: step.lift });
       seen.value = CURSOR_REST_OPACITY;
       return;
     }
     const start = glideStart(placed.current ? glidePoint(from.value, to.value, t.value, ratio.value) : null, step.to);
     const timers: ReturnType<typeof setTimeout>[] = [];
     ratio.value = shape;
-    setLook({ quiet: false, flip: step.flip, lift: step.lift });
+    setLook({ gesture: { ...step, n: pointer.n }, flip: step.flip, lift: step.lift });
+    squash.value = step.held && !reduced ? withTiming(0.84, { duration: 90 }) : 1;
     const fadeIn = placed.current && !reduced;
     placed.current = true;
     const arrived = () => {
@@ -196,9 +258,10 @@ export const AgentPointer = memo(function AgentPointer({
         ring(ringA, 0);
         if (step.presses === 2) ring(ringB, 150);
       }
-      if (step.quiet) setLook((l) => ({ ...l, quiet: true }));
       timers.push(
         setTimeout(() => {
+          setLook((l) => ({ ...l, gesture: null }));
+          squash.value = 1;
           seen.value = reduced ? CURSOR_REST_OPACITY : withTiming(CURSOR_REST_OPACITY, { duration: FADE_MS });
         }, CURSOR_IDLE_MS),
       );
@@ -223,7 +286,8 @@ export const AgentPointer = memo(function AgentPointer({
   }, [pointer?.n, reduced]);
 
   if (!pointer) return null;
-  const [, deep] = gradientOf(color);
+  const tone = actionTone(color);
+  const gesture = look.gesture;
   return (
     <View
       pointerEvents="none"
@@ -231,19 +295,28 @@ export const AgentPointer = memo(function AgentPointer({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Animated.View style={[styles.ring, { borderColor: deep }, ring0]} />
-      <Animated.View style={[styles.ring, { borderColor: deep }, ring1]} />
+      <Animated.View style={[styles.ring, { borderColor: tone }, ring0]} />
+      <Animated.View style={[styles.ring, { borderColor: tone }, ring1]} />
       <Animated.View style={[styles.cursor, cursor]}>
         <Animated.View style={[styles.arrow, arrow]}>
-          <Arrow deep={deep} />
+          <Pixels rows={AGENT_ARROW} tone={tone} />
         </Animated.View>
-        <View style={[styles.who, whoAt(look.flip, look.lift)]}>
-          <AgentFace agentId={agentId} size={18} live={false} />
-          {look.quiet ? null : (
-            <Text variant="caption" numberOfLines={1} style={styles.name}>
-              {name}
-            </Text>
-          )}
+        {gesture?.mark ? (
+          <Mark
+            key={`${gesture.mark}-${gesture.n}`}
+            kind={gesture.mark}
+            turn={gesture.turn}
+            flip={look.flip}
+            tone={tone}
+          />
+        ) : null}
+        <View style={[styles.who, { backgroundColor: tone }, whoAt(look.flip, look.lift)]}>
+          <View style={[styles.face, faceAt(look.flip, look.lift)]}>
+            <AgentFace agentId={agentId} size={12} live={false} />
+          </View>
+          <Text variant="caption" numberOfLines={1} style={[styles.words, gesture?.words ? null : styles.name]}>
+            {gesture?.words ? say(`browser.cursor.${gesture.words}`) : name}
+          </Text>
         </View>
       </Animated.View>
     </View>
@@ -259,7 +332,7 @@ export function DesktopAgentPointer({ enabled, ...props }: PointerProps & { enab
   return <AgentPointer {...props} pointer={enabled ? pointer : null} />;
 }
 
-/** The tag turned left past the box's right side, lifted over the arrow near its bottom (`pointerStep`). */
+/** The bubble turned left where the box's right edge is near, lifted over the arrow near its bottom (`pointerStep`). */
 function whoAt(flip: boolean, lift: boolean) {
   if (!flip && !lift) return null;
   return [
@@ -269,11 +342,16 @@ function whoAt(flip: boolean, lift: boolean) {
   ];
 }
 
+/** The face's tile squared in the bubble's small corner, by the tip. */
+const faceAt = (flip: boolean, lift: boolean) =>
+  flip ? null : lift ? { borderBottomLeftRadius: 0 } : { borderTopLeftRadius: 0 };
+
 const styles = StyleSheet.create({
   layer: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, overflow: "hidden" },
-  // As large as the box, its top left corner on the tip: the tag lays out against that room, never against none.
+  // As large as the box, its top left corner on the tip: the bubble lays out against that room, never against none.
   cursor: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
   arrow: { position: "absolute", left: 0, top: 0, transformOrigin: "left top" },
+  mark: { position: "absolute", top: 0 },
   ring: {
     position: "absolute",
     left: -RING / 2,
@@ -283,23 +361,34 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     opacity: 0,
   },
+  // Under the arrow's tail, never over the tip: paper words on the agent's color, with the arrow's paper edge.
   who: {
     position: "absolute",
-    left: 11,
-    top: 21,
+    left: 10,
+    top: 14,
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 24,
-    padding: 3,
-    borderRadius: 9,
-    borderTopLeftRadius: 3,
-    backgroundColor: PAPER,
-    boxShadow: "0px 0px 0px 1px rgba(20, 20, 20, 0.16), 1.5px 1.5px 0px 1px rgba(10, 20, 40, 0.38)",
+    gap: 4,
+    height: 20,
+    padding: 2,
+    borderRadius: 10,
+    borderTopLeftRadius: 2,
+    boxShadow: `0px 0px 0px 1px ${PAPER}, 1px 1px 0px 1px rgba(10, 20, 40, 0.38)`,
   },
-  // Its right edge 4 pt left of the tip, at any width of the name.
-  whoFlip: { left: -4, borderTopLeftRadius: 9, borderTopRightRadius: 3 },
+  // The bubble's radius less its padding.
+  face: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: PAPER,
+  },
+  // Its right edge 4 pt left of the tip, at any width of the words.
+  whoFlip: { left: -4, borderTopLeftRadius: 10, borderTopRightRadius: 2 },
   // Its bottom edge 4 pt above the tip, the arrow under it.
-  whoLift: { top: -4, borderTopLeftRadius: 9, borderBottomLeftRadius: 3 },
-  whoLiftFlip: { top: -4, borderTopRightRadius: 9, borderBottomRightRadius: 3 },
-  name: { maxWidth: 120, paddingHorizontal: 6, color: INK, fontWeight: "600" },
+  whoLift: { top: -4, borderTopLeftRadius: 10, borderBottomLeftRadius: 2 },
+  whoLiftFlip: { top: -4, borderTopRightRadius: 10, borderBottomRightRadius: 2 },
+  words: { paddingRight: 6, color: PAPER, fontWeight: "600" },
+  name: { maxWidth: 110 },
 });

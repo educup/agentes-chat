@@ -57,7 +57,7 @@ describe("the agent's browser card, the same on the web and the phone", () => {
     expect(browserCardLine(en, { ...base, starting: true, now: "clicked" })).toBe("Ada is opening the browser");
     expect(browserCardLine(en, { ...base, reconnecting: true, starting: true })).toBe("Reconnecting… Ada waits 2 min");
     expect(browserCardLine(en, { ...base, stuck: true, reconnecting: true })).toBe("Didn't open · try again");
-    expect(browserCardLine(en, { ...base, closed: true, stuck: true })).toBe("Closed");
+    expect(browserCardLine(en, { ...base, closed: true, stuck: true })).toBe("");
     expect(browserCardLine(en, base)).toBe("Live");
   });
 

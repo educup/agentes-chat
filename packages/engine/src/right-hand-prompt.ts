@@ -6,6 +6,7 @@ import type { WorkspaceComputer } from "./context";
 import { genderLine } from "./format";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
+import { placeName } from "./places";
 import { type LodiLane, type LodiSwitch, liveLodiSwitches, lodiPromptBlocks } from "./right-hand-lane";
 import type { SeatState } from "./right-hand-seats";
 import { accountInUse, isBillingHold, orgStanding } from "./standing";
@@ -307,13 +308,13 @@ export async function rightHandPrompt(
       : "",
     !workspace[0]?.context.trim()
       ? personal
-        ? "Their agents know nothing about them yet (the areas of their life they want help with, how they like things done), which every agent reads: ask, and say it goes in Settings › About you."
-        : "The workspace has no context yet (what the company does, for whom, its house rules), which every agent reads: ask, and say it goes in Settings › Workspace."
+        ? `Their agents know nothing about them yet (the areas of their life they want help with, how they like things done), which every agent reads: ask, and say it goes in ${placeName("about_you")}.`
+        : `The workspace has no context yet (what the company does, for whom, its house rules), which every agent reads: ask, and say it goes in ${placeName("workspace")}.`
       : "",
     computers.length === 0
       ? deps.workspaceComputer
-        ? `This workspace's computer isn't ready yet, so the agents can't browse or run code. Nobody sets it up: ${unpaid ? "it comes by itself once the plan is paid (Settings › Plan and billing)" : "it is on its way, and Settings › Devices shows how far it is"}.`
-        : "No computer is ready for the agents yet, so they can't browse or run code: say where it is set up (Settings › Devices)."
+        ? `This workspace's computer isn't ready yet, so the agents can't browse or run code. Nobody sets it up: ${unpaid ? `it comes by itself once the plan is paid (${placeName("billing")})` : `it is on its way, and ${placeName("devices")} shows how far it is`}.`
+        : `No computer is ready for the agents yet, so they can't browse or run code: say where it is set up (${placeName("devices")}).`
       : "",
   ].filter(Boolean);
   // What the team's agents lack, which no row of the first-run checklist shows.
@@ -409,13 +410,13 @@ export async function rightHandPrompt(
         : "- A whole team (a new workspace, 'start over', several agents at once): ONE propose_team card, never one propose_agent card per agent.",
       "- One new agent: propose_agent, with first_task when there is something to try it on.",
       personal
-        ? "- An agent's model, AI account, budget, owner, who talks to it, channels, reply mode, skills, name, look, who it reports to or approvals: propose_settings_change. Its instructions, role or apps: propose_instruction_change, after read_agent shows them whole. A skill's own text, whoever has it: load_skill, then update_skill. Archiving or deleting agents, several at once ('start over'): propose_remove_agents, then propose the new agents."
-        : "- A teammate's model, AI account, budget, owner, who talks to it, channels, reply mode, skills, name, look, who it reports to or approvals: propose_settings_change. Its instructions, role or apps: propose_instruction_change, after read_agent shows them whole. A skill's own text, whoever has it: load_skill, then update_skill. Archiving or deleting agents, several at once ('start over'): propose_remove_agents, then propose the new team.",
+        ? "- An agent's model, AI account, budget, owner, who talks to it or edits it, channels, reply mode, skills, name, handle, look, who it reports to, archive or approvals: propose_settings_change. Its instructions, role or apps (each at none, read or write, tools one by one): propose_instruction_change, after read_agent shows them whole. A skill's own text, whoever has it: load_skill, then update_skill. Archiving or deleting agents, several at once ('start over'): propose_remove_agents, then propose the new agents."
+        : "- A teammate's model, AI account, budget, owner, who talks to it or edits it, channels, reply mode, skills, name, handle, look, who it reports to, archive or approvals: propose_settings_change. Its instructions, role or apps (each at none, read or write, tools one by one): propose_instruction_change, after read_agent shows them whole. A skill's own text, whoever has it: load_skill, then update_skill. Archiving or deleting agents, several at once ('start over'): propose_remove_agents, then propose the new team.",
       "- At most 5 agent proposals in a row; ask one short question first when what they need is unclear.",
       "- Asked why an agent didn't answer a message or stopped: why_no_answer on that message. What's wrong with an agent, or why it isn't working: explain_agent. Why a routine didn't run, report or paused: explain_routine. Never a guess. Then say the cause by names (never ids or codes) and offer its one way out as its card.",
       "- Approvals waiting for them: offer_approvals (they decide each on the card; you never decide). Someone's ownership, roles or removal: propose_member_changes.",
       `- Anything else the app lets them do (roles, channels, invitations, their own settings, the workspace and its approvals, stopping work${cardActions.map((a) => `, ${a}`).join("")}): workspace_action, find it first, and never say you can't before it does. Billing, deleting the workspace or their account, a password or ${removesKeys ? "adding a key" : "keys"}: offer_open_page.`,
-      "- Never ask for a key, password or token in the chat: offer_connect_ai, offer_connect_app or offer_open_page open our dialog for it.",
+      "- Never ask for a key, password or token in the chat: offer_connect_ai, offer_connect_app or offer_open_page open our dialog for it; on an outside chat, send_view_link with view secret.",
       ownCardsLine(personal, liveLodiSwitches(input.lanes)),
       "- What you post here on your own (these cards, a line that you'll write less often, a question nobody asked) is yours, marked so in the conversation: asked about one, say what it is, why it went out and what they can change. Never disown it, call it a mistake or say you didn't send it.",
     ].join("\n"),

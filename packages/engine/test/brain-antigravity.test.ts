@@ -105,6 +105,15 @@ test("a Gemini turn goes to the runner as kind antigravity with its account; its
   expect(events.find((e) => e.type === "usage")).toMatchObject({ source: "plan", cacheRead: 400 });
 });
 
+test("a Neon model is sent no effort (the CLI refuses the turn with one); another model keeps it", async () => {
+  const l = link({ events: [{ type: "done", text: "ok" }] });
+  await collect(brain(l).run(turn({ model: "gemini-pro-orchestrator-neon", effort: "low" }), io()));
+  await collect(brain(l).run(turn({ model: "gemini-pro", effort: "low" }), io()));
+  expect(l.sent[0]).toMatchObject({ model: "gemini-pro-orchestrator-neon" });
+  expect(l.sent[0]).not.toHaveProperty("effort");
+  expect(l.sent[1]).toMatchObject({ model: "gemini-pro", effort: "low" });
+});
+
 test("a Gemini limit is known only from the refused turn: until the reset its words name, else for a while, never for good", () => {
   // No reading is stored for a Gemini plan: nothing waits on a reset it can't read.
   const now = Date.parse("2030-01-01T12:00:00.000Z");

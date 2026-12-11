@@ -750,6 +750,14 @@ export const providerFitsChoice = (provider: string | null | undefined, choice: 
  */
 export const ANTIGRAVITY_LEVEL = /-(?:low|medium|high|xhigh)$/;
 
+/**
+ * Whether an Antigravity model takes `--effort`: not a slug that names its level, a Neon model, nor an Orchestrator
+ * (plan-and-execute: its planner and executor keep their own effort; `gemini-pro-orchestrator-argon`, `-g1`, `-neon`).
+ * The CLI refuses `--effort` for each. No model: the CLI's own default, which keeps it.
+ */
+export const antigravityTakesEffort = (model?: string | null) =>
+  !model || !(ANTIGRAVITY_LEVEL.test(model) || /-(?:neon|orchestrator)(?:-|$)/.test(model));
+
 /** An Antigravity model slug's model in the catalog: `gemini-4-argon-high` → `gemini-4-argon`, `…-neon-xhigh` too. */
 export const antigravityBaseModel = (slug: string) => slug.replace(ANTIGRAVITY_LEVEL, "");
 

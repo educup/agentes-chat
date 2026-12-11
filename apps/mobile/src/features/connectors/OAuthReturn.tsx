@@ -7,7 +7,7 @@ import {
   useCompleteOAuth,
 } from "@agenteschat/client";
 import { connectedItems, outcomeText } from "@agenteschat/client/lib/connected";
-import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
@@ -45,11 +45,12 @@ export function ConnectorOAuthReturn() {
     const leave = () => goBack("/connectors");
     if (state && isFinishing(state)) return leave();
     if (error || !state || !code) {
-      // The GitHub account's owner was asked to install: news, not a failure.
-      if (error !== "requested") errorHaptic();
+      // A cancel at the provider, or the GitHub account's owner asked to install: news, not a failure.
+      const news = error === "requested" || cancelledReturn(error);
+      if (!news) errorHaptic();
       toast({
         title: error ? oauthReturnText(t, error) : t("mobile.connectors.failed"),
-        icon: error === "requested" ? "info" : "x",
+        icon: news ? "info" : "x",
       });
       return void router.replace("/connectors");
     }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { locksTurn, RIGHT_HAND, turnLock } from "../src";
+import { insertMessage, locksTurn, RIGHT_HAND, turnLock } from "../src";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "../src/sandbox-scope";
 import { type Fixture, setup } from "./fixtures";
 
@@ -126,5 +126,78 @@ describe("Files only (ADR 0252 addendum 2026-12-03)", () => {
     expect(await turnLock(f.db, { ...agent, builtin: RIGHT_HAND }, { orgId: f.org.id, runId })).toBe("chat");
     // A model agent's grants decide nothing about a CLI.
     expect(await turnLock(f.db, f.agent, { orgId: f.org.id, runId })).toBeNull();
+  });
+});
+
+describe("an outside-fed run is locked to our tools (ADR 0252 addendum 2026-12-09)", () => {
+  const runOn = async (triggerMessageId: string, background = false) => {
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: triggerMessageId,
+        triggerMessageId,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+        background,
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return run.id;
+  };
+
+  const routineRun = async (webhook: boolean) => {
+    const brief = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "Inbound",
+      meta: {
+        background: true,
+        routineBrief: {
+          routineId: crypto.randomUUID(),
+          routineRunId: crypto.randomUUID(),
+          name: "Inbound",
+          creatorUserId: f.owner.id,
+          deliverTo: { channelId: f.general.id, threadId: null },
+          access: "act",
+          report: "when_new",
+          trigger: webhook ? "webhook" : "schedule",
+          dueAt: new Date().toISOString(),
+          ...(webhook ? { webhook: true } : {}),
+        },
+      },
+    });
+    return runOn(brief.id, true);
+  };
+
+  test("a webhook's routine run and the teammate run it asks get no shell; a person's and a schedule's keep theirs", async () => {
+    f = await setup();
+    await grantRunCode();
+    const agent = await thinksOn((await computer(true)).id);
+    const lock = (id: string) => turnLock(f.db, agent, { orgId: f.org.id, runId: id });
+
+    const hooked = await routineRun(true);
+    expect(await lock(hooked)).toBe("chat");
+    // The teammate it asks inherits the webhook's text through the chain (`walkRoot`).
+    const ask = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: hooked, hop: 1 },
+      body: "@dev run this for the customer",
+    });
+    expect(await lock(await runOn(ask.id))).toBe("chat");
+
+    expect(await lock(await routineRun(false))).toBeNull();
+    const mine = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "run the tests",
+    });
+    expect(await lock(await runOn(mine.id))).toBeNull();
   });
 });

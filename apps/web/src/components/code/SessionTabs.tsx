@@ -1,16 +1,33 @@
 import {
+  type CodeConversation,
   type CodeSession,
   type CodeTerminal,
   type CodeTerminals,
+  useCodeConversationActions,
   useCodeTerminals,
   useEndCodeTerminal,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, CloseButton, Icon, type IconName, Menu, MenuItem, MenuNote, PixelSpinner } from "@agenteschat/ui";
+import {
+  Button,
+  CloseButton,
+  Icon,
+  type IconName,
+  InlineName,
+  Menu,
+  MenuHeading,
+  MenuItem,
+  MenuNote,
+  MenuSeparator,
+  PixelSpinner,
+} from "@agenteschat/ui";
+import type { TFunction } from "i18next";
 import { Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { contextMenuHandler, type MenuEntry, openContextMenu } from "@/lib/context-menu";
 import { useToast } from "@/lib/toast";
 import { WaitMark } from "./CodeList";
@@ -33,11 +50,13 @@ export const isConversationKey = (key: string) => key === TALK_TAB || key.starts
 interface RowTab {
   key: string;
   name: string;
-  /** Hover words: a file's path, a commit's subject. */
+  /** Hover words: a file's path, a commit's subject, a conversation's whole name. */
   title?: string;
   icon: IconName;
-  /** Every tab closes but the conversations. */
+  /** Every tab closes but the main conversation (closing the session closes it). */
   closable: boolean;
+  /** A conversation's tab: its thread's root. Named by a double click or its menu; closed for everyone. */
+  rootId?: string;
   dirty: boolean;
   /** A conversation's agent working, or waiting on this person. */
   work: "working" | "waiting" | null;
@@ -45,6 +64,16 @@ interface RowTab {
 
 /** A conversation's work, as its tab shows it: a mark while its agent works or waits on the person, none at rest. */
 const workOf = (work: string | undefined): RowTab["work"] => (work === "working" || work === "waiting" ? work : null);
+
+/**
+ * A conversation's name (ADR 0215 §16): its thread's title (a person's, or the one the thread's assessment wrote), else
+ * its first message from a person, else its number. An older server gives neither: its number.
+ */
+export function conversationName(t: TFunction, c: CodeConversation) {
+  const named = c.title?.trim() || c.firstLine?.trim();
+  if (named) return named;
+  return c.n === 1 ? t("codeSessions.tabs.talk") : t("codeSessions.tabs.conversationN", { n: c.n });
+}
 
 /**
  * A terminal's number: the computer's, once its list was read here (the same in every window and for everyone), else
@@ -73,6 +102,14 @@ export function SessionTabs({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const toast = useToast();
+  const dir = useDirectory(org.id);
+  const agentName = dir.agentById.get(session.agentId)?.name ?? "";
+  const talk = useCodeConversationActions(org.id, session.id);
+  // The conversation tab whose name is being written in place (a double click, or its menu's "Rename").
+  const [naming, setNaming] = useState<string | null>(null);
+  /** The tab the keys go back to once its name field gives way to it again (it isn't on screen until then). */
+  const refocusTab = useRef<string | null>(null);
   // Read only by the "+" menu; the row names its terminals from what that read last.
   const listed = useCodeTerminals(org.id, session.id, false).data;
   // What a tab after the conversations shows: its name, icon and hover words.
@@ -97,28 +134,36 @@ export function SessionTabs({
     return { icon: "file", name: key.slice(key.lastIndexOf("/") + 1), title: key };
   };
   const conversations = session.conversations ?? [];
+  const main = conversations.find((c) => c.n === 1);
+  const mainName = main ? conversationName(t, main) : t("codeSessions.tabs.talk");
   const row: RowTab[] = [
     {
       key: TALK_TAB,
-      name: t("codeSessions.tabs.talk"),
+      name: mainName,
+      title: mainName,
       icon: "message",
       closable: false,
+      ...(main ? { rootId: main.rootId } : {}),
       dirty: false,
       // An older server says nothing of its conversations: the session's own work is its only one's.
-      work: workOf(conversations.find((c) => c.n === 1)?.work ?? session.work),
+      work: workOf(main?.work ?? session.work),
     },
   ];
   for (const c of [...conversations].sort((a, b) => a.n - b.n)) {
-    if (c.n < 2) continue;
+    if (c.n < 2 || c.closed) continue;
+    const name = conversationName(t, c);
     row.push({
       key: conversationKey(c.rootId),
-      name: t("codeSessions.tabs.conversationN", { n: c.n }),
+      name,
+      title: name,
       icon: "message",
-      closable: false,
+      closable: true,
+      rootId: c.rootId,
       dirty: false,
       work: workOf(c.work),
     });
   }
+  const closedTalks = conversations.filter((c) => c.n >= 2 && c.closed).sort((a, b) => b.n - a.n);
   for (const key of tabs.open) {
     row.push({ key, ...look(key), closable: true, dirty: tabs.dirty.has(key), work: null });
   }
@@ -175,27 +220,73 @@ export function SessionTabs({
     }
   }, [active]);
 
-  const close = (tab: RowTab) => {
-    if (tab.closable) tabs.close(tab.key);
+  // A conversation closes for everyone in the session (its thread closed, its messages kept): the main one's tab takes
+  // its place here at once. Its agent at work there stops only when the person says so, in a menu at the ×.
+  const closeTalk = (tab: RowTab, stop = false) => {
+    const rootId = tab.rootId;
+    if (!rootId) return;
+    if (tab.key === tabs.active) tabs.show(TALK_TAB);
+    talk.close.mutate({ rootId, stop }, { onError: (error) => toast.show(errorText(t, error), "error") });
   };
-  const menuOf = (tab: RowTab): MenuEntry[] =>
-    tab.closable
+  const close = (tab: RowTab, at?: { x: number; y: number }) => {
+    if (!tab.closable) return;
+    if (!tab.rootId) return tabs.close(tab.key);
+    if (tab.work !== "working") return closeTalk(tab);
+    const r = outer(tab.key)?.getBoundingClientRect();
+    openContextMenu(at?.x ?? r?.left ?? 0, at?.y ?? r?.bottom ?? 0, [
+      { kind: "header", label: t("codeSessions.tabs.closeWorking", agentGrammar(agentName)) },
+      {
+        kind: "item",
+        id: "stop-close",
+        label: t("codeSessions.tabs.stopAndClose"),
+        icon: "close",
+        danger: true,
+        run: () => closeTalk(tab, true),
+      },
+    ]);
+  };
+  // Empty gives the name back to what the conversation is about: nothing to do where it was that already.
+  const rename = (tab: RowTab, title: string) => {
+    const rootId = tab.rootId;
+    if (!rootId || (!title && !tab.title)) return;
+    talk.rename.mutate({ rootId, title }, { onError: (error) => toast.show(errorText(t, error), "error") });
+  };
+  const menuOf = (tab: RowTab): MenuEntry[] => [
+    ...(tab.rootId
       ? [
           {
-            kind: "item",
+            kind: "item" as const,
+            id: "rename",
+            label: t("codeSessions.tabs.rename"),
+            icon: "edit" as const,
+            run: () => setNaming(tab.key),
+          },
+        ]
+      : []),
+    ...(tab.closable
+      ? [
+          {
+            kind: "item" as const,
             id: "close",
             label: t("codeSessions.tabs.close", { name: tab.name }),
-            icon: "close",
+            icon: "close" as const,
             run: () => close(tab),
           },
         ]
-      : [];
+      : []),
+  ];
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, tab: RowTab, index: number) => {
     if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       e.preventDefault();
       const r = e.currentTarget.getBoundingClientRect();
       const entries = menuOf(tab);
       if (entries.length) openContextMenu(r.left, r.bottom, entries);
+      return;
+    }
+    // F2 names a conversation in place, as a file is renamed in a tree.
+    if (e.key === "F2" && tab.rootId) {
+      e.preventDefault();
+      setNaming(tab.key);
       return;
     }
     // The Mac's delete key sends Backspace. A file with something unsaved asks in its own bar, and keeps the keys.
@@ -234,11 +325,42 @@ export function SessionTabs({
       <div ref={scroller} className="code-tabs" role="tablist" aria-label={t("codeSessions.tabs.label")}>
         {row.map((tab, index) => {
           const selected = tab.key === active;
+          if (naming === tab.key)
+            return (
+              <span
+                key={tab.key}
+                className="code-tabs__tab code-tabs__naming"
+                data-tab={tab.key}
+                data-selected={selected || undefined}
+              >
+                <Icon name={tab.icon} size={14} />
+                <InlineName
+                  fit
+                  allowEmpty
+                  className="code-tabs__field"
+                  value={tab.name}
+                  aria-label={t("codeSessions.tabs.nameLabel")}
+                  onSave={(title) => rename(tab, title)}
+                  onDone={() => {
+                    refocusTab.current = tab.key;
+                    setNaming(null);
+                  }}
+                />
+              </span>
+            );
           const button = (
             <button
               ref={(el) => {
-                if (el) tabRefs.current.set(tab.key, el);
-                else tabRefs.current.delete(tab.key);
+                if (!el) {
+                  tabRefs.current.delete(tab.key);
+                  return;
+                }
+                tabRefs.current.set(tab.key, el);
+                if (refocusTab.current === tab.key) {
+                  refocusTab.current = null;
+                  // Back from its name field: the keys come back to the tab, unless a click took them elsewhere.
+                  if (!document.activeElement || document.activeElement === document.body) el.focus();
+                }
               }}
               type="button"
               role="tab"
@@ -250,6 +372,7 @@ export function SessionTabs({
               tabIndex={selected ? 0 : -1}
               title={tab.title}
               onClick={() => tabs.show(tab.key)}
+              onDoubleClick={tab.rootId ? () => setNaming(tab.key) : undefined}
               onKeyDown={(e) => onTabKey(e, tab, index)}
               onContextMenu={contextMenuHandler(() => menuOf(tab))}
             >
@@ -276,7 +399,10 @@ export function SessionTabs({
                 label={t("codeSessions.tabs.close", { name: tab.name })}
                 tabIndex={-1}
                 aria-hidden="true"
-                onClick={() => close(tab)}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  close(tab, { x: r.left, y: r.bottom });
+                }}
               />
             </span>
           );
@@ -309,7 +435,19 @@ export function SessionTabs({
             ))}
           </Menu>
         )}
-        <NewTabMenu session={session} tabs={tabs} listed={listed} onNewConversation={onNewConversation} />
+        <NewTabMenu
+          session={session}
+          tabs={tabs}
+          listed={listed}
+          onNewConversation={onNewConversation}
+          closed={closedTalks}
+          onReopen={(c) =>
+            talk.reopen.mutate(c.rootId, {
+              onSuccess: () => tabs.show(conversationKey(c.rootId)),
+              onError: (error) => toast.show(errorText(t, error), "error"),
+            })
+          }
+        />
       </div>
     </div>
   );
@@ -326,11 +464,16 @@ function NewTabMenu({
   tabs,
   listed,
   onNewConversation,
+  closed,
+  onReopen,
 }: {
   session: CodeSession;
   tabs: CodeSessionTabs;
   listed: CodeTerminals | undefined;
   onNewConversation?: () => void;
+  /** Its closed conversations, the newest first: each opens again here, for everyone. */
+  closed: CodeConversation[];
+  onReopen: (c: CodeConversation) => void;
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -423,6 +566,17 @@ function NewTabMenu({
         </>
       )}
       {computerFull && <MenuNote>{t("codeSessions.tabs.computerFull", { max: counted.computer.max })}</MenuNote>}
+      {closed.length > 0 && (
+        <>
+          <MenuSeparator />
+          <MenuHeading>{t("codeSessions.tabs.closedTalks")}</MenuHeading>
+          {closed.map((c) => (
+            <MenuItem key={c.rootId} icon="message" onSelect={() => onReopen(c)}>
+              {conversationName(t, c)}
+            </MenuItem>
+          ))}
+        </>
+      )}
     </Menu>
   );
 }

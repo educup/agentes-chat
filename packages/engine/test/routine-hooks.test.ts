@@ -172,6 +172,7 @@ describe("routine webhooks", () => {
       signed: false,
       methods: ["POST"],
       groupBy: null,
+      trusted: false,
     });
     expect((await listOrgRoutines(f.db, f.org.id))[0]?.trigger).toMatchObject({ type: "webhook", url: null });
     await expect(managedWebhookRoutine(f.db, bia.id, f.org.id, routine.id)).rejects.toThrow();

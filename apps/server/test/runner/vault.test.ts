@@ -584,6 +584,34 @@ test.if(posix)("keys reach one command's environment, never its output, and the 
   expect(after.stdout).toBe("[]\n[secret:STRIPE_KEY]\n");
 });
 
+test.if(posix)("what a command with keys leaves running in the background ends with it", async () => {
+  const { ctx, vault } = await sealKeys(ana, { STRIPE_KEY: "sk_test_vault_background_1" });
+  const ran = (await handleRequest(
+    ctx,
+    {
+      agent: ana,
+      op: "exec",
+      command: "sleep 30 > /dev/null 2>&1 & echo $!",
+      timeoutSeconds: 10,
+      stream: false,
+      vault,
+    } as MachineRequest,
+    scope(),
+  )) as { stdout: string };
+  const pid = Number(ran.stdout.trim());
+  expect(pid).toBeGreaterThan(0);
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 50 && alive(); i++) await Bun.sleep(100);
+  expect(alive()).toBe(false);
+});
+
 test.if(posix)("a key sealed for another name or agent doesn't open; tasks never take keys", async () => {
   const other = await sealKeys(ana, { STRIPE_KEY: "sk_test_vault_wrong_name" }, { STRIPE_KEY: "OTHER_KEY" });
   const exec = (agent: typeof ana, vault: unknown): MachineRequest =>

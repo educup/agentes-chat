@@ -162,7 +162,8 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     // Done: the server by the name it was connected under, and who uses it (the dialog's own sentence).
     const done = cardRow("Conectado: Acme");
     expect(done.querySelector(".rq-open")).toBeNull();
-    expect(done.textContent).toContain("1 ação pede aprovação no chat.");
+    // The judge's guess comes in asking too (ADR 0016 addendum of 2026-12-09).
+    expect(done.textContent).toContain("2 ações pedem aprovação no chat.");
   });
 
   test("a catalog service opens its own connect step; with no address, connecting by address asks for it", async () => {

@@ -710,7 +710,7 @@ describe("what agents know of voice here", () => {
     expect(voiceStatusText({ state: "ready", owner: "Walter" })).toBe("");
     const none = voiceStatusText({ state: "none", owner: "Walter" });
     expect(none).toContain("nothing on this server turns voice into text yet");
-    expect(none).toContain("Walter (who runs this server) turns it on in Settings › Voice");
+    expect(none).toContain("Walter (who runs this server) turns it on in Settings › Workspace › Voice");
     expect(voiceStatusText({ state: "failed", owner: null })).toContain("Whoever runs this server");
     const installing = voiceStatusText({ state: "installing", owner: null });
     expect(installing).toContain("getting ready");

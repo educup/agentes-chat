@@ -26,61 +26,6 @@
   flex-direction: column;
 }
 
-/* The stalled tasks as one line: how many, whose, "See stalled" and "Continue all". Every piece stands on the first
-   line's 32px axis (the buttons' plate), so a line that wraps keeps the icon and the buttons with its first words. */
-.issues-stalled {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 4px 12px;
-  min-height: 48px;
-  padding: 8px 12px 8px 14px;
-  border-radius: 14px 14px 14px 4px;
-  box-shadow: inset 0 0 0 1.5px var(--line2);
-}
-.issues-stalled.is-sent {
-  box-shadow: inset 0 0 0 1.5px var(--line);
-}
-.issues-stalled__icon {
-  flex: none;
-  margin-block: 8px;
-  color: var(--warn);
-}
-.issues-stalled.is-sent .issues-stalled__icon {
-  color: var(--agent);
-}
-.issues-stalled__text {
-  flex: 1 1 240px;
-  min-width: 0;
-  min-height: 32px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: 14px;
-  line-height: 20px;
-}
-.issues-stalled__text > b {
-  font-weight: 650;
-}
-.issues-stalled__who {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--ink-muted);
-}
-.issues-stalled__who > .ac-avatar-stack {
-  flex: none;
-}
-.issues-stalled__acts {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  margin-left: auto;
-}
-
 /* The stalled tasks' dialog: grouped by agent, each task its title, then when it stopped and its last step. */
 .issues-stalled__group + .issues-stalled__group {
   margin-top: 8px;

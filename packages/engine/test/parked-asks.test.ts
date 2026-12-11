@@ -22,6 +22,7 @@ import {
   type MachineStatus,
   parkedOnBlock,
   postPersonMessage,
+  queueOnRun,
   RESUME_AFTER_MS,
   receiptsFor,
   type ToolContext,
@@ -159,9 +160,17 @@ async function twoAskers(verdicts: Parameters<typeof byAsker>[0]) {
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });
   const asked = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev o deploy saiu?" });
   await drainOutbox(f.db, handlers);
-  const second = await postPersonMessage(deps, caio.id, f.org.id, f.general.id, {
+  // Caio's ask in the waiting run's inbox, as another person's ask joined such a run before a run served one
+  // principal (ADR 0053 §9, addendum of 2026-12-10): runs still waiting from then keep both askers.
+  const [held] = await runsOf(f, f.agent.id);
+  const second = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: caio.id },
     body: "@dev cria a tarefa do rollback",
+    meta: { steeredRunIds: [held?.id ?? ""] },
   });
+  await queueOnRun(f.db, held?.id ?? "", second.id);
   await drainOutbox(f.db, handlers);
   /** Ada's reply in the thread under `root`, as another agent answering there. */
   const adaReplies = (root: string, body: string) =>

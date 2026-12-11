@@ -35,6 +35,69 @@ export interface PushMessage {
    * whose tokens are the APNs sandbox's (ADR 0178). No topic: the sender's first app.
    */
   apns?: { topic?: string; sandbox?: boolean };
+  /**
+   * Who it is from (ADR 0071, addendum of 2026-12-10): the phone shows their face in place of the app's icon (an
+   * iPhone's communication notification, Android's conversation). Absent: the app's icon, as before.
+   */
+  from?: PushFrom;
+}
+
+/**
+ * The agent or person a push is from (ADR 0071, addendum of 2026-12-10), as the phone draws them: the face the app
+ * saved for `id` (an agent's drawing, a person's photo), else `photo`, else their initial.
+ */
+export interface PushFrom {
+  /** The agent's or the person's id: the name of the face the app saved for them. */
+  id: string;
+  kind: "agent" | "person";
+  /** Their name, which the phone shows as the notification's title. */
+  name: string;
+  /**
+   * What they did, without their name ("Precisa da sua aprovação"), when the title said more than the name: the phone
+   * shows it over the text, since its title is now only the name. Absent for what they said (a message speaks for
+   * itself).
+   */
+  line?: string;
+  /** A person's photo at an outside address (a sign-in provider's, https): fetched when the app saved no face. */
+  photo?: string;
+}
+
+/** A push's `from` within the 4 KB Apple and Firebase take for a whole message (ADR 0071, addendum of 2026-12-10). */
+export const PUSH_FROM_LIMITS = { id: 64, name: 80, line: 120, photo: 512 } as const;
+
+const PUSH_FROM_ID = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * An address a phone fetches a person's photo from with no session: https, a host, no spaces. Parsed rather than
+ * matched, so no pattern can be made to run long on what an installation sends the relay.
+ */
+export function isPushPhotoAddress(value: string): boolean {
+  if (value.length > PUSH_FROM_LIMITS.photo || /\s/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `from` as phones take it: every field text within `PUSH_FROM_LIMITS` (trimmed, a blank `line` left out), `id` fit
+ * for a file name, `kind` one of the two, `photo` https only; null for anything else (the push then goes with the app's
+ * icon). The relay checks what installations send with it.
+ */
+export function pushFromOf(input: unknown): PushFrom | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const { id, kind, name, line, photo } = input as Record<string, unknown>;
+  if (typeof id !== "string" || id.length > PUSH_FROM_LIMITS.id || !PUSH_FROM_ID.test(id)) return null;
+  if (kind !== "agent" && kind !== "person") return null;
+  // Text as the phone shows it, trimmed: null when it isn't text or runs past its limit, "" when blank.
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length <= max ? v.trim() : null);
+  const shown = text(name, PUSH_FROM_LIMITS.name);
+  const said = line === undefined ? "" : text(line, PUSH_FROM_LIMITS.line);
+  const face = photo === undefined ? "" : text(photo, PUSH_FROM_LIMITS.photo);
+  if (!shown || said === null || face === null || (face && !isPushPhotoAddress(face))) return null;
+  return { id, kind, name: shown, ...(said ? { line: said } : {}), ...(face ? { photo: face } : {}) };
 }
 
 export interface PushResult {

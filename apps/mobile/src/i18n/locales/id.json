@@ -26,6 +26,11 @@
       "emailLead": "Untuk masuk atau membuat akunmu.",
       "signUp": "Senang bertemu denganmu. Tim memanggilmu apa?"
     },
+    "cover": {
+      "title": "Masuk ke ruang kerjamu",
+      "lead": "Orang dan agen AI, bekerja bersama.",
+      "email": "Lanjut dengan email"
+    },
     "server": {
       "line": "Server: {{host}} ·",
       "change": "Ganti",
@@ -44,6 +49,13 @@
       "footCloud": "Masuk ke agentes.chat Cloud",
       "footOn": "Masuk ke {{host}}",
       "footSwitch": "Ganti",
+      "menuCloud": "Cloud",
+      "menuTitle": "Di mana ruang kerjamu?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Serverku",
+      "menuOwnSub": "Ketik alamatnya",
+      "menuGet": "Punya server sendiri",
+      "menuGetSub": "Di komputermu atau di server",
       "now": "Sekarang di {{host}}",
       "invalid": "Periksa alamatnya, misalnya agentes.example.com.",
       "unreachable": "Kami tidak bisa menjangkau {{host}}. Periksa alamat dan koneksimu, lalu coba lagi.",

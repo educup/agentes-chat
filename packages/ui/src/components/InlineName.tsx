@@ -18,6 +18,8 @@ export interface InlineNameProps
   "aria-label": string;
   /** As wide as what is typed (a tab's name) instead of the whole line. */
   fit?: boolean;
+  /** An empty name is saved too (`onSave("")`), where empty means "give the name back to what it was made from". */
+  allowEmpty?: boolean;
 }
 
 /**
@@ -25,21 +27,30 @@ export interface InlineNameProps
  * head), no box, only the focus ring. Enter or leaving the field saves, Esc goes back to the name as it was. No Save
  * button. Esc stops here, so a dialog around it stays open.
  */
-export function InlineName({ value, onSave, onDone, fit, className, maxLength = 80, ...rest }: InlineNameProps) {
+export function InlineName({
+  value,
+  onSave,
+  onDone,
+  fit,
+  allowEmpty,
+  className,
+  maxLength = 80,
+  ...rest
+}: InlineNameProps) {
   const field = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(value);
   const [busy, setBusy] = useState(false);
   // Refs, not state: Enter's save and the blur that follows it run before a render would tell them apart.
   const settled = useRef(false);
   const pending = useRef(false);
-  const latest = useRef({ draft, value, onSave, onDone });
-  latest.current = { draft, value, onSave, onDone };
+  const latest = useRef({ draft, value, onSave, onDone, allowEmpty });
+  latest.current = { draft, value, onSave, onDone, allowEmpty };
 
   const finish = async (save: boolean) => {
     if (settled.current || pending.current) return;
-    const { draft: typed, value: was, onSave: store, onDone: done } = latest.current;
+    const { draft: typed, value: was, onSave: store, onDone: done, allowEmpty: empty } = latest.current;
     const next = typed.trim();
-    if (!save || !next || next === was) {
+    if (!save || (!next && !empty) || next === was) {
       settled.current = true;
       return done();
     }

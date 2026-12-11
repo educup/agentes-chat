@@ -26,6 +26,7 @@ import {
   useRoles,
   useSetAccountPermissions,
   useSetKeyFallback,
+  useSetPlanCredits,
   useSetupPreview,
 } from "@agenteschat/client";
 import { changes, setupResultLine } from "@agenteschat/client/lib/agent-setup";
@@ -77,7 +78,6 @@ import {
   PLAN_ALMOST,
   PlanMeter,
   ProviderLogo,
-  planLevel,
   planLine,
   Section,
   SettingRow,
@@ -167,16 +167,12 @@ function AccountState({ a, meter }: { a: AiHubAccount; meter: boolean }) {
   const limited = line.state === "limited";
   if (!line.top || !meter)
     return line.top || limited ? (
-      <span className="aa-state" data-level={line.top ? planLevel(line.top.used, limited) : "limited"}>
+      <span className="aa-state" data-level={line.top ? line.level : "limited"}>
         {limited ? line.alert : line.top ? `${text.short(line.top)} ${line.top.used}%` : ""}
       </span>
     ) : null;
   return (
-    <span
-      className="ac-planmeter ac-planmeter--compact plan-row__meter"
-      data-level={planLevel(line.top.used, limited)}
-      title={line.title}
-    >
+    <span className="ac-planmeter ac-planmeter--compact plan-row__meter" data-level={line.level} title={line.title}>
       <span className="ac-planmeter__line">{limited ? line.alert : `${text.short(line.top)} ${line.top.used}%`}</span>
       <Meter value={line.top.used} max={100} label={text.window(line.top)} marks={[PLAN_ALMOST]} />
     </span>
@@ -197,11 +193,7 @@ function UsageState({ usage, signedOut }: { usage: PlanUsage | null; signedOut: 
   if (!line?.top) return null;
   const limited = line.state === "limited";
   return (
-    <span
-      className="ac-planmeter ac-planmeter--compact plan-row__meter"
-      data-level={planLevel(line.top.used, limited)}
-      title={line.title}
-    >
+    <span className="ac-planmeter ac-planmeter--compact plan-row__meter" data-level={line.level} title={line.title}>
       <span className="ac-planmeter__line">{limited ? line.alert : `${text.short(line.top)} ${line.top.used}%`}</span>
       <Meter value={line.top.used} max={100} label={text.window(line.top)} marks={[PLAN_ALMOST]} />
     </span>
@@ -465,6 +457,11 @@ function OwnSignInDialog({ used, money, onClose }: { used: PlanAccountUsage; mon
             <p className="plan-empty">{noWindowsText(t, used)}</p>
           )}
         </Section>
+        {used.kind === "codex" && !used.provider && (
+          <SettingRows dialog>
+            <CreditsRow target={{ machineId: used.machineId }} on={used.usage?.creditsOn === true} mine={used.mine} />
+          </SettingRows>
+        )}
       </div>
     </Dialog>
   );
@@ -649,6 +646,9 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
                       {...(may[which] ? { onOpen: () => setPage(which) } : {})}
                     />
                   ))}
+                  {a.kind === "codex" && !a.provider && (
+                    <CreditsRow target={{ accountId: a.id }} on={a.creditsOn === true} mine={a.mine} />
+                  )}
                 </SettingRows>
               </>
             )}
@@ -710,6 +710,46 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
         />
       )}
     </Dialog>
+  );
+}
+
+/**
+ * "Usar créditos do ChatGPT" (ADR 0118, addendum 2026-12-09): past its Codex limit a ChatGPT plan's agents go on into
+ * its credits, which Automatic Reload may charge to a card, so it is off until the person who connected it turns it on.
+ */
+function CreditsRow({
+  target,
+  on,
+  mine,
+}: {
+  target: { accountId: string } | { machineId: string };
+  on: boolean;
+  mine: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const save = useSetPlanCredits(org.id);
+  // What it saved shows at once: the own sign-in's comes back only with the usage views' refetch.
+  const [saved, setSaved] = useState(on);
+  useEffect(() => setSaved(on), [on]);
+  const label = t("aiHub.credits.label");
+  const hint = mine
+    ? t("aiHub.credits.hint")
+    : t("common.joinSentences", { a: t("aiHub.credits.hint"), b: t("aiHub.credits.ownerOnly") });
+  return (
+    <SettingRow title={label} hint={{ name: t("common.about", { label }), text: hint }}>
+      <Switch
+        checked={save.isPending ? save.variables.on : saved}
+        disabled={!mine || save.isPending}
+        onCheckedChange={(next) =>
+          save.mutate(
+            { target, on: next },
+            { onSuccess: (r) => setSaved(r.on), onError: (e) => toast.show(errorText(t, e), "error") },
+          )
+        }
+      />
+    </SettingRow>
   );
 }
 
@@ -1136,7 +1176,7 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
               : limited
                 ? { level: "limited", text: line?.alert ?? "" }
                 : line?.top
-                  ? { level: planLevel(line.top.used, false), text: `${text.short(line.top)} ${line.top.used}%` }
+                  ? { level: line.level, text: `${text.short(line.top)} ${line.top.used}%` }
                   : null;
         const sub = [
           a.plan ? planName(a.plan) : null,

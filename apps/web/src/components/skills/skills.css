@@ -578,9 +578,8 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   display: flex;
   flex-direction: column;
 }
-/* An icon line (`.ac-iconline`) in its first line's size: the face or glyph on that line's capitals, 10 between. */
+/* A MediaRow (`.ac-mediarow--row`): the face or glyph on the first line, when and the actions under it at full width. */
 .sk-line {
-  column-gap: 10px;
   padding: 10px 0;
   font-size: 14.5px;
   line-height: 20px;
@@ -589,7 +588,7 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-line:last-child {
   border-bottom: 0;
 }
-.sk-line[data-undone] .sk-line__text b {
+.sk-line[data-undone] .sk-line__title {
   color: var(--ink-muted);
   text-decoration: line-through;
 }
@@ -600,13 +599,7 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   place-items: center;
   color: var(--faint);
 }
-.sk-line__text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sk-line__text b,
+.sk-line__title,
 .sk-line__open {
   font-size: 14.5px;
   line-height: 20px;
@@ -629,16 +622,13 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   border-radius: 4px;
   box-shadow: var(--focus-ring);
 }
-.sk-line__text small {
+.sk-line small {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
   font-size: 13.5px;
   line-height: 19px;
   color: var(--ink-muted);
-}
-.sk-line__text .ac-diff {
-  margin-top: 8px;
 }
 .sk-choice {
   display: flex;

@@ -1,5 +1,5 @@
 import type { AccountLoginStart, AccountLoginStatus, MachineAccount, MachineAccountKind } from "@agenteschat/client";
-import { keys, useAccountLogin, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
+import { keys, useAccountLogin, useAiAccounts, useMachines } from "@agenteschat/client";
 import { accountInLine, accountTitle, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
 import { useStalled } from "@agenteschat/client/lib/devices";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
@@ -25,9 +25,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useOrg } from "@/components/org-context";
 import { inDesktopApp } from "@/lib/desktop";
 import { openSignInTab, openWaitingTab, sendSignInTab } from "@/lib/sign-in-tab";
+import { useSignInCalls } from "./sign-in-host";
 
 /*
  * "Add account" (ADR 0041 §2, ADR 0059): the computer starts the
@@ -123,7 +123,7 @@ export interface AddAccountProps {
 
 export function AddAccount(props: AddAccountProps) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { host, orgId } = useSignInCalls();
   // "Tentar de novo" starts over with a new sign-in: of a `fanOut`, only for the targets that didn't sign in, so no
   // login is left on the computer with none to think for.
   const [attempt, setAttempt] = useState(0);
@@ -132,8 +132,8 @@ export function AddAccount(props: AddAccountProps) {
   // A new sign-in where the person already has that plan's account on that computer: Entrar de novo on it first
   // (already chosen when it's signed out), Outra conta beside it. Decided once, so the account signing in doesn't
   // change it.
-  const offers = !props.again && !fanOut && !props.email && !props.signInLabel && !props.fresh;
-  const ai = useAiAccounts(org.id, offers);
+  const offers = !props.again && !fanOut && !props.email && !props.signInLabel && !props.fresh && !host;
+  const ai = useAiAccounts(orgId, offers);
   const [reuse, setReuse] = useState<MachineAccount | null>();
   const [pick, setPick] = useState<"again" | "new">();
   useEffect(() => {
@@ -309,8 +309,7 @@ function AddAccountFlow({
   onRetry,
 }: AddAccountProps & { onRetry: () => void }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
+  const { host, orgId, machines: calls, api } = useSignInCalls();
   const qc = useQueryClient();
   const codeId = useId();
   // Cursor: its sign-in, or (chosen under it) its API key, which goes like a coding plan's key.
@@ -320,8 +319,9 @@ function AddAccountFlow({
   const [enterprise, setEnterprise] = useState(provider === GEMINI_ENTERPRISE_PROVIDER);
   const signInProvider = keyProvider ?? (kind === "antigravity" && enterprise ? GEMINI_ENTERPRISE_PROVIDER : undefined);
   // On Windows the Antigravity CLI keeps its sign-in in the user's one Credential Manager (ADR 0143).
-  const machines = useMachines(org.id, kind === "antigravity");
-  const windows = kind === "antigravity" && machines.data?.find((m) => m.id === machineId)?.os === "windows";
+  const machines = useMachines(orgId, kind === "antigravity" && !host);
+  const os = host ? host.os : machines.data?.find((m) => m.id === machineId)?.os;
+  const windows = kind === "antigravity" && os === "windows";
   const [login, setLogin] = useState<AccountLoginStart | null>(null);
   const [starting, setStarting] = useState(false);
   // Why the sign-in didn't start, in the person's language.
@@ -363,7 +363,7 @@ function AddAccountFlow({
   }, [headed]);
   // The provider's page this sign-in opened: closed once the sign-in ends here, so no tab is left behind.
   const tab = useRef<Window | null>(null);
-  const status = useAccountLogin(org.id, machineId, login?.loginId ?? null);
+  const status = useAccountLogin(orgId, machineId, login?.loginId ?? null, calls);
   const result = status.data;
   const read = loginRead(status);
 
@@ -371,14 +371,14 @@ function AddAccountFlow({
     setStarting(true);
     setStartFailed(null);
     try {
-      const l = await beginLogin((input) => api.machines.beginAccountLogin(org.id, machineId, kind, input), kind, {
+      const l = await beginLogin((input) => calls.beginAccountLogin(orgId, machineId, kind, input), kind, {
         again,
         provider: signInProvider,
         hint,
       });
       if (gone.current) {
         tab?.close();
-        void api.machines.cancelAccountLogin(org.id, machineId, l.loginId).catch(() => undefined);
+        void calls.cancelAccountLogin(orgId, machineId, l.loginId).catch(() => undefined);
         return null;
       }
       running.current = [...running.current, { machineId, loginId: l.loginId }];
@@ -402,8 +402,7 @@ function AddAccountFlow({
       gone.current = true;
       const runs = running.current;
       running.current = [];
-      for (const run of runs)
-        void api.machines.cancelAccountLogin(org.id, run.machineId, run.loginId).catch(() => undefined);
+      for (const run of runs) void calls.cancelAccountLogin(orgId, run.machineId, run.loginId).catch(() => undefined);
     };
   }, []);
 
@@ -482,9 +481,9 @@ function AddAccountFlow({
   /** The code or the plan's key, sealed here to the computer's key for a sign-in. */
   const seal = async (l: AccountLoginStart | null, text: string) => {
     if (!l?.publicKey) throw new Error("no key");
-    const sealed = await sealSecret(l.publicKey, text, accountCodeAad(l.loginId, org.id));
-    await api.machines.sendAccountCode(org.id, machineId, l.loginId, sealed);
-    void qc.invalidateQueries({ queryKey: keys.accountLogin(org.id, machineId, l.loginId) });
+    const sealed = await sealSecret(l.publicKey, text, accountCodeAad(l.loginId, orgId));
+    await calls.sendAccountCode(orgId, machineId, l.loginId, sealed);
+    void qc.invalidateQueries({ queryKey: keys.accountLogin(orgId, machineId, l.loginId) });
   };
 
   /** The code (Claude) or the plan's key: to this sign-in, or to one login per `fanOut` target not sent yet. */
@@ -496,12 +495,12 @@ function AddAccountFlow({
     try {
       if (plan && fanOut) {
         for (const target of fanOut.filter((x) => !fanned.current.some((f) => f.id === x.id))) {
-          const l = await api.machines.beginAccountLogin(org.id, machineId, kind, {
+          const l = await calls.beginAccountLogin(orgId, machineId, kind, {
             provider: keyProvider,
             ...(target.again ? { accountId: target.again } : {}),
           });
           if (gone.current) {
-            void api.machines.cancelAccountLogin(org.id, machineId, l.loginId).catch(() => undefined);
+            void calls.cancelAccountLogin(orgId, machineId, l.loginId).catch(() => undefined);
             return;
           }
           running.current = [...running.current, { machineId, loginId: l.loginId }];
@@ -715,7 +714,7 @@ function AddAccountFlow({
       disabled={keeping}
       onClick={() => {
         // A new login that came back as another account goes; one signed in again stays the person's account.
-        if (other && !again) void api.machines.removeAccount(org.id, machineId, other.id).catch(() => undefined);
+        if (other && !again) void api.machines.removeAccount(orgId, machineId, other.id).catch(() => undefined);
         onRetry();
       }}
     >
@@ -732,8 +731,8 @@ function AddAccountFlow({
     setKeeping(true);
     setKeepFailed(null);
     try {
-      const account = await api.machines.keepSignedInAccount(org.id, machineId, again, email);
-      for (const key of [keys.aiAccounts(org.id), keys.agents(org.id)]) void qc.invalidateQueries({ queryKey: key });
+      const account = await api.machines.keepSignedInAccount(orgId, machineId, again, email);
+      for (const key of [keys.aiAccounts(orgId), keys.agents(orgId)]) void qc.invalidateQueries({ queryKey: key });
       onAdded(account);
     } catch (e) {
       setKeepFailed(errorText(t, e));
@@ -1091,7 +1090,7 @@ function AddAccountFlow({
                 disabled={keeping}
                 onClick={() => {
                   if (other && !again)
-                    void api.machines.removeAccount(org.id, machineId, other.id).catch(() => undefined);
+                    void api.machines.removeAccount(orgId, machineId, other.id).catch(() => undefined);
                   onRetry();
                 }}
               >
@@ -1138,8 +1137,8 @@ function LoginWatch({
   loginId: string;
   onRead: (loginId: string, end: AccountLoginStatus | undefined, read: LoginRead) => void;
 }) {
-  const { org } = useOrg();
-  const status = useAccountLogin(org.id, machineId, loginId);
+  const { orgId, machines } = useSignInCalls();
+  const status = useAccountLogin(orgId, machineId, loginId, machines);
   const end = status.data;
   const read = loginRead(status);
   useEffect(() => onRead(loginId, end, read), [end, read, loginId, onRead]);

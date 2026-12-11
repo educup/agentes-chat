@@ -21,7 +21,7 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { type Level, saveLevels } from "@agenteschat/client/lib/access-levels";
-import { draftLevels, draftMailLevels, suggestedAiText } from "@agenteschat/client/lib/action-cards";
+import { draftLevels, draftMailLevels, proposedAudience, suggestedAiText } from "@agenteschat/client/lib/action-cards";
 import { newAgentStart, newAgentStartText } from "@agenteschat/client/lib/agent-setup";
 import { aiChoiceRows } from "@agenteschat/client/lib/ai-choice";
 import {
@@ -385,6 +385,7 @@ function StartList() {
             leading={<Tile icon="plus" size={36} />}
             label={t("newAgentCard.zero")}
             sub={t("newAgentCard.zeroSub")}
+            media
             chevron
             onPress={() => open("zero")}
           />
@@ -402,6 +403,7 @@ function StartList() {
                 label={t(`teamTemplates.agents.${s.id}.role`)}
                 sub={t(`teamTemplates.agents.${s.id}.line`)}
                 subLines={2}
+                media
                 chevron
                 onPress={() => open(s.id)}
               />
@@ -420,6 +422,9 @@ function StartList() {
                 label={t(`newAgent.roles.${id}.name`)}
                 sub={t(`newAgent.roles.${id}.desc`)}
                 subLines={2}
+                // The face beside the name, the description under both at the row's whole width: never a face
+                // beside three lines, so the rows stay one height.
+                media
                 chevron
                 onPress={() => open(id)}
               />
@@ -720,9 +725,10 @@ function CardBody({ d }: { d: NewAgentDraft }) {
           apps: setupApps,
         },
         ownerUserId: meId ?? null,
-        // A personal workspace's new agent answers its owner only (ADR 0159 §3a): someone who joins later is not
-        // answered by every agent made while the person was alone.
-        audience: { mode: personal ? "owner" : "everyone", userIds: [] },
+        // Who its proposal said may talk to it, from its first moment; else a personal workspace's new agent answers
+        // its owner only (ADR 0159 §3a): someone who joins later is not answered by every agent made while the person
+        // was alone.
+        audience: proposedAudience(from?.params.draft) ?? { mode: personal ? "owner" : "everyone", userIds: [] },
         credentialId: thinks.credentialId,
         monthlyBudgetUsd: null,
         appearance: look,
@@ -1295,7 +1301,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { paddingHorizontal: 16, paddingBottom: 32 },
   cardBody: { paddingBottom: 32 },
-  head: { gap: 2, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 16 },
+  // On the cards' edge, as the page's other blocks.
+  head: { gap: 2, paddingTop: 10, paddingBottom: 16 },
   stack: { gap: 8 },
   gap: { height: 24 },
   // Not clipped: on a pull the sky grows up into the gap above the content.

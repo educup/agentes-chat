@@ -388,29 +388,23 @@ test("icons only from our own path; brand colors only as #rrggbb; monograms; htt
   expect(isServerUrl("mcp.acme.dev")).toBe(false);
 });
 
-describe("Ferramentas: Salvar stays at hand", () => {
+describe("Ferramentas: each pick saves at once (ADR 0016 addendum of 2026-12-09)", () => {
   const read = (path: string) =>
     Bun.file(new URL(`../../src/features/connectors/${path}`, import.meta.url).pathname).text();
 
-  test("Salvar is pinned outside the scroll, and no changed tool waits for an Aceitar", async () => {
+  test("no Salvar and nothing to decide: a pick saves that tool alone, as a person's decision", async () => {
     const [screen, review] = await Promise.all([read("ToolsScreen.tsx"), read("ToolReview.tsx")]);
     expect(screen).not.toContain("ChangedTools");
-    // Salvar sits in the settings page's docked bar under the scroll (over the keyboard while the search is typed
-    // in), never at the end of a long list.
-    expect(screen).toContain("<SettingsPage");
-    expect(screen).toMatch(/bottom: \(\s+<Button/);
-    expect(screen).not.toContain("<ScrollView");
-    expect(review).toMatch(/\{onSaveBar \? null : \(?\s*<Button/);
+    expect(screen).not.toMatch(/bottom: \(\s+<Button/);
+    expect(review).not.toContain("onSaveBar");
+    expect(review).toContain("tools: reviewDecisions([tool], { [tool.name]: level }, new Set([tool.name])),");
+    // Tools work as they come in: no group waiting for a decision, no accepting the suggestions.
+    for (const key of ["toolReview.decideTitle", "toolReview.acceptAll", "toolReview.review", "toolReview.missing"])
+      expect(review).not.toContain(key);
   });
 
-  test("a save on its way spins in its button and keeps its words; reading the tools again only holds it", async () => {
-    const [screen, review, sheet] = await Promise.all([
-      read("ToolsScreen.tsx"),
-      read("ToolReview.tsx"),
-      read("ConnectSheet.tsx"),
-    ]);
-    expect(screen).toContain("loading={save.saving}");
-    expect(review).toContain("onSaveBar?.({ label: saveLabel, saving, busy: refresh.isPending");
+  test("a mailbox's save on its way spins in its button and keeps its words, as connecting does", async () => {
+    const [review, sheet] = await Promise.all([read("ToolReview.tsx"), read("ConnectSheet.tsx")]);
     expect(review).toContain("loading={update.isPending}");
     // No button trades its words for "Saving…" or "Connecting…" any more: the spinner says it.
     for (const file of [review, sheet]) {
@@ -445,12 +439,11 @@ describe("a connection's screen and the gallery, at a finger's reach", () => {
     expect(screen).not.toContain("ActivityIndicator");
   });
 
-  test("what waits on you says so in amber in its own row, which opens where it is decided", () => {
+  test("what waits on you says so in amber in its own row; a tap opens the connection, no tools wait on you", () => {
     const gallery = read("ConnectorsScreen.tsx");
     expect(gallery).toContain('{...(why ? { sub: why, subTone: "amber" as const } : fact ? { sub: fact } : {})}');
-    expect(gallery).toContain(
-      "connectionActs(item, me, manages).change && item.pending > 0 ? openTools(item.id) : openConnection(item.id);",
-    );
+    expect(gallery).toContain("const openItem = (item: ConnectedItem) => openConnection(item.id);");
+    expect(gallery).not.toContain("mobile.connectors.waitLine");
   });
 });
 

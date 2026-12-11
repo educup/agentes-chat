@@ -40,6 +40,15 @@ enum AccessoryArt {
     "O": "#f2c14e",
     "M": "#5b6270",
     "L": "#3fae6a",
+    "H": "#3a3a37",
+    "J": "#1d1d1b",
+  ]
+
+  /// The letters that change on a dark ground (`accessoryInk`), the watch's always: the headset's band and cup edge,
+  /// near black there, would vanish.
+  static let dark: [Character: String] = [
+    "H": "#c9ced6",
+    "J": "#c9ced6",
   ]
 
   /// A letter here is a 2-tone checker (dither) of two palette colors (`ACCESSORY_CHECK`).
@@ -120,19 +129,19 @@ enum AccessoryArt {
     "headset": Piece(
       ox: -1, oy: -3,
       rows: [
-        "     kkkkkkkk     ",
-        "   kk        kk   ",
-        "  k            k  ",
-        " k              k ",
-        " k              k ",
-        "k                k",
-        "k                k",
-        "k                k",
-        "KKK              k",
-        "KgK               ",
-        "KgK               ",
-        "KgK               ",
-        "KKK               ",
+        "     HHHHHHHH     ",
+        "   HH        HH   ",
+        "  H            H  ",
+        " H              H ",
+        " H              H ",
+        "H                H",
+        "H                H",
+        "H                H",
+        "JKK              H",
+        "JgK               ",
+        "JgK               ",
+        "JgK               ",
+        "JKK               ",
         " k                ",
         " k                ",
         "  k               ",
@@ -224,7 +233,7 @@ extension AgentEngine {
         var ch = letter
         if let pair = AccessoryArt.check[ch] { ch = (gx + gy) & 1 == 0 ? pair.0 : pair.1 }
         let next =
-          ch == "A" ? (blink ? AccessoryArt.lightBlink : AccessoryArt.light) : (AccessoryArt.palette[ch] ?? "#000000")
+          ch == "A" ? (blink ? AccessoryArt.lightBlink : AccessoryArt.light) : (AccessoryArt.dark[ch] ?? AccessoryArt.palette[ch] ?? "#000000")
         if next != tone {
           flush()
           tone = next

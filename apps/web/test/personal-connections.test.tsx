@@ -102,8 +102,8 @@ describe("Conectores: Equipe | Pessoal", () => {
       personal: true,
     });
     expect(flow().textContent).toContain("Seus agentes só usam quando você pede.");
-    // A server not reviewed yet: Continuar saves the levels suggested for its tools.
-    await click(within(flow()).getByRole("button", { name: "Continuar" }), 6);
+    // Its tools already work at the levels they came in with (ADR 0016 addendum of 2026-12-09): Pronto closes.
+    await click(within(flow()).getByRole("button", { name: "Pronto" }), 6);
     expect(within(tabs).getByRole("radio", { name: /Pessoal/ }).textContent).toContain("1");
     expect(within(connectedList() as HTMLElement).getByRole("button", { name: /mcp\.example\.com/ })).toBeTruthy();
     await click(within(tabs).getByRole("radio", { name: /Equipe/ }));

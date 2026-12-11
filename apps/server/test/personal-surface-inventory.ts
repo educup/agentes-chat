@@ -40,6 +40,7 @@ const modelHelpers = new Set([
   "embedCall",
   "streamWithinCap",
   "sharedQueryEmbedding",
+  "runQueryText",
   "steerHandling",
   "steerJudgment",
   "triesToChangePermissions",

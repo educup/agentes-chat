@@ -7,6 +7,7 @@ import {
   type PushMessage,
   type PushResult,
   type PushSender,
+  pushFromOf,
   type RateLimiter,
 } from "@agenteschat/adapters";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
@@ -168,6 +169,13 @@ function relayMessage(input: unknown, index: number): PushMessage {
   if (m.priority !== undefined && m.priority !== "default" && m.priority !== "high") {
     throw bad("priority must be default or high");
   }
+  // Who it is from (ADR 0071, addendum of 2026-12-10): a face is never worth the push, so one that doesn't check out or
+  // doesn't fit in what is left of the message is dropped, and the push goes with the app's icon.
+  const from = m.from === undefined ? null : pushFromOf(m.from);
+  const fits =
+    from !== null &&
+    Buffer.byteLength(title) + Buffer.byteLength(body) + dataBytes + Buffer.byteLength(JSON.stringify(from)) <=
+      PUSH_RELAY_LIMITS.totalBytes;
   const message: PushMessage = {
     to: m.to,
     platform: ios ? "ios" : "android",
@@ -175,6 +183,7 @@ function relayMessage(input: unknown, index: number): PushMessage {
     body,
     data: data as Record<string, unknown>,
     ...(m.priority ? { priority: m.priority as "default" | "high" } : {}),
+    ...(from && fits ? { from } : {}),
   };
   if (!ios) return message;
   const apns = relayApns(m.apns, bad);

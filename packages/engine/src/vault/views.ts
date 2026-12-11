@@ -233,3 +233,9 @@ export function connectionView(
     can: { edit: viewer !== null && viewerManages(row.ownerUserId, viewer) },
   };
 }
+
+/** A person's name as an agent's tool text gives it, or "them" when it can't be found. */
+export async function userNameOf(db: Executor, userId: string): Promise<string> {
+  const [u] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
+  return u?.name?.trim() || "them";
+}

@@ -597,8 +597,10 @@ describe("Aprovar sempre on a command the computer holds", () => {
           name: tool.name,
           input: { id: "1", why: WHY },
         });
+        if (result.type === "approval") offers.push(result.offers ?? "");
         return result.type === "approval" ? result.approval.approveAlways : "no card";
       };
+      const offers: string[] = [];
       expect({
         kind,
         sensitive: await offered(SENSITIVE),
@@ -611,7 +613,12 @@ describe("Aprovar sempre on a command the computer holds", () => {
         deploy: { tool: DEPLOY.name, actions: [] },
       });
       if (kind !== "person") expect(await offered(WRITE)).toEqual({ tool: WRITE.name, actions: [] });
-      if (kind === "person") expect(await offered(REQUEST_APPROVAL)).toBeNull();
+      // The agent is told where it is: in the card's ⋯ menu, not on the card.
+      expect(offers[0]).toContain('its ⋯ menu (not the card itself) also has "Aprovar sempre"');
+      if (kind === "person") {
+        expect(await offered(REQUEST_APPROVAL)).toBeNull();
+        expect(offers.at(-1)).toContain('no "Aprovar sempre": this tool\'s job is asking');
+      }
       // Kept, it holds on this run too.
       expect(await offered(CLOSE_ISSUES)).toEqual({ tool: CLOSE_ISSUES.name, actions: [] });
       await f.db
@@ -635,6 +642,7 @@ describe("Aprovar sempre on a command the computer holds", () => {
       input: { id: "1", why: WHY },
     });
     expect(result.type === "approval" && result.approval.approveAlways).toBeNull();
+    expect(result.type === "approval" && result.offers).toContain('your approvals level is "Sempre perguntar"');
     expect(ran).toEqual([]);
   });
 });
@@ -805,16 +813,26 @@ describe("opening a pull request", () => {
 
 describe("what the agent is told", () => {
   test("the prompt's line on approvals follows the level: never a card it won't get, nor a change it won't be asked", () => {
-    expect(approvalsLine("risky", false)).toContain("Actions marked sensitive (merge, deploy, rollback and similar)");
+    expect(approvalsLine("risky", false)).toContain("actions marked sensitive (merge, deploy, rollback and similar)");
+    // Each level is named as its picker names it, and its cards' real options with it.
+    expect(approvalsLine("risky", false)).toContain('"Só o arriscado"');
+    expect(approvalsLine("risky", false)).toContain("(in the card's ⋯ menu, not on the card,");
+    expect(approvalsLine("always", false)).toContain('"Sempre perguntar"');
+    expect(approvalsLine("always", false)).toContain('with no "Aprovar sempre"');
+    expect(approvalsLine("always", false)).not.toContain("always_approve");
     const never = approvalsLine("never", false);
+    expect(never).toContain('"Nunca perguntar"');
+    // The one thing it still holds back, and the switch that lifts it for a webhook.
+    expect(never).toContain("code and commands on your computer and changes in connected apps");
+    expect(never).toContain("Vem de um sistema nosso");
     expect(never).toContain("none of your tools waits for a person's approval");
     expect(never).toContain("don't ask before acting either, in words or with ask_user");
-    expect(never).not.toContain("Actions marked sensitive");
+    expect(never).not.toContain("actions marked sensitive");
     // A coding CLI's own shell still refuses these in its own words: the line says where the same command runs.
     expect(never).toContain("refuses a merge, a deploy or a publish, run the same command with run_code");
     const always = approvalsLine("always", false);
     expect(always).toContain("every call that changes something");
-    expect(always).not.toContain("Actions marked sensitive");
+    expect(always).not.toContain("actions marked sensitive");
     // A rule stands in for the agent's own asking only: where a card can come, it is told what stops one.
     for (const line of [approvalsLine("risky", false), always])
       expect(line).toContain("A rule or memory never stops a tool's approval card");

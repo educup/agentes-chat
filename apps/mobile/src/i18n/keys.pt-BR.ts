@@ -38,6 +38,12 @@ export const mobilePtBR = {
       /** Novo por aqui: o nome e a senha numa tela. */
       signUp: "Prazer. Como o time te chama?",
     },
+    /** A primeira tela antes de entrar: o time no céu, e os jeitos de entrar embaixo. */
+    cover: {
+      title: "Entre no seu workspace",
+      lead: "Pessoas e agentes de IA, trabalhando juntos.",
+      email: "Continuar com e-mail",
+    },
     server: {
       line: "Servidor: {{host}} ·",
       change: "Trocar",
@@ -59,6 +65,14 @@ export const mobilePtBR = {
       footCloud: "Entrando no agentes.chat Cloud",
       footOn: "Entrando em {{host}}",
       footSwitch: "Trocar",
+      /** O botão da barra na primeira tela: onde o login vai (o Cloud, ou o endereço de um servidor), com o menu dos outros lugares. */
+      menuCloud: "Cloud",
+      menuTitle: "Onde fica o seu workspace?",
+      menuCloudRow: "agentes.chat Cloud",
+      menuOwn: "Meu servidor",
+      menuOwnSub: "Digite o endereço",
+      menuGet: "Ter o seu servidor",
+      menuGetSub: "No seu computador ou num servidor",
       now: "Agora em {{host}}",
       invalid: "Confira o endereço, algo como agentes.example.com.",
       unreachable: "Não conseguimos falar com {{host}}. Confira o endereço e a internet, e tente de novo.",

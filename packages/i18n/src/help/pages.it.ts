@@ -429,7 +429,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "what",
         heading: "Cosa chiede prima",
         blocks: [
-          "Quando un agente vuole fare un merge, un deploy, un rollback, mandare qualcosa all’esterno o eliminare dati, chiede prima. È il livello **Solo ciò che è rischioso**, quello da cui parte ogni agente. Nella pagina dell’agente, in **Approvazioni**, **Chiedere sempre** gli fa chiedere prima di cambiare qualsiasi cosa, e con **Non chiedere mai** non chiede nulla, nemmeno per merge, deploy, pagamenti e routine. La richiesta compare in **Approvazioni** e nella conversazione, con l’azione esatta e il motivo.",
+          "Quando un agente vuole fare un merge, un deploy, un rollback, mandare qualcosa all’esterno o eliminare dati, chiede prima. È il livello **Solo ciò che è rischioso**, quello da cui parte ogni agente. Nella pagina dell’agente, in **Approvazioni**, **Chiedere sempre** gli fa chiedere prima di cambiare qualsiasi cosa, e con **Non chiedere mai** non chiede nulla, nemmeno per merge, deploy e pagamenti. L’unica eccezione è ciò che arriva da fuori: in un’esecuzione avviata dal webhook di una routine o dal messaggio di un’app integrata, l’agente non esegue comandi sul suo computer e non modifica le app collegate oltre alle azioni proprie della routine. Se solo i sistemi del tuo team chiamano quel webhook, chi ha creato la routine può attivare **Arriva da un nostro sistema** nelle impostazioni del webhook, e le sue esecuzioni funzionano come quelle di qualsiasi routine. La richiesta compare in **Approvazioni** e nella conversazione, con l’azione esatta e il motivo.",
         ],
       },
       {
@@ -437,7 +437,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Una volta, o sempre",
         blocks: [
           "Approvare copre un’azione esatta, con i suoi valori. Se l’agente cambia qualcosa, chiede di nuovo.",
-          "**Approva sempre** lascia che l’agente faccia quel tipo di azione da ora in poi, con qualsiasi valore, senza chiedere. Nella richiesta di una routine, **Sempre in questa routine** fa lo stesso solo per quella routine. **Approva sempre** compare per qualsiasi tipo di azione, anche merge e deploy, finché l’agente è al livello **Solo ciò che è rischioso**. **Sempre in questa routine** non compare per merge, deploy, rollback e simili. Per annullare, vai in **Strumenti e accesso** nella pagina dell’agente, o nelle impostazioni della routine.",
+          "**Approva sempre** lascia che l’agente faccia quel tipo di azione da ora in poi, con qualsiasi valore, senza chiedere. Nella richiesta di una routine, **Sempre in questa routine** fa lo stesso solo per quella routine. **Approva sempre** si trova nel menu **⋯** della richiesta, non sulla scheda stessa. Compare solo finché l’agente è al livello **Solo ciò che è rischioso**, anche per merge e deploy, ma mai per gli invii da una casella di posta (decide il suo proprietario), per le richieste che l’agente ha scelto di fare a qualcuno, né quando qualcosa da fuori ha avviato l’esecuzione, come il webhook di una routine. **Sempre in questa routine** non compare per merge, deploy, rollback e simili. Per annullare, vai in **Strumenti e accesso** nella pagina dell’agente, o nelle impostazioni della routine.",
         ],
       },
       {
@@ -453,7 +453,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Disattivato**: gli agenti non lo ricevono.",
             ],
           },
-          "**Non chiedere mai**, nella pagina dell'agente, viene prima di tutto questo: un agente a quel livello non chiede niente, neanche per uno strumento su **Chiede la tua approvazione**. Se un livello cambia mentre ci sono richieste in attesa, quelle che non chiederebbero più vengono annullate, e l'agente le rifà senza scheda.",
+          "**Non chiedere mai**, nella pagina dell'agente, viene prima di tutto questo: un agente a quel livello non chiede niente, neanche per uno strumento su **Chiede la tua approvazione**. Se un livello cambia mentre ci sono richieste in attesa, quelle che non chiederebbero più vengono annullate, e l'agente le rifà senza scheda. Ciò che arriva da fuori, come spiegato sopra, viene invece rifiutato.",
         ],
       },
       {

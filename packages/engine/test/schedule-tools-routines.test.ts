@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import {
+  absorbToolData,
   addChannelMember,
   createAgent,
   createChannel,
@@ -10,6 +11,7 @@ import {
   insertMessage,
   type ToolContext,
   type ToolDefinition,
+  type ToolSideEffects,
   undoAgentAction,
 } from "../src";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
@@ -490,8 +492,7 @@ describe("schedule tools: routines", () => {
     expect(mail).toMatchObject({ isError: true });
     expect(mail.content).toContain("can't read any mailbox");
     // Where a person connects one, in both languages.
-    expect(mail.content).toContain("Settings › Connectors and MCPs › Browse connectors › Email");
-    expect(mail.content).toContain("Configurações › Conectores e MCPs › Ver conectores › Email");
+    expect(mail.content).toContain("[Settings › Connectors › Browse connectors](/settings/connectors), under Email");
     expect(mail.content).not.toContain("MillionSend");
     const unknown = await call("create_routine", { prompt: "x", trigger: { type: "event", event: "email.received" } });
     expect(unknown.content).toContain("Say which event");
@@ -511,9 +512,14 @@ describe("schedule tools: routines", () => {
     const ran = await call("run_routine_now", { id });
     expect(ran.isError).toBeFalsy();
     expect(ran.content).toContain("works in the background");
-    expect(await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, id))).toMatchObject([
-      { trigger: "manual", status: "queued" },
-    ]);
+    const queued = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, id));
+    expect(queued).toMatchObject([{ trigger: "manual", status: "queued" }]);
+    // The run it queued rides on the reply (`meta.routineRuns`): its card there follows it while it works elsewhere.
+    expect(ran.data?.routineRun).toEqual({ routineId: id, runId: queued[0]?.id });
+    const effects: ToolSideEffects = {};
+    absorbToolData(effects, ran.data);
+    absorbToolData(effects, ran.data);
+    expect(effects.routineRuns).toEqual([{ routineId: id, runId: queued[0]?.id ?? "" }]);
 
     const deleted = await call("delete_routine", { id });
     expect(deleted.isError).toBeFalsy();

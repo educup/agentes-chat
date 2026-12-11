@@ -17,6 +17,7 @@ import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Button,
+  GroupedHeader,
   GroupedList,
   GroupedRow,
   type HeaderAction,
@@ -310,6 +311,15 @@ export function ResendCode({
 /** Space above a group that has no header. */
 export function Gap() {
   return <View style={styles.gap} />;
+}
+
+/** A header's room with no words: a group among headed ones stands as far from the last as they do (`loneGroup`). */
+export function HeaderRoom() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <GroupedHeader> </GroupedHeader>
+    </View>
+  );
 }
 
 export interface ActionChoice {

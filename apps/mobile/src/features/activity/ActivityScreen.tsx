@@ -69,6 +69,7 @@ import { chooseAction } from "../settings/parts";
 import { AdminAskAdd } from "../shared/AdminAsk";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
+import { GroupFace } from "../shared/GroupFace";
 import { useColors, useDirectory, useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
 import { Tile } from "../shared/parts";
 import { useWaitingApprovals } from "../shared/queries";
@@ -688,14 +689,12 @@ export const ActivityRow = memo(function ActivityRow({
     ) : faces.length === 1 ? (
       <Face who={faceOf(faces[0])} size={LIST_AVATAR} live={false} />
     ) : (
-      <View style={styles.stack}>
-        <View style={styles.back}>
-          <Face who={faceOf(faces[0])} size={STACKED} live={false} />
-        </View>
-        <View style={[styles.front, { backgroundColor: c.bg, borderRadius: STACKED * 0.3 + 2 }]}>
-          <Face who={faceOf(faces[1])} size={STACKED} live={false} />
-        </View>
-      </View>
+      // Two who did it: the pair as a group's face is drawn, the second over the first.
+      <GroupFace
+        agentIds={faces.filter((a) => a.type === "agent").map((a) => a.id)}
+        personIds={faces.filter((a) => a.type !== "agent").map((a) => a.id)}
+        size={LIST_AVATAR}
+      />
     );
   const a11y = [wants?.whole ?? title, sub, time, unread ? t("mobile.activity.unread") : null]
     .filter(Boolean)
@@ -799,8 +798,6 @@ function deviceActionable(n: AppNotification): boolean {
   );
 }
 
-/** Two faces share the avatar box (grouped items: reactions, replies). */
-const STACKED = 36;
 /** The faces of who asks to join, side by side, overlapping (their initials). */
 const JOIN_FACE = 30;
 const faceOf = (a: AppNotification["actors"][number] | undefined) =>
@@ -813,9 +810,6 @@ const styles = StyleSheet.create({
   change: { paddingLeft: LIST_INSET, paddingRight: 16, paddingBottom: 12 },
   faces: { flexDirection: "row" },
   overlap: { marginLeft: -6 },
-  stack: { width: LIST_AVATAR, height: LIST_AVATAR },
-  back: { position: "absolute", top: 0, left: 0 },
-  front: { position: "absolute", right: -2, bottom: -2, padding: 2 },
   divider: { position: "absolute", top: 0, left: LIST_INSET, right: 0, height: StyleSheet.hairlineWidth },
   more: { alignItems: "center", paddingTop: 20, paddingBottom: 8 },
 });

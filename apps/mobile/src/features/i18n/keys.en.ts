@@ -426,8 +426,6 @@ export const featureKeysEn = {
     threadWith: "Thread with {{name}}",
     closedThreadWith: "Closed thread with {{name}}",
     missionWith: "Mission with {{name}}",
-    startedIn: "Started in #{{channel}}",
-    startedWith: "Started in the conversation with {{name}}",
     replies_one: "{{count}} reply",
     replies_other: "{{count}} replies",
     repliesWord_one: "reply",
@@ -679,6 +677,22 @@ export const featureKeysEn = {
     summaryHint: "What happened while you were away",
     remind: "Remind me later",
     remindHint: "An agent reminds you here",
+    /** The attachment panel's photos (iOS): the pill with nothing picked opens the whole library. */
+    allPhotos: "All photos",
+    /** The pill with photos picked. */
+    addPhotos_one: "Add {{count}} photo",
+    addPhotos_other: "Add {{count}} photos",
+    /** A cell of the photo grid, for a screen reader. */
+    photo: "Photo",
+    noPhotos: "No access to your photos. Allow it in the phone's Settings.",
+    photosEmpty: "No photos on this phone yet.",
+    /** The camera in the panel. */
+    shutter: "Take photo",
+    cameraOptions: "Camera options",
+    hideOptions: "Hide camera options",
+    flip: "Switch camera",
+    flashOn: "Turn flash on",
+    flashOff: "Turn flash off",
   },
   remind: {
     title: "Remind me",
@@ -900,7 +914,6 @@ export const featureKeysEn = {
     managerQuiet: "Nothing in progress",
     /** A row's state, as text in the state's color (amber only for what waits on the person). */
     state: {
-      waitsYou: "waiting for you",
       noAi: "No AI connected",
       connect: "Connect",
       archived: "Archived",
@@ -1234,7 +1247,7 @@ export const featureKeysEn = {
       usage: "costs, spend, plan, tokens, budget",
       connectors: "integrations, MCP, services",
       skills: "abilities",
-      vault: "passwords, keys, logins, secrets",
+      vault: "passwords, keys, logins, secrets, vault, cofre, senha",
       access: "permissions, agents' access",
       apps: "AI apps, MCP",
       external: "external agents, ChatGPT, Grok, webhook",
@@ -1265,12 +1278,13 @@ export const featureKeysEn = {
   },
   me: {
     title: "You",
+    /** Under the workspace's name, where its line starts. */
     role: {
-      owner: "owner",
-      member: "member",
+      owner: "Owner",
+      member: "Member",
       /** Under a personal workspace's name (ADR 0159): whose it is, never a role. */
-      ownerPersonal: "your personal workspace",
-      memberPersonal: "a personal workspace shared with you",
+      ownerPersonal: "Your personal workspace",
+      memberPersonal: "A personal workspace shared with you",
     },
     appearance: "Appearance",
     notifications: "Notifications",
@@ -1298,7 +1312,7 @@ export const featureKeysEn = {
     soundPixel: "Pixel",
     signOut: "Sign out",
     signOutConfirm: "Sign out of this account?",
-    signOutConfirmText: "To come back, sign in again with your e-mail.",
+    signOutConfirmText: "To come back, sign in again with your email.",
     deleteAccount: "Delete account",
     deleteAccountHint: "For good, with everything that is only yours",
     accountSub: "@{{handle}} · photo, name and account",
@@ -2127,8 +2141,6 @@ export const featureKeysEn = {
       page: "The browser's page. Tap to click.",
       graceF: "If you leave, {{name}} waits 2 min.",
       graceM: "If you leave, {{name}} waits 2 min.",
-      closedHelpF: "Logins stay saved for next time.",
-      closedHelpM: "Logins stay saved for next time.",
       stuckHelpF: "Try again restarts the browser. Logins stay saved.",
       stuckHelpM: "Try again restarts the browser. Logins stay saved.",
       key: {
@@ -2150,12 +2162,8 @@ export const featureKeysEn = {
         no_computerM: "{{name}} has no computer.",
         unavailableF: "{{name}}'s browser isn't available right now.",
         unavailableM: "{{name}}'s browser isn't available right now.",
-        endedF: "{{name}}'s browser closed.",
-        endedM: "{{name}}'s browser closed.",
         forbiddenF: "You can't see this browser.",
         forbiddenM: "You can't see this browser.",
-        closedF: "{{name}}'s browser is closed.",
-        closedM: "{{name}}'s browser is closed.",
         offlineCloudF: "{{name}}'s computer isn't answering right now.",
         offlineCloudM: "{{name}}'s computer isn't answering right now.",
         stuckF: "Couldn't open {{name}}'s browser.",
@@ -2485,12 +2493,6 @@ export const featureKeysEn = {
     mcps: "MCPs",
     mcpsNone: "MCP servers you connect by their address show up here.",
     addMcp: "Add MCP",
-    /** The amber line under the connected row: a service's tools wait on the person ("· <service>" follows). */
-    waitLine_one: "{{count}} tool needs you",
-    waitLine_other: "{{count}} tools need you",
-    /** Under "Tools" on a connection's screen, in amber. */
-    toolsWait_one: "{{count}} needs you",
-    toolsWait_other: "{{count}} need you",
     /** Under the account's address on a connection's screen. */
     connectedState: "Connected",
     connected: "Connected",
@@ -2587,11 +2589,16 @@ export const featureKeysEn = {
     },
     review: {
       stepAbout: "What it can do",
-      saving: "Saving…",
       saveFailed: "Couldn't save {{name}}'s tools. Try again.",
       refreshing: "Looking…",
       refreshFailed: "Couldn't look for the tools again. Try again.",
-      waiting: "An admin needs to review this server's tools before agents use them.",
+      /** The filter's first segment over a connection's tools: every tool. */
+      all: "All",
+      /** Under the tools when some are "New": what that means. */
+      newHelp: "New ones ask for approval until you choose.",
+      /** The value of "Server instructions" on Tools: whether agents get them. */
+      instructionsOn: "On",
+      instructionsOff: "Off",
     },
   },
   invite: {
@@ -2613,9 +2620,9 @@ export const featureKeysEn = {
       calledNoName: "This is {{org}}'s invitation.",
       approves: "Someone at {{org}} approves your joining.",
       youTitle: "Only you are missing.",
-      emailConfirmed: "E-mail confirmed",
+      emailConfirmed: "Email confirmed",
       stepOf: "{{n}} of {{total}} · {{name}}",
-      step: { email: "Your e-mail", code: "Code", you: "You" },
+      step: { email: "Your email", code: "Code", you: "You" },
       haveAccount: "I have an account",
       notePlaceholder: "Anything for whoever approves? Optional",
     },
@@ -2624,7 +2631,7 @@ export const featureKeysEn = {
       sharedBy: "{{name}} shared this link",
       waitLead: "You're in as soon as an admin approves. You can close the app: we'll let you know by email.",
       /** Waiting, said as it happens: open, the app lets you in by itself; closed, the e-mail does. */
-      waitLeadOpen: "With the app open, you're in by yourself once they approve. Closed, we'll tell you by e-mail.",
+      waitLeadOpen: "With the app open, you're in by yourself once they approve. Closed, we'll tell you by email.",
       passwordLead: "Your password, and you're in.",
     },
   },
@@ -2654,7 +2661,6 @@ export const featureKeysEn = {
     save: "Save and sign in",
     done: "Password changed.",
     expired: "This link expired",
-    expiredLead: "Password links last 1 hour.",
     toSignIn: "Go to sign in",
   },
   entering: {
@@ -2682,12 +2688,34 @@ export const featureKeysEn = {
     anotherPurpose: "What's the new workspace for?",
     anotherLead: "On agentes.chat. You stay in {{org}} and can switch any time.",
     /** The first run's name, suggested from a work address's domain. */
-    suggested: "From your {{domain}} e-mail, I suggested {{org}}.",
+    suggested: "From your {{domain}} email, I suggested {{org}}.",
     create: "Create",
     /** The onboarding's plan step on the phone, which can't take the plan: into the workspace, the team asleep. */
     enter: "Go to the workspace",
     shareMessage: "Join {{org}} on agentes.chat: {{url}}",
     failed: "Couldn't save. Try again.",
+    /** The phone's first question (ADR 0159): the person by name, and that it can change. */
+    purposeLead: "Hi, {{first}}. You can change it later without losing anything.",
+    /** On the name's step: where the suggested name came from, and who sees it. */
+    nameFrom: "The name came from your e-mail, {{domain}}.",
+    nameSeen: "The whole team sees the name and the logo.",
+    logoFailed: "The logo didn't go through. You can change it in Settings.",
+    /** On the work step, over the list of jobs (after "Ask your AI"). */
+    orPick: "Or pick a job",
+    /** "Ask your AI"'s sheet, with an AI picked. */
+    askTitle: "Ask {{app}}",
+    askOpen: "Open {{app}}",
+    /** A step of the connect guide that opens the app's page. */
+    guideOpen: "Open",
+    /** The plan step: the first agent and the apps connected for it. */
+    appsOn_one: "{{apps}} connected",
+    appsOn_other: "{{apps}} connected",
+    appsLater: "Apps can come later",
+    sleeping: "Asleep until the plan",
+    sleepingLine: "An agentes.chat plan is all it needs to start.",
+    sleepingLine_female: "An agentes.chat plan is all it needs to start.",
+    wakes: "When the plan turns on, {{name}} wakes up and I'll tell you here.",
+    wakes_female: "When the plan turns on, {{name}} wakes up and I'll tell you here.",
   },
   ai: {
     /** The system alert before "Don't run" drops a request waiting for a limit. */
@@ -2719,12 +2747,20 @@ export const featureKeysEn = {
     question: "How will {{name}} think?",
     question_female: "How will {{name}} think?",
     questionAny: "How will the agents think?",
-    questionLead: "You can change it later, on the profile.",
     planRow: "My AI plan",
     planRowSub: "Signs in on the agent's computer, no key",
     keyRow: "A key",
     keyRowSub: "You pay per use, straight to the maker",
     stepOf: "{{step}} of {{total}}",
+    /** Under an agent's own sign-in's title: for whom, and where the account stays. */
+    forAgent: "{{name}} will think with it. The account stays on {{computer}}.",
+    forAgent_female: "{{name}} will think with it. The account stays on {{computer}}.",
+    /** Under an agent's API key's title. */
+    forAgentKey: "{{name}} will think with it. You pay for use, straight to the provider.",
+    forAgentKey_female: "{{name}} will think with it. You pay for use, straight to the provider.",
+    /** The key screen's one button: saves the key and puts the agent on it. */
+    useOn: "Use on {{name}}",
+    useOn_female: "Use on {{name}}",
   },
   crash: {
     text: "Try again to carry on.",
@@ -3255,11 +3291,6 @@ export const featureKeysEn = {
     },
     pinned: "Pinned to the top",
     unpinned: "Unpinned",
-    sizeHint: {
-      s: "Half a row on the phone, a quarter of the board on the web.",
-      m: "The whole row on the phone, half the board on the web.",
-      l: "The whole row, drawn big. Half the board and twice as tall on the web.",
-    },
     widget: {
       caresFor: "{{name}} looks after it",
       refreshing: "{{name}} is updating it.",
@@ -3792,6 +3823,75 @@ export const featureKeysEn = {
     codeText: "Send the message that opens there, then come back here.",
     openFailed: "Couldn't open {{surface}} on this phone. Send it the code below instead.",
     orType: "Or send this code there",
+  },
+  /**
+   * The welcome on the phone right after arriving in a workspace (ADR 0264's addendum): the AI, the photo with the
+   * team, the system's questions asked ahead, the tour. The tour's other words are the web's (`arrival.welcome.*`).
+   */
+  arrival: {
+    ai: {
+      /** The row after the three plans: Connect an AI's first page, with every other way. */
+      more: "More options",
+      moreLine: "Cursor, coding plans or an API key",
+    },
+    /** A page before one of the system's questions: its Continue opens the system's own alert. */
+    perm: {
+      why: "So the app works well on your phone",
+      /** While more than one question is asked: `n` is this page, `total` the pages. */
+      whyCount: "{{n}} of {{total}} · So the app works well on your phone",
+      footIos: "You can change this anytime in iPhone Settings.",
+      footAndroid: "You can change this anytime in Android settings.",
+      mic: {
+        title: "Talk to the team",
+        text: "Send voice messages to agents and people. The microphone only records while you hold the button.",
+        row: "Voice messages",
+        rowLine: "In conversations and replies to agents",
+      },
+      photos: {
+        title: "Show instead of explaining",
+        text: "Send screenshots and photos in conversations, right from your library.",
+        row: "Send photos and screenshots",
+        rowLine: "You pick which, one by one",
+      },
+      location: {
+        title: "When an agent needs to know where you are",
+        text: "It asks in the conversation, and your location only goes when you tap Share.",
+        row: "Only when you share",
+        rowLine: "Never in the background",
+      },
+    },
+    /** The tour's pictures and the lines the web's don't have on the phone. */
+    tour: {
+      /** Where the phone shows an agent at work: the iPhone's Live Activity, Android's ongoing notification. */
+      computerText:
+        "They open sites, use apps and run code on their own. On the iPhone you follow along in the Dynamic Island and on the Lock Screen, watch live or take control.",
+      computerTextAndroid:
+        "They open sites, use apps and run code on their own. On your phone you follow along in the notification, watch live or take control.",
+      /** What the agent in the picture is doing, on its live line. */
+      doing: "Answering the customer",
+      /** Over the picture of its computer's screen. */
+      live: "Live",
+      /** The last message of the sample channels without the agent's answer (`arrival.welcome.channels.list`). */
+      lines: {
+        a: "Did anyone see the new proposal?",
+        c: "The month's summary is ready.",
+        d: "The new site goes live on Friday.",
+      },
+      linesPersonal: {
+        a: "The cleaning moved to Thursday.",
+        c: "The flights got cheaper.",
+        d: "Appointment booked for Tuesday.",
+      },
+      /** A note on the front page of the sample wiki. */
+      wrote: "{{name}} wrote today: “Late? Offer free shipping.”",
+      wrotePersonal: "{{name}} wrote today: “The power bill is due on the 10th.”",
+      /** Who kept a memory, and when. */
+      savedToday: "{{name}} saved it today",
+      savedYesterday: "{{name}} saved it yesterday",
+      savedMonday: "{{name}} saved it on Monday",
+      /** A notification's time on the sample Lock Screen. */
+      now: "now",
+    },
   },
 };
 

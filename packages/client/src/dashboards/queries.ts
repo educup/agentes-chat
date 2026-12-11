@@ -1,3 +1,4 @@
+import { sizeToLayout } from "@agenteschat/ui/widgets/spec";
 import { type Query, type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useApi } from "../api/context";
@@ -22,7 +23,6 @@ import type {
   Widget,
   WidgetDetail,
   WidgetSchedule,
-  WidgetSize,
 } from "./types";
 
 /**
@@ -101,13 +101,6 @@ function boardEdits(
     })),
   ];
 }
-
-/** S, M or L as a board's width and height (as the widget spec's `sizeToLayout`). */
-const SIZE_LAYOUT: Record<WidgetSize, { w: 1 | 2; h: 1 | 2 }> = {
-  s: { w: 1, h: 1 },
-  m: { w: 2, h: 1 },
-  l: { w: 2, h: 2 },
-};
 
 /**
  * One change to a widget made before the server answers, on every cached board that holds it (and only those: a read
@@ -474,7 +467,7 @@ export function useUpdateWidget(orgId: string) {
         ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
         ...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
         ...(patch.alert !== undefined ? { alert: patch.alert } : {}),
-        ...(patch.size !== undefined ? { layout: { ...w.layout, ...SIZE_LAYOUT[patch.size] } } : {}),
+        ...(patch.size !== undefined ? { layout: { ...w.layout, ...sizeToLayout(patch.size) } } : {}),
         ...(patch.dashboardId !== undefined ? { dashboardId: patch.dashboardId } : {}),
       });
       return [

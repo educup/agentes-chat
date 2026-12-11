@@ -47,6 +47,20 @@ describe("the setup checklist in a new agent's DM", () => {
     expect(c?.querySelector(".nac-band[data-lit]")).toBeTruthy();
   });
 
+  test("with no AI yet its sky is night and it sleeps; its own zz are the only ones over its head", async () => {
+    const state = withSetup(seedState());
+    state.aiStatus = {
+      any: false,
+      agents: state.agents.map((a) => ({ agentId: a.id, state: "no_ai" as const, reason: "no_key" })),
+    };
+    await openDm(state);
+    const band = card()?.querySelector(".nac-band");
+    expect(band?.hasAttribute("data-lit")).toBe(false);
+    expect(band?.querySelector('.nac-band__agent [data-state="sleeping"]')).toBeTruthy();
+    // Nothing of the band's own over the face: z's of its own would sit on the avatar's zz.
+    expect(band?.querySelector(".nac-band__agent")?.children).toHaveLength(1);
+  });
+
   test("made from its card it says what it said there, in its own voice (ADR 0164)", async () => {
     const state = seedState();
     const ada = state.agents.find((a) => a.id === ADA_ID);

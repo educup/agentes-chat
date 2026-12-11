@@ -8,6 +8,7 @@ import {
   type Executor,
   eq,
   gt,
+  inArray,
   lte,
   ne,
   or,
@@ -15,6 +16,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
 import { maskEmail } from "@agenteschat/i18n/format";
 import { CODE_ALPHABET, newConfirmationCode } from "../codes";
 import { sha256 } from "../crypto";
@@ -27,7 +29,7 @@ import { recordOperatorEvent } from "../operator-events";
 import { getMembership, listMemberships, requestLocale, type SignupPolicy } from "../organizations";
 import { personLocale } from "../requester";
 import { lodiFor, postFromLodi } from "../right-hand-proactive";
-import { orgStanding, workRefusal } from "../standing";
+import { accountClosed, orgStanding, workRefusal } from "../standing";
 import { surfaceAllowed, surfaceOn } from "./config";
 import { type NudgeSettings, nudgeOf, unreadFor } from "./nudge";
 import { sendSignUpCode, spendSignUpCode, surfaceSignUpOpen } from "./sign-up-codes";
@@ -54,6 +56,12 @@ export const SURFACE_UNDO_MS = 7 * 24 * 3_600_000;
 
 /** How many accounts one sender may be linked to at once. */
 export const ACCOUNTS_PER_SENDER = 5;
+/**
+ * Requests from the surface that may wait for one account at once. Typed digits are checked against all of them, so
+ * each one waiting is a chance in 90 that the person's digits are a stranger's: past this many, a new sender's request
+ * is not recorded until one ends, and strangers may hold the account's places for their 10 minutes.
+ */
+export const REQUESTS_PER_ACCOUNT = 3;
 
 export type SurfaceLinkRow = typeof surfaceLinks.$inferSelect;
 /** A sender's active link with what names its account. */
@@ -63,7 +71,7 @@ export interface SurfaceAccount {
   email: string;
   name: string | null;
 }
-/** The account something on the surface is from, for a sender with several: `current` when they talk to it now. */
+/** The account something on the surface is from: `current` when the sender talks to it now. */
 export type SurfaceSpeaker = SurfaceAccount & { current: boolean };
 export const surfaceAccountOf = (link: Pick<SenderLink, "email" | "name">): SurfaceAccount => ({
   email: maskEmail(link.email),
@@ -230,10 +238,11 @@ export const LINK_REQUESTS_PER_DAY = { limit: 3, windowMs: 24 * 3_600_000 };
 /**
  * A sender asks, from the surface's own form, to link the account of `email`. The answer is the same whatever the
  * address: two digits for the service to show in the chat, and when they stop working. Whether anything was recorded
- * shows nowhere in it: not for an address with no account, an account that may not link, a request of this sender
- * already waiting for that account, a sender already linked to `ACCOUNTS_PER_SENDER` other accounts, or a limit
+ * shows nowhere in it: not for an address with no account, an account that may not link, an account with
+ * `REQUESTS_PER_ACCOUNT` requests waiting, a sender already linked to `ACCOUNTS_PER_SENDER` other accounts, or a limit
  * reached (5 tries an hour and 3 requests a day per sender). Only the cap shared by every sender refuses
- * (`surface.busy`), before the address is read.
+ * (`surface.busy`), before the address is read. A sender asking again while its own request waits gets new digits
+ * for it, and its earlier ones stop working: the digits its chat shows last always work.
  *
  * Recorded, it is a pending link in the account's oldest workspace the surface can answer in, with the hash of the
  * digits beside it, and an email to the account that opens the app's settings on the confirm step (3 emails a day
@@ -243,10 +252,14 @@ export const LINK_REQUESTS_PER_DAY = { limit: 3, windowMs: 24 * 3_600_000 };
  * Nothing a sender does for an address keeps another sender's request for it from being recorded: each sender's
  * request waits apart, and a spent day of emails stops only the email. Only a request that is recorded takes one of
  * the day's emails, so a sender asking again while its own waits takes none. Who asks is never known to be the
- * account's person, so a stranger asking first, or often, must cost that person as little as a limit allows.
+ * account's person, so a stranger asking first, or often, must cost that person as little as a limit allows: at most
+ * `REQUESTS_PER_ACCOUNT` places, each for its 10 minutes.
  *
  * With `signUp`, on a server that sends email, an address with no account gets a code instead, from the same day's
- * emails, when anyone may sign up (`surfaceSignUpOpen`): `confirmSignUp` takes it. The answer is no different.
+ * emails, when anyone may sign up (`surfaceSignUpOpen`): `confirmSignUp` takes it. So does the proven address of an
+ * account with no workspace at all, whoever may sign up, and typing the code makes its personal workspace. An account
+ * whose workspaces' assistants may not talk to it gets an email that says so, from the same day's emails, and nothing
+ * is recorded. The answer is no different.
  *
  * The address is kept nowhere but in the email on its way: the limits' keys are hashes, and a failure is rethrown
  * without the query that names it. `link` is for the caller's audit row and `mailed` for its wake of the workers:
@@ -278,11 +291,7 @@ export async function requestLink(
   const emailsKey = `surface:request:address:${sha256(mailboxOf(email))}`;
   let mailed = false;
   const record = async () => {
-    const [user] = await deps.db
-      .select({ id: users.id, email: users.email, locale: users.locale })
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
+    const user = await accountOf(deps.db, email);
     if (!user) {
       const { signUp, publicUrl, db } = deps;
       if (!signUp || !publicUrl || !isEmailAddress(email) || !(await surfaceSignUpOpen(db, email, signUp))) return null;
@@ -302,34 +311,104 @@ export async function requestLink(
       return null;
     }
     const [home] = await surfaceWorkspaces(deps.db, user.id);
-    if (!home) return null;
+    if (!home) {
+      const { publicUrl, db } = deps;
+      if (!publicUrl) return null;
+      if ((await listMemberships(db, user.id)).length === 0) {
+        // An account never set up (a sign-in that left the onboarding) proves its address with a code, as a new one
+        // does: typing it makes its personal workspace (`confirmSignUp`). Only an address it proved: one it never did
+        // may be a stranger's account waiting for its owner.
+        // A blocked or deletion-pending account also lists no workspace: it is closed, not new.
+        if (
+          !user.emailVerified ||
+          (await accountClosed(db, user.id)) ||
+          (await linksOfSender(db, input.externalId)).length >= ACCOUNTS_PER_SENDER
+        ) {
+          return null;
+        }
+        mailed = await sendSignUpCode(
+          { db, rateLimiter, publicUrl },
+          {
+            externalId: input.externalId,
+            email,
+            surface: surface.name,
+            display: shownAs(input),
+            locale: user.locale,
+            account: true,
+          },
+          { key: emailsKey, ...LINK_REQUESTS_PER_DAY },
+          now,
+        );
+      } else if ((await rateLimiter.consume(emailsKey, LINK_REQUESTS_PER_DAY)).allowed) {
+        // Its workspaces' assistants may not talk to it: the person hears why, never the sender.
+        mailed = true;
+        await queueEmail(db, {
+          orgId: null,
+          key: `surface-unavailable:${sha256(input.externalId)}:${now.getTime()}`,
+          to: [user.email],
+          template: {
+            kind: "surface_unavailable",
+            locale: emailLocale(user.locale),
+            surface: surface.name,
+            display: shownAs(input),
+            url: publicUrl,
+          },
+        });
+      }
+      return null;
+    }
     if (await senderFull(deps.db, input.externalId, user.id)) return null;
+    // Every request waiting for the account on the surface, this sender's among them when it asks again.
     const waiting = async (db: Executor) => {
       const rows = await db
-        .select({ id: surfaceLinks.id })
+        .select({ id: surfaceLinks.id, externalId: surfaceLinks.externalId })
         .from(surfaceLinks)
         .innerJoin(verifications, requestOfLink)
         .where(
           and(
             eq(surfaceLinks.userId, user.id),
             eq(surfaceLinks.surface, surface.id),
-            eq(surfaceLinks.externalId, input.externalId),
             eq(surfaceLinks.status, "pending"),
             gt(surfaceLinks.createdAt, pendingSince()),
           ),
-        )
-        .limit(1);
-      return rows.length > 0;
+        );
+      return {
+        own: rows.find((r) => r.externalId === input.externalId)?.id ?? null,
+        full: rows.length >= REQUESTS_PER_ACCOUNT,
+      };
     };
-    if (await waiting(deps.db)) return null;
+    const before = await waiting(deps.db);
+    if (!before.own && before.full) return null;
     // Before the transaction: the limiter takes a connection of its own, never while this holds the lock below. Two
     // requests of one sender at the same moment may each take an email here and record one.
     const mailFrom =
-      deps.publicUrl && (await rateLimiter.consume(emailsKey, LINK_REQUESTS_PER_DAY)).allowed ? deps.publicUrl : null;
+      !before.own && deps.publicUrl && (await rateLimiter.consume(emailsKey, LINK_REQUESTS_PER_DAY)).allowed
+        ? deps.publicUrl
+        : null;
     return deps.db.transaction(async (tx) => {
-      // One request per account and sender at a time: a second one waits here, then finds the first.
+      // One request recorded for an account at a time: a second one waits here, then counts the first.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`surface-request:${user.id}`}))`);
-      if (await waiting(tx)) return null;
+      const { own, full } = await waiting(tx);
+      if (own) {
+        // Asked again: the digits the chat shows last are the ones that work, from now, with no second email.
+        const [link] = await tx
+          .update(surfaceLinks)
+          .set({ display: input.display, profileName: input.profileName, createdAt: now })
+          // A confirm that just made it active, or ended it, leaves nothing to ask again for.
+          .where(and(eq(surfaceLinks.id, own), eq(surfaceLinks.status, "pending")))
+          .returning();
+        if (!link) return null;
+        await tx
+          .update(verifications)
+          .set({
+            value: digitsHash(own, digits),
+            expiresAt: new Date(unrecorded.expiresAt.getTime() + REQUEST_ROW_MARGIN_MS),
+            updatedAt: now,
+          })
+          .where(eq(verifications.identifier, requestId(own)));
+        return link;
+      }
+      if (full) return null;
       await dropStalePending(tx, user.id);
       const [link] = await tx
         .insert(surfaceLinks)
@@ -380,6 +459,26 @@ export async function requestLink(
   return { ...unrecorded, link, mailed };
 }
 
+/**
+ * The account of a typed address. Stored addresses are lower-case, as the sign-up writes them, but one written before
+ * may not be: compared without case, an exact match first. Never widened to the mailbox's other spellings.
+ */
+async function accountOf(db: Executor, email: string) {
+  const [user] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      locale: users.locale,
+      emailVerified: users.emailVerified,
+    })
+    .from(users)
+    .where(sql`lower(${users.email}) = ${email}`)
+    .orderBy(desc(sql`${users.email} = ${email}`))
+    .limit(1);
+  return user ?? null;
+}
+
 /** What `confirmSignUp` makes an account and its workspace with: the server's own sign-up and onboarding. */
 export interface SurfaceSignUp {
   policy: SignupPolicy;
@@ -394,11 +493,13 @@ export const SIGN_UP_TRIES_PER_SENDER = { limit: 10, windowMs: 3_600_000 };
 /**
  * The code a new address was emailed (`requestLink`), typed on the surface by the sender who asked: the account is
  * made as the app's own sign-up makes one, with a workspace of its own as the onboarding makes it, and the sender is
- * linked to it. `ready` is false while the workspace waits for its plan: its assistant answers only once its owner set
- * it up in the app.
+ * linked to it. An account the code went to because it has no workspace (`requestLink`) gets only the workspace.
+ * `ready` is false while the workspace waits for its plan: its assistant answers only once its owner set it up in the
+ * app.
  *
  * Until the right code, every refusal is one `surface.code_gone`: wrong, expired, out of tries, never sent, an address
- * that has an account, sign-up closed. `surface.accounts_full`, only for the right code, leaves it unspent.
+ * whose account has a workspace or never proved it, sign-up closed. `surface.accounts_full`, only for the right code,
+ * leaves it unspent.
  */
 export async function confirmSignUp(
   deps: LinkDeps & {
@@ -435,11 +536,31 @@ export async function confirmSignUp(
       if (right && (await linksOfSender(tx, externalId)).length >= ACCOUNTS_PER_SENDER) throw accountsFull();
       return right;
     });
-    if (!proven || !surfaceAllowed(email) || !(await surfaceSignUpOpen(db, email, signUp.policy))) throw gone();
-    const name = profileName?.trim() || (email.split("@")[0] ?? email);
-    const userId = await signUp.createAccount({ email, name, locale: requestLocale(input.locale) });
+    if (!proven || !surfaceAllowed(email)) throw gone();
+    const known = await accountOf(db, email);
+    const name = known?.name.trim() || profileName?.trim() || (email.split("@")[0] ?? email);
+    let userId: string | null;
+    if (known) {
+      // An account the code went to as one never set up (`requestLink`), still with no workspace.
+      if (
+        !known.emailVerified ||
+        (await accountClosed(db, known.id)) ||
+        (await listMemberships(db, known.id)).length > 0
+      )
+        throw gone();
+      userId = known.id;
+    } else {
+      if (!(await surfaceSignUpOpen(db, email, signUp.policy))) throw gone();
+      userId = await signUp.createAccount({ email, name, locale: requestLocale(input.locale) });
+    }
     if (!userId) throw gone();
-    const workspace = await signUp.createWorkspace(userId, firstName(name));
+    // The app names a personal workspace after the name its person gave. A chat profile's name is none they gave
+    // here, and a workspace called by it reads as anyone's of that name: the app's word for one with no name instead.
+    // An account an earlier chat sign-up made before its workspace failed carries that profile's name: none given.
+    const given = known && known.name.trim() !== profileName?.trim() ? known.name.trim() : undefined;
+    const workspaceName =
+      (given && firstName(given)) || serverText(await personLocale(db, userId), "onboarding.personal.name");
+    const workspace = await signUp.createWorkspace(userId, workspaceName);
     const link = await linkProvenAccount(deps, {
       userId,
       orgId: workspace.id,
@@ -481,9 +602,13 @@ const keptOf = (old: SurfaceLinkRow) => ({
  * The person confirms a pending link in the app: it becomes the account's one active link on the surface, replacing
  * the old one (or moving this sender's link to another workspace), and the service is told to say so (`linked`). The
  * rest is `activate`'s.
- * A link asked for from the surface takes the `digits` its chat showed, in one try: wrong ones end the request
- * (`surface.digits_wrong`), none spends nothing (`surface.digits_needed`). Digits for a link that was not asked for
- * are refused (`surface.link_gone`).
+ * A link asked for from the surface takes the `digits` its chat showed, in one try. Anyone may ask for the person's
+ * address, so the app's prompt may name another sender's request than the one the person made: the digits are checked
+ * against every request of theirs still waiting, and each request checked is spent. The one request whose digits they
+ * are is confirmed, whichever `linkId` named. None: every request ends (`surface.digits_wrong`). Several, which a
+ * guess must never pick between: every request ends too (`surface.digits_shared`), and the person asks again. No
+ * digits spends nothing (`surface.digits_needed`). Digits for a link that was not asked for are refused
+ * (`surface.link_gone`).
  */
 export async function confirmLink(
   deps: LinkDeps,
@@ -492,39 +617,72 @@ export async function confirmLink(
   digits?: string | null,
 ): Promise<SurfaceLinkView> {
   const surface = requireSurface();
-  const pendingWhere = and(
-    eq(surfaceLinks.id, linkId),
+  const waitingOf = and(
     eq(surfaceLinks.userId, userId),
     eq(surfaceLinks.surface, surface.id),
     eq(surfaceLinks.status, "pending"),
     gt(surfaceLinks.createdAt, pendingSince()),
   );
-  // The right hand is asked before the transaction: its reads take a `Database`, not the transaction's handle.
-  const [first] = await deps.db.select({ orgId: surfaceLinks.orgId }).from(surfaceLinks).where(pendingWhere);
-  const assistant = first?.orgId ? await lodiFor(deps.db, first.orgId, userId) : null;
+  // The right hand is asked before the transaction: its reads take a `Database`, not the transaction's handle. Typed
+  // digits may confirm another waiting link than `linkId`, so each of their workspaces is asked.
+  const orgIds = await deps.db.selectDistinct({ orgId: surfaceLinks.orgId }).from(surfaceLinks).where(waitingOf);
+  const answersIn = new Map<string, string | null>();
+  for (const { orgId } of orgIds) {
+    if (orgId) answersIn.set(orgId, (await lodiFor(deps.db, orgId, userId))?.orgId ?? null);
+  }
   const done = await deps.db.transaction(async (tx) => {
-    const [pending] = await tx.select().from(surfaceLinks).where(pendingWhere).for("update");
-    if (!pending) throw new NotFoundError("This link is no longer waiting", "surface.link_gone");
-    // The delete is the one try. A refusal thrown below rolls it back, so only wrong digits spend it.
-    const [asked] = await tx
-      .delete(verifications)
-      .where(eq(verifications.identifier, requestId(pending.id)))
-      .returning();
-    if (asked && !digits) {
+    // Every waiting link of the person, locked in one order so two confirms never deadlock.
+    const waiting = await tx
+      .select({ link: surfaceLinks, request: verifications.value })
+      .from(surfaceLinks)
+      .leftJoin(verifications, requestOfLink)
+      .where(waitingOf)
+      .orderBy(asc(surfaceLinks.id))
+      .for("update", { of: surfaceLinks });
+    const named = waiting.find((w) => w.link.id === linkId);
+    if (!named) throw new NotFoundError("This link is no longer waiting", "surface.link_gone");
+    if (named.request && !digits) {
       throw new ConflictError("This link takes the two digits shown on the surface", "surface.digits_needed");
     }
     // Digits typed for a link with no request on record: its row is gone, so nothing can vouch for them.
-    if (!asked && digits) throw new NotFoundError("This link is no longer waiting", "surface.link_gone");
-    if (asked && asked.value !== digitsHash(pending.id, digits ?? "")) {
-      await tx.delete(surfaceLinks).where(eq(surfaceLinks.id, pending.id));
-      return { wrong: pending };
+    if (!named.request && digits) throw new NotFoundError("This link is no longer waiting", "surface.link_gone");
+    let chosen = named.link;
+    let spent: SurfaceLinkRow[] = [];
+    if (digits) {
+      const asked = waiting.filter((w) => w.request !== null);
+      // Deleting the requests is their one try. A refusal thrown below rolls it back, so only typed digits spend it.
+      await tx.delete(verifications).where(
+        inArray(
+          verifications.identifier,
+          asked.map((w) => requestId(w.link.id)),
+        ),
+      );
+      const right = asked.filter((w) => w.request === digitsHash(w.link.id, digits));
+      const [only] = right.length === 1 ? right : [];
+      spent = asked.map((w) => w.link).filter((l) => l.id !== only?.link.id);
+      if (spent.length) {
+        await tx.delete(surfaceLinks).where(
+          inArray(
+            surfaceLinks.id,
+            spent.map((l) => l.id),
+          ),
+        );
+      }
+      if (!only) return { refused: right.length ? ("shared" as const) : ("wrong" as const), spent };
+      chosen = only.link;
     }
-    const made = await activate(deps, tx, pending, assistant?.orgId ?? null);
+    const made = await activate(deps, tx, chosen, chosen.orgId ? (answersIn.get(chosen.orgId) ?? null) : null);
     await tx.insert(surfaceDeliveries).values({ orgId: made.link.orgId, linkId: made.link.id, kind: "linked" });
-    return made;
+    return { ...made, spent };
   });
-  if ("wrong" in done) {
-    await changed(deps, done.wrong, "gone");
+  for (const link of done.spent) await changed(deps, link, "gone");
+  if ("refused" in done) {
+    if (done.refused === "shared") {
+      throw new ConflictError(
+        "Two waiting requests share these digits: the requests are canceled",
+        "surface.digits_shared",
+      );
+    }
     throw new ForbiddenError("Wrong digits: the request is canceled", "surface.digits_wrong");
   }
   await tellActivated(deps, done);
@@ -1016,8 +1174,9 @@ export async function requireSenderLink(db: Executor, externalId: string): Promi
 }
 
 /**
- * How many accounts the link's sender is linked to, and how this link's is told apart from the others: null with one
- * account, where there is nothing to tell apart. What a post's answer, a delivery and a switch's answer carry.
+ * How many accounts the link's sender is linked to, and the link's own account as the person tells theirs apart, with
+ * one account too: lines that confirm a link or a sign-up name it. What a post's answer, a delivery and a switch's
+ * answer carry.
  */
 export async function accountAmong(
   db: Executor,
@@ -1027,7 +1186,7 @@ export async function accountAmong(
   const own = links.find((l) => l.id === link.id);
   return {
     accounts: Math.max(links.length, 1),
-    account: own && links.length > 1 ? { ...surfaceAccountOf(own), current: isCurrent(links, own) } : null,
+    account: own ? { ...surfaceAccountOf(own), current: isCurrent(links, own) } : null,
   };
 }
 

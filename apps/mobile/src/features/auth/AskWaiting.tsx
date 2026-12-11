@@ -15,7 +15,7 @@ import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { router } from "@/ui/navigation";
 import { LAST_EMAIL } from "./AuthFlow";
-import { arriveIn } from "./arrive";
+import { arriveIn, welcomeNewcomer } from "./arrive";
 import { forgetAsk, rememberInvite } from "./invite";
 import { CloseIfFirst, InviteCrew, Said } from "./invite-parts";
 import { type Answer, type Asked, claimAnswer, claimFailedForNow } from "./invite-steps";
@@ -117,6 +117,7 @@ export function AskWaiting({ asked }: { asked: Asked }) {
     if (!arrived || !orgId || opened.current) return;
     opened.current = true;
     void qc.invalidateQueries({ queryKey: keys.me }).then(() => {
+      welcomeNewcomer(qc, orgId);
       gate.choose(orgId);
       void arriveIn(api, orgId);
     });

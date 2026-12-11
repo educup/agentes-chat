@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "./agents";
+import { noInternetWaits, type ReachCause } from "./agents-reach";
 import { managesAgent, ownsAgent, personalActivityVisibleSql, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { brainOf, brainOptions } from "./brain-settings";
@@ -139,7 +140,11 @@ export async function listMachineOutages(
   deps: OutageDeps,
   actorId: string,
   orgId: string,
-): Promise<{ outages: MachineOutage[]; targets: OutageTarget[] }> {
+): Promise<{
+  outages: MachineOutage[];
+  targets: OutageTarget[];
+  noInternet: { machineId: string; cause: ReachCause; agentIds: string[] }[];
+}> {
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
   const membership = await requirePermission(db, actorId, orgId, "read");
@@ -256,7 +261,14 @@ export async function listMachineOutages(
         reasonOff: !online ? "offline" : machinePause(m, now) ? "paused" : null,
       };
     });
-  return { outages, targets };
+  // Computers online whose agents have no internet (`agentsReach`): beside the outages, never in them, so no banner
+  // or "went offline" says it. Only the agents' presence reads it.
+  const noInternet = [...(await noInternetWaits(db, orgId))].map(([machineId, w]) => ({
+    machineId,
+    cause: w.cause,
+    agentIds: w.agentIds,
+  }));
+  return { outages, targets, noInternet };
 }
 
 export type MoveTarget = { kind: "machine"; machineId: string };

@@ -19,8 +19,9 @@ const CARD_WAITS_MS = 7 * 24 * 3600_000;
 /**
  * A connection's tools are usable now, however it was made (the card's own dialog, Settings, after an admin was
  * asked): every Connect card (`offer_connect_app`) still open for it turns connected, and the agent that posted each
- * hears it as a notice in that conversation, which wakes it to go on with what the person asked. A server whose tools
- * still wait for a person's review settles nothing yet: its review does. A personal connection settles only its
+ * hears it as a notice in that conversation, which wakes it to go on with what the person asked. A server's tools come
+ * in working (ADR 0016 addendum of 2026-12-09); one with a tool stored with no level, from before that, settles nothing
+ * until its next listing or save gives it one. A personal connection settles only its
  * person's cards: other people's agents don't get it. A person's own git account has no tools and settles none. An
  * agent the connection isn't on hears that, to say who gives it. Never throws: connecting already succeeded.
  */

@@ -14,6 +14,7 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { type Level, saveLevels } from "@agenteschat/client/lib/access-levels";
+import { proposedAudience } from "@agenteschat/client/lib/action-cards";
 import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
 import { personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
@@ -76,7 +77,7 @@ import { useConnectAi } from "@/components/connect-ai-context";
 import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
-import { agentCoverOptions, facePool } from "@/components/Sky";
+import { agentCoverGround, agentCoverOptions, facePool } from "@/components/Sky";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import {
   BLANK_LOOK,
@@ -621,8 +622,16 @@ export function NewAgentDialog({
           apps: setupApps,
         },
         ownerUserId: me.user.id,
-        // A personal workspace's agent answers only its owner (ADR 0159); a team's, everyone.
-        audience: { mode: personal ? "owner" : "everyone", userIds: [], roleIds: [], consultable: true },
+        // Who the proposal said may talk to it, from its first moment; else a personal workspace's agent answers only
+        // its owner (ADR 0159), a team's everyone.
+        audience: {
+          ...((reviewing && proposedAudience(proposed)) || {
+            mode: personal ? "owner" : "everyone",
+            userIds: [],
+            roleIds: [],
+          }),
+          consultable: true,
+        },
         appearance: draft.look,
         // Made from a proposal: its card is marked created (ADR 0081).
         ...(reviewing && review ? { proposal: review.messageId } : {}),
@@ -1034,6 +1043,7 @@ export function NewAgentDialog({
                       name={name || t("newAgentCard.zero")}
                       size="xl"
                       framed={false}
+                      ground={agentCoverGround(look.color as AgentColor)}
                       reactionKey={REACTION}
                     />
                   </span>
@@ -1794,7 +1804,14 @@ export function AgentFlight({ flight, onDone }: { flight: Flight; onDone: () => 
       style={{ left: r.left, top: r.top, width: r.width, height: r.height }}
       aria-hidden="true"
     >
-      <AgentAvatar appearance={flight.look} name="" size="xl" framed={false} />
+      {/* It leaves the cover as it stood there: its ink changes once it lands, never as it takes off. */}
+      <AgentAvatar
+        appearance={flight.look}
+        name=""
+        size="xl"
+        framed={false}
+        ground={agentCoverGround(flight.look.color as AgentColor)}
+      />
     </div>,
     document.body,
   );

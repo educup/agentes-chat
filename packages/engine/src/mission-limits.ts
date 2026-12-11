@@ -24,3 +24,6 @@ export const MISSION_LIMITS = {
   /** Plan items an agent may propose with the mission. */
   proposedPlan: 20,
 } as const;
+
+/** Open: work may still happen (`awaiting_close` waits for its owner to conclude it). */
+export const OPEN_MISSION_STATUSES = ["proposed", "active", "paused", "awaiting_close"] as const;

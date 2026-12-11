@@ -1,0 +1,247 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setupDom } from "@agenteschat/ui/testing/dom";
+
+setupDom();
+
+import { keys, type Message } from "@agenteschat/client";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
+import { layOutRows } from "./fake-layout";
+import { renderApp, settle } from "./render";
+
+// The pages above a conversation's latest page (older ones read on scrolling up, or the page around a message): every
+// message between the first shown and the last shows, once, whatever order the reads land in.
+
+let ownLayout = () => {};
+beforeEach(() => {
+  ownLayout = layOutRows();
+});
+afterEach(() => {
+  ownLayout();
+  cleanup();
+});
+
+const START = Date.now() - 86_400_000;
+const far = (i: number): Message => ({
+  id: `far-${i}`,
+  channelId: GENERAL_ID,
+  threadId: null,
+  author: { type: "person" as const, id: "u-joao" },
+  body: `Mensagem ${i}`,
+  mentionedAgentIds: [],
+  agentRunId: null,
+  createdAt: new Date(START + i * 1000).toISOString(),
+});
+const add = (state: { messages: Message[] }, from: number, to: number) => {
+  for (let i = from; i < to; i++) state.messages.push(far(i));
+};
+
+type Read = "latest" | "before" | "after" | "around";
+/** #general with `n` messages, one a second; its reads in `reads`, and one of a kind in `held` waits for `release`. */
+function longChannel(n: number) {
+  const state = seedState();
+  add(state, 0, n);
+  const api = createFakeApi(state);
+  const real = api.chat.messages;
+  const held = new Set<Read>();
+  const waiting = new Map<Read, () => void>();
+  const reads: Read[] = [];
+  api.chat.messages = async (orgId, channelId, options = {}) => {
+    const kind: Read = options.around ? "around" : options.after ? "after" : options.before ? "before" : "latest";
+    if (channelId === GENERAL_ID && !options.threadId) {
+      reads.push(kind);
+      if (held.has(kind)) await new Promise<void>((go) => waiting.set(kind, go));
+    }
+    return real(orgId, channelId, options);
+  };
+  const release = async (kind: Read) => {
+    await waitFor(() => expect(waiting.has(kind)).toBe(true), { timeout: 4000 });
+    held.delete(kind);
+    await act(async () => waiting.get(kind)?.());
+    waiting.delete(kind);
+    await settle(10);
+  };
+  return { state, api, real, held, release, reads };
+}
+/** Opens elsewhere with #general's saved copy (its newest 50, out of date) and the server's page held. */
+async function savedCopy(c: ReturnType<typeof longChannel>) {
+  const { services, router } = await renderApp(`/org/${ORG_ID}/issues`, { api: c.api });
+  const key = keys.messages(ORG_ID, GENERAL_ID);
+  services.queryClient.setQueryData(key, (await c.real(ORG_ID, GENERAL_ID, {})).slice(350));
+  await services.queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });
+  c.held.add("latest");
+  return router;
+}
+
+/** The first and the last far-back row shown, checked to hold every one between them once. */
+function shown() {
+  const at = [...document.querySelectorAll(".channel__messages [data-message-id^='far-']")].map((r) =>
+    Number(r.getAttribute("data-message-id")?.slice("far-".length)),
+  );
+  expect(at).toEqual(at.map((_, i) => (at[0] ?? 0) + i));
+  return [at[0], at.at(-1)];
+}
+const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`);
+const toLatest = () =>
+  document.querySelector(".channel__latest-btn[aria-label='Ir para as mensagens mais recentes']") as HTMLElement;
+const latestShown = () => toLatest()?.closest(".channel__latest")?.hasAttribute("data-shown") ?? false;
+
+/** The list (the conversation's unless given), 500 px tall, as tall inside as its messages. */
+function layout(el = document.querySelector(".channel__messages") as HTMLElement) {
+  Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 500 });
+  Object.defineProperty(el, "scrollHeight", {
+    configurable: true,
+    get: () => el.querySelectorAll(".ac-msg").length * 40,
+  });
+  return el;
+}
+/** A wheel up to the list's top: older pages are asked for. */
+async function up(el: HTMLElement) {
+  await act(async () => {
+    fireEvent.wheel(el, { deltaY: -120 });
+    el.scrollTop = 0;
+    fireEvent.scroll(el);
+  });
+  await settle(10);
+}
+/** A wheel down to the list's end: away from the latest page, newer pages are asked for. */
+async function down(el: HTMLElement) {
+  await act(async () => {
+    fireEvent.wheel(el, { deltaY: 120 });
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    fireEvent.scroll(el);
+  });
+  await settle(10);
+}
+const go = async (
+  router: Awaited<ReturnType<typeof renderApp>>["router"],
+  channelId: string,
+  search: { m?: string; thread?: string; tm?: string } = {},
+) => {
+  await act(() => router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId }, search }));
+  await settle(12);
+};
+
+describe("older pages above a latest page read whole", () => {
+  test("back in the conversation after more came: it opens at its end, the pages read before don't stand above it", async () => {
+    const c = longChannel(400);
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    await up(layout());
+    expect(shown()).toEqual([250, 399]);
+    await go(router, ENG_ID);
+    add(c.state, 400, 430);
+    // Closed meanwhile, its latest page is read whole as it opens again: the newest 100, from far-330.
+    await go(router, GENERAL_ID);
+    await waitFor(() => expect(row("far-429")).not.toBeNull(), { timeout: 4000 });
+    expect(shown()).toEqual([330, 429]);
+    await up(layout());
+    expect(shown()).toEqual([280, 429]);
+  }, 15_000);
+
+  test("read up there when the latest page is read whole past them: they stay, apart, and scrolling down joins them", async () => {
+    const c = longChannel(400);
+    const { services } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const list = layout();
+    // Two pages up: each lands above what the person reads, who reads far-250 now.
+    await up(list);
+    await up(list);
+    expect(shown()).toEqual([200, 399]);
+    // 150 more than the page holds, and something marks the page out of date: the newest 100, from far-450.
+    add(c.state, 400, 550);
+    await act(() => services.queryClient.invalidateQueries({ queryKey: keys.messages(ORG_ID, GENERAL_ID) }));
+    await settle(10);
+    expect(shown()).toEqual([200, 299]);
+    expect(latestShown()).toBe(true);
+    for (let i = 0; i < 4; i++) await down(list);
+    expect(shown()).toEqual([200, 549]);
+  }, 15_000);
+
+  test("a thread opened at a reply beside them: the latest page read whole leaves the thread as it was", async () => {
+    const c = longChannel(400);
+    // Two of my replies under far-390, a short thread.
+    for (const [i, id] of ["r-1", "r-2"].entries())
+      c.state.messages.push({
+        ...far(390),
+        id,
+        threadId: "far-390",
+        author: { type: "person", id: "u-walter" },
+        createdAt: new Date(START + 390_100 + i * 100).toISOString(),
+      });
+    const { services, router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    await up(layout());
+    expect(shown()).toEqual([250, 399]);
+    await go(router, GENERAL_ID, { thread: "far-390", tm: "r-2" });
+    const panel = () => document.querySelector(".thread-panel .channel__messages") as HTMLElement;
+    await waitFor(() => expect(panel()?.querySelector('[data-message-id="r-2"]')).not.toBeNull(), { timeout: 4000 });
+    add(c.state, 400, 401);
+    await act(() => services.queryClient.invalidateQueries({ queryKey: keys.messages(ORG_ID, GENERAL_ID) }));
+    await settle(10);
+    // Scrolled, the thread reads none of the conversation's pages: nothing of it was apart.
+    await down(layout(panel()));
+    expect(c.reads).not.toContain("after");
+  }, 15_000);
+});
+
+describe("a page on its way when the pages above go", () => {
+  test("the round button back to the latest: an older and a newer page landing after it add nothing", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}?m=far-150`, { api: c.api });
+    await waitFor(() => expect(row("far-150")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 4000 });
+    await settle(6);
+    expect(shown()).toEqual([50, 249]);
+    const list = layout();
+    c.held.add("before");
+    c.held.add("after");
+    await up(list);
+    await down(list);
+    await act(async () => fireEvent.click(toLatest()));
+    await settle(6);
+    expect(shown()).toEqual([300, 399]);
+    await c.release("before");
+    expect(shown()).toEqual([300, 399]);
+    await c.release("after");
+    expect(shown()).toEqual([300, 399]);
+    // The next page up reads above the latest one.
+    await up(list);
+    expect(shown()).toEqual([250, 399]);
+  }, 15_000);
+
+  test("a link to a message far back: an older page asked for before it lands with nothing", async () => {
+    const c = longChannel(400);
+    const { router } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    c.held.add("before");
+    await up(layout());
+    await go(router, GENERAL_ID, { m: "far-50" });
+    await waitFor(() => expect(row("far-50")).not.toBeNull(), { timeout: 4000 });
+    expect(shown()).toEqual([0, 149]);
+    await c.release("before");
+    expect(shown()).toEqual([0, 149]);
+  }, 15_000);
+});
+
+describe("a saved copy's newest 50", () => {
+  test("scrolled up before the server's page lands: once it does, older pages still come", async () => {
+    const c = longChannel(400);
+    await go(await savedCopy(c), GENERAL_ID);
+    expect(shown()).toEqual([350, 399]);
+    await up(layout());
+    await c.release("latest");
+    expect(shown()).toEqual([300, 399]);
+    await up(layout());
+    expect(shown()).toEqual([250, 399]);
+  }, 15_000);
+
+  test("opened at a message far back over it: scrolling up reads above the page around the message at once", async () => {
+    const c = longChannel(400);
+    await go(await savedCopy(c), GENERAL_ID, { m: "far-150" });
+    await waitFor(() => expect(row("far-150")).not.toBeNull(), { timeout: 4000 });
+    expect(shown()).toEqual([50, 249]);
+    await up(layout());
+    expect(shown()).toEqual([0, 249]);
+    await c.release("latest");
+  }, 15_000);
+});

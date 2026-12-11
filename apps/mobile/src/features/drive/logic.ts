@@ -160,6 +160,22 @@ export function driveView(at: {
   return at.filtered ? "noMatch" : "empty";
 }
 
+/** Nothing in it at all (no file, no folder, nothing sought): no search or filters to sift nothing, the empty state alone. */
+export const driveBare = (view: DriveView, folders: number) => view === "empty" && folders === 0;
+
+/**
+ * The path under a folder's title: the Drive (`drive`, its name), then the folders above this one, each a way back
+ * there. Never the folder itself, which the title names, and nothing right under the Drive, where the back button is
+ * the one step up.
+ */
+export function folderSteps(
+  trail: readonly { id: string; name: string }[],
+  drive: string,
+): { id: string | null; name: string }[] {
+  const steps = [{ id: null, name: drive }, ...trail.slice(0, -1).map((f) => ({ id: f.id, name: f.name }))];
+  return steps.length < 2 ? [] : steps;
+}
+
 export type DriveSectionKey = { kind: "today" } | { kind: "week" } | { kind: "month"; year: number; month: number };
 
 export interface DriveDaySection {

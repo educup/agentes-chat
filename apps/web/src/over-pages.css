@@ -82,6 +82,12 @@
   background: var(--msg-bubble);
   box-shadow: none;
   border-radius: 18px;
+  /* The bubble's face (chat/looks.css), so the card lies in the same light as the words above it. */
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--msg-bubble), #fff var(--face-up)),
+    color-mix(in srgb, var(--msg-bubble), #000 var(--face-down))
+  );
 }
 .ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq, .ag-chgs) {
   margin-top: 3px;

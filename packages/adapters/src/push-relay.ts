@@ -323,6 +323,8 @@ function relayMessageOf(m: PushMessage) {
     ...(m.platform === "ios" && m.quiet ? { quiet: true } : {}),
     ...(m.platform === "ios" && m.thread ? { thread: m.thread } : {}),
     ...(m.platform === "ios" && m.collapseId ? { collapseId: m.collapseId } : {}),
+    // Who it is from, drawn by both apps (ADR 0071, addendum of 2026-12-10). A relay from before it drops it.
+    ...(m.from ? { from: m.from } : {}),
   };
 }
 

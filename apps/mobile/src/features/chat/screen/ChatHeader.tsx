@@ -21,7 +21,7 @@ import type { HeaderAction, HeaderMenuItem } from "@/ui";
 import { router } from "@/ui/navigation";
 import { usePane } from "@/ui/pane";
 import { threadTitle } from "../../chats/logic";
-import { sessionCodeHref, sessionStateKey, shortBranch } from "../../coding/logic";
+import { sessionBranch, sessionCodeHref, sessionStateKey } from "../../coding/logic";
 import { useSessionMenu } from "../../coding/menu";
 import { DmQueueButton, QueueButton, useAgentsQueue, useOpenQueue } from "../../queue/QueueSheet";
 import { type Directory, useOrgId } from "../../shared/hooks";
@@ -47,15 +47,12 @@ const NO_RUNS: LiveRun[] = [];
 const NO_LINE: LiveConsult[] = [];
 
 /**
- * A code session's line under its name (ADR 0215): its state in words and its branch, as the web's header says them
- * (the branch without its agent's prefix: the room is the pill's).
+ * A code session's line under its name (ADR 0215): its state in words and its branch once its worktree stands, as the
+ * web's header says them (the branch without its agent's prefix: the room is the pill's).
  */
 function codeSessionLine(t: ReturnType<typeof useTranslation>["t"], s: CodeSession) {
   const state = sessionStateKey(s);
-  return [
-    state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key),
-    s.branch ? shortBranch(s.branch) : null,
-  ]
+  return [state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key), sessionBranch(s)]
     .filter(Boolean)
     .join(" · ");
 }
@@ -158,7 +155,9 @@ export function useChatTitle({
             : undefined
     : dmAgentId
       ? rightHand
-        ? `${t("rightHand.label")} · ${t("rightHand.actsAsYou")}`
+        ? // Its presence leads the line on the phone's bar: "acts with your permissions" after it was cut mid-word,
+          // and the greeting atop the DM says it.
+          t("rightHand.label")
         : dir.agentById.get(dmAgentId)?.role || undefined
       : channel && roster.data
         ? // People and agents counted apart: "1 pessoa · 3 agentes", never "4 membros · 3 agentes".
@@ -332,7 +331,7 @@ export function ChatHeader({
           subtitle={pillSubtitle}
           onPress={codeId ? pressCode : pressOptions}
           icon={codeId ? "code" : "reply"}
-          extraActions={threadExtra}
+          extraActions={menuBar ? 0 : threadExtra}
           leadRoom={leadRoom}
           sides={sides}
           onHold={onHoldPill}
@@ -354,7 +353,7 @@ export function ChatHeader({
           consultData={consultData}
           far={far}
           quietBelow={quietBelow}
-          extraActions={dmExtra}
+          extraActions={menuBar ? 0 : dmExtra}
           leadRoom={leadRoom}
           sides={sides}
           aura={aura}
@@ -371,7 +370,7 @@ export function ChatHeader({
           group={group}
           roster={roster.data}
           onPress={pressMembers}
-          extraActions={channelExtra}
+          extraActions={menuBar ? 0 : channelExtra}
           leadRoom={leadRoom}
           sides={sides}
           onHold={onHoldPill}
@@ -411,6 +410,7 @@ export function ChatHeader({
       roster.data,
       pressMembers,
       channelExtra,
+      menuBar,
       leadRoom,
       sides,
       aura,

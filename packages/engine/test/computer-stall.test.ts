@@ -55,7 +55,7 @@ const onComputer = async (brain: Brain) => {
   });
 };
 
-test("a stall the computer recovered from is kept on the trail; its own calls are not", async () => {
+test("a stall the computer recovered from is kept on the trail; its own calls only as compact steps", async () => {
   const brain: Brain = {
     kind: "claude_code",
     async *run(_turn, io) {
@@ -106,8 +106,17 @@ test("a stall the computer recovered from is kept on the trail; its own calls ar
     .from(schema.agentRunSteps)
     .where(eq(schema.agentRunSteps.runId, run.id))
     .orderBy(asc(schema.agentRunSteps.seq));
-  // Its own calls write nothing; ours are the bridge's tool steps.
-  expect(steps.filter((s) => s.kind === "context" && JSON.stringify(s.data).includes("Bash"))).toEqual([]);
+  // Outside a code session its own calls of work are one compact step each (what it did, never its output), for
+  // what later runs read of its past work; ours are the bridge's tool steps.
+  const own = steps.flatMap((s) => {
+    const cli =
+      s.kind === "context" ? (s.data as { cliTool?: { name: string; ok: boolean; output?: string } }).cliTool : null;
+    return cli ? [[cli.name, cli.ok, cli.output]] : [];
+  });
+  expect(own).toEqual([
+    ["Bash", false, undefined],
+    ["Write", true, undefined],
+  ]);
   expect(steps.some((s) => s.kind === "tool_call" && s.data.name === "search_context")).toBe(true);
   const stalled = steps.filter((s) => s.kind === "error" && s.data.reason === "brain_stalled");
   expect(stalled.map((s) => s.data)).toEqual([

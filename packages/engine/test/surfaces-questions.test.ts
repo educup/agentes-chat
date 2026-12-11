@@ -102,14 +102,18 @@ async function post(run: { id: string; channelId: string }, body: string, meta: 
   return m;
 }
 
-async function card(run: { id: string; channelId: string }, content: Parameters<typeof createConversationArtifact>[3]) {
+async function card(
+  run: { id: string; channelId: string },
+  content: Parameters<typeof createConversationArtifact>[3],
+  body = "Pick one.",
+) {
   const a = await createConversationArtifact(
     f.artifactDeps,
     { type: "agent", agentId: (await lodi()).id, channelId: run.channelId, threadId: null, runId: run.id },
     f.org.id,
     content,
   );
-  return { a, m: await post(run, "Pick one.", { artifacts: [{ id: a.id, version: 1, title: a.title }] }) };
+  return { a, m: await post(run, body, { artifacts: [{ id: a.id, version: 1, title: a.title }] }) };
 }
 
 async function questionOn(run: { id: string; channelId: string }, choices: string[] | null, forUserId?: string) {
@@ -195,6 +199,29 @@ test("a tap is taken only from a sender the question was delivered to, and not o
   if (!d) throw new Error("not listed");
   await takeDeliveries(deps(), { sent: [], unsent: [d.id] });
   expect(await codeOf(answer(m.id, "0"))).toBe("surface.question_gone");
+});
+
+test("a reply line that already asks is the question, read once over its options; one that doesn't, or a longer reply, stays above it", async () => {
+  const linkId = await link();
+  const run = await turn(linkId);
+  const choices = (question: string) => ({
+    title: "Indentation",
+    content: {
+      kind: "choices" as const,
+      questions: [{ question, options: [{ label: "Tabs" }, { label: "Spaces" }] }],
+    },
+  });
+  await card(run, choices("Which do you indent with?"), "Tabs or spaces for the new repo?");
+  await card(run, choices("Tabs or spaces?"), "The linter accepts both.");
+  await card(run, choices("Tabs or spaces?"), "Both pass the linter.\n\nShould I check the other repos too?");
+  const [asks, says, aside] = await listed();
+  expect([asks?.text, asks?.question?.title]).toEqual(["", "Tabs or spaces for the new repo?"]);
+  expect([says?.text, says?.question?.title]).toEqual(["The linter accepts both.", "Tabs or spaces?"]);
+  // A side question closing a longer reply doesn't take the card's place.
+  expect([aside?.text, aside?.question?.title]).toEqual([
+    "Both pass the linter.\n\nShould I check the other repos too?",
+    "Tabs or spaces?",
+  ]);
 });
 
 test("a choice card of one question: a tap is the person's own reply, as the card's answer in the app", async () => {

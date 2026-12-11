@@ -19,6 +19,7 @@ import { memo } from "react";
 import { Text as RNText, StyleSheet, View } from "react-native";
 import Svg, { G, Line, Path, Rect } from "react-native-svg";
 import { Icon, useTheme } from "@/ui";
+import { cropLine } from "@/ui/crop";
 import { RADIUS } from "@/ui/radius";
 
 /**
@@ -151,12 +152,7 @@ export const SheetCover = memo(function SheetCover({ preview }: { preview: Sheet
                 <RNText
                   allowFontScaling={false}
                   numberOfLines={1}
-                  ellipsizeMode="clip"
-                  style={[
-                    styles.sheetText,
-                    { color: c.ink2, textAlign: align === "r" ? "right" : align === "c" ? "center" : "left" },
-                    preview.bold?.[i]?.[j] && styles.bold,
-                  ]}
+                  style={[styles.sheetText, { color: c.ink2 }, preview.bold?.[i]?.[j] && styles.bold, cropLine(align)]}
                 >
                   {text}
                 </RNText>
@@ -519,7 +515,12 @@ const styles = StyleSheet.create({
   docRule: { height: StyleSheet.hairlineWidth },
   sheetRow: { flexDirection: "row", height: 18, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetHead: { height: 14 },
-  sheetCell: { justifyContent: "center", paddingHorizontal: 4, borderRightWidth: StyleSheet.hairlineWidth },
+  sheetCell: {
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
   sheetLetter: { fontSize: 8, fontWeight: "600", textAlign: "center" },
   sheetText: { fontSize: 9.5, fontVariant: ["tabular-nums"] },
   slide: { overflow: "hidden", boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.12)" },

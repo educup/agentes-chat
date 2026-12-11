@@ -100,6 +100,6 @@ describe("a message's text has room by what each block follows", () => {
     expect(src("features/chat/row-text.ts")).toContain(
       "entry.wide ??= Boolean(entry.words.body) && hasWideBlock(entry.words.body);",
     );
-    expect(row).toContain('wideBubble: { alignSelf: "stretch", marginRight: -(BUBBLES_END - BUBBLES_EDGE) },');
+    expect(row).toContain('wideBubble: { alignSelf: "stretch" },');
   });
 });

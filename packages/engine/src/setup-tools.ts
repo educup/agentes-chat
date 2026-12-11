@@ -25,7 +25,7 @@ import { listApprovals } from "./approvals";
 import { createChannel, listChannels, namesChannel, typedChannelName } from "./channels";
 import { findMember } from "./chat-tools";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
-import { connectorListing, type ServerCatalog } from "./connectors/listing";
+import { connectorListing, type ServerCatalog, signsInByOAuth } from "./connectors/listing";
 import type { ServerProbe } from "./connectors/oauth-mcp";
 import { MCP_PRESETS, presetForServer } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
@@ -36,11 +36,13 @@ import type { ContextDeps } from "./context/summaries";
 import { showRows } from "./context/tools";
 import { publishMessageCreated } from "./events";
 import { explainTools } from "./explain-tools";
-import { editDistance, firstOf } from "./format";
+import { agentNamed, editDistance, firstOf } from "./format";
+import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
 import { adminsOf } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
+import { place } from "./places";
 import { offerProxyTool } from "./proxy-card";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
@@ -58,9 +60,11 @@ import { OFFER_ANSWERS_TOOL, PROPOSE_TEAM_SCHEMA_PERSONAL, PROPOSE_TEAM_TOOL, te
 import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
+import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { whyNoAnswerTool } from "./why-no-answer";
 import {
+  type ActionServices,
   actNow,
   askWorkspaceAction,
   changesThisRun,
@@ -119,7 +123,7 @@ export const APP_PAGES = {
   delete_workspace: "Deleting this workspace (owners): its email code, typed name and grace period",
   delete_account: "Deleting their whole account, not one workspace: it goes at once and for good after its email code",
   account: "Their profile, password and sign-in methods",
-  ai_accounts: "AI accounts and API keys (Settings › AI and usage), typed only in our dialogs",
+  ai_accounts: "AI accounts and API keys, typed only in our dialogs",
   workspace: "Workspace settings: name, logo, time zone and the context every agent reads",
   members: "People: members, invitations, requests to join",
   roles: "Roles and what each may do",
@@ -141,8 +145,8 @@ export const APP_PAGES = {
   issues: "Issues",
   calendar: "Calendar",
   vault: "The Vault: saved passwords and contact details, password managers, who may use each",
-  ai_apps: "AI apps signed in to their account and their personal tokens (Settings › AI apps)",
-  approval_settings: "Who approves for them while away, and whether you may approve for them (Settings › Approvals)",
+  ai_apps: "AI apps signed in to their account and their personal tokens",
+  approval_settings: "Who approves for them while away, and whether you may approve for them",
   media: "GIFs and stickers for the workspace (Settings)",
   voice: "Voice messages and the speech key (Settings)",
   agent: "An agent's page (instructions, memory, access, its own delete): needs `agent`",
@@ -375,6 +379,23 @@ const MAILBOX_NAMES = new Set([
 ]);
 const DATABASE_NAMES = new Set(["database", "db", "postgres", "postgresql", "banco", "bancodedados"]);
 
+/**
+ * On an outside chat, a mailbox (Gmail or Outlook, by the name given) or a Postgres database is connected on a page of
+ * ours, as the app's Settings would: null where nobody reads the run there, or for a mailbox of another
+ * kind, which the app's Settings connect.
+ */
+async function surfaceMailOrDatabase(ctx: ToolContext, where: "Email" | "Database", name: string) {
+  const key = slug(name);
+  const connector =
+    where === "Database" ? "database" : key === "gmail" ? "gmail" : key === "outlook" ? "outlook" : null;
+  if (!connector) return null;
+  const label = connector === "database" ? "Postgres" : connector === "gmail" ? "Gmail" : "Outlook";
+  const { surfaceConnectView } = await import("./surfaces/views");
+  // A mailbox is its person's (ADR 0038); a database is the team's.
+  const personal = connector !== "database";
+  return surfaceConnectView(ctx, { kind: "connect", app: { connector, label, personal } });
+}
+
 /** How long a Connect card waits for its server to say how it signs in. */
 export const CARD_PROBE_MS = 2_500;
 
@@ -475,7 +496,7 @@ export async function cardsLeft(ctx: ToolContext, asks = false): Promise<ToolOut
 /** How the tool result names the suggested AI to the agent. */
 const aiWords = (ai: SuggestedAi) =>
   ai.kind === "account"
-    ? `${ai.label}, an account of theirs that thinks for no agent`
+    ? `${ai.label}, an account of theirs with room for one more agent`
     : ai.kind === "model"
       ? "the workspace's model"
       : "none yet: the person connects one after creating it";
@@ -504,12 +525,19 @@ export function createSetupToolSource(deps: {
   server?: ServerLinks;
   /** Asks an MCP server by address how it signs in (`probeMcpServer`), for its Connect card. */
   probe?: (url: string) => Promise<ServerProbe>;
+  /** What `workspace_action`'s entries need from the server beyond the database. */
+  services?: ActionServices;
 }): ToolSource {
   /**
    * A proposal a surface turn posted at the person's own words, made at once as them ("Criar" on its card), with a
    * receipt whose Undo archives the agent. One they may not create goes to whoever may, as "Pedir a um admin" does.
    */
-  const createOnSurface = async (ctx: ToolContext, person: string, messageId: string): Promise<ToolOutput> => {
+  const createOnSurface = async (
+    ctx: ToolContext,
+    person: string,
+    messageId: string,
+    inApp = false,
+  ): Promise<ToolOutput> => {
     const pubsub = deps.pubsub ?? createMemoryPubSub();
     if (!(await mayCreateAgents(ctx.db, ctx.orgId, person))) {
       await askAgentProposal({ db: ctx.db, pubsub }, person, ctx.orgId, messageId);
@@ -533,7 +561,7 @@ export function createSetupToolSource(deps: {
       },
     ]);
     return {
-      content: `Made at once, as they asked: @${agent.handle} (${agent.name}).${made.ai === "none" ? " It has no AI to think with yet." : ""} ${undoOnSurface()}`,
+      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Undo is under your reply. Say it is made, in one line." : undoOnSurface()}`,
       data: { agentProposal: { messageId }, agentId: agent.id },
     };
   };
@@ -587,6 +615,11 @@ export function createSetupToolSource(deps: {
             const self = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
             if (self) targets = [{ id: self.id, handle: self.handle, name: self.name }];
           }
+          // Read on an outside chat: a page of ours goes with the reply instead of the card.
+          const { surfaceConnectView } = await import("./surfaces/views");
+          const ai = { what: what ?? null, provider: provider || null, agentIds: targets.map((a) => a.id) };
+          const onSurface = await surfaceConnectView(ctx, { kind: "connect_ai", ai });
+          if (onSurface) return onSurface;
           const at = await cardPlace(ctx);
           if (!at) return NOBODY_READS;
           const full = await cardsLeft(ctx, true);
@@ -641,6 +674,8 @@ export function createSetupToolSource(deps: {
             maxItems: 10,
             description: "Include yourself if you should be there.",
           },
+          private: { type: "boolean", description: "Only its members see it." },
+          responsible: { type: "string", maxLength: 64, description: "The @handle of the agent responsible for it." },
         },
         required: ["name"],
         additionalProperties: false,
@@ -662,7 +697,15 @@ export function createSetupToolSource(deps: {
           if ((made?.n ?? 0) >= MAX_CHANNELS_PER_RUN) {
             return { content: `You already created ${MAX_CHANNELS_PER_RUN} channels in this turn.`, isError: true };
           }
-          const agents = await agentsByHandle(ctx.db, ctx.orgId, input.agents);
+          const lead = str(input.responsible).trim().replace(/^@/, "").toLowerCase();
+          const handles = Array.isArray(input.agents)
+            ? input.agents.map((h) => str(h).replace(/^@/, "").toLowerCase())
+            : [];
+          const agents = await agentsByHandle(
+            ctx.db,
+            ctx.orgId,
+            lead && !handles.includes(lead) ? [...handles, lead] : handles,
+          );
           if (agents.missing.length > 0) return noAgents(ctx, agents.missing);
           const people = new Map<string, string>();
           for (const who of Array.isArray(input.people) ? input.people.map(str) : []) {
@@ -682,13 +725,15 @@ export function createSetupToolSource(deps: {
               // Agents first: only they can be refused (their owner or an admin adds them), and a refusal
               // undoes the whole channel before anyone was told they're in it. The people it starts with decide
               // whether its agents answer in threads (ADR 0214).
-              return await createChannel(
+              // Private from its first moment: one made public and then closed would have been open to everyone.
+              const made = await createChannel(
                 db,
                 requester,
                 ctx.orgId,
                 {
                   name: str(input.name).trim().replace(/^#/, ""),
                   topic: str(input.topic).trim(),
+                  visibility: input.private === true ? "private" : "public",
                   members: [
                     ...agents.rows.map((a) => ({ agentId: a.id })),
                     ...[...people.keys()].map((userId) => ({ userId })),
@@ -696,6 +741,10 @@ export function createSetupToolSource(deps: {
                 },
                 events,
               );
+              const leadId = lead ? agents.rowOf(lead)?.id : undefined;
+              return leadId
+                ? await updateChannel(db, requester, ctx.orgId, made.id, { leadAgentId: leadId }, events)
+                : made;
             },
             (created) => ({
               kind: "channel.created",
@@ -708,7 +757,7 @@ export function createSetupToolSource(deps: {
           await events.flush();
           const members = [...people.values(), ...agents.rows.map((a) => `@${a.handle}`)];
           return {
-            content: `Created #${channel.name}${members.length ? ` with ${members.join(", ")}` : ""}.`,
+            content: `Created ${channel.visibility === "private" ? "the private channel " : ""}#${channel.name}${members.length ? ` with ${members.join(", ")}` : ""}${channel.leadAgentId ? `, ${agents.rows.find((a) => a.id === channel.leadAgentId)?.name} responsible for it` : ""}.`,
             data: { channel: { id: channel.id, name: channel.name } },
           };
         } catch (error) {
@@ -719,7 +768,7 @@ export function createSetupToolSource(deps: {
     {
       name: PROPOSE_AGENT_TOOL,
       description:
-        "Propose a new agent for the team with one card in this conversation: a person creates it in one click (or reviews and edits it first), or says no. Use it when someone asks for a new agent or bot, or when work needs a role nobody on the team has. Put in this one call everything the request implies, so the agent works as soon as it is created: the channels it joins, its access to the connected apps and to the asker's own mailbox (by its address) when the job reads or sends their email, and `routine` when the job runs on a schedule ('todo dia ao meio-dia'). It creates nothing: never say the agent exists until you are told it was created. The card suggests an AI for it by itself.",
+        "Propose a new agent for the team with one card in this conversation: a person creates it in one click (or reviews and edits it first), or says no. Use it when someone asks for a new agent or bot, or when work needs a role nobody on the team has. Put in this one call everything the request implies, so the agent works as soon as it is created: the channels it joins, who may talk to it (`settings`), its access to the connected apps and to the asker's own mailbox (by its address) when the job reads or sends their email, and `routine` when the job runs on a schedule ('todo dia ao meio-dia'). It creates nothing: never say the agent exists until you are told it was created. The card suggests an AI for it by itself.",
       scope: SETUP_SCOPE,
       inputSchema: {
         type: "object",
@@ -829,6 +878,7 @@ export function createSetupToolSource(deps: {
             description:
               "Only once the person said to make it although an agent like it already exists (this tool names it).",
           },
+          settings: NEW_AGENT_SETTINGS,
         },
         required: ["name", "handle", "instructions", "why"],
         additionalProperties: false,
@@ -854,9 +904,22 @@ export function createSetupToolSource(deps: {
               )
             : null;
           if (onSurface && asked === "no") return notSaidOnSurface(onSurface.name, "a new agent");
-          const makeNow = asked === "yes" ? onSurface : null;
           // The right hand's card goes to whoever may create agents when the person who asked can't ("Pedir a um admin").
           const rightHand = isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
+          // In the app, the right hand makes it at once with Undo when the person asked for it in their own words and
+          // may create agents (said means done); a first task to try it on still waits for "Criar e testar". The check
+          // reads the whole draft (instructions, apps, routine): a page the run read could have written any of it.
+          const draftText = JSON.stringify(input);
+          const inApp =
+            !onSurface &&
+            forUserId &&
+            rightHand &&
+            !str(input.first_task).trim() &&
+            (await mayCreateAgents(ctx.db, ctx.orgId, forUserId)) &&
+            (await askedFor(deps.context, ctx, forUserId, `A new agent: ${draftText}`, draftText)) === "yes"
+              ? { person: forUserId }
+              : null;
+          const makeNow = asked === "yes" ? onSurface : inApp;
           if (!rightHand && !(await deciderCanOpen(ctx.db, ctx.orgId, at.channelId))) {
             return {
               content:
@@ -865,8 +928,26 @@ export function createSetupToolSource(deps: {
             };
           }
           const place = { orgId: ctx.orgId, channelId: at.channelId, personId: forUserId };
+          const { approvals, ...wanted } = (input.settings ?? {}) as SettingsChangeInput;
+          const settings = Object.keys(wanted).length > 0 ? await wantedLines(ctx, wanted) : [];
+          if (typeof settings === "string") return { content: settings, isError: true };
+          const plan = (settings.find((l) => l.field === "ai_account")?.to as { accountId?: string } | undefined)
+            ?.accountId;
+          if (plan) {
+            const [account] = await ctx.db
+              .select({ createdBy: machineAccounts.createdBy })
+              .from(machineAccounts)
+              .where(and(eq(machineAccounts.orgId, ctx.orgId), eq(machineAccounts.id, plan)));
+            if (account?.createdBy !== forUserId)
+              return {
+                content: "Only its owner gives an agent their AI account: propose it without ai_account.",
+                isError: true,
+              };
+          }
           const draft = {
             ...(await checkAgentDraft({ db: ctx.db, context: deps.context }, place, input)),
+            ...(settings.length > 0 ? { settings } : {}),
+            ...(APPROVALS_LEVELS.some((l) => l === approvals) ? { approvals: approvals as ApprovalsLevel } : {}),
             ai: await suggestAgentAi({ db: ctx.db, gateway: deps.ai?.gateway }, ctx.orgId, forUserId),
           };
           const card: AgentProposalCard = {
@@ -891,12 +972,12 @@ export function createSetupToolSource(deps: {
             meta: {
               ...bodyCode(AGENT_PROPOSAL_CARD, { name: draft.name }),
               actionCard: card,
-              ...(makeNow ? DONE_ON_SURFACE : {}),
+              ...(makeNow && !inApp ? DONE_ON_SURFACE : {}),
             },
           });
           if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           await supersedeOlderProposals({ db: ctx.db, pubsub: deps.pubsub }, message, draft.handle);
-          if (makeNow) return await createOnSurface(ctx, makeNow.person, message.id);
+          if (makeNow) return await createOnSurface(ctx, makeNow.person, message.id, Boolean(inApp));
           await queueRightHandLook(ctx.db, ctx.orgId, message.id, forUserId);
           const asks = rightHand
             ? " The person who asked can't create agents: the card lets them send it to an admin or owner, who creates it."
@@ -1036,10 +1117,12 @@ export function createSetupToolSource(deps: {
           if (app && !url && !listed) {
             const named = (names: Set<string>) => names.has(slug(app)) || names.has(nameKey(app));
             const where = named(MAILBOX_NAMES) ? "Email" : named(DATABASE_NAMES) ? "Database" : null;
+            const onSurface = where ? await surfaceMailOrDatabase(ctx, where, app) : null;
+            if (onSurface) return onSurface;
             const near = where ? [] : catalogNear(app, deps.catalog);
             return {
               content: where
-                ? `This isn't connected with a card: a person who manages connectors does it in Settings › Connectors and MCPs › Browse connectors › ${where} (in Portuguese, Configurações › Conectores e MCPs › Ver conectores › ${where === "Email" ? "Email" : "Banco de dados"}). Tell the person exactly this.`
+                ? `This isn't connected with a card: a person who manages connectors does it in ${place("connectors_browse")}, under ${where}. Tell the person exactly this.`
                 : near.length
                   ? `"${app}" isn't in the catalog by that name. Closest: ${near.join(", ")}. If the person meant one of them, call again with it as \`app\` (when more than one could be it, ask which in one short line). Otherwise ask for its MCP server's https address and pass it as \`url\`.`
                   : `"${app}" isn't in the catalog. Ask the person for its MCP server's https address and pass it as \`url\`.`,
@@ -1072,6 +1155,16 @@ export function createSetupToolSource(deps: {
                 "Nothing was posted: connecting apps is for admins, and none of them can open this conversation. Tell the person an admin connects it, and offer to ask one (request_approval, or in a channel an admin reads).",
               isError: true,
             };
+          }
+          // Read on an outside chat: a page of ours starts its own sign-in, the person's own where they can't connect it
+          // for the team. A server by address alone asks in the app's dialog how it signs in.
+          if (known) {
+            const { surfaceConnectView } = await import("./surfaces/views");
+            const personal = acts !== "person" && own;
+            const app = { connector: known.id, label: known.label, personal };
+            const byKey = !signsInByOAuth(known.id, deps.catalog?.oauthApps);
+            const onSurface = await surfaceConnectView(ctx, { kind: "connect", app, byKey });
+            if (onSurface) return onSurface;
           }
           const full = await cardsLeft(ctx, true);
           if (full) return full;
@@ -1333,7 +1426,7 @@ const SETUP_TOOLS_PERSONAL: Record<string, string> = {
   [OFFER_INVITES_TOOL]:
     "Offer to invite someone the person trusts (family, a partner, someone who helps them) to this workspace with a card in this conversation: its button opens the app's invite dialog with these addresses filled in, as members. A person who may invite sends it there (and may change roles); you send nothing. Use it when they ask to invite or add someone by email, never on your own.",
   [PROPOSE_SETTINGS_TOOL]:
-    "Change agents' settings, another's or your own: the model and its effort, the AI account it thinks with, its monthly budget, its owner, who may talk to it, the channels it joins or leaves (`leave` removes an agent from a channel, and it stays in the workspace) and whether it answers there without a mention, the skills it has on, its name, its look, its department, who it reports to, archiving it, or when it asks a person before acting (approvals: its own confirm card). What the person who asked may change is made as soon as you call this, with Undo: change only what they asked for. The result says what happened: say that and no more. Instructions, a role or apps go through propose_instruction_change.",
+    "Change agents' settings, another's or your own: the model and its effort, the AI account it thinks with, its monthly budget, its owner, who may talk to it, the channels it joins or leaves (`leave` removes an agent from a channel, and it stays in the workspace) and whether it answers there without a mention, the skills it has on, its name, its look, its department, who it reports to, archiving or bringing it back, its handle, a role that answers for it, who may edit it, stickers in its replies, learning skills on its own, or when it asks a person before acting (approvals, always_approve, always_approve_off). What the person who asked may change is made as soon as you call this, with Undo: change only what they asked for. The result says what happened: say that and no more. Instructions, a role or apps (at a level, tools one by one) go through propose_instruction_change.",
   [OFFER_ANSWERS_TOOL]:
     "Ask the person one short question with answers to tap under it, in this conversation: each tap sends the answer as their own message (several at once with `multiple`), and they can always type instead. Use it for the questions that set their agents up (what they want help with, what takes most of their time, when they want to hear from their agents), one per turn, with `step` and `of` ('Pergunta 2 de 3'). The question shows as your message: write nothing else in this turn and end it. Their answer comes as their next message.",
   [PROPOSE_TEAM_TOOL]:
@@ -1783,7 +1876,7 @@ function rightHandCards(deps: { pubsub?: PubSub; context?: ContextDeps }): ToolD
                   ? "Weekly card: off."
                   : `Weekly card: every ${WEEK_DAYS[next.day]} at ${next.weekHour}:00 (${next.timezone}), when there is something to say.`,
               ...ownSwitches.map((o) => `${o.name}: ${next[o.pref] ? "off" : "on"}.`),
-              "They can change each in Settings › Lodi.",
+              "They can change each on your page.",
             ]
               .filter(Boolean)
               .join(" "),
@@ -1858,6 +1951,12 @@ interface SettingsChangeInput {
   archive?: unknown;
   approvals?: unknown;
   always_approve?: unknown;
+  always_approve_off?: unknown;
+  handle?: unknown;
+  owner_role?: unknown;
+  editors?: { roles?: unknown; people?: unknown };
+  media_replies?: unknown;
+  learns_skills?: unknown;
 }
 
 const NANO_PER_USD = 1_000_000_000;
@@ -2017,7 +2116,41 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
       lines.push({ field: "reports_to", to: sup.id, label: { to: sup.name } });
     }
   }
-  if (change.archive === true) lines.push({ field: "archive", to: true });
+  if (typeof change.archive === "boolean") lines.push({ field: "archive", to: change.archive });
+  if (typeof change.handle === "string")
+    lines.push({ field: "handle", to: change.handle.trim().replace(/^@/, "").toLowerCase() });
+  if (typeof change.media_replies === "boolean") lines.push({ field: "media_replies", to: change.media_replies });
+  if (typeof change.learns_skills === "boolean") lines.push({ field: "learns_skills", to: change.learns_skills });
+  if (typeof change.owner_role === "string" || change.editors) {
+    const rows = await ctx.db
+      .select({ id: orgRoles.id, name: orgRoles.name })
+      .from(orgRoles)
+      .where(and(eq(orgRoles.orgId, ctx.orgId), eq(orgRoles.kind, "custom")));
+    const roleOf = (n: string) => rows.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+    if (typeof change.owner_role === "string") {
+      const role = roleOf(change.owner_role);
+      if (!role) return `No role "${change.owner_role}". Roles here: ${rows.map((r) => r.name).join(", ")}.`;
+      lines.push({ field: "owner_role", to: { userId: null, roleId: role.id }, label: { to: role.name } });
+    }
+    if (change.editors) {
+      const roles = names(change.editors.roles).map((n) => ({ n, role: roleOf(n) }));
+      const unknown = roles.filter((r) => !r.role).map((r) => r.n);
+      if (unknown.length > 0)
+        return `No role ${unknown.join(", ")}. Roles here: ${rows.map((r) => r.name).join(", ")}.`;
+      const people: { userId: string; name: string }[] = [];
+      for (const who of names(change.editors.people)) {
+        const found = await findMember(ctx, who);
+        if (found.length !== 1 || !found[0])
+          return found.length ? `Several people match "${who}": ask which one.` : `No one called "${who}" here.`;
+        people.push(found[0]);
+      }
+      lines.push({
+        field: "editors",
+        to: { userIds: people.map((p) => p.userId), roleIds: roles.map((r) => r.role?.id ?? "") },
+        label: { to: [...roles.map((r) => r.role?.name ?? ""), ...people.map((p) => p.name)].join(", ") },
+      });
+    }
+  }
   return lines;
 }
 
@@ -2123,19 +2256,84 @@ const CHANGE_PROPERTIES = {
     description:
       'Its department (setor), by the name the team screen shows, or "none" to take it out of its department. It says where it sits in the workspace, never what it may do.',
   },
-  archive: { type: "boolean", description: "True: archive it (it stops working; Undo brings it back)." },
+  archive: {
+    type: "boolean",
+    description: "True: archive it (it stops working; Undo brings it back). False: bring an archived agent back.",
+  },
+  handle: { type: "string", pattern: "^@?[a-z0-9][a-z0-9_-]{1,31}$", description: "Its new @handle." },
+  owner_role: {
+    type: "string",
+    minLength: 1,
+    maxLength: 80,
+    description: "A role that answers for it instead of a person (Responsável), by the role's name.",
+  },
+  editors: {
+    type: "object",
+    properties: {
+      roles: { type: "array", items: { type: "string", minLength: 1, maxLength: 80 }, maxItems: 20 },
+      people: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 20 },
+    },
+    additionalProperties: false,
+    description:
+      "Quem pode editar: the whole list of roles (by name) and people (@handle, email or name) who edit its instructions, role, skills and routines besides its owner; empty lists: only its owner and who manages agents.",
+  },
+  media_replies: { type: "boolean", description: "Whether it may follow a light reply with a sticker or a GIF." },
+  learns_skills: {
+    type: "boolean",
+    description: "Learns on its own: skills it repeats become its own, and it fixes the ones it uses.",
+  },
   approvals: {
     enum: ["always", "risky", "never", "workspace"],
     description:
-      'When it asks a person before acting ("pode aprovar tudo daqui pra frente": never): always (any change), risky (deleting, sending, paying), never, or workspace (follow the workspace\'s). Its own confirm card.',
+      'When it asks a person before acting ("pode aprovar tudo daqui pra frente": never): always (any change), risky (deleting, sending, paying), never, or workspace (follow the workspace\'s).',
   },
   always_approve: {
     type: "string",
     minLength: 1,
     maxLength: 200,
     description:
-      'One tool that should stop asking ("não precisa pedir aprovação pra mandar"), by its name: the "Aprovar sempre" of its approval card, kept for good once a person applies it. Its own confirm card.',
+      'One tool that should stop asking ("não precisa pedir aprovação pra mandar"), by its name: the "Aprovar sempre" of its approval card, kept for good.',
   },
+  always_approve_off: {
+    type: "string",
+    minLength: 1,
+    maxLength: 200,
+    description: 'One tool whose "Aprovar sempre" is taken back, by its name: its next calls ask a person again.',
+  },
+};
+
+/**
+ * What `propose_agent` takes of a settings change, for an agent made with them: the agent's description of each is
+ * `propose_settings_change`'s, so only who talks to it and when it asks keep theirs here.
+ */
+const NEW_AGENT_SETTINGS = {
+  type: "object",
+  properties: Object.fromEntries(
+    (
+      [
+        "who_talks",
+        "approvals",
+        "model",
+        "effort",
+        "ai_account",
+        "budget_usd",
+        "owner",
+        "owner_role",
+        "editors",
+        "add_skills",
+        "group",
+        "reports_to",
+        "media_replies",
+        "learns_skills",
+      ] as const
+    ).map((k) => {
+      const { description, ...bare } = CHANGE_PROPERTIES[k] as { description?: string };
+      return [k, k === "who_talks" || k === "approvals" ? { ...bare, description } : bare];
+    }),
+  ),
+  additionalProperties: false,
+  description:
+    "Its other settings, as propose_settings_change takes them: it is created with them, so never change them after. Who may talk to it is set as it is made.",
 };
 
 const REASON = {
@@ -2167,33 +2365,34 @@ async function teammateNamed(ctx: ToolContext, self: { name: string; handle: str
 }
 
 /**
- * The `approvals` of each change as a card of its own, which a person confirms (ADR 0173, addendum of 2026-11-26): what
- * the posts said, or the refusal.
+ * The `approvals`, `always_approve` and `always_approve_off` of each change, each as its catalog action
+ * (`set_agent_approvals_level`, `approve_always`, `approve_always_off`) through `workspace_action`'s own flow: made at
+ * once with Undo when the person asked for it in their own words and may, else a card for whoever may. What each said,
+ * or the refusal.
  */
-async function approvalsCards(
-  deps: { pubsub?: PubSub },
+async function approvalsChanges(
+  deps: { pubsub?: PubSub; server?: ServerLinks; context?: ContextDeps },
   ctx: ToolContext,
-  person: string,
   changes: SettingsChangeInput[],
   why: string,
 ): Promise<string | ToolOutput> {
   const said: string[] = [];
   const asks = changes.flatMap((c) => [
     ...(typeof c.approvals === "string"
-      ? [{ id: "set_agent_approvals_level", input: { agent: str(c.agent), level: c.approvals } }]
+      ? [{ action: "set_agent_approvals_level", input: { agent: str(c.agent), level: c.approvals } }]
       : []),
     ...(typeof c.always_approve === "string"
-      ? [{ id: "approve_always", input: { agent: str(c.agent), tool: c.always_approve } }]
+      ? [{ action: "approve_always", input: { agent: str(c.agent), tool: c.always_approve } }]
+      : []),
+    ...(typeof c.always_approve_off === "string"
+      ? [{ action: "approve_always_off", input: { agent: str(c.agent), tool: c.always_approve_off } }]
       : []),
   ]);
+  const tool = workspaceActionTool({ ...deps, cardsLeft, hopOf });
   for (const ask of asks) {
-    const action = workspaceAction(ask.id);
-    if (!action) continue;
-    const resolved = await action.resolve(ctx, person, ask.input);
-    if (typeof resolved === "string") return { content: resolved, isError: true };
-    const out = await offerWorkspaceAction({ ...deps, cardsLeft, hopOf }, ctx, person, action, resolved, why);
+    const out = await tool.execute({ ...ask, why }, ctx);
     if (out.isError) return out;
-    said.push(out.content.replace(/ Nothing has changed yet\.$/, ""));
+    said.push(out.content);
   }
   return said.join(" ");
 }
@@ -2210,8 +2409,8 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
   return {
     name: own ? REQUEST_SETTINGS_TOOL : PROPOSE_SETTINGS_TOOL,
     description: own
-      ? "Change a setting of your own when a person asks for it, or when their request needs it: turn on or off a skill installed here, join or leave a channel or how you answer there, your model and its effort, the AI account you think with, your monthly budget, your owner, who may talk to you, your name, your look, the department you are in, who you report to, or when you ask a person before acting (always_approve, when the person tells you to stop asking before one action: the \"Aprovar sempre\" of that tool's approval card; approvals, when they mean every action, or to always ask). Memory never changes approvals: the card this posts is how a person stops one. Use it whenever a request needs a setting of yours you don't have, instead of telling the person how to change it by hand or saying you can't. What they asked for and may change is made at once, with Undo. What they didn't ask for is one question they answer with a button. The result says which: say that and no more. Apps and permissions: request_permission. A skill not installed yet: offer_install_skill."
-      : "Change agents' settings, a teammate's or your own: the model and its effort, the AI account it thinks with, its monthly budget, its owner, who may talk to it, the channels it joins or leaves (`leave` removes an agent from a channel, and it stays in the workspace) and whether it answers there without a mention, the skills it has on, its name, its look, its department, who it reports to, archiving it, or when it asks a person before acting (approvals: its own confirm card). What the person who asked may change is made as soon as you call this, with Undo: change only what they asked for. The result says what happened: say that and no more. Instructions, a role or apps go through propose_instruction_change.",
+      ? "Change a setting of your own when a person asks for it, or when their request needs it: turn on or off a skill installed here, join or leave a channel or how you answer there, your model and its effort, the AI account you think with, your monthly budget, your owner, who may talk to you, your name, your look, the department you are in, who you report to, or when you ask a person before acting (always_approve, when the person tells you to stop asking before one action: the \"Aprovar sempre\" in that tool's approval card's ⋯ menu, which only \"Só o arriscado\" keeps; approvals, when they mean every action, to always ask, or you are set to \"Sempre perguntar\"). Memory never changes approvals: only a person's own words do. Use it whenever a request needs a setting of yours you don't have, instead of telling the person how to change it by hand or saying you can't. What they asked for and may change is made at once, with Undo. What they didn't ask for is one question they answer with a button. The result says which: say that and no more. Apps and permissions: request_permission. A skill not installed yet: offer_install_skill."
+      : "Change agents' settings, a teammate's or your own: the model and its effort, the AI account it thinks with, its monthly budget, its owner, who may talk to it, the channels it joins or leaves (`leave` removes an agent from a channel, and it stays in the workspace) and whether it answers there without a mention, the skills it has on, its name, its look, its department, who it reports to, archiving or bringing it back, its handle, a role that answers for it, who may edit it, stickers in its replies, learning skills on its own, or when it asks a person before acting (approvals, always_approve, always_approve_off). What the person who asked may change is made as soon as you call this, with Undo: change only what they asked for. The result says what happened: say that and no more. Instructions, a role or apps (at a level, tools one by one) go through propose_instruction_change.",
     scope: own ? "" : SETUP_SCOPE,
     inputSchema: own
       ? {
@@ -2258,14 +2457,18 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
         const changes = (
           own ? [{ ...input, agent: self?.handle }] : Array.isArray(input.changes) ? input.changes : []
         ) as SettingsChangeInput[];
+        // An archived agent is named only to bring it back (`archive: false`).
         const named = await agentsByHandle(
           ctx.db,
           ctx.orgId,
           changes.map((c) => c.agent),
+          { archived: changes.some((c) => c.archive === false) },
         );
         if (named.missing.length > 0) return noAgents(ctx, named.missing);
         const others = changes.filter((c) =>
-          Object.keys(c).some((k) => !["agent", "approvals", "always_approve", "reason"].includes(k)),
+          Object.keys(c).some(
+            (k) => !["agent", "approvals", "always_approve", "always_approve_off", "reason"].includes(k),
+          ),
         );
         const targets: { agentId: string; lines: WantedLine[] }[] = [];
         for (const change of others) {
@@ -2274,10 +2477,10 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
           targets.push({ agentId: named.rowOf(change.agent)?.id ?? "", lines });
         }
         // Every row is checked before any card is posted: a refused call the agent retries never leaves a card behind.
-        // When an agent asks is its own confirm card (`set_agent_approvals_level`), never a reviewed settings row.
-        const leveled = await approvalsCards(deps, ctx, forUserId, changes, str(input.reason).trim());
+        // When an agent asks goes through its catalog action (`set_agent_approvals_level`), never a reviewed settings row.
+        const leveled = await approvalsChanges(deps, ctx, changes, str(input.reason).trim());
         if (typeof leveled !== "string") return leveled;
-        if (others.length === 0) return { content: `${leveled} Nothing has changed yet.` };
+        if (others.length === 0) return { content: leveled };
         const { proposals, skipped } = await proposeSettings(
           { db: ctx.db },
           {
@@ -2292,7 +2495,8 @@ function settingsTool(deps: { pubsub?: PubSub; context?: ContextDeps }, own = fa
         const words = await askedWords(ctx.db, ctx, forUserId);
         const asked = { db: ctx.db, pubsub: deps.pubsub, context: deps.context };
         const settled = await settleRequested(asked, ctx, forUserId, proposals, words);
-        const content = `${leveled ? `${leveled} ` : ""}${settled.content}${skipped.length ? ` Left out: ${skipped.join(" ")}` : ""}`;
+        const levels = leveled.replace(/ Nothing has changed yet\./g, "");
+        const content = `${levels ? `${levels} ` : ""}${settled.content}${skipped.length ? ` Left out: ${skipped.join(" ")}` : ""}`;
         return await showRows(deps, ctx, forUserId, { ...settled, content, text: str(input.reason).trim() });
       } catch (error) {
         return failed(error);

@@ -13,7 +13,12 @@ import {
   type ImageAspect,
   MAX_IMAGE_PROMPT_CHARS,
   MAX_IMAGE_REFERENCES,
+  MAX_VIDEO_PROMPT_CHARS,
+  MAX_VIDEO_SECONDS,
+  ProviderError,
   type ToolImage,
+  VIDEO_ASPECTS,
+  VIDEO_RESOLUTIONS,
 } from "@agenteschat/providers";
 import * as Y from "yjs";
 import { fileLanded, SHARED_DRIVE_INPUT } from "../artifact-tools";
@@ -30,10 +35,18 @@ import {
 import { TtlCache } from "../cache";
 import { ValidationError } from "../errors";
 import { lineLocale } from "../requester";
-import { replyThreadOf } from "../runs";
+import { providerFailureOf, replyThreadOf } from "../runs";
 import type { JsonSchema } from "../tools/json-schema";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
+import {
+  VIDEO_CAPTION_MAX,
+  VIDEO_FOLLOW_UP_MAX,
+  type VideoModelOption,
+  type Videos,
+  videoFailureOf,
+  videoFailureWords,
+} from "../videos";
 import { originOfActor } from "./access";
 import { copyAssetFrom, type LiveAsset, readPictureFile, readScreenSource } from "./assets";
 import { conversationFileId } from "./conversation";
@@ -98,6 +111,8 @@ export interface LiveFileToolDeps {
   live: LiveDocs;
   /** Pictures (`generate_image`); absent: the tool isn't offered. */
   images?: LiveImages;
+  /** Clips (`generate_video`, ADR 0293); absent: the tool isn't offered. */
+  videos?: Videos;
   /** How pictures from the web are downloaded (`url` on an op that places a picture); tests give their own. */
   web?: WebPictureDeps;
   /**
@@ -2736,6 +2751,19 @@ export function chatImageFailure(failure: ImageFailure, said: ImageProviderSaid 
 
 /** Whether a workspace can make images now (a key for an image model), read at most every 30 s per process. */
 const imageModelsCache = new TtlCache<string[]>(30_000);
+/** The same for clips (a key for a video model). */
+const videoModelsCache = new TtlCache<VideoModelOption[]>(30_000);
+
+/** A video model as the agent's tool lists it: its id, name, lengths, shapes, resolutions and a typical price. */
+function videoModelLine(m: VideoModelOption): string {
+  const first = m.seconds[0];
+  const last = m.seconds.at(-1);
+  const contiguous = first !== undefined && last !== undefined && last - first + 1 === m.seconds.length;
+  const seconds = contiguous && first !== last ? `${first}–${last}` : m.seconds.join("/");
+  const sound = m.audioOptional ? "sound or silent" : "always with sound";
+  const price = m.typicalUsd !== null ? `, about US$ ${m.typicalUsd.toFixed(2)} for 8 s` : "";
+  return `${m.id} (${m.label}: ${seconds} s, ${m.aspects.join("/")}, ${m.resolutions.join("/")}, ${sound}${m.lastFrame ? ", start and end pictures" : ""}${price})`;
+}
 
 // ── The tool source ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -3595,6 +3623,78 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
     },
   });
 
+  const generateVideo = (models: VideoModelOption[]): ToolDefinition => ({
+    name: "generate_video",
+    description: [
+      "Make a short video clip (up to 15 s, with sound where the model makes it) with the workspace's video AI; paid from your budget. It takes minutes: this call starts it and answers at once, and the clip is posted in this conversation by itself, as your message with `caption`, when it is ready. Tell the people it is on its way; don't wait for it, check on it or start it again. If it fails, you are told why.",
+      "Write the prompt like a shot: subject and action, setting, camera (framing, movement), light and style, and the sound or a line of dialogue (in quotes). One clip is one shot or a short scene; a longer piece is several clips, one a scene, each describing the same characters and style again (and joined on a computer with ffmpeg, when you have one).",
+      "- `start_image`: a picture file's id (one posted here, or one you made with generate_image) as the clip's first frame; `end_image` its last, and the clip moves from one to the other. They keep a character, a product or a place the same from clip to clip.",
+      "- `caption`: what your message with the clip says, in the people's language (short; the clip speaks for itself).",
+      "- `follow_up`: what you will do once it is made (join the clips, send it on); you are woken with it. Leave it out when the clip is the answer.",
+      `Models here: ${models.map(videoModelLine).join("; ")}. The first is the default; name one only when a person asks for it, or for what only it does.`,
+    ].join("\n"),
+    scope: "drive:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", minLength: 1, maxLength: MAX_VIDEO_PROMPT_CHARS },
+        seconds: { type: "integer", minimum: 1, maximum: MAX_VIDEO_SECONDS },
+        aspect: { enum: VIDEO_ASPECTS },
+        resolution: { enum: VIDEO_RESOLUTIONS },
+        audio: { type: "boolean" },
+        start_image: ID_TEXT,
+        end_image: ID_TEXT,
+        caption: { type: "string", maxLength: VIDEO_CAPTION_MAX },
+        follow_up: { type: "string", maxLength: VIDEO_FOLLOW_UP_MAX },
+        model: { enum: models.map((m) => m.id) },
+      },
+      required: ["prompt"],
+      additionalProperties: false,
+    },
+    describe: (input) => ({ title: "Make a video", detail: str(input.prompt).slice(0, 200) }),
+    async checkCall(input) {
+      if (!str(input.prompt).trim()) return refused("Say what the video should show.");
+      if (input.end_image && !input.start_image)
+        return refused("Give start_image too: a clip ends on a picture only when it starts on one.");
+      return { ok: true };
+    },
+    async execute(input, ctx) {
+      const videos = deps.videos;
+      if (!videos) return failed(new Error("This server makes no videos"));
+      const caption = str(input.caption).trim();
+      const followUp = str(input.follow_up).trim();
+      const seconds = num(input.seconds);
+      try {
+        const started = await videos.request(ctx, {
+          prompt: str(input.prompt),
+          ...(seconds !== undefined ? { seconds } : {}),
+          ...(input.aspect ? { aspect: str(input.aspect) } : {}),
+          ...(input.resolution ? { resolution: str(input.resolution) } : {}),
+          ...(typeof input.audio === "boolean" ? { audio: input.audio } : {}),
+          ...(input.start_image ? { startImage: str(input.start_image) } : {}),
+          ...(input.end_image ? { endImage: str(input.end_image) } : {}),
+          ...(input.model ? { model: str(input.model) } : {}),
+          ...(caption ? { caption } : {}),
+          ...(followUp ? { followUp } : {}),
+        });
+        const adjusted =
+          started.adjusted.length > 0
+            ? ` Adjusted to what ${started.label} makes: ${started.adjusted.join("; ")}.`
+            : "";
+        return {
+          content: `Started the video with ${started.label}: ${started.seconds} s, ${started.aspect}, ${started.resolution}, ${started.audio ? "with sound" : "silent"}.${adjusted} It usually takes 1 to 5 minutes; then it is posted here by itself as your message${caption ? " with your caption" : ""}. Tell the people it is on its way; don't wait for it, check on it or start it again.${followUp ? " You'll be woken when it is made, to do what you said." : " You'll be told only if it fails."}`,
+        };
+      } catch (error) {
+        const failure = videoFailureOf(error);
+        // Our own refusals (a picture it can't read, too many in the making) say what to change as they are.
+        if (error instanceof ValidationError && failure === "provider")
+          return { content: error.message, isError: true };
+        const said = error instanceof ProviderError ? providerFailureOf(error) : null;
+        return { content: `The video wasn't started. ${videoFailureWords(failure, said)}`, isError: true };
+      }
+    },
+  });
+
   const always = [
     createSpreadsheet,
     readSpreadsheet,
@@ -3611,13 +3711,24 @@ export function createLiveFileToolSource(deps: LiveFileToolDeps): ToolSource {
   return {
     name: "live-files",
     async tools(ctx) {
-      const images = deps.images;
-      if (!images) return always;
-      // Offered only where the workspace has an image model (ADR 0197): elsewhere it could only fail.
-      const models = await imageModelsCache
-        .getOrLoad(ctx.orgId, async () => (await images.models(ctx.orgId)).map((m) => m.id))
-        .catch(() => [] as string[]);
-      return models.length > 0 ? [...always, generateImage(models)] : always;
+      const { images, videos } = deps;
+      // Offered only where the workspace has an image model (ADR 0197) or a video model (ADR 0293): elsewhere they
+      // could only fail.
+      const [imageModels, videoModels] = await Promise.all([
+        images
+          ? imageModelsCache
+              .getOrLoad(ctx.orgId, async () => (await images.models(ctx.orgId)).map((m) => m.id))
+              .catch(() => [] as string[])
+          : ([] as string[]),
+        videos
+          ? videoModelsCache.getOrLoad(ctx.orgId, () => videos.models(ctx.orgId)).catch(() => [] as VideoModelOption[])
+          : ([] as VideoModelOption[]),
+      ]);
+      return [
+        ...always,
+        ...(imageModels.length > 0 ? [generateImage(imageModels)] : []),
+        ...(videoModels.length > 0 ? [generateVideo(videoModels)] : []),
+      ];
     },
   };
 }

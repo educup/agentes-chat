@@ -39,7 +39,8 @@ export interface WidgetBodyProps {
   status: WidgetStatus;
   /** The agent who looks after it: its color, as `AgentAvatar` takes it. */
   color: string;
-  size: { w: 1 | 2; h: 1 | 2 };
+  /** Its size in the board's cells (ADR 0135 §23): `w` of 8 columns, `h` rows. */
+  size: { w: number; h: number };
   /** The reader's language, for numbers. */
   locale: string;
   /** While it is built: "Theo is building the widget and the routine that will update it…". */
@@ -227,10 +228,10 @@ function GoalBody({ spec, locale }: { spec: GoalWidgetSpec; locale: string }) {
   );
 }
 
-function BarsBody({ spec, size, locale }: { spec: BarsWidgetSpec; size: { w: 1 | 2; h: 1 | 2 }; locale: string }) {
+function BarsBody({ spec, size, locale }: { spec: BarsWidgetSpec; size: { w: number; h: number }; locale: string }) {
   const max = Math.max(0, ...spec.values) || 1;
   // A narrow widget keeps its bars readable: the first ones that fit.
-  const room = size.w === 1 ? 5 : 12;
+  const room = size.w <= 2 ? 5 : 12;
   const labels = spec.labels.slice(0, room);
   const [box, width] = useElementWidth<HTMLDivElement>();
   const cursor = useChartCursor(labels.length, (x) =>
@@ -291,7 +292,7 @@ function LineBody({
 }: {
   spec: LineWidgetSpec;
   color: string;
-  size: { w: 1 | 2; h: 1 | 2 };
+  size: { w: number; h: number };
   locale: string;
   label?: string | undefined;
 }) {
@@ -305,7 +306,9 @@ function LineBody({
         className="wk-line"
         values={spec.values}
         color={color}
-        height={size.h === 2 ? 210 : 96}
+        // As tall as the card's free height (its rows are fixed, ADR 0135 §23), this much at the least.
+        height={size.h >= 4 ? 160 : size.h === 3 ? 96 : 56}
+        fill
         dot
         tip={seriesTip(spec.labels, spec.values, (v) => formatWithUnit(v, spec.unit, locale))}
         label={label}

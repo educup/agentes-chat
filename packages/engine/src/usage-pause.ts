@@ -3,7 +3,7 @@ import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, sch
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
-import { forgetPlanLimit, storedPlanUsage } from "./brains/select";
+import { creditsUnknown, forgetPlanLimit, paidUsageOpen, planRefusedHere, storedPlanUsage } from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { mayStopRun, runRequester } from "./cancel";
 import { ConflictError, ForbiddenError } from "./errors";
@@ -222,7 +222,8 @@ export async function lineHeadLooks(db: Executor, orgId: string, key: string, no
  * going through says nothing about its line. One job per wait; the old timed one finds the wait gone and does nothing.
  * Only waits on the same `model` (a model's own weekly limit isn't lifted by another model's turn); a wait stored
  * without one is woken. `room`: a reading of the plan taken `at` has room again (`wakeOnRoom`): every wait on the
- * account's limit that last parked before it, whatever its model, and every long-work pause on that sign-in that the
+ * account's limit that last parked before it, whatever its model (with `paid`, room only in what the plan's owner pays,
+ * the ones that may spend it), and every long-work pause on that sign-in that the
  * reading puts back under the pause line for its own model (`longWorkHasRoom`). Without the reading's word a pause would
  * sleep on its timer, a reset a day away or, behind the head of an unknown reset, the line's day-long safety timer. A
  * wait that parked again right after a wake (`steady`) isn't woken for `REPARK_STEADY_MS` after that park (a wait behind
@@ -234,7 +235,8 @@ export async function wakePlanWaits(
   key: string,
   model: string | null,
   now = Date.now(),
-  room?: { at: number; usage?: PlanUsage },
+  /** `came`: the paid usage is new since the reading before, so waits it refused before go on too (`paidRefused`). */
+  room?: { at: number; usage?: PlanUsage; kind?: BrainKind; paid?: boolean; came?: boolean },
 ): Promise<string[]> {
   const { agentRuns, agents } = schema;
   const fields = {
@@ -246,6 +248,9 @@ export async function wakePlanWaits(
     since: waitSinceSql,
     parkedAt: sql<string | null>`${runState}->'usageWait'->>'parkedAt'`,
     createdAt: agentRuns.createdAt,
+    brainAccountLentBy: runLentBy,
+    builtin: agents.builtin,
+    paidRefused: sql<boolean>`coalesce(${runState}->'waitingForBrain' ? 'paidRefused', false)`,
   };
   const parked = (code: SQL) =>
     and(
@@ -259,12 +264,15 @@ export async function wakePlanWaits(
         ? sql`not (${runState}->'waitingForBrain' ? 'scope')`
         : sql`(not (${runState}->'waitingForBrain' ? 'model') or ${runState}->'waitingForBrain'->>'model' is not distinct from ${model})`,
     );
-  const limits = await db
-    .select(fields)
-    .from(agentRuns)
-    .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`))
-    .orderBy(agentRuns.createdAt)
-    .limit(100);
+  const limits = (
+    await db
+      .select(fields)
+      .from(agentRuns)
+      .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+      .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`))
+      .orderBy(agentRuns.createdAt)
+      .limit(100)
+  ).filter((r) => !room?.paid || (paysExtraUsage(r) && (room.came === true || !r.paidRefused)));
   // Pauses have a query of their own, so the ones the reading leaves paused never take the limit waits' places.
   const reading = room?.usage;
   const pauses = reading
@@ -273,15 +281,13 @@ export async function wakePlanWaits(
           .select({
             ...fields,
             waitModel: sql<string | null>`${runState}->'waitingForBrain'->>'model'`,
-            brainAccountLentBy: runLentBy,
-            builtin: agents.builtin,
           })
           .from(agentRuns)
           .innerJoin(agents, eq(agents.id, agentRuns.agentId))
           .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'usage_pause'`))
           .orderBy(agentRuns.createdAt)
           .limit(100)
-      ).filter((r) => longWorkHasRoom(planReading(reading, r.waitModel, paysExtraUsage(r), now)))
+      ).filter((r) => longWorkHasRoom(planReading(reading, r.waitModel, paysExtraUsage(r), now, room?.kind)))
     : [];
   const due = [...limits, ...pauses]
     .map((r) => ({ ...r, since: Number(r.since), parkedAt: Number(r.parkedAt ?? r.since) }))
@@ -304,7 +310,10 @@ export async function wakePlanWaits(
  * A reading of a sign-in's plan (an account, or `accountId` absent: the computer's own) that the runner just reported:
  * with no window full and no refusal, the plan has room again, so the runs parked on its limit go on now
  * (`wakePlanWaits`), instead of waiting for a reset that already happened, and so does the long work it puts back under
- * the pause line.
+ * the pause line. Full windows with paid usage to go on into (`paidUsageOpen`) are room too, for the agents that may
+ * spend it: not after a refusal here, nor for a wait refused while its reading already had paid usage (`paidRefused`,
+ * on any replica), unless the paid usage came since the reading before (`prev`), so a plan that refuses with credits
+ * on it isn't asked at every reading.
  */
 export async function wakeOnRoom(
   db: Executor,
@@ -314,13 +323,40 @@ export async function wakeOnRoom(
   accountId: string | undefined,
   usage: PlanUsage,
   now = Date.now(),
+  prev?: PlanUsage | null,
 ): Promise<string[]> {
   const at = Date.parse(usage.at);
-  if (!Number.isFinite(at) || planState(usage, now).state === "limited") return [];
+  const paid = planState(usage, now, false).state === "limited";
+  if (!Number.isFinite(at) || (paid && !paidUsageOpen(kind, usage, now))) return [];
+  const came = extraUsageLeft(usage) && !extraUsageLeft(prev);
+  if (paid && !came && planRefusedHere(machineId, kind, accountId, now)) return [];
   forgetPlanLimit(machineId, kind, accountId);
   const key = usageWaitKey({ code: "plan_limit", machineId, kind, accountId });
-  return wakePlanWaits(db, orgId, key, null, now, { at, usage });
+  return wakePlanWaits(db, orgId, key, null, now, { at, usage, kind, paid, came });
 }
+
+/**
+ * Work parked on a ChatGPT plan whose runner doesn't read credits goes on once per process to find out whether there
+ * are some (`paidUsageOpen`): refused, it parks again quietly and the refusal holds (`paidRefused`: never tried again).
+ */
+export async function tryUnknownCredits(
+  db: Executor,
+  orgId: string,
+  machineId: string,
+  kind: BrainKind,
+  accountId: string | undefined,
+  usage: PlanUsage,
+  now = Date.now(),
+): Promise<string[]> {
+  const key = usageWaitKey({ code: "plan_limit", machineId, kind, accountId });
+  if (!creditsUnknown(kind, usage) || !paidUsageOpen(kind, usage, now) || creditsTried.has(key)) return [];
+  if (planRefusedHere(machineId, kind, accountId, now)) return [];
+  creditsTried.add(key);
+  return wakePlanWaits(db, orgId, key, null, now, { at: now, usage, kind, paid: true });
+}
+
+/** The plans `tryUnknownCredits` asked in this process. */
+const creditsTried = new Set<string>();
 
 /**
  * The agent's budget went up (its own, or the workspace's default): the runs that wait for it go on now.
@@ -403,6 +439,8 @@ export function planReading(
   model: string | null,
   extraUsage: boolean,
   now = Date.now(),
+  /** The brain the reading is of: past a ChatGPT plan's full window, credits nobody read yet are worth a turn too. */
+  kind: BrainKind = "model",
 ) {
   const top = planBinding(usage, { model, now });
   if (!top) return null;
@@ -411,7 +449,7 @@ export function planReading(
     used: top.used,
     window: top.kind,
     ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}),
-    extra: extraUsage && extraUsageLeft(usage),
+    extra: extraUsage && paidUsageOpen(kind, usage, now),
   };
 }
 
@@ -441,12 +479,15 @@ export const continuesPastPlan = (r: { source: "plan" | "budget"; used: number; 
   r !== null && r.source === "plan" && !r.extra && r.used >= PLAN_FULL;
 
 /**
- * Long work may go on into the plan's paid extra usage where the plan reports it on (ADR 0118, its 2026-11-15
- * addendum): on the agent's owner's own plan. Never on someone else's plan lent to it, which bills that person, nor
- * for the team's right hand: both started with it off while it was a switch.
+ * A run may go on into what the plan's owner pays at its maker (Claude's extra usage, ChatGPT's credits) where the plan
+ * reports it (ADR 0118, its addenda of 2026-11-15 and 2026-12-07): on the agent's owner's own plan. Never on someone
+ * else's plan lent to it, which bills that person. The team's right hand only on the own plan of the `person` it
+ * answers (`thinkingAgent`'s `ownerUserId` is its plan's).
  */
-export const paysExtraUsage = (agent: { brainAccountLentBy?: string | null; builtin?: string | null }) =>
-  !agent.brainAccountLentBy && !isRightHand(agent);
+export const paysExtraUsage = (
+  agent: { brainAccountLentBy?: string | null; builtin?: string | null; ownerUserId?: string | null },
+  person?: string | null,
+) => (isRightHand(agent) ? Boolean(person) && person === agent.ownerUserId : !agent.brainAccountLentBy);
 
 /** Whose plan lent to a run it thinks with (`paysExtraUsage`): the account it moved to's (`AccountMove.lentBy`), else its agent's. */
 const runLentBy = sql<string | null>`case when ${runState} ? 'accountMove'
@@ -476,7 +517,7 @@ export async function pausedPlanReading(
   if (!ref?.machineId) return null;
   const usage = await storedPlanUsage(db, orgId, ref.machineId, kind, ref.accountId).catch(() => null);
   const top = planBinding(usage, { model: ref.model ?? null });
-  return top ? { source: "plan" as const, used: top.used, extra: extraUsage && extraUsageLeft(usage) } : null;
+  return top ? { source: "plan" as const, used: top.used, extra: extraUsage && paidUsageOpen(kind, usage) } : null;
 }
 
 /** Why Continuar agora on the paused run `runId` would go past its plan without extra usage (`continuesPastPlan`); null: it may go on. */

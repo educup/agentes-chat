@@ -372,6 +372,49 @@ describe("IA e uso: the viewer's own accounts", () => {
   });
 });
 
+describe("IA e uso: a ChatGPT plan's credits", () => {
+  const CHATGPT: AiAccounts["accounts"][number] = {
+    ...base,
+    kind: "codex",
+    id: "acct_gpt",
+    label: "ChatGPT",
+    email: "walt@acme.com",
+    plan: "plus",
+    usedBy: ["Ada"],
+  };
+  const credits = (detail: HTMLElement) =>
+    within(detail).getByRole("switch", { name: "Usar créditos do ChatGPT após o limite" }) as HTMLButtonElement;
+
+  test("off by default; its owner turns it on, and the card it may charge is behind its ⓘ", async () => {
+    const { state } = await page([CHATGPT]);
+    const detail = await opened(rows()[0]);
+    const sw = credits(detail);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.disabled).toBe(false);
+    expect(shownText(detail)).not.toContain("Automatic Reload");
+    await click(sw);
+    expect(state.calls.find((c) => c.method === "machines.setPlanCredits")?.args).toEqual([
+      ORG_ID,
+      { accountId: "acct_gpt" },
+      true,
+    ]);
+    expect(credits(detail).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("someone else's plan: the switch shows its state and can't be changed", async () => {
+    await page([{ ...CHATGPT, mine: false, email: null, creditsOn: true }]);
+    const sw = credits(await opened(rows()[0]));
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.disabled).toBe(true);
+  });
+
+  test("a Claude plan has no such switch", async () => {
+    await page([WORK]);
+    const detail = await opened(rows()[0]);
+    expect(within(detail).queryByRole("switch", { name: /créditos/ })).toBeNull();
+  });
+});
+
 describe("IA e uso: the same account signed in again and again", () => {
   const copy = (id: string, over: Partial<AiAccounts["accounts"][number]> = {}): AiAccounts["accounts"][number] => ({
     ...base,

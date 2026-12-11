@@ -96,8 +96,8 @@ const NOTICE_ICONS: Record<NoticeCategory, IconName> = {
 
 /**
  * Notificações: this phone's switch, then what notifies me in this workspace (ADR 0071 §8), the same choices as
- * the web's Configurações › Notificações (kept on the server, for every device). Off on this phone, the kinds stay,
- * dimmed: they still decide the browser and the Mac app.
+ * the web's Configurações › Notificações (kept on the server, for every device). Off on this phone, the kinds stay as
+ * they are, never dimmed: they still decide the browser and the Mac app, and the phone's switch says it is off.
  */
 export function NotificationsPage() {
   const { t } = useTranslation();
@@ -155,44 +155,44 @@ export function NotificationsPage() {
           >
             {t("noticePrefs.whatTitle")}
           </GroupedHeader>
-          <View style={on ? null : styles.dimmed}>
-            <GroupedList>
-              {only !== undefined && (
+          <GroupedList>
+            {only !== undefined && (
+              <GroupedRow
+                icon="chat"
+                label={t("noticePrefs.mentionsAndRequestsOnly")}
+                labelLines={2}
+                hint={{
+                  name: t("common.about", { label: t("noticePrefs.mentionsAndRequestsOnly") }),
+                  text: t("noticePrefs.mentionsAndRequestsHelp"),
+                }}
+                toggle={only}
+                disabled={setOnly.isPending || set.isPending}
+                onPress={() =>
+                  setOnly.mutate(!only, { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) })
+                }
+              />
+            )}
+            {!only &&
+              prefs.data.categories.map((c) => (
                 <GroupedRow
-                  icon="chat"
-                  label={t("noticePrefs.mentionsAndRequestsOnly")}
+                  key={c.id}
+                  icon={NOTICE_ICONS[c.id]}
+                  label={t(`noticePrefs.category.${c.id}.title`)}
+                  labelLines={2}
                   hint={{
-                    name: t("common.about", { label: t("noticePrefs.mentionsAndRequestsOnly") }),
-                    text: t("noticePrefs.mentionsAndRequestsHelp"),
+                    name: t("common.about", { label: t(`noticePrefs.category.${c.id}.title`) }),
+                    text: t(`noticePrefs.category.${c.id}.help`),
                   }}
-                  toggle={only}
-                  disabled={setOnly.isPending || set.isPending}
+                  toggle={c.on}
                   onPress={() =>
-                    setOnly.mutate(!only, { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) })
+                    set.mutate(
+                      { category: c.id, on: !c.on },
+                      { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) },
+                    )
                   }
                 />
-              )}
-              {!only &&
-                prefs.data.categories.map((c) => (
-                  <GroupedRow
-                    key={c.id}
-                    icon={NOTICE_ICONS[c.id]}
-                    label={t(`noticePrefs.category.${c.id}.title`)}
-                    hint={{
-                      name: t("common.about", { label: t(`noticePrefs.category.${c.id}.title`) }),
-                      text: t(`noticePrefs.category.${c.id}.help`),
-                    }}
-                    toggle={c.on}
-                    onPress={() =>
-                      set.mutate(
-                        { category: c.id, on: !c.on },
-                        { onError: () => toast({ title: t("noticePrefs.failed"), icon: "x" }) },
-                      )
-                    }
-                  />
-                ))}
-            </GroupedList>
-          </View>
+              ))}
+          </GroupedList>
         </>
       ) : null}
     </Page>
@@ -351,5 +351,4 @@ export function LanguagePage({ signedIn = true }: { signedIn?: boolean }) {
 
 const styles = StyleSheet.create({
   gap: { height: 14 },
-  dimmed: { opacity: 0.5 },
 });

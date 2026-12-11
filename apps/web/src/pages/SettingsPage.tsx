@@ -71,6 +71,8 @@ import {
   TabPanel,
   Tabs,
   Textarea,
+  useCentreCurrent,
+  useScrollSides,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
@@ -117,7 +119,6 @@ import { AccentRow } from "@/components/WorkspaceAccent";
 import { WorkspaceDangerCard } from "@/components/WorkspaceDanger";
 import { WorkspaceModeDialog } from "@/components/WorkspaceModeDialog";
 import { ZoneSelect } from "@/components/ZoneSelect";
-import { useCentreCurrent } from "@/hooks/useCentreCurrent";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
@@ -223,6 +224,7 @@ function Settings({
   const strip = useRef<HTMLDivElement>(null);
   const [headActs, setHeadActs] = useState<HTMLElement | null>(null);
   useCentreCurrent(strip, marked);
+  const stripMore = useScrollSides(strip);
   const sectionName = (id: SettingsSection) => t(settingsSectionNameKey(org, id));
   // An entry's name in the list (`settingsNavModel`): a team's Workspace, People and Connectors hold more than the
   // section they open on.
@@ -326,7 +328,7 @@ function Settings({
             )
           }
         />
-        <div className="settings__groups" ref={strip}>
+        <div className="settings__groups" ref={strip} data-more={stripMore}>
           <div className="settings__group">
             <ul>{nav.main.map(link)}</ul>
           </div>

@@ -2,6 +2,7 @@ import type { Adapters } from "@agenteschat/adapters";
 import { type Config, connectorOAuthApps } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
+  type ActionServices,
   type AiStatusDeps,
   baseUrlFor,
   type ConnectorTriggerDeps,
@@ -68,6 +69,24 @@ export const routineConnectorDeps = (deps: AppDeps): ConnectorTriggerDeps => {
     resolveHost: deps.extras?.resolveHost,
     connect: withComposio(deps.extras?.mcpConnect ?? connectOverHttp, composio),
     composio,
+  };
+};
+
+/** What the right hand's catalog actions need from the server, as each screen's route passes it (`ActionServices`). */
+export const actionServices = (deps: AppDeps): ActionServices => {
+  const connectors = routineConnectorDeps(deps);
+  return {
+    hooks: routineHookDeps(deps),
+    routines: { context: deps.extras?.context, mail: deps.adapters.mail, hooks: hookConfig(deps.config), connectors },
+    connectors,
+    mail: {
+      keyWrappers: connectors.keyWrappers,
+      mail: deps.adapters.mail,
+      publicUrl: deps.config.PUBLIC_URL,
+      resolveHost: deps.extras?.resolveHost,
+    },
+    ...(deps.extras?.artifacts ? { artifacts: deps.extras.artifacts } : {}),
+    hub: deps.extras?.sandbox?.machines?.hub ?? null,
   };
 };
 

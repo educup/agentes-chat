@@ -1,4 +1,4 @@
-import { AGENT_ARROW, CURSOR_FLIP_AT, CURSOR_IDLE_MS, cursorTagLifts, glideMs } from "@agenteschat/client";
+import { AGENT_ARROW, CURSOR_IDLE_MS, cursorTagFlips, cursorTagLifts, glideMs } from "@agenteschat/client";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
@@ -57,7 +57,7 @@ export function PeerCursor({ user, at, toScreen = identity, working = false }: P
     const s = project.current(p);
     const w = box.clientWidth;
     const h = box.clientHeight;
-    node.classList.toggle("is-flip", w > 0 && s.x > w * CURSOR_FLIP_AT);
+    node.classList.toggle("is-flip", cursorTagFlips(s.x, w));
     node.classList.toggle("is-lift", cursorTagLifts(s.y, h));
   };
 
@@ -139,9 +139,9 @@ function AgentArrow() {
   return (
     <svg
       className="lf-cur__pixels"
-      width="16"
-      height="24"
-      viewBox="0 0 8 12"
+      width={AGENT_ARROW[0].length}
+      height={AGENT_ARROW.length}
+      viewBox={`0 0 ${AGENT_ARROW[0].length} ${AGENT_ARROW.length}`}
       shapeRendering="crispEdges"
       role="presentation"
     >

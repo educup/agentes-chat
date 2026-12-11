@@ -30,10 +30,10 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\bimport\.meta\.env\b/, "import.meta.env (Vite)"],
   [/\b(HTMLElement|HTMLCanvasElement|HTMLInputElement|FileList|MutationObserver|IntersectionObserver)\b/, "DOM type"],
   [/from\s+["']react-dom(\/[^"']*)?["']/, "react-dom"],
-  // `@agenteschat/ui/markdown`, `/agent-talk`, `/bounded-map` and `/chart-block` are plain TypeScript the engine reads
-  // too (held below).
+  // `@agenteschat/ui/markdown`, `/agent-talk`, `/bounded-map`, `/chart-block` and `/widgets/spec` are plain TypeScript
+  // the engine reads too (held below).
   [
-    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|chart-block)["'])(\/[^"']*)?["']/,
+    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|chart-block|widgets\/spec)["'])(\/[^"']*)?["']/,
     "@agenteschat/ui",
   ],
   [/from\s+["']@tanstack\/react-router["']/, "@tanstack/react-router (web routing)"],

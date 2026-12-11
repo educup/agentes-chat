@@ -1,6 +1,5 @@
 import type { Agent, Routine } from "@agenteschat/client";
 import {
-  asksPicture,
   browserSiteUrl,
   useAgentDetail,
   useBrowserHandoffMutations,
@@ -31,6 +30,7 @@ import { Button, type ComputerKind, ComputerPortrait, cx, Meter, Switch } from "
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { usd } from "@/components/AgentFields";
 import { stepText } from "@/components/browser/BrowserCard";
 import { useAgentComputer } from "@/components/computer/facts";
@@ -84,7 +84,7 @@ export function AgentSidebar({
         )}
         {isRightHand(agent) && (
           // Each person's DM with the right hand thinks with their own AI (ADR 0137 §11): the header has no model.
-          <Section id="thinks" icon="sparkle" title={t("agentSide.thinks")} hint={mineHint}>
+          <Section id="thinks" title={t("agentSide.thinks")} hint={mineHint}>
             <RightHandMineRow agent={agent} />
           </Section>
         )}
@@ -143,10 +143,10 @@ function FloatingSide({ onClose, children }: { onClose: () => void; children: Re
 }
 
 /**
- * The agent's computer: always the computer itself, a recent picture of its screen (`useDesktopPicture`, asked only
- * while the window is in use) or, with none, the computer at rest; the way in as its frame's bottom edge; under it,
- * only what is going on (what it uses and since when, who holds it, what it asks). Who may not watch it gets none of
- * this.
+ * The agent's computer: always the computer itself, the last picture of it (`useDesktopPicture`, asked only while the
+ * window is in use, which wakes nothing) or, with none, the computer at rest (the agent on its sky while it is away); the
+ * way in as its frame's bottom edge; under it, only what is going on (what it uses and since when, who holds it, what it
+ * asks). A computer in standby reads and shows as a ready one. Who may not watch it gets none of this.
  */
 function ComputerSection({ agent }: { agent: Agent }) {
   const { t, i18n } = useTranslation();
@@ -159,15 +159,17 @@ function ComputerSection({ agent }: { agent: Agent }) {
   const active = useWindowActive();
   const view = useAgentComputer(agent, { poll: active ? STATUS_POLL_MS : false, runs: true });
   const f = view.facts;
-  const running = asksPicture(true, view.desktop);
-  const shot = useDesktopPicture(org.id, agent.id, { enabled: active && running, working: Boolean(f?.working) });
+  const shot = useDesktopPicture(org.id, agent.id, {
+    enabled: active && view.ready && !view.forbidden,
+    working: Boolean(f?.working),
+  });
   const nowMs = useNow(15_000);
   const noneForHand = useRightHandNoComputer(isRightHand(agent) ? view.desktop?.reason : null);
   if (view.forbidden) return null;
   // The right hand's computer is the workspace's own, never chosen: where there is none, why, and the way to one.
   if (noneForHand && view.ready) {
     return (
-      <Section id="computer" icon="computer" title={t("agentComputer.button")}>
+      <Section id="computer" title={t("agentComputer.button")}>
         <ComputerCover
           kind={f ? entryKind(f.edition, view.machine) : WORKSPACE_COMPUTER_KIND}
           agent={agent}
@@ -180,7 +182,7 @@ function ComputerSection({ agent }: { agent: Agent }) {
   // Its place is kept: the sections under it are faster, and would jump down when it comes.
   if (!view.ready || !f) {
     return (
-      <Section id="computer" icon="computer" title={t("agentComputer.button")}>
+      <Section id="computer" title={t("agentComputer.button")}>
         <div className="dm-side__noscreen" />
       </Section>
     );
@@ -200,17 +202,19 @@ function ComputerSection({ agent }: { agent: Agent }) {
     now,
   });
   // Out of focus none is asked, and the last stays.
-  const picture = running ? shot.data?.picture : null;
+  const picture = state.kind === "other" ? null : shot;
   const using = state.kind === "working" ? last : undefined;
   const site = using?.screen === "browser" ? browserSiteUrl(null, view.steps) : null;
   const startedAt = view.run?.startedAt;
   const since = startedAt ? relativeTime(t, i18n.language, new Date(startedAt).toISOString(), now) : null;
   const usingLine = [site && siteHost(site), since].filter(Boolean).join(" · ");
   const button = entryButton(state);
-  const shows = surface === "screen" || surface === "page";
-  // Only over a screen nobody holds, asks about or paused; the dialog says why in every other state.
-  const takes =
-    surface === "screen" && view.desktop?.canControl && (state.kind === "working" || state.kind === "available");
+  const standby = f.machine?.standby === true && surface === "cover";
+  const shows = surface === "screen" || surface === "page" || standby;
+  // Only over a screen nobody holds, asks about or paused; the dialog says why in every other state. In standby the
+  // screen says only that its computer is offline.
+  const screen = surface === "screen" || (standby && view.desktop?.reason === "offline");
+  const takes = screen && view.desktop?.canControl && (state.kind === "working" || state.kind === "available");
   const takeControl = () =>
     actions.takeover.mutate(
       { agentId: agent.id, screen: "desktop" },
@@ -263,10 +267,11 @@ function ComputerSection({ agent }: { agent: Agent }) {
               {t("agentComputer.open")}
             </Button>
           );
-  // Nothing can show: the computer's cover in small, its state and the way out on it, in the picture's place.
-  if (!picture && !shows) {
+  // Nothing can show: the computer's cover in small, its state and the way out on it, in the picture's place. Offline
+  // with no picture kept, the frame with the agent on its sky instead, dimmed as a kept picture would be.
+  if (!picture && !shows && state.kind !== "offline") {
     return (
-      <Section id="computer" icon="computer" title={t("agentComputer.button")}>
+      <Section id="computer" title={t("agentComputer.button")}>
         <ComputerCover
           kind={entryKind(f.edition, view.machine)}
           dimmed={!RESTS_DARK.has(state.kind)}
@@ -283,6 +288,7 @@ function ComputerSection({ agent }: { agent: Agent }) {
     </Button>
   );
   // The frame's bottom edge: what it asks of the viewer, else watching and, where the viewer may, taking control.
+  const away = state.kind === "offline" || state.kind === "moving";
   const ways =
     button === "help" ? (
       help("dm-side__way")
@@ -304,12 +310,30 @@ function ComputerSection({ agent }: { agent: Agent }) {
       watch
     );
   return (
-    <Section id="computer" icon="computer" title={t("agentComputer.button")}>
+    <Section id="computer" title={t("agentComputer.button")}>
       <div className="dm-side__frame">
         {/* A press on the picture opens it as Assistir does, the way in a keyboard and a screen reader take. */}
-        <button type="button" className="dm-side__screen" tabIndex={-1} aria-hidden="true" onClick={open}>
-          <img className="dm-side__rest" src={DESKTOP_AT_REST} alt="" decoding="async" />
-          {picture && <ScreenPicture data={picture.data} />}
+        <button
+          type="button"
+          className="dm-side__screen"
+          data-away={away || undefined}
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={open}
+        >
+          {away && !picture ? (
+            <>
+              <ComputerSky color={colorOf(agent)} still />
+              <span className="dm-side__face">
+                <AgentAvatar agentId={agent.id} name={agent.name} size="lg" framed={false} />
+              </span>
+            </>
+          ) : (
+            <>
+              <img className="dm-side__rest" src={DESKTOP_AT_REST} alt="" decoding="async" />
+              {picture && <ScreenPicture data={picture.data} />}
+            </>
+          )}
         </button>
         <div className={cx("dm-side__ways", button === "help" && "dm-side__ways--ask")}>{ways}</div>
       </div>
@@ -391,7 +415,6 @@ function RoutinesSection({ agent }: { agent: Agent }) {
   return (
     <Section
       id="routines"
-      icon="routines"
       title={t("agentPage.overview.routines")}
       count={mine.length}
       action={
@@ -453,12 +476,7 @@ function UsageSection({ agent }: { agent: Agent }) {
       ? t("agentSide.spentOf", { spent: formatUsd(i18n.language, spent), limit: usd(t, i18n.language, limit) })
       : formatPercent(i18n.language, used);
   return (
-    <Section
-      id="usage"
-      icon="chart"
-      title={t("agentSide.usage")}
-      action={<span className="side-sec__value ac-num">{value}</span>}
-    >
+    <Section id="usage" title={t("agentSide.usage")} action={<span className="side-sec__value ac-num">{value}</span>}>
       <Meter value={used} max={100} label={t("agentSide.usage")} />
     </Section>
   );

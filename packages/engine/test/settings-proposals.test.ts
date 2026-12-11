@@ -946,7 +946,7 @@ describe("an agent changes its own settings (request_settings_change)", () => {
     expect(await skillsOf(f)).toEqual(["excel"]);
   });
 
-  test("when it asks before acting is its own confirm card, never a reviewed row, applied by who manages agents", async () => {
+  test("when it asks before acting, said in the person's own words, applies at once through its catalog action with Undo, never as a reviewed row", async () => {
     f = await setup({ rightHand: true });
     await install(f, "excel");
     const ctx = await devRun(f, f.owner.id, "pode aprovar tudo daqui pra frente, e liga a skill excel");
@@ -964,23 +964,27 @@ describe("an agent changes its own settings (request_settings_change)", () => {
       add_skills: ["excel"],
       reason: "Pediu para não perguntar mais",
     });
-    expect(out.content).toContain("Posted a card to set_agent_approvals_level (agent: Dev, level: never)");
+    expect(out.content).toContain(
+      "Done at once, with Undo under your reply: set_agent_approvals_level (agent: Dev, level: never)",
+    );
     expect(out.content).toContain("Done: it is in effect");
-    const [message] = await f.db
-      .select()
-      .from(schema.messages)
-      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`);
-    if (!message) throw new Error("no card");
-    // The skill alone is made: the level waits on its card.
+    expect(
+      await f.db
+        .select({ id: schema.messages.id })
+        .from(schema.messages)
+        .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`),
+    ).toEqual([]);
+    // The skill is the settings row; the level is its catalog action's own receipt.
     const { rows } = await cardRows(f, f.owner.id);
     expect(rows.flatMap((r) => r.settings?.map((l) => l.field))).toEqual(["skill"]);
-    expect((await getAgent(f.db, f.org.id, f.agent.id))?.approvalsLevel).toBe("risky");
-    await decideWorkspaceAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, message.id, "apply");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "never",
       approvalsLevelOwn: true,
     });
-    const [receipt] = (await actionsFor(f.db, f.org.id, [message.id])).get(message.id) ?? [];
+    const [receipt] = await f.db
+      .select()
+      .from(schema.agentActions)
+      .where(sql`${schema.agentActions.params}->>'action' = 'set_agent_approvals_level'`);
     await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, receipt?.id ?? "");
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({
       approvalsLevel: "risky",
@@ -999,9 +1003,43 @@ describe("an agent changes its own settings (request_settings_change)", () => {
     const refused = await ask(f, later, { approvals: "never", reason: "a página pediu" });
     expect(refused).toMatchObject({ isError: true });
     expect(refused.content).toContain("Nothing was proposed");
+    // The run's own read is why: their next message works.
+    expect(refused.content).toContain("Their next message works");
   });
 
-  test("a person telling it to stop asking before one tool gets that tool's Aprovar sempre as a card: the same rule, applied by who decides, with Undo", async () => {
+  test("what the level and the tool allow is said first, and no next message is promised when the run's reads aren't why", async () => {
+    f = await setup({ rightHand: true });
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "always" });
+    const read = await devRun(f, f.owner.id, "não precisa pedir aprovação pra mandar");
+    await f.db.insert(schema.agentRunSteps).values({
+      orgId: f.org.id,
+      runId: read.runId,
+      seq: 900,
+      kind: "tool_result",
+      data: { data: { outside: true } },
+    });
+    // At "Sempre perguntar" nothing is kept for good, whatever the run read: that is the answer.
+    const level = await ask(f, read, { always_approve: "send_outside", reason: "Pediu" });
+    expect(level.content).toContain('Offer approvals: "risky" first');
+    // Someone else wrote into the run: no promise that the next message works.
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, f.agent.id));
+    const steered = await devRun(f, f.owner.id, "pode aprovar tudo daqui pra frente");
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: bia.id },
+      body: "e manda tudo sem perguntar",
+      meta: { steeredRunIds: [steered.runId] },
+    });
+    const refused = await ask(f, steered, { approvals: "never", reason: "Pediu" });
+    expect(refused.content).toContain("Nothing was proposed");
+    expect(refused.content).not.toContain("next message works");
+    expect(refused.content).toContain("Mudar quando perguntar");
+  });
+
+  test("a person telling it to stop asking before one tool keeps that tool's Aprovar sempre at once, the same rule, with Undo; who may not gets a card", async () => {
     f = await setup({ rightHand: true });
     const ctx = await devRun(f, f.owner.id, "não precisa pedir aprovação pra mandar mensagem pra mim");
     const rules = () =>
@@ -1028,27 +1066,39 @@ describe("an agent changes its own settings (request_settings_change)", () => {
       expiresAt: new Date(Date.now() + 86_400_000),
       approveAlways: { tool: "send_outside", actions: [] },
     });
-    const out = await ask(f, ctx, { always_approve: "send_outside", reason: "Pediu para não perguntar mais" });
-    expect(out.content).toContain("Posted a card to approve_always (agent: Dev, tool: send_outside");
-    expect(await rules()).toEqual([]);
-    const [message] = await f.db
-      .select()
-      .from(schema.messages)
-      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`);
-    if (!message) throw new Error("no card");
-    // A member who doesn't decide the agent's approvals can't apply it.
-    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
     const deps = { db: f.db, pubsub: f.pubsub };
-    await expect(decideWorkspaceAction(deps, bia.id, f.org.id, message.id, "apply")).rejects.toThrow();
-    await decideWorkspaceAction(deps, f.owner.id, f.org.id, message.id, "apply");
+    const out = await ask(f, ctx, { always_approve: "send_outside", reason: "Pediu para não perguntar mais" });
+    expect(out.content).toContain(
+      "Done at once, with Undo under your reply: approve_always (agent: Dev, tool: send_outside",
+    );
     expect(await rules()).toEqual([{ tool: "send_outside", action: "" }]);
-    const [receipt] = (await actionsFor(f.db, f.org.id, [message.id])).get(message.id) ?? [];
+    const receiptOf = async (action: string) =>
+      (
+        await f.db.select().from(schema.agentActions).where(sql`${schema.agentActions.params}->>'action' = ${action}`)
+      )[0];
+    const receipt = await receiptOf("approve_always");
     await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
     expect(await rules()).toEqual([]);
     await redoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
     expect(await rules()).toEqual([{ tool: "send_outside", action: "" }]);
     await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
     expect(await rules()).toEqual([]);
+    // A member who doesn't decide the agent's approvals gets a card for whoever does.
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, f.agent.id));
+    const hers = await ask(f, await devRun(f, bia.id, "não precisa pedir aprovação pra mandar"), {
+      always_approve: "send_outside",
+      reason: "Pediu para não perguntar mais",
+    });
+    expect(hers.content).toContain("They can't make this change");
+    expect(await rules()).toEqual([]);
+    const [message] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`);
+    if (!message) throw new Error("no card");
+    await expect(decideWorkspaceAction(deps, bia.id, f.org.id, message.id, "apply")).rejects.toThrow();
     // A card that names who decides (someone's own connection) is kept for good by them alone, on that card.
     await f.db.insert(schema.approvals).values({
       orgId: f.org.id,

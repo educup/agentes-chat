@@ -4,6 +4,7 @@ import { describeAction, UNDO_WINDOW_MS } from "../agent-actions";
 import type { ReplyRef } from "../messages";
 import { isRightHand } from "../right-hand";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import type { ActionServices } from "../workspace-actions";
 import { SURFACE_UNDO_TOOL, surfaceOn } from "./config";
 import { surfaceOfRun } from "./deliveries";
 
@@ -52,7 +53,7 @@ export const undoOnSurface = () =>
  * undo: of the message they quoted when they quoted one of its messages. Every open receipt of that message at once,
  * as "Desfazer tudo" does in the app.
  */
-async function undoLast(deps: { pubsub?: PubSub }, ctx: ToolContext): Promise<ToolOutput> {
+async function undoLast(deps: SurfaceUndoDeps, ctx: ToolContext): Promise<ToolOutput> {
   const turn = surfaceOn() && ctx.runId ? await surfaceOfRun(ctx.db, ctx.orgId, ctx.runId) : null;
   if (!turn)
     return {
@@ -90,7 +91,7 @@ async function undoLast(deps: { pubsub?: PubSub }, ctx: ToolContext): Promise<To
     // Loaded here: agent-undo reaches setup-tools and team-proposals, which import this module.
     const { undoMessageActions } = await import("../agent-undo");
     const result = await undoMessageActions(
-      { db: ctx.db, pubsub: deps.pubsub },
+      { db: ctx.db, pubsub: deps.pubsub, services: deps.services },
       turn.userId,
       ctx.orgId,
       open.messageId,
@@ -109,7 +110,13 @@ async function undoLast(deps: { pubsub?: PubSub }, ctx: ToolContext): Promise<To
 }
 
 /** `undo_last_change`, the right hand's alone and only where a surface is on. */
-export function createSurfaceUndoToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
+interface SurfaceUndoDeps {
+  pubsub?: PubSub;
+  /** What a catalog action's Undo needs beyond the database, as the app's Undo route passes it. */
+  services?: ActionServices;
+}
+
+export function createSurfaceUndoToolSource(deps: SurfaceUndoDeps = {}): ToolSource {
   const tool: ToolDefinition = {
     name: SURFACE_UNDO_TOOL,
     description: `Undo what you just did at once for the person reading you on an outside chat (a new agent or team, invitations, a skill, roles, a setting, a task, a routine), when they say undo in any language or answer your message with it. Everything that message did is undone, within ${undoMinutes()} minutes of it. Only for a conversation they read on the outside chat: in the app, Undo is under your reply.`,

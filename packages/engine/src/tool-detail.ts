@@ -271,6 +271,7 @@ const FILE_FIELD: Readonly<Record<string, string>> = {
   read_document: "file",
   edit_document: "file",
   generate_image: "canvas",
+  generate_video: "start_image",
 };
 
 /** Drive tools by id: the file's title, only when it belongs to this same channel (so no title leaks elsewhere). */

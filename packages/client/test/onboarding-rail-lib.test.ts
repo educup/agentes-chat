@@ -223,30 +223,32 @@ describe("Step N of M (stepCount)", () => {
   });
 });
 
-describe("the phone's rail (phoneRail), its own until the phone takes the web's", () => {
+describe("the phone's rail (phoneRail): the web's steps on screens of their own (ADR 0264's addendum)", () => {
   const phone = (f: Partial<Parameters<typeof phoneRail>[0]> = {}) =>
-    phoneRail({ orgId: "o1", standing: undefined, billingUrl: null, context: "", team: 0, ...f });
+    phoneRail({ orgId: "o1", standing: undefined, billingUrl: null, agent: false, ...f });
 
-  test("its steps: the name, what it does, the team, and the plan only while one is waited for", () => {
+  test("its steps: the name (a team's only), the work, the agent, and the plan only while one is waited for", () => {
     expect(phone({ orgId: null, billingUrl: BILLING })).toEqual({
-      steps: ["name", "business", "team", "plan"],
+      steps: ["name", "area", "agent", "plan"],
       at: "name",
     });
-    expect(phone({ orgId: null })).toEqual({ steps: ["name", "business", "team"], at: "name" });
+    expect(phone({ orgId: null })).toEqual({ steps: ["name", "area", "agent"], at: "name" });
+    expect(phone({ orgId: null, personal: true })).toEqual({ steps: ["area", "agent"], at: "area" });
     // Made on a server with billing that never held it: no plan step.
-    expect(phone({ billingUrl: BILLING }).steps).toEqual(["name", "business", "team"]);
-    expect(phone({ standing: payment }).steps).toEqual(["name", "business", "team", "plan"]);
+    expect(phone({ billingUrl: BILLING }).steps).toEqual(["name", "area", "agent"]);
+    expect(phone({ standing: payment }).steps).toEqual(["name", "area", "agent", "plan"]);
   });
 
-  test("the step comes from the workspace's data: what it does, its team, its plan, then it opens", () => {
-    expect(phone().at).toBe("business");
-    expect(phone({ context: "  ", team: 3 }).at).toBe("business");
-    expect(phone({ context: "Loja online" }).at).toBe("team");
-    expect(phone({ context: "Loja online", team: 3, standing: payment }).at).toBe("plan");
-    expect(phone({ context: "Loja online", team: 3 }).at).toBe("open");
-    // A personal workspace (ADR 0159) opens once made, whatever its data: its right hand's card holds the rest.
-    expect(phone({ personal: true, standing: payment }).at).toBe("open");
-    expect(phone({ orgId: null, personal: true }).at).toBe("name");
+  test("the step comes from the workspace's data: its first agent, the agent step left, its plan, then it opens", () => {
+    expect(phone().at).toBe("area");
+    expect(phone({ agent: true }).at).toBe("agent");
+    // Left for good once the server stored the agents' step, or its first delivery armed.
+    expect(phone({ agent: true, passed: "agents" }).at).toBe("open");
+    expect(phone({ agent: true, armed: true }).at).toBe("open");
+    expect(phone({ agent: true, armed: true, standing: payment }).at).toBe("plan");
+    // A personal workspace takes the same steps, without the name.
+    expect(phone({ personal: true }).at).toBe("area");
+    expect(phone({ personal: true, agent: true, passed: "agents" }).at).toBe("open");
   });
 });
 

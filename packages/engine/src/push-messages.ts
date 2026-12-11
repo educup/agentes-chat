@@ -155,6 +155,17 @@ function renderOne(locale: PushLocale, input: PushTextInput): { title: string; b
       return out(s.computerDownTitle(what || s.someone), s.computerDownBody);
     case "computer_ready":
       return out(input.personal ? s.computerReadyTitlePersonal : s.computerReadyTitle, s.computerReadyBody);
+    case "agents_no_internet": {
+      // `title`: the computer cut off; `reason`: why (`agentsReach`'s cause).
+      const c = what || s.someone;
+      const body =
+        input.reason === "lent_offline"
+          ? s.noInternetLentOffline(c)
+          : input.reason === "lent_stalled"
+            ? s.noInternetLentStalled(c)
+            : s.noInternetOwn(c);
+      return out(s.noInternetTitle, body);
+    }
     case "browser_handoff":
       // What the agent asked for, in its words ("Entrar no Stripe com a conta de teste"). A desktop doesn't
       // open on the phone: its body says where it does.

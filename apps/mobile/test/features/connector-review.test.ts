@@ -1,27 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import type { ConnectorDef, CustomServer, CustomTool, ToolAccess } from "@agenteschat/client";
+import type { ConnectorDef, CustomServer, CustomTool, ToolAccess, ToolDecision } from "@agenteschat/client";
 import { instructionsSave, instructionsView } from "@agenteschat/client/lib/custom-tools";
 import { mailActionsChanged, mailActionsFrom, mailReviewTools } from "@agenteschat/client/lib/mail";
 import { type ReviewTool, reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
 import {
   ADDRESS_STEPS,
-  acceptAll,
   CATALOG_STEPS,
   catalogReviewTools,
   choicesOf,
-  choose,
-  chosenLevel,
-  confirm,
   doneSummary,
-  emptyReview,
   firstStep,
-  isWaiting,
+  isNew,
+  LEVEL_ORDER,
+  levelCounts,
+  type RowsView,
   returnHref,
-  reviewAgain,
   reviewTarget,
   STEP_KEYS,
   subjectsOf,
-  waitingHits,
+  toolRows,
 } from "../../src/features/connectors/review";
 import { translator } from "./fixtures";
 
@@ -42,13 +39,16 @@ const def = (id: string, over: Partial<ConnectorDef> = {}): ConnectorDef => ({
   ...over,
 });
 
-/** A tool as the server sends it, classified (as the backend does: the verb, or the judge for ambiguous names). */
+/**
+ * A tool as the backend lists it: at the level it came in with (ADR 0016 addendum of 2026-12-09), the verb's, or
+ * approval when the judge only guessed it.
+ */
 const tool = (name: string, level: ToolAccess, over: Partial<CustomTool> = {}): CustomTool => ({
   name,
   description: "",
   readOnlyHint: null,
   suggestedAccess: level,
-  access: null,
+  access: level,
   level,
   suggestionSource: "verb",
   suggestionReason: null,
@@ -78,7 +78,13 @@ const named = (tools: ReviewTool[], name: string) => tools.find((x) => x.name ==
 const TOOLS = [
   tool("list_tickets", "read"),
   tool("create_ticket", "write"),
-  tool("close_ticket", "write", { suggestionSource: "judge", suggestionReason: "changes_undoable", pending: true }),
+  // The judge guessed "write": a guess comes in asking for approval, "Nova" until a person picks its level.
+  tool("close_ticket", "approval", {
+    suggestedAccess: "write",
+    suggestionSource: "judge",
+    suggestionReason: "changes_undoable",
+    pending: true,
+  }),
   tool("delete_customer", "approval", { sensitive: true }),
 ];
 
@@ -92,7 +98,7 @@ describe("where the sheet is", () => {
     expect(firstStep({ needsReview: true }, false, "done")).toBe("who");
   });
 
-  test("the confirmation's sentence: who can use it, what asks (never '0 ações'), tools still without a level", async () => {
+  test("the confirmation's sentence: who can use it and what asks (never '0 ações'); nothing waits on a save", async () => {
     const t = await translator("pt-BR");
     const ours = (sensitive: number) =>
       doneSummary(t, {
@@ -110,19 +116,15 @@ describe("where the sheet is", () => {
       "Todos os agentes podem usar. 1 ação pede aprovação no chat.",
       "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
     ]);
-    expect(ours(1)?.waiting).toBeNull();
-    // A server by address no one gave levels yet: Continuar is what gives agents its tools.
-    const fresh = server(TOOLS);
-    expect(doneSummary(t, { kind: "server", server: fresh })).toEqual({
-      text: "Os agentes só recebem as ferramentas quando você continuar, nos níveis que sugerimos. 1 ação pede aprovação no chat.",
-      waiting: fresh,
+    // A server by address just connected: its tools already work at the levels they came in with (ADR 0016 addendum
+    // of 2026-12-09), the guessed one and the sensitive one asking; saved or not, it says the same.
+    expect(doneSummary(t, { kind: "server", server: server(TOOLS) })).toEqual({
+      text: "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
       unreadable: null,
     });
-    // Its levels saved (a one-click server comes so): nothing waits.
-    const saved = server(TOOLS.map((x) => ({ ...x, access: x.level ?? "approval" })));
+    const saved = server(TOOLS, { reviewedAt: "2026-12-09T12:00:00.000Z" });
     expect(doneSummary(t, { kind: "server", server: saved })).toEqual({
-      text: "Todos os agentes podem usar. 1 ação pede aprovação no chat.",
-      waiting: null,
+      text: "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
       unreadable: null,
     });
     expect(doneSummary(t, { kind: "server", server: server([], { toolsError: "401" }) })?.unreadable).toBe("401");
@@ -214,69 +216,96 @@ describe("deciding", () => {
     expect(t("toolReview.short.approval")).toBe("Aprovação");
   });
 
-  test("a waiting tool leaves the group when a level is picked or its suggestion confirmed", async () => {
+  test("a tool whose level was a guess is “Nova” until a person picks a level here, even the one it has", async () => {
     const t = await translator("pt-BR");
     const tools = reviewToolsOf(t, server(TOOLS));
-    const list = named(tools, "list_tickets");
     const close = named(tools, "close_ticket");
-    let state = emptyReview();
-    expect(tools.filter((x) => isWaiting(state, x)).map((x) => x.name)).toEqual(["close_ticket"]);
-    // Changing a settled tool keeps it where it is.
-    state = choose(state, list, "off");
-    expect(chosenLevel(state, list)).toBe("off");
-    expect(state.decided.size).toBe(0);
-    // OK keeps the suggestion and decides it.
-    const ok = confirm(state, close);
-    expect(chosenLevel(ok, close)).toBe("write");
-    expect(isWaiting(ok, close)).toBe(false);
-    // Picking another level decides it too.
-    const picked = choose(state, close, "approval");
-    expect(chosenLevel(picked, close)).toBe("approval");
-    expect(isWaiting(picked, close)).toBe(false);
-    // "Aceitar as sugestões", then "Rever as sugestões" brings them back with the levels kept.
-    const all = acceptAll(picked, tools);
-    expect(tools.some((x) => isWaiting(all, x))).toBe(false);
-    const again = reviewAgain(all);
-    expect(isWaiting(again, close)).toBe(true);
-    expect(chosenLevel(again, close)).toBe("approval");
+    expect(tools.filter((x) => isNew(x, new Set())).map((x) => x.name)).toEqual(["close_ticket"]);
+    // It works meanwhile, asking.
+    expect(close.level).toBe("approval");
+    expect(isNew(close, new Set(["close_ticket"]))).toBe(false);
+    expect(isNew(named(tools, "list_tickets"), new Set())).toBe(false);
+    expect(t("toolReview.new")).toBe("Nova");
+    const en = await translator("en");
+    expect(en("toolReview.new")).toBe("New");
   });
 
-  test("what Continuar saves: every tool's level; a waiting one nobody decided stays unconfirmed", async () => {
+  test("a pick saves that tool alone, as a person's decision: a “Nova” one settles with it", async () => {
     const t = await translator("pt-BR");
     const tools = reviewToolsOf(t, server(TOOLS));
-    const state = choose(emptyReview(), named(tools, "list_tickets"), "off");
-    expect(reviewDecisions(tools, state.levels, state.decided).map((d) => [d.name, d.access, d.confirmed])).toEqual([
-      ["list_tickets", "off", true],
+    const close = named(tools, "close_ticket");
+    expect(reviewDecisions([close], { close_ticket: "approval" }, new Set(["close_ticket"]))).toEqual([
+      { name: "close_ticket", access: "approval", label: close.savedLabel, confirmed: true },
+    ]);
+    // Nobody picked it: it stays "Nova" (unconfirmed) at the level it came in with.
+    expect(reviewDecisions(tools, {}, new Set()).map((d) => [d.name, d.access, d.confirmed])).toEqual([
+      ["list_tickets", "read", true],
       ["create_ticket", "write", true],
-      ["close_ticket", "write", false],
+      ["close_ticket", "approval", false],
       ["delete_customer", "approval", true],
     ]);
-    const decided = confirm(state, named(tools, "close_ticket"));
-    expect(reviewDecisions(tools, decided.levels, decided.decided)[2]?.confirmed).toBe(true);
   });
 });
 
-describe("the list", () => {
-  test("by subject (the decided ones join theirs), searchable by the readable or the technical name", async () => {
+describe("the one list", () => {
+  test("by subject, every tool in its own (a “Nova” one too), searchable by the readable or the technical name", async () => {
     const t = await translator("pt-BR");
     const tools = reviewToolsOf(t, server(TOOLS));
-    const state = emptyReview();
-    const settled = tools.filter((x) => !isWaiting(state, x));
-    const groups = subjectsOf(t, settled, "");
+    const groups = subjectsOf(t, tools, "");
     expect(groups.map((g) => [g.label, g.tools.map((x) => x.name)])).toEqual([
-      ["Chamados", ["list_tickets", "create_ticket"]],
+      ["Chamados", ["list_tickets", "create_ticket", "close_ticket"]],
       ["Clientes", ["delete_customer"]],
     ]);
-    expect(waitingHits(state, tools, "").map((h) => h.tool.name)).toEqual(["close_ticket"]);
     // The readable name ("Listar chamados"), else the technical one (then shown under it).
-    expect(subjectsOf(t, settled, "listar").flatMap((g) => g.hits.map((h) => [h.tool.name, h.tech]))).toEqual([
+    expect(subjectsOf(t, tools, "listar").flatMap((g) => g.hits.map((h) => [h.tool.name, h.tech]))).toEqual([
       ["list_tickets", false],
     ]);
-    expect(subjectsOf(t, settled, "delete_cus").flatMap((g) => g.hits.map((h) => [h.tool.name, h.tech]))).toEqual([
+    expect(subjectsOf(t, tools, "delete_cus").flatMap((g) => g.hits.map((h) => [h.tool.name, h.tech]))).toEqual([
       ["delete_customer", true],
     ]);
-    expect(subjectsOf(t, settled, "nada disso")).toEqual([]);
-    expect(waitingHits(state, tools, "nada disso")).toEqual([]);
+    expect(subjectsOf(t, tools, "nada disso")).toEqual([]);
+  });
+
+  test("the filter: all, then each level some tool is at, in the order they let an agent do more, off last", async () => {
+    const t = await translator("pt-BR");
+    const tools = reviewToolsOf(t, server(TOOLS));
+    expect(LEVEL_ORDER).toEqual(["read", "write", "approval", "off"]);
+    const counts = (levelOf: (x: ReviewTool) => ToolDecision) =>
+      levelCounts(tools, levelOf).map((x) => [x.level, x.count]);
+    expect(counts((x) => x.level)).toEqual([
+      ["read", 1],
+      ["write", 1],
+      ["approval", 2],
+    ]);
+    // A level no tool is at has no segment; one turned off brings "Desligada".
+    expect(counts((x) => (x.name === "list_tickets" ? "off" : x.level))).toEqual([
+      ["write", 1],
+      ["approval", 2],
+      ["off", 1],
+    ]);
+    expect(t("mobile.connectors.review.all")).toBe("Todas");
+    expect(t("mobile.connectors.review.newHelp")).toBe("As novas pedem aprovação até você escolher.");
+  });
+
+  test("the rows: the filter's level and the search's hits, a subject's together; one changed under a filter stays", async () => {
+    const t = await translator("pt-BR");
+    const tools = reviewToolsOf(t, server(TOOLS));
+    const names = (view: RowsView) => toolRows(t, tools, view).map((r) => r.tool.name);
+    const all: RowsView = { query: "", filter: "all", levelOf: (x) => x.level, stay: new Set() };
+    expect(names(all)).toEqual(["list_tickets", "create_ticket", "close_ticket", "delete_customer"]);
+    expect(names({ ...all, filter: "approval" })).toEqual(["close_ticket", "delete_customer"]);
+    // Moved to "Muda" while "Aprovação" is filtered: it stays under the finger until the filter changes.
+    const moved = (x: ReviewTool): ToolDecision => (x.name === "close_ticket" ? "write" : x.level);
+    expect(names({ ...all, filter: "approval", levelOf: moved })).toEqual(["delete_customer"]);
+    expect(names({ ...all, filter: "approval", levelOf: moved, stay: new Set(["close_ticket"]) })).toEqual([
+      "close_ticket",
+      "delete_customer",
+    ]);
+    // The search and the filter together; a hit by the technical name says so.
+    expect(toolRows(t, tools, { ...all, query: "delete_cus" }).map((r) => [r.tool.name, r.tech])).toEqual([
+      ["delete_customer", true],
+    ]);
+    expect(names({ ...all, query: "listar", filter: "approval" })).toEqual([]);
   });
 });
 
@@ -287,11 +316,11 @@ describe("a mailbox's tools", () => {
     const tools = mailReviewTools(t, account);
     expect(tools.find((x) => x.name === "send")?.levels).toEqual(["approval", "off"]);
     expect(subjectsOf(t, tools, "").map((g) => g.tools.length)).toEqual([8, 1]);
-    let state = emptyReview();
-    expect(mailActionsChanged(account, mailActionsFrom(tools, state.levels))).toBe(false);
-    state = choose(state, named(tools, "delete"), "off");
-    state = choose(state, named(tools, "organize"), "approval");
-    const chosen = mailActionsFrom(tools, state.levels);
+    // Picks only change the list until Continuar (a mailbox's actions save together).
+    let levels: Record<string, ToolDecision> = {};
+    expect(mailActionsChanged(account, mailActionsFrom(tools, levels))).toBe(false);
+    levels = { ...levels, delete: "off", organize: "approval" };
+    const chosen = mailActionsFrom(tools, levels);
     expect(chosen).toEqual({ offActions: ["delete"], askActions: ["organize"] });
     expect(mailActionsChanged(account, chosen)).toBe(true);
     // Opened again, the mailbox's choices are where the review starts.

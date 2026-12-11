@@ -63,7 +63,7 @@ export const HandoverNoToken: StoryObj = {
   parameters: { covers: { route: "/desktop/handover" } },
 };
 
-/** Back in the workspace's connectors, with the refusal said in a toast. */
+/** Back in the workspace's connectors after a cancel at the provider, said as news in a toast. */
 export const ConnectorRefused: StoryObj = {
   ...screen(`/desktop/connector?org=${ORG_ID}&error=access_denied`, {
     play: async () => {

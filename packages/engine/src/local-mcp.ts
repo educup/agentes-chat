@@ -22,9 +22,9 @@ import { addRunStep } from "./runs";
 import { agentOwnMcp } from "./sandbox";
 import { APPROVAL_DETAIL_CHARS, actionHash } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
-import { approvalsLevelOf } from "./tools/run-policy";
+import { approvalsLevelOf, outsideFed, REFUSALS } from "./tools/run-policy";
 import { grantedScopeKeys, isAllowed, toolAccess, VAULT_LIST_TOOL, VAULT_READ_SCOPE } from "./tools/scopes";
-import { recordVaultUse, releaseVaultKeys, type VaultDeps, vaultPersonOfRun } from "./vault";
+import { recordVaultUse, releaseVaultKeys, type VaultDeps } from "./vault";
 
 const { agentRuns, agentRunSteps, agents, approvals } = schema;
 
@@ -41,7 +41,7 @@ export interface OwnMcpWithheld {
   every?: true;
 }
 
-export type OwnMcpLeftOutReason = "app" | "not_lent" | "computer" | "vault_off" | "creator" | "vault";
+export type OwnMcpLeftOutReason = "app" | "webhook" | "not_lent" | "computer" | "vault_off" | "vault";
 
 type Refusal = Pick<OwnMcpWithheld, "why" | "reason">;
 
@@ -50,13 +50,15 @@ export type OwnMcpFields = Pick<BrainTurnRequest, "personalMcp" | "localMcp"> & 
 
 const FROM_APP =
   "a message from outside the workspace (an integration app) started this run, and such a run never drives the owner's servers";
+const FROM_WEBHOOK =
+  "a webhook's call from outside the workspace feeds this run, and such a run never drives the owner's servers";
 
 /**
  * The computer owner's MCP servers a Claude Code turn loads (ADR 0032, addendum 2026-12-02), as the turn's request
  * carries them: `personalMcp` for a runner before `LOCAL_MCP_PROTOCOL`, else `localMcp` by name. A server with Vault
  * keys gets them sealed to a one-use key of the computer, each bound to that server and variable (`vaultAad` use
- * `mcp`), released for the person behind the run like a command's (ADR 0144), or for the routine's creator in any run
- * a routine feeds, a webhook's too (`vaultPersonOfRun`'s `ownMcp`). A server whose picked keys can't be released (not
+ * `mcp`), released for the person behind the run like a command's (ADR 0144), or for the routine's creator in a run a
+ * routine feeds (one outside text feeds loads no server). A server whose picked keys can't be released (not
  * shared, "See the Vault" off, a routine that doesn't lend them) is left out of the turn; one linked by name only
  * (`auto`) loads without the keys it can't have; the others load. What is left out is `withheld`, and kept on the
  * run's trail (`ownMcpMissing`), so a run never goes without them unsaid.
@@ -87,14 +89,18 @@ export async function ownMcpFields(
     }
     return withheld.length > 0 ? { withheld } : {};
   };
-  // A run an app's message started (ADR 0252) loads none, whatever the approvals level: a person outside the workspace
-  // never drives the owner's servers. A routine's run is never one, whatever fired it.
-  if (fromApp(await runAuthorityById(deps.db, turn.orgId, turn.runId))) {
-    const app = { why: FROM_APP, reason: "app" as const };
+  // A run outside text feeds (`outsideFed`: an app's message, ADR 0252, or a plain webhook's calls, with every run
+  // that inherits it) loads none, whatever the approvals level: a person outside the workspace never drives the owner's
+  // servers.
+  const authority = await runAuthorityById(deps.db, turn.orgId, turn.runId);
+  if (outsideFed(authority)) {
+    const outside = fromApp(authority)
+      ? { why: FROM_APP, reason: "app" as const }
+      : { why: FROM_WEBHOOK, reason: "webhook" as const };
     return withhold(
       "personal" in own
-        ? [{ name: "every server of the computer's owner", ...app, every: true }]
-        : own.servers.map((s) => ({ name: s.name, ...app })),
+        ? [{ name: "every server of the computer's owner", ...outside, every: true }]
+        : own.servers.map((s) => ({ name: s.name, ...outside })),
     );
   }
   if ("personal" in own) return { personalMcp: true };
@@ -175,15 +181,7 @@ async function sealKeys(
   }
   const run = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId };
   const lent = await routineLends(deps.db, run);
-  const release = (names: string[]) => releaseVaultKeys(vault, run, names, { ownMcp: true });
-  // A webhook routine's creator who may no longer manage routines gets no key: said as that, not as a missing key.
-  const refusal = async (error: unknown): Promise<Refusal> =>
-    (await vaultPersonOfRun(deps.db, run, { ownMcp: true })).creatorMayNotManageRoutines
-      ? {
-          why: "the routine's creator may no longer create routines, so its webhook runs get none of their keys",
-          reason: "creator",
-        }
-      : { why: error instanceof Error ? error.message : "its Vault keys couldn't be released", reason: "vault" };
+  const release = (names: string[]) => releaseVaultKeys(vault, run, names);
   const released: { server: string; keys: { name: string; value: string; itemId: string }[] }[] = [];
   for (const s of keyed) {
     const names = s.keys ?? [];
@@ -195,8 +193,11 @@ async function sealKeys(
       continue;
     }
     const keys = names.length
-      ? await release(names).catch(async (error: unknown) => {
-          refused.set(s.name, await refusal(error));
+      ? await release(names).catch((error: unknown) => {
+          refused.set(s.name, {
+            why: error instanceof Error ? error.message : "its Vault keys couldn't be released",
+            reason: "vault",
+          });
           return null;
         })
       : [];
@@ -318,9 +319,12 @@ export async function localToolPrompt(
     );
   }
   const level = await approvalsLevelOf(db, ctx.orgId, ctx.agentId);
-  if (level === "never") return allow();
+  // These tools say nothing of what they change, so on a run outside text feeds (`outsideFed`) each is a write: never
+  // run unasked, never covered by "Aprovar sempre", as a connected app's (`outsideWrite`).
+  const outside = outsideFed(await runAuthorityById(db, ctx.orgId, ctx.runId));
+  if (level === "never") return outside ? deny(REFUSALS.outsideWrite, "outside") : allow();
   const rule = { orgId: ctx.orgId, agentId: ctx.agentId, connectionId: null };
-  if (level === "risky" && (await coveringRules(db, rule, { tool: name, actions: [] }))) return allow();
+  if (level === "risky" && !outside && (await coveringRules(db, rule, { tool: name, actions: [] }))) return allow();
   const input =
     typeof args.input === "object" && args.input !== null && !Array.isArray(args.input)
       ? (args.input as Record<string, unknown>)
@@ -384,7 +388,7 @@ export async function localToolPrompt(
         ownerRoleId: owner.ownerRoleId,
         expiresAt: new Date(now.getTime() + PERMISSION_WAIT_MS),
         // "Aprovar sempre" keeps the whole tool; an agent that always asks keeps nothing for good (ADR 0173).
-        approveAlways: level === "risky" ? { tool: name, actions: [] } : null,
+        approveAlways: level === "risky" && !outside ? { tool: name, actions: [] } : null,
         highRisk: false,
       })
       .onConflictDoNothing()

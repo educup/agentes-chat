@@ -49,6 +49,7 @@ import {
   pollMailWatches,
   pollTelegramBots,
   postAutonomyDigests,
+  pruneAgentPictures,
   pruneConfidential,
   pruneDeletionCodes,
   pruneDoneJobs,
@@ -301,6 +302,8 @@ export const WORKER_INTERVALS_MS = {
   feedbackFiles: 6 * 3600_000,
   /** Wiki pages in the trash past 30 days are removed with their history. */
   wikiPurge: 6 * 3600_000,
+  /** Pictures of agents' browsers that no longer show (ADR 0040 §22). */
+  agentPictures: 3600_000,
   /** How often watched IMAP folders are looked at (each is checked every `MAIL_POLL_SECONDS`). */
   mailPoll: 30_000,
   /** Telegram bots on a server the internet doesn't reach: `getUpdates` (ADR 0170 §5). */
@@ -663,6 +666,8 @@ export function startWorkers(deps: WorkerDeps) {
       bootDelay,
     );
   }
+
+  every("agentPictures", WORKER_INTERVALS_MS.agentPictures, async () => void (await pruneAgentPictures(db)));
 
   every("wikiPurge", WORKER_INTERVALS_MS.wikiPurge, async () => {
     const purged = await purgeDeletedWikiPages(db);

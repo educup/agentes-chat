@@ -38,6 +38,20 @@
           '<div style="width: 200px; height: 120px; background: #36c"></div></div>';
       };
 
+      // A block in the colour of what points at the page: a mouse's blue, a finger's green, anything else red. Its media
+      // features keep it current, should they change while it is pictured. Taller than any window, so it is pictured past
+      // the window's edge, which sends the page its preferences again.
+      const pointer = () => {
+        const touches = navigator.maxTouchPoints > 0 ? "touches" : "";
+        root.innerHTML =
+          "<style>.device { width: 200px; height: 1200px; background: #c33 }" +
+          "@media (hover: hover) and (pointer: fine) and (any-hover: hover) and (any-pointer: fine) {" +
+          " .device:not(.touches) { background: #36c } }" +
+          "@media (hover: none) and (pointer: coarse) and (any-hover: none) and (any-pointer: coarse) {" +
+          " .device.touches { background: #3a3 } }</style>" +
+          `<div class="device ${touches}"></div>`;
+      };
+
       const stories = {
         "fixture-plain--plain": () => {
           root.innerHTML = "<h1>Acme</h1><p>Walter added Ada to the channel.</p>";
@@ -128,6 +142,9 @@
           window.name = look;
           if (!again) throw Object.assign(new Error("no session header"), { play: true });
         },
+        // Two stories, so one worker's desktop pictures come before and after its phone ones.
+        "fixture-pointer--device": pointer,
+        "fixture-pointer--again": pointer,
         // Renders, then a script that never yields takes the page: nothing asked of it answers again.
         "fixture-hang--forever": () => {
           root.innerHTML = "<p>Ada is thinking</p>";

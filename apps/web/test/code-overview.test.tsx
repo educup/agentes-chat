@@ -103,11 +103,18 @@ async function pick(label: string, item: string) {
 const mouse = { pointerType: "mouse", pointerId: 1, button: 0 };
 
 describe("its sections", () => {
-  test("in the default order: Changes and the computer open, Files and the Terminal folded, each toggle saying so", async () => {
+  test("in the default order: Changes, the computer and the Commands open, Files and the Terminal folded, each toggle saying so", async () => {
     const { t } = await mount();
-    expect(order()).toEqual(["changes", "screen:computer", "files", "terminal"]);
-    expect(expanded()).toEqual({ changes: true, "screen:computer": true, files: false, terminal: false });
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
+    expect(expanded()).toEqual({
+      changes: true,
+      "screen:computer": true,
+      commands: true,
+      files: false,
+      terminal: false,
+    });
     expect(titleOf("changes")).toBe(t("codeSessions.section.changes"));
+    expect(titleOf("commands")).toBe(t("codeSessions.commands.title"));
     expect(titleOf("files")).toBe(t("codeSessions.files.label"));
     expect(titleOf("terminal")).toBe(t("codeTerminal.label"));
     // An open section's toggle controls its body, labelled by its title; a folded one's body isn't there.
@@ -120,6 +127,31 @@ describe("its sections", () => {
     expect(sectionOf("screen:computer").style.getPropertyValue("--code-sec-grow")).toBe("1.5");
     expect(sectionOf("screen:computer").style.getPropertyValue("--code-sec-min")).toBe("197px");
     expect(sectionOf("files").style.getPropertyValue("--code-sec-grow")).toBe("");
+  });
+
+  test("a header reads as the sidebar's parts: no icon, its title and line, the chevron after them, its buttons in it", async () => {
+    const { t } = await mount();
+    const toggle = toggleOf("changes");
+    // The words first, the chevron right after them; where the section drags, its grip waits in the margin before them.
+    expect(toggle.querySelector(".code-sec__icon")).toBeNull();
+    expect(toggle.lastElementChild?.classList.contains("code-sec__chev")).toBe(true);
+    expect(toggle.querySelector(":scope > .code-sec__grip + .code-sec__title")).toBeTruthy();
+    // Files' search and refresh stand in its header, beside its ⋯: the tree starts right under it.
+    await act(async () => void fireEvent.click(toggleOf("files")));
+    await settle(4);
+    const head = sectionOf("files").querySelector(".code-sec__head") as HTMLElement;
+    const acts = within(head.querySelector(".code-sec__acts") as HTMLElement);
+    expect(acts.getByRole("button", { name: t("codeSessions.files.search") })).toBeTruthy();
+    expect(acts.getByRole("button", { name: t("codeSessions.files.refresh") })).toBeTruthy();
+    expect(sectionOf("files").querySelector(".code-sec__body .code-fhead")).toBeNull();
+    // So does the Changes' refresh; its branch and base stay over its lists.
+    const changes = sectionOf("changes");
+    expect(
+      within(changes.querySelector(".code-sec__acts") as HTMLElement).getByRole("button", {
+        name: t("codeSessions.gitTab.refresh"),
+      }),
+    ).toBeTruthy();
+    expect(changes.querySelector(".code-sec__body .code-fhead .ac-btn")).toBeNull();
   });
 
   test("a click folds or opens one, and is kept", async () => {
@@ -149,11 +181,11 @@ describe("moving one", () => {
     const name = titleOf("changes");
     const more = t("codeSessions.section.more", { name });
     await pick(more, t("codeSessions.section.moveDown"));
-    expect(order()).toEqual(["screen:computer", "changes", "files", "terminal"]);
-    expect(stored().order).toEqual(["screen:computer", "changes", "files", "terminal"]);
-    expect(said()).toBe(t("codeSessions.section.moved", { name, n: 2, total: 4 }));
+    expect(order()).toEqual(["screen:computer", "changes", "commands", "files", "terminal"]);
+    expect(stored().order).toEqual(["screen:computer", "changes", "commands", "files", "terminal"]);
+    expect(said()).toBe(t("codeSessions.section.moved", { name, n: 2, total: 5 }));
     await pick(more, t("codeSessions.section.moveUp"));
-    expect(order()).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
     // At the top, "Move up" is off.
     const trigger = screen().getByRole("button", { name: more });
     trigger.focus();
@@ -168,15 +200,15 @@ describe("moving one", () => {
   test("Alt+↑ and Alt+↓ on its header move it, and announce it", async () => {
     const { t } = await mount();
     await act(async () => void fireEvent.keyDown(toggleOf("files"), { key: "ArrowUp", altKey: true }));
-    expect(order()).toEqual(["changes", "files", "screen:computer", "terminal"]);
-    expect(said()).toBe(t("codeSessions.section.moved", { name: titleOf("files"), n: 2, total: 4 }));
+    expect(order()).toEqual(["changes", "screen:computer", "files", "commands", "terminal"]);
+    expect(said()).toBe(t("codeSessions.section.moved", { name: titleOf("files"), n: 3, total: 5 }));
     await act(async () => void fireEvent.keyDown(toggleOf("files"), { key: "ArrowDown", altKey: true }));
     await act(async () => void fireEvent.keyDown(toggleOf("files"), { key: "ArrowDown", altKey: true }));
-    expect(order()).toEqual(["changes", "screen:computer", "terminal", "files"]);
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "terminal", "files"]);
     // Without Alt, or with another key held too, the arrows are the page's.
     await act(async () => void fireEvent.keyDown(toggleOf("files"), { key: "ArrowUp" }));
     await act(async () => void fireEvent.keyDown(toggleOf("files"), { key: "ArrowUp", altKey: true, metaKey: true }));
-    expect(order()).toEqual(["changes", "screen:computer", "terminal", "files"]);
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "terminal", "files"]);
   });
 
   test("its right click and Shift+F10 open the same menu, under its title", async () => {
@@ -207,7 +239,7 @@ describe("moving one", () => {
     fireEvent.pointerUp(files, { ...mouse, clientX: 10, clientY: 821 });
     await act(async () => void fireEvent.click(files));
     expect(expanded().files).toBe(true);
-    expect(order()).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
 
     const terminal = toggleOf("terminal");
     await act(async () => void fireEvent.pointerDown(terminal, { ...mouse, clientX: 10, clientY: 1218 }));
@@ -221,8 +253,8 @@ describe("moving one", () => {
       fireEvent.pointerUp(terminal, { ...mouse, clientX: 10, clientY: 10 });
       fireEvent.click(terminal);
     });
-    expect(order()).toEqual(["terminal", "changes", "screen:computer", "files"]);
-    expect(stored().order).toEqual(["terminal", "changes", "screen:computer", "files"]);
+    expect(order()).toEqual(["terminal", "changes", "screen:computer", "commands", "files"]);
+    expect(stored().order).toEqual(["terminal", "changes", "screen:computer", "commands", "files"]);
     expect(expanded().terminal).toBe(false);
     expect(sectionOf("terminal").classList.contains("is-dragging")).toBe(false);
   });
@@ -236,7 +268,7 @@ describe("moving one", () => {
     await act(async () => void fireEvent.keyDown(window, { key: "Escape" }));
     expect(sectionOf("files").classList.contains("is-dragging")).toBe(false);
     await act(async () => void fireEvent.pointerUp(files, { ...mouse, clientX: 10, clientY: 10 }));
-    expect(order()).toEqual(["changes", "screen:computer", "files", "terminal"]);
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
   });
 });
@@ -248,11 +280,11 @@ describe("sharing the height", () => {
       [...document.querySelectorAll<HTMLElement>(".code-sec__resize")].map(
         (h) => (h.closest(".code-sec") as HTMLElement).dataset.section,
       );
-    expect(handles()).toEqual(["screen:computer"]);
+    expect(handles()).toEqual(["screen:computer", "commands"]);
     await act(async () => void fireEvent.click(toggleOf("files")));
-    expect(handles()).toEqual(["screen:computer", "files"]);
+    expect(handles()).toEqual(["screen:computer", "commands", "files"]);
     await act(async () => void fireEvent.click(toggleOf("screen:computer")));
-    expect(handles()).toEqual([]);
+    expect(handles()).toEqual(["files"]);
     await act(async () => void fireEvent.click(toggleOf("screen:computer")));
     const handle = screen().getByRole("separator", {
       name: t("codeSessions.section.height", { name: titleOf("changes") }),
@@ -273,14 +305,26 @@ describe("the overview's ⋯", () => {
     const { t } = await mount();
     const more = t("codeSessions.overview.more");
     await pick(more, t("codeSessions.overview.collapseAll"));
-    expect(Object.values(expanded())).toEqual([false, false, false, false]);
+    expect(Object.values(expanded())).toEqual([false, false, false, false, false]);
     await pick(more, t("codeSessions.overview.expandAll"));
-    expect(expanded()).toEqual({ changes: true, "screen:computer": true, files: true, terminal: false });
+    expect(expanded()).toEqual({
+      changes: true,
+      "screen:computer": true,
+      commands: true,
+      files: true,
+      terminal: false,
+    });
     expect(probe.layout?.tabs.terminalOpen).toBe(false);
     await act(async () => void fireEvent.keyDown(toggleOf("terminal"), { key: "ArrowUp", altKey: true }));
     await pick(more, t("codeSessions.overview.reset"));
-    expect(order()).toEqual(["changes", "screen:computer", "files", "terminal"]);
-    expect(expanded()).toEqual({ changes: true, "screen:computer": true, files: false, terminal: false });
+    expect(order()).toEqual(["changes", "screen:computer", "commands", "files", "terminal"]);
+    expect(expanded()).toEqual({
+      changes: true,
+      "screen:computer": true,
+      commands: true,
+      files: false,
+      terminal: false,
+    });
     expect(stored()).toEqual({ v: 1, order: [], collapsed: {}, weights: {}, list: null, talk: null });
   });
 });

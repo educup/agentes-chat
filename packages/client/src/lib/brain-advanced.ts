@@ -1,5 +1,5 @@
 import { catalogModelOf, effortAtMost, MODEL_CATALOG } from "@agenteschat/providers/catalog";
-import { ANTIGRAVITY_LEVEL, speedFits } from "@agenteschat/providers/plans";
+import { antigravityTakesEffort, speedFits } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
 import type { AgentBrain, BrainEffort, BrainKind, BrainOption, BrainSpeed } from "../api/types";
 import { type ContextLimit, contextSize } from "./context-limits";
@@ -24,13 +24,13 @@ const FIXED_PLAN_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "max
  * The effort levels a model takes on `kind`, lowest first: its catalog row's (`efforts`), else up to high, as the
  * gateway sends them (`effortWithin`). `model` is a catalog id (an alias resolved, `[1m]` and dates allowed). Codex,
  * Grok and Antigravity use this range up to high. Codex can advertise more in `effortLevelsFor`. Cursor and OpenCode
- * take none, nor does an Antigravity slug that names its level.
+ * take none, nor an Antigravity model that takes none (`antigravityTakesEffort`).
  * No `model` at all: the fixed list the pickers before the one AI choice show (a key's three, a plan's four).
  */
 export function effortLevelsOf(kind: BrainKind | undefined, model?: string | null): readonly EffortLevel[] {
   if (model === undefined) return kind === "model" ? UP_TO_HIGH : FIXED_PLAN_LEVELS;
   if (kind === "cursor" || kind === "opencode") return [];
-  if (kind === "antigravity" && model && ANTIGRAVITY_LEVEL.test(model)) return [];
+  if (kind === "antigravity" && !antigravityTakesEffort(model)) return [];
   const listed = model ? MODEL_CATALOG[catalogModelOf(model) ?? ""]?.efforts : undefined;
   const levels = listed ? EFFORT_LEVELS.filter((l) => listed.includes(l)) : UP_TO_HIGH;
   return kind === "codex" || kind === "grok" || kind === "antigravity"
@@ -56,6 +56,8 @@ export function effortLevelsFor(
   // Codex and Devin report levels for their models.
   if (found?.efforts)
     return EFFORT_LEVELS.filter((l) => found.efforts?.includes(l) && (kind === "codex" || l !== "ultra"));
+  // An Antigravity slug's catalog id drops the level it names (`gemini-4-argon-high` → `gemini-4-argon`).
+  if (kind === "antigravity" && !antigravityTakesEffort(value)) return [];
   return effortLevelsOf(kind, found?.modelId ?? value ?? null);
 }
 

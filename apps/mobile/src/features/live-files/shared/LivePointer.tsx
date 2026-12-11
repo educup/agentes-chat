@@ -20,8 +20,9 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 import { motion, useReducedMotion } from "@/ui";
+import { Pixels } from "../../computer/AgentPointer";
 import { AgentFace } from "../../shared/Face";
 
 /**
@@ -50,13 +51,6 @@ const TAG_IDLE_MS = 3000;
 const FADE_MS = 600;
 const PAPER = "#ffffff";
 const INK = "#111111";
-const SHADOW = "#0a1428";
-/** Points per pixel of an agent's arrow, and its hard shadow's offset in pixels. */
-const CELL = 2;
-const DROP = 0.75;
-const PIXELS = AGENT_ARROW.flatMap((row, y) =>
-  [...row].flatMap((c, x) => (c === "." ? [] : [{ x, y, edge: c === "X" }])),
-);
 
 export const LivePointer = memo(function LivePointer({ user, name, tint, at, view }: LivePointerProps) {
   const reduced = useReducedMotion();
@@ -130,7 +124,7 @@ export const LivePointer = memo(function LivePointer({ user, name, tint, at, vie
       importantForAccessibility="no-hide-descendants"
     >
       <Animated.View style={[styles.cursor, cursor]}>
-        {agent ? <PixelArrow deep={tint} /> : <PersonArrow tint={tint} />}
+        {agent ? <Pixels rows={AGENT_ARROW} tone={tint} /> : <PersonArrow tint={tint} />}
         <Animated.View style={[agent ? styles.agentTag : styles.personTag, !agent && { backgroundColor: tint }, tag]}>
           {agent ? (
             <>
@@ -169,22 +163,6 @@ const PersonArrow = memo(function PersonArrow({ tint }: { tint: string }) {
   );
 });
 
-/** An agent's pointer: its pixel arrow in its deep tone with a hard shadow, as on its computer. */
-const PixelArrow = memo(function PixelArrow({ deep }: { deep: string }) {
-  return (
-    <Svg width={(8 + DROP) * CELL} height={(12 + DROP) * CELL} viewBox={`0 0 ${8 + DROP} ${12 + DROP}`}>
-      <G opacity={0.38}>
-        {PIXELS.map((c) => (
-          <Rect key={`s${c.x}-${c.y}`} x={c.x + DROP} y={c.y + DROP} width={1.02} height={1.02} fill={SHADOW} />
-        ))}
-      </G>
-      {PIXELS.map((c) => (
-        <Rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1.02} height={1.02} fill={c.edge ? PAPER : deep} />
-      ))}
-    </Svg>
-  );
-});
-
 const styles = StyleSheet.create({
   cursor: { position: "absolute", left: 0, top: 0 },
   personTag: {
@@ -195,10 +173,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     borderRadius: 6,
   },
+  // Beside the arrow's tail, never over its tip, as on its computer.
   agentTag: {
     position: "absolute",
-    left: 11,
-    top: 21,
+    left: 10,
+    top: 14,
     flexDirection: "row",
     alignItems: "center",
     minHeight: 24,

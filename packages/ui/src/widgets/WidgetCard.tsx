@@ -9,6 +9,7 @@ import {
 } from "react";
 import { CardMore, useCardCut } from "../components/CardMore";
 import { CloseButton } from "../components/CloseButton";
+import { Menu, MenuRadioGroup } from "../components/Menu";
 import { cx } from "../cx";
 import { useDarkTheme } from "../hooks/useDarkTheme";
 import { Icon } from "../icons/Icon";
@@ -17,17 +18,22 @@ import { formatWidgetNumber, seriesTip } from "./format";
 import { type KpiWidgetSpec, kpiText, noteOfSpec, type WidgetSpec, type WidgetStatus } from "./spec";
 import { widgetTileVars } from "./tiles";
 import { WidgetBody, type WidgetWords } from "./WidgetBody";
+import { WidgetSizeGlyph } from "./WidgetGlyph";
 
-/** "Organize" on a board: the size button, remove, and the grip to drag (or move with the arrow keys). */
+/** "Organize" on a board: the size menu, remove, and the grip to drag (or move with the arrow keys). */
 export interface WidgetOrganize {
   /** "Size". */
   sizeLabel: string;
-  /** The size now: "S", "M", "L". */
+  /** The size now (`sizes`' `value`). */
+  size: string;
+  /** The size now as it reads on the button: "4 × 3". */
   sizeText: string;
+  /** Every size it can take, in the board's cells (ADR 0135 §23), each drawn on the board in its menu. */
+  sizes: { value: string; label: string; w: number; h: number }[];
   removeLabel: string;
   /** "Drag to move". */
   dragLabel: string;
-  onSize: () => void;
+  onSize: (size: string) => void;
   onRemove: () => void;
   /** The grip's arrow keys: one place earlier (-1) or later (1). Without it (or `grip`), only for the pointer. */
   onMove?: (delta: -1 | 1) => void;
@@ -41,7 +47,8 @@ export type WidgetCardProps = {
   status: WidgetStatus;
   /** The agent who looks after it: its color, as `AgentAvatar` takes it. */
   color: string;
-  size: { w: 1 | 2; h: 1 | 2 };
+  /** Its size in the board's cells (ADR 0135 §23): `w` of 8 columns, `h` rows. */
+  size: { w: number; h: number };
   locale: string;
   /**
    * Who looks after it: its face in its tile (an `AgentAvatar` 16 high, `xs` and framed, wearing its aura while it
@@ -55,8 +62,14 @@ export type WidgetCardProps = {
   step?: string | undefined;
   /** The foot's words while it works and no step is known. */
   working?: { building: string; updating: string };
-  /** In the foot in place of the agent's line: why it failed (with Resolve), or what its update waits on. */
+  /** In the foot in place of the agent's line: what its update waits on (and what ends the wait sooner). */
   footer?: ReactNode;
+  /**
+   * After a failure, the agent's word in its balloon (ADR 0135 §22): a short line (`line`, "I couldn't update this"),
+   * why on hover (`detail`, the whole reason: the panel's history says it too), and the way out beside the balloon
+   * (`action`: Resolve, Connect), never wrapping. `footer` wins over it.
+   */
+  failure?: { line: string; detail?: string; action?: ReactNode } | undefined;
   /** The words a few kinds draw with (a funnel's "went on", the days' key). */
   words?: WidgetWords;
   /** The head's own buttons (Update now, its menu), shown on hover and focus. */
@@ -66,8 +79,8 @@ export type WidgetCardProps = {
   /** On a board in Organize: its controls in place of `actions`. */
   organize?: WidgetOrganize | null;
   /**
-   * On a board: the card's height is capped (S and M one row, L two) and content past it fades out under "See more",
-   * which opens the widget (`onOpen`).
+   * On a board: the card is as tall as its rows (its cell's height, ADR 0135 §23) and content past it fades out under
+   * "See more", which opens the widget (`onOpen`).
    */
   board?: CardBoardLabels;
   className?: string;
@@ -89,7 +102,7 @@ const FLASH_MS = 1200;
  * light in the agent's tone runs round the card's edge and the balloon says what the agent is doing, its face in its
  * aura; the last data stays readable. New data flashes once in the agent's tone and a number counts up to it. Under the
  * pointer the card stays put and its agent, on its own with no tile, peeks over the top edge. A failure greys the last
- * data out and the card's foot says why.
+ * data out and the agent says why in its balloon, the way out (Resolve, Connect) beside it.
  */
 export function WidgetCard({
   title,
@@ -103,6 +116,7 @@ export function WidgetCard({
   step,
   working,
   footer,
+  failure,
   words,
   actions,
   onOpen,
@@ -126,7 +140,13 @@ export function WidgetCard({
     return () => cancelAnimationFrame(frame);
   }, [peek]);
   const busy = status === "building" || status === "updating";
-  const line = busy ? (step ?? (status === "building" ? working?.building : working?.updating)) : noteOfSpec(spec);
+  // After a failure the agent says why in place of its note (ADR 0135 §22); a wait's foot says it instead.
+  const failed = !footer && failure ? failure : null;
+  const line = failed
+    ? failed.line
+    : busy
+      ? (step ?? (status === "building" ? working?.building : working?.updating))
+      : noteOfSpec(spec);
   const grip = (e: KeyboardEvent<HTMLButtonElement>) => {
     const delta =
       e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : 0;
@@ -170,15 +190,32 @@ export function WidgetCard({
         {when && status === "ok" && !organize && <span className="wg__time">{when}</span>}
         {organize ? (
           <span className="wg__arr">
-            <button
-              type="button"
-              className="wg__size"
-              aria-label={`${organize.sizeLabel}: ${organize.sizeText}`}
-              title={organize.sizeLabel}
-              onClick={organize.onSize}
+            <Menu
+              label={organize.sizeLabel}
+              align="end"
+              className="wg-sizes"
+              trigger={
+                <button
+                  type="button"
+                  className="wg__size"
+                  aria-label={`${organize.sizeLabel}: ${organize.sizeText}`}
+                  title={organize.sizeLabel}
+                >
+                  {organize.sizeText}
+                </button>
+              }
             >
-              {organize.sizeText}
-            </button>
+              <MenuRadioGroup
+                label={organize.sizeLabel}
+                value={organize.size}
+                onValueChange={organize.onSize}
+                options={organize.sizes.map((s) => ({
+                  value: s.value,
+                  label: s.label,
+                  leading: <WidgetSizeGlyph w={s.w} h={s.h} />,
+                }))}
+              />
+            </Menu>
             <CloseButton label={organize.removeLabel} onClick={organize.onRemove} />
             {organize.onMove || organize.grip ? (
               <button
@@ -223,12 +260,13 @@ export function WidgetCard({
         )}
       </div>
       {!footer && line ? (
-        <div className="wg__say" role={busy ? "status" : undefined} data-busy={busy || undefined}>
-          <p className="wg__saybub" title={busy ? undefined : line}>
+        <div className="wg__say" role={busy || failed ? "status" : undefined} data-busy={busy || undefined}>
+          <p className="wg__saybub" title={failed ? (failed.detail ?? failed.line) : busy ? undefined : line}>
             <span className="wg__sayface">{agent.face}</span>
             <span className="ac-visually-hidden">{`${agent.name}: `}</span>
             <span className="wg__line">{line}</span>
           </p>
+          {failed?.action ? <span className="wg__sayact">{failed.action}</span> : null}
         </div>
       ) : null}
       <WidgetBleed spec={status === "building" ? null : spec} color={color} size={size} locale={locale} label={title} />
@@ -264,7 +302,7 @@ export function WidgetBleed({
 }: {
   spec: WidgetSpec | null;
   color: string;
-  size: { w: 1 | 2; h: 1 | 2 };
+  size: { w: number; h: number };
   locale: string;
   /** The widget's title: the trend's name for a screen reader. */
   label?: string;
@@ -277,7 +315,8 @@ export function WidgetBleed({
         className="wk-spark"
         values={kpi.spark}
         color={color}
-        height={size.h === 2 ? 120 : 56}
+        // At the least: what a 2-row card has left under a number, its balloon and a two-line wait (ADR 0135 §23).
+        height={size.h >= 4 ? 120 : 40}
         bleed
         dot
         fill

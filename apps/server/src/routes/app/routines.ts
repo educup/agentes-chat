@@ -351,6 +351,10 @@ const Routine = z
         groupBy: z.string().nullable().openapi({
           description: "A dot path into each call's data: calls with the same value run in order, others side by side.",
         }),
+        trusted: z.boolean().openapi({
+          description:
+            "The workspace's own systems call it: its runs act as any routine's, not for nobody as a webhook's do.",
+        }),
       }),
       z.object({
         type: z.literal("connector"),
@@ -515,6 +519,10 @@ const TriggerInput = z.union([
         description:
           "Group calls by a dot path into each call's data (`conversation.id`): the same value runs in order, different ones side by side. Null or blank: one line; left out on a change, what it had.",
       }),
+      trusted: z.boolean().optional().openapi({
+        description:
+          "The workspace's own systems call it (default false; left out on a change, what it had): its runs act as any routine's, with its creator's authority, instead of for nobody. Only its creator turns it on.",
+      }),
     })
     .openapi({ description: "A call to an address of its own (`GET …/hook` gives it to who manages the routine)." }),
   z
@@ -551,6 +559,7 @@ const Hook = z
     signed: z.boolean(),
     methods: z.array(HookMethodSchema),
     groupBy: z.string().nullable().openapi({ description: "Group calls by (null: one line for every call)." }),
+    trusted: z.boolean().openapi({ description: "The workspace's own systems call it." }),
     calls: z.array(HookCall).openapi({ description: "The latest calls, newest first (at most 20)." }),
   })
   .openapi("RoutineHook");

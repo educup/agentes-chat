@@ -180,11 +180,10 @@ export type TileTint =
  * agent keeps the brand's own color (the workspace's accent when it has one).
  */
 export const TILE_TINTS: Partial<Record<IconName, TileTint>> = {
-  // Alerts, removing, stopping.
+  // Alerts, removing, stopping. Muting is a quiet, reversible choice: gray, never the red of the leaving beside it.
   bell: "red",
   trash: "red",
   stop: "red",
-  mute: "red",
   // The calendar, as the system's own Calendar app.
   calendar: "red",
   // What asks for attention or moves things along.

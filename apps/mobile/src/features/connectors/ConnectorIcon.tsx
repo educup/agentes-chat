@@ -2,18 +2,21 @@ import type { ConnectorDef } from "@agenteschat/client";
 import { type AgentPresetColor, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { appHeaders, lastCookie } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
 import { Icon, type IconName, Text, useTheme } from "@/ui";
 import { useColors } from "../shared/hooks";
 import { brandOf, iconUri, monogram, ownMarkUri, serverIconUri } from "./logic";
 
+const ANDROID = Platform.OS === "android";
+
 /**
  * A service's mark on a tile, as the web draws it: a one-color brand icon tinted in the brand's color (the ink for
  * near-black brands), else a mark in its own colors (the web's `/brands/` files, or the icon a server connected by
  * address gave as `image`, loaded with the session), else a monogram. `check`: a small check on the corner once it
- * is connected (no tags).
+ * is connected (no tags). On Android the tile's edge is 1 dp in the separator's tone, an outlined card's: a white tile
+ * on the light page showed no edge in a hairline of the faintest line.
  */
 export function ConnectorIcon({
   def,
@@ -62,7 +65,7 @@ export function ConnectorIcon({
           height: size,
           borderRadius: radius,
           backgroundColor: loose ? "transparent" : tile,
-          borderColor: lettered || loose ? "transparent" : c.line,
+          borderColor: lettered || loose ? "transparent" : ANDROID ? c.separator : c.line,
         },
       ]}
       accessible={false}
@@ -143,7 +146,7 @@ const monogramSize = (size: number) => {
 };
 
 const styles = StyleSheet.create({
-  tile: { alignItems: "center", justifyContent: "center", borderWidth: StyleSheet.hairlineWidth },
+  tile: { alignItems: "center", justifyContent: "center", borderWidth: ANDROID ? 1 : StyleSheet.hairlineWidth },
   bare: { borderWidth: 0 },
   mono: { fontWeight: "700", textAlign: "center", includeFontPadding: false },
   check: {

@@ -1,6 +1,6 @@
 import type { AgentBrain, AgentBrainInput, BrainSpeed } from "@agenteschat/client";
 import { useAgentBrain, useAiAccounts, useModels } from "@agenteschat/client";
-import { signInPlan } from "@agenteschat/client/lib/ai-accounts";
+import { ownSignInListed, signInPlan } from "@agenteschat/client/lib/ai-accounts";
 import { EVERYONE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import {
   type Advanced,
@@ -34,15 +34,16 @@ import { useColors, useDirectory } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { EffortRow, useBrainChoice, useEffortChoice } from "./EffortRow";
 import { accountKindOf, advancedResetInput, agentAccounts, agentChain, agentEffortModel } from "./logic";
-import { PlanReplies } from "./parts";
+import { PlanReplies, usePlanHold } from "./parts";
 import { useSaveBrain } from "./useSaveBrain";
 
 /*
- * An agent's "Configuração avançada" on the phone (ADR 0086), the web's dialog over "Quem pensa" as a screen of its
- * own, opened from "Pensa com" by its owner or an admin: how it thinks (effort on its computer, its row with a fixed
+ * An agent's "Mais opções" on the phone (ADR 0086), the web's "More options" of "Quem pensa" as a screen of its own,
+ * opened from "Pensa com" by its owner or an admin: how it thinks (effort on its computer, its row with a fixed
  * model and a row that says "Automático" picks it otherwise; Velocidade where it applies; the context window, any
- * brain), who it answers ("Atende outras pessoas") and "Só esta conta" where its account could move on at a limit.
- * Each choice saves at once, like the rest of "Pensa com"; "Voltar ao padrão" puts them all back.
+ * brain), who it answers ("Atende outras pessoas") and "Só esta conta" where its account could move on at a limit;
+ * then the same AI in other agents ("Usar em outros agentes") and the accounts' own screen. Each choice saves at once,
+ * like the rest of "Pensa com"; "Voltar ao padrão" puts them all back.
  */
 
 /** Opens an agent's advanced settings. */
@@ -75,7 +76,8 @@ const withPending = (view: AgentBrain, now: Advanced, pending: AgentBrainInput):
 
 export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
   const { t, i18n } = useTranslation();
-  const { orgId } = useOrg();
+  const { orgId, org } = useOrg();
+  const hold = usePlanHold(orgId, org);
   const c = useColors();
   const insets = useSafeAreaInsets();
   const dir = useDirectory();
@@ -131,6 +133,14 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
       input,
       (next) => done ?? advancedSummary(t, i18n.language, { kind: next.brain, autoModel, now: advancedNow(next) }),
     );
+  // "Usar em outros agentes": the same AI on others of the workspace's agents, once it thinks with a plan's account or
+  // its computer's own sign-in.
+  const copies =
+    view !== undefined &&
+    kind !== null &&
+    view.canEdit &&
+    (view.account !== null || ownSignInListed(view, row, kind)) &&
+    dir.agents.some((a) => a.id !== agentId);
   const putBack = () => {
     if (!view || !now) return;
     void save(advancedResetInput(view, now, autoModel));
@@ -138,7 +148,7 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
 
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("agentPage.work.brain.advanced.title")} solid={false} grouped />
+      <PushedHeader title={t("agentPage.work.brain.v2.more")} solid={false} grouped />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
@@ -265,6 +275,30 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
                       pending.accountPinned === undefined && void save({ accountPinned: !shown.accountPinned })
                     }
                   />
+                </GroupedList>
+              </>
+            ) : null}
+            {copies || !hold ? (
+              <>
+                <Gap />
+                <GroupedList>
+                  {copies ? (
+                    <GroupedRow
+                      label={t("agentPage.work.brain.copy.row")}
+                      sub={t("agentPage.work.brain.copy.rowLine")}
+                      chevron
+                      // `openAgentSetup`'s address: its screen reads this one's `advancedOf`, so no import back.
+                      onPress={() => router.push(`/agent-setup/${agentId}` as never)}
+                    />
+                  ) : null}
+                  {/* The workspace's AI accounts, as "Manage accounts" at the foot of the web's list. */}
+                  {!hold ? (
+                    <GroupedRow
+                      label={t("aiHub.choice.manage")}
+                      chevron
+                      onPress={() => router.push("/ai-accounts" as never)}
+                    />
+                  ) : null}
                 </GroupedList>
               </>
             ) : null}

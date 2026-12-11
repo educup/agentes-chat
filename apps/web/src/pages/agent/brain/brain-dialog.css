@@ -154,6 +154,10 @@
   min-width: 34px;
   text-align: end;
 }
+/* Credits have no bar (nobody says out of how many): their number ends on the windows' percent edge. */
+.bd-win[data-credits] .bd-win__n {
+  grid-column: span 2;
+}
 /* Read too long ago: no bar, only how old the reading is, quiet, where the bar and the number were. */
 .bd-win[data-stale] .bd-win__n {
   grid-column: span 2;

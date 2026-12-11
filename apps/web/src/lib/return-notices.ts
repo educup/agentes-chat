@@ -1,4 +1,4 @@
-import { oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { appNameOf } from "@agenteschat/client/lib/tool-labels";
 import type { TFunction } from "i18next";
 import type { ToastStore } from "./toast";
@@ -27,9 +27,9 @@ function returnCode(
 
 /**
  * What a provider's return said in the address, as a toast once the app opens, on whatever page it lands: why a
- * connector or the GitHub App didn't connect (that the GitHub account's owner was asked to install is news, not an
- * error), that the GitHub App was installed or made, and Gmail's or Outlook's failure that found no workspace
- * (`/?mail=failed`). Takes only its own parameters out of the address.
+ * connector or the GitHub App didn't connect (a cancel at the provider, and that the GitHub account's owner was asked
+ * to install, are news, not errors), that the GitHub App was installed or made, and Gmail's or Outlook's failure that
+ * found no workspace (`/?mail=failed`). Takes only its own parameters out of the address.
  */
 export function showReturnNotices(t: TFunction, show: ToastStore["show"], location: Location = window.location) {
   const url = new URL(location.href);
@@ -46,7 +46,7 @@ export function showNoticesIn(t: TFunction, show: ToastStore["show"], url: URL) 
     const code =
       (param === "signin_link_error" ? url.searchParams.get("error") : url.searchParams.get(param)) ?? "failed";
     const said = returnCode(param, code, url.searchParams.get("connector"));
-    show(oauthReturnText(t, said.code, said.params), code === "requested" ? "info" : "error");
+    show(oauthReturnText(t, said.code, said.params), code === "requested" || cancelledReturn(code) ? "info" : "error");
     url.searchParams.delete(param);
     if (param === "connector_error") url.searchParams.delete("connector");
     if (param === "signin_link_error") url.searchParams.delete("error");

@@ -1,9 +1,16 @@
 import type { ApiClient } from "@agenteschat/client";
-import { type ExampleWords, exampleWidgetSpec, type WidgetKind } from "@agenteschat/ui/widgets/spec";
+import {
+  defaultSize,
+  type ExampleWords,
+  exampleWidgetSpec,
+  sizeToLayout,
+  type WidgetKind,
+  type WidgetSize,
+} from "@agenteschat/ui/widgets/spec";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { ADA_ID, ATLAS_ID, ENG_ID, fakeDashboardsOf, meWithRole, NOW, ORG_ID } from "../../test/fake-api";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, onPage, press } from "../plays";
 import { filesScreen, inEng } from "./page";
 
 const meta = {
@@ -41,15 +48,16 @@ const WORDS: ExampleWords = {
   rank: ["Ada", "Atlas", "Walter", "João", "Lodi"],
 };
 
-const WIDGETS: [string, WidgetKind, 1 | 2][] = [
-  ["Revenue today", "kpi", 1],
-  ["Monthly goal", "goal", 1],
-  ["Orders by day", "bars", 2],
-  ["Traffic", "line", 2],
-  ["Late orders", "list", 1],
-  ["Notes", "text", 1],
-  ["Key numbers", "stats", 2],
-  ["Top agents", "rank", 1],
+/** Each at its kind's size (ADR 0135 §23), a few at another one. */
+const WIDGETS: [string, WidgetKind, WidgetSize?][] = [
+  ["Revenue today", "kpi"],
+  ["Monthly goal", "goal"],
+  ["Orders by day", "bars"],
+  ["Traffic", "line"],
+  ["Late orders", "list", "2x3"],
+  ["Notes", "text", "2x3"],
+  ["Key numbers", "stats"],
+  ["Top agents", "rank", "4x3"],
 ];
 
 const BOARD = "dash-team";
@@ -68,18 +76,18 @@ const prepareBoards = (api: ApiClient) => {
   });
   fake.addBoard({ id: "dash-mine", title: "My goals", audience: "private" });
   fake.addBoard({ id: "dash-empty", title: "Quarter plan", audience: "private" });
-  WIDGETS.forEach(([title, kind, w], position) => {
+  WIDGETS.forEach(([title, kind, size], position) => {
     fake.addWidget(BOARD, {
       agentId: position % 2 ? ATLAS_ID : ADA_ID,
       title,
-      layout: { position, w, h: 1 },
+      layout: { position, ...sizeToLayout(size ?? defaultSize(kind)) },
       spec: exampleWidgetSpec(kind, WORDS),
     });
   });
   fake.addWidget("dash-mine", {
     agentId: ATLAS_ID,
     title: "Goal",
-    layout: { position: 0, w: 2, h: 1 },
+    layout: { position: 0, w: 4, h: 2 },
     spec: exampleWidgetSpec("goal", WORDS),
   });
 };
@@ -118,18 +126,18 @@ export const BoardStates: StoryObj = {
       fake?.addWidget("dash-states", {
         agentId: ADA_ID,
         title: "Being built",
-        layout: { position: 0, w: 1, h: 1 },
+        layout: { position: 0, w: 2, h: 2 },
       });
       const failed = fake?.addWidget("dash-states", {
         agentId: ATLAS_ID,
         title: "Failed widget",
-        layout: { position: 1, w: 1, h: 1 },
+        layout: { position: 1, w: 2, h: 2 },
       });
       if (failed) fake?.finish(failed.id, { failure: "agent_reported", detail: "The source is not connected." });
       fake?.addWidget("dash-states", {
         agentId: ADA_ID,
         title: "Revenue from the quarterly enterprise renewals cohort compared with the previous fiscal year",
-        layout: { position: 2, w: 1, h: 1 },
+        layout: { position: 2, w: 2, h: 2 },
         spec: exampleWidgetSpec("kpi", WORDS),
       });
     },
@@ -143,6 +151,27 @@ export const NewWidget: StoryObj = withBoards(`/org/${ORG_ID}/dashboards/${BOARD
   play: async () => {
     await press("Add widget");
     await dialogOpen("New widget");
+  },
+});
+
+/** Tested, then given to another agent: Changed since the test, with Test again under its words on a phone. */
+export const NewWidgetStale: StoryObj = withBoards(`/org/${ORG_ID}/dashboards/${BOARD}`, {
+  prepare: prepareBoards,
+  play: async () => {
+    await press("Add widget");
+    const dialog = within(await dialogOpen("New widget"));
+    await userEvent.type(dialog.getByLabelText("What do you want to follow?"), "Errors in production today");
+    await userEvent.click(dialog.getByRole("button", { name: "Test" }));
+    // While it tests, its clock and Stop stand where whose it is shows: the test's time says it is done.
+    await onPage(".nwc-when");
+    const who = await dialog.findByRole("button", { name: /^Who looks after it: / }, { timeout: 5000 });
+    const other = who.getAttribute("aria-label")?.endsWith("Atlas") ? "Ada" : "Atlas";
+    await userEvent.click(who);
+    const picker = await dialogOpen("Who looks after it");
+    const rows = await within(picker).findAllByRole("button", {}, { timeout: 5000 });
+    const row = rows.find((b) => b.classList.contains("apk-row") && b.querySelector("b")?.textContent === other);
+    await userEvent.click(row as HTMLElement);
+    await expect(await onPage(".nwc__stale")).toBeVisible();
   },
 });
 

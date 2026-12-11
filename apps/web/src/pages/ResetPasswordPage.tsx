@@ -36,7 +36,7 @@ export function ResetPasswordPage({ token }: { token?: string }) {
 
   // Before saving, no lead: the line under the field says what a password needs.
   const [title, lead]: [string, string?] = expired
-    ? [t("auth.reset.expired"), t("auth.reset.expiredLead")]
+    ? [t("auth.reset.expired")]
     : done
       ? [t("auth.reset.done"), t("auth.reset.doneLead")]
       : [t("auth.reset.title")];

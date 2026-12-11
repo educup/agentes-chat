@@ -69,6 +69,30 @@ export interface CodeConversation {
   createdBy: string | null;
   createdAt: string;
   work: "working" | "waiting" | "idle";
+  /** Its name: a person's, or the one its thread's assessment wrote; null until then (absent from an older server). */
+  title?: string | null;
+  /** Its first message from a person, as one short line: what to call it until it has a title. */
+  firstLine?: string | null;
+  /** Closed by someone: off the tabs, kept to open again from "+". */
+  closed?: boolean;
+}
+
+/**
+ * One command the session's agent ran (ADR 0215 §4, the overview's Commands): its CLI's own call as its run keeps it,
+ * with the start of what it printed (masked), how it went and its conversation (`threadId`, its root). `id` is its
+ * call's: the live events name it (`agent.step`, `agent.tool.output`).
+ */
+export interface CodeCommand {
+  id: string;
+  runId: string;
+  threadId: string | null;
+  command: string;
+  ok: boolean;
+  meta?: { passed?: number; failed?: number; exit?: number };
+  output?: string;
+  ms?: number;
+  /** When it ended. */
+  at: string;
 }
 
 /**

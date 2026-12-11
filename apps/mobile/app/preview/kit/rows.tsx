@@ -474,9 +474,9 @@ function PeopleRows() {
         <BoardRow
           board={{
             thumbs: [
-              { agentId: "preview-agent-atlas", w: 2 },
-              { agentId: "preview-agent-leo", w: 1 },
-              { agentId: "preview-agent-nina", w: 1 },
+              { agentId: "preview-agent-atlas", w: 4 },
+              { agentId: "preview-agent-leo", w: 2 },
+              { agentId: "preview-agent-nina", w: 2 },
             ],
           }}
           title="Vendas da semana"
@@ -485,7 +485,7 @@ function PeopleRows() {
           onPress={() => {}}
         />
         <BoardRow
-          board={{ thumbs: [{ agentId: "preview-agent-nina", w: 2 }] }}
+          board={{ thumbs: [{ agentId: "preview-agent-nina", w: 4 }] }}
           title="Metas do time"
           sub="Criado por Atlas · 2 widgets"
           locked

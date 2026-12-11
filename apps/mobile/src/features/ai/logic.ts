@@ -131,6 +131,37 @@ export const agentAccounts = (
   );
 
 /**
+ * What a tap on an account's row of an agent's "Thinks with" does, as the web's rows: `current`, the one it thinks with;
+ * `use` it; `move`, a login another agent thinks with, taken from it; `also`, one more login of that account for this
+ * agent (one login per agent); `again`, a signed-out login signed in again; `locked`, listed but not for this person
+ * (someone else's, or a sign-in only its owner makes). Null: a signed-out login another agent thinks with, not listed
+ * (it thinks for nobody until its owner signs it in again). `signs`: the person adds sign-ins on the agent's computer.
+ */
+export type AccountRowAct = "current" | "use" | "move" | "also" | "again" | "locked";
+
+export function accountRowAct(o: {
+  /** The agent thinks with one of its logins. */
+  now: boolean;
+  /** The server says it may think for the agent (`usable`), else why not. */
+  usable: boolean;
+  reason?: string | undefined;
+  /** No login of it free for this agent: it takes one more (`accountChoices`). */
+  also: boolean;
+  login: Pick<MachineAccount, "mine" | "status" | "usedBy" | "shared">;
+  agentName: string;
+  signs: boolean;
+}): AccountRowAct | null {
+  if (o.now) return "current";
+  if (!o.usable && o.reason !== "signed_out") return "locked";
+  const signsIt = o.signs && o.login.mine;
+  if (o.also) return signsIt ? "also" : "locked";
+  // One made for all of its owner's agents there is never taken from the others.
+  const taken = o.login.usedBy.some((n) => n !== o.agentName) && o.login.shared !== true;
+  if (o.login.status === "signed_out") return taken ? null : signsIt ? "again" : "locked";
+  return taken ? "move" : "use";
+}
+
+/**
  * Where its runs go at a limit (ADR 0041 §6, as the web's "Quem pensa"): `moves`, another account follows its own in
  * the order; `waits`, its own is at its limit and none of the others has room, so it is the agent that waits.
  */
@@ -146,7 +177,8 @@ export function agentChain(
     pinned: view.accountPinned === true,
     ...(view.scope ? { scope: view.scope } : {}),
   });
-  const limited = (a: MachineAccount) => (a.usage ? planState(a.usage).state === "limited" : false);
+  const limited = (a: MachineAccount) =>
+    a.usage ? planState(a.usage, Date.now(), a.ownerId === ownerUserId).state === "limited" : false;
   const own = chain[0];
   return { moves: chain.length > 1, waits: own !== undefined && limited(own) && !chainHasRoom(chain, limited) };
 }
@@ -235,7 +267,7 @@ export function accountSaved(
  */
 export const accountRow = (t: TFunction, choice: AccountChoice<MachineAccount>, agentName: string, locale: string) => {
   const usage = choice.login.usage;
-  const word = planWord(t, locale, usage ? planState(usage, Date.now()) : null);
+  const word = planWord(t, locale, usage ? planState(usage, Date.now(), choice.login.mine) : null);
   return {
     label: accountTitle(t, choice.login),
     unnamed: unnamedAccount(choice.login),
@@ -276,7 +308,7 @@ export function existingRows(
       };
     }
     const a = row.choice.login;
-    const state = a.usage ? planState(a.usage, Date.now()) : null;
+    const state = a.usage ? planState(a.usage, Date.now(), a.mine) : null;
     const word = a.mine ? planWord(t, locale, state) : roomWord(t, locale, state);
     return {
       key: a.id,

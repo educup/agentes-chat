@@ -1,8 +1,12 @@
 import {
+  isPushPhotoAddress,
   type Presence,
+  PUSH_FROM_LIMITS,
   PushError,
+  type PushFrom,
   type PushMessage,
   type PushSender,
+  pushFromOf,
   type WebPushKeys,
   type WebPushResult,
   type WebPushSender,
@@ -22,7 +26,7 @@ import {
 import type { NotificationActor, NotificationLatest, NotificationSource } from "./notifications";
 import { enqueue } from "./outbox";
 import { personalNotificationVisibleSql } from "./personal-agents/operator";
-import { type PushTextInput, pushLocale, renderPush } from "./push-messages";
+import { type PushLocale, type PushTextInput, pushLocale, renderPush } from "./push-messages";
 import { accountClosed } from "./standing";
 import { isPersonalWorkspace } from "./workspace-mode";
 
@@ -356,21 +360,101 @@ export function approvalIsHighRisk(approval: { tool: string; scope: string }): b
   return /send|email|mail\b|sms/.test(text) && !text.includes("post_message") && !text.startsWith("send_dm ");
 }
 
-async function actorName(db: Database, orgId: string, actor: NotificationActor | undefined) {
-  if (!actor) return null;
+/** Who did it: their name, and a person's photo as it is stored (an app path, or a sign-in provider's address). */
+async function actorOf(
+  db: Database,
+  orgId: string,
+  actor: NotificationActor | undefined,
+): Promise<{ name: string | null; image: string | null }> {
+  if (!actor) return { name: null, image: null };
   if (actor.type === "agent") {
     const [a] = await db
       .select({ name: agents.name })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), eq(agents.id, actor.id)));
-    return a?.name ?? null;
+    return { name: a?.name ?? null, image: null };
   }
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, actor.id));
-  return u?.name ?? null;
+  const [u] = await db.select({ name: users.name, image: users.image }).from(users).where(eq(users.id, actor.id));
+  return { name: u?.name ?? null, image: u?.image ?? null };
 }
 
 /** Chat notifications, whose text is what the message said. */
 const SAID_KINDS = new Set(["dm", "mention", "agent_reply", "thread_reply"]);
+
+/**
+ * Chat notifications whose title only says who spoke ("Ana", "Ana replied"): their message, with their face and name,
+ * says it all. A mention keeps "Mentioned you" over its message, as its title did.
+ */
+const SPOKEN_KINDS = new Set(["dm", "agent_reply", "thread_reply"]);
+
+/** A name no title carries, to find where a title puts the actor's (`pushFrom`). */
+const NAME_MARK = "";
+
+/**
+ * Who a phone's push is from (ADR 0071, addendum of 2026-12-10): the agent or person its title names, so the phone
+ * shows their face in place of the app's icon and their name as its title. Null when the title names nobody (a
+ * routine, a computer, a summary of what waits), or without a name.
+ *
+ * `line` keeps what the title said besides the name, which the phone shows over the text: the rest of the title when
+ * it starts with the name ("Ana precisa da sua aprovação" → "Precisa da sua aprovação"), else the whole title (a
+ * language that puts the name elsewhere). None for a message or a reply (it speaks for itself) or a title that is only
+ * the name. `photo`: a person's photo at an outside address, for a phone that saved no face for them.
+ */
+export function pushFrom(
+  locale: PushLocale,
+  text: PushTextInput,
+  actor: NotificationActor | undefined,
+  image: string | null = null,
+): PushFrom | null {
+  const name = text.actorName?.trim();
+  if (!actor || !name || (text.still ?? 0) >= 1) return null;
+  const marked = renderPush(locale, { ...text, actorName: NAME_MARK }).title;
+  if (!marked.includes(NAME_MARK)) return null;
+  const line = SPOKEN_KINDS.has(text.kind) || marked === NAME_MARK ? null : lineOf(locale, marked, text);
+  const photo = actor.type === "user" ? outsidePhoto(image) : null;
+  // As the senders and the relay check it: what they would refuse never leaves.
+  return pushFromOf({
+    id: actor.id,
+    kind: actor.type === "agent" ? "agent" : "person",
+    name: cut(name, PUSH_FROM_LIMITS.name),
+    ...(line ? { line: cut(line, PUSH_FROM_LIMITS.line) } : {}),
+    ...(photo ? { photo } : {}),
+  });
+}
+
+const withFrom = (from: PushFrom | null) => (from ? { from } : {});
+
+/**
+ * Languages whose title goes on from the name with a particle bound to it (Japanese "が…", Korean "님이…"): what
+ * follows the name can't stand alone, so the line is the whole title.
+ */
+const BOUND_NAME_LOCALES: ReadonlySet<PushLocale> = new Set<PushLocale>(["ja", "ko"]);
+
+/** What a title said besides the actor's name (`marked` has `NAME_MARK` in its place). */
+function lineOf(locale: PushLocale, marked: string, text: PushTextInput): string | null {
+  const lead = `${NAME_MARK} `;
+  if (!marked.startsWith(lead) || BOUND_NAME_LOCALES.has(locale)) return renderPush(locale, text).title || null;
+  const [first = "", ...rest] = Array.from(marked.slice(lead.length).trim());
+  return first ? `${first.toLocaleUpperCase(locale)}${rest.join("")}` : null;
+}
+
+/** A person's photo a phone can fetch with no session: a sign-in provider's https address (an upload is an app path). */
+function outsidePhoto(image: string | null): string | null {
+  const value = image?.trim();
+  if (!value || !isPushPhotoAddress(value)) return null;
+  return value;
+}
+
+/** `s` within `max` UTF-16 units (as the limits count), never cutting a character in half, an ellipsis at the cut. */
+function cut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let out = "";
+  for (const char of s) {
+    if (out.length + char.length > max - 1) break;
+    out += char;
+  }
+  return `${out.trimEnd()}…`;
+}
 
 /**
  * A chat message that was only a GIF or a sticker (ADR 0091): which, so the push says so instead of an empty line.
@@ -510,7 +594,7 @@ export async function deliverPush(
   const source = row.source as NotificationSource;
   const latest = row.latest as NotificationLatest;
   const actor = row.actors[0];
-  const name = await actorName(db, row.orgId, actor);
+  const { name, image } = await actorOf(db, row.orgId, actor);
   let highRisk = false;
   if (row.kind === "approval" && source.approvalId) {
     const [approval] = await db
@@ -575,6 +659,8 @@ export async function deliverPush(
         ? { apns: { ...(d.appId ? { topic: d.appId } : {}), ...(d.apnsSandbox ? { sandbox: true } : {}) } }
         : {}),
       ...renderPush(pushLocale(d.locale), text),
+      // Their face in place of the app's icon (ADR 0071, addendum of 2026-12-10).
+      ...withFrom(pushFrom(pushLocale(d.locale), text, actor, image)),
       data,
       priority: row.waiting ? "high" : "default",
       // A device's notice has buttons on the lock screen (Stop; Allow once, Always, No), by its kind.

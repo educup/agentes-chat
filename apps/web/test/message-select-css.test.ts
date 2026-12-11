@@ -24,10 +24,18 @@ describe("copying a message gives its text, never blank lines after it", () => {
       ".ac-msg .ac-visually-hidden",
       ".ac-msg .ac-reacts",
       ".ac-msg .ac-receipt",
+      ".ac-msg .ac-btn",
+      ".ac-msg .ac-tools__head",
     ])
       expect([selector, rules.get(selector)]).toEqual([selector, "none"]);
     // A routine's report, a consulted agent's answer, a failure's reason: real text inside the row, copyable.
     for (const selector of [".ac-msg", ".ac-msg__body", ".ac-msg__text", ".ac-msg__error", ".cn-report"])
       expect([selector, rules.get(selector)]).toEqual([selector, undefined]);
+  });
+
+  test("a code or table card's label is the card's chrome, not its text", async () => {
+    const rules = await userSelect("apps/web/src/layout.css");
+    for (const selector of [".code-card__lang", ".table-card__label"])
+      expect([selector, rules.get(selector)]).toEqual([selector, "none"]);
   });
 });

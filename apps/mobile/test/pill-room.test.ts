@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { centredRoom, materialPanePill, pillRoom } from "../src/features/chat/pill-room";
+import { centredRoom, materialBarTitleRoom, materialPanePill, pillRoom } from "../src/features/chat/pill-room";
+import { wordCut } from "../src/ui/word-cut";
 
 test("iOS 26: the pill stops before the right buttons' glass group, as measured on a 430-point iPhone", () => {
   // An agent's DM with its tasks counted (a 57-point view), its computer and "…": the group measured 179 points (231 to
@@ -81,5 +82,35 @@ test("Android's title in a pane stands in the pane's middle, by Material's numbe
   const pill = readFileSync(join(import.meta.dir, "../src/features/chat/HeaderPill.tsx"), "utf8");
   const bar = pill.slice(pill.indexOf("function BarTitle("), pill.indexOf("const styles = StyleSheet.create("));
   expect(bar).toContain("const box = pane ? materialPanePill(pane.width, extraActions, leadRoom) : null;");
-  expect(bar).toContain("style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : null}");
+  expect(bar).toContain(
+    "style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : { maxWidth: room ?? undefined }}",
+  );
+});
+
+test("Android's title in its own bar ends before the bar's buttons, however long its words", () => {
+  // A thread's first words on a 412-point phone with "⋮" alone: from 56 (right past the back arrow) to 56 from the
+  // end (a 48-point button 4 from the edge, 4 before it). The native bar laid such a title out under "⋮".
+  expect(materialBarTitleRoom(412, 0, 0)).toBe(300);
+  // The computer besides "⋮", then the agent's tasks counted first (a 57-point view).
+  expect(materialBarTitleRoom(412, 1, 0)).toBe(252);
+  expect(materialBarTitleRoom(412, 1, 57)).toBe(195);
+  // A narrow phone with everything on the bar: never under its face and a few letters.
+  expect(materialBarTitleRoom(320, 2, 80)).toBe(96);
+  // No such thing as fewer than no buttons besides "⋮", nor a view narrower than nothing.
+  expect(materialBarTitleRoom(412, -1, -10)).toBe(materialBarTitleRoom(412, 0, 0));
+});
+
+test("a title too long for the bar is cut after its last whole word, never inside one or after a space", () => {
+  // The lines its words wrap to an "…" narrower than the room: the first one, and "…" right after it.
+  expect(wordCut(["@ada can you look at the ", "release notes today"])).toBe("@ada can you look at the…");
+  expect(wordCut(["@bento which branch is ", "it on?"])).toBe("@bento which branch is…");
+  // No comma, colon or dash left hanging before "…".
+  expect(wordCut(["Ada, Bento, ", "Caio"])).toBe("Ada, Bento…");
+  expect(wordCut(["Deploy: ", "the release notes"])).toBe("Deploy…");
+  // Words that fit stay whole; a first line with nothing to keep is the system's own cut.
+  expect(wordCut(["Fix the login"])).toBeNull();
+  expect(wordCut([])).toBeNull();
+  expect(wordCut([" ", "words"])).toBeNull();
+  // One word longer than the room (a link) breaks inside itself: what fits of it, then "…".
+  expect(wordCut(["https://example.com/a/very", "/long/path"])).toBe("https://example.com/a/very…");
 });

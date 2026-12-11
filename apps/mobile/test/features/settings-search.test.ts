@@ -74,7 +74,7 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
         .join(" › ");
     expect(where("notifications")).toBe("Você › Preferências");
     expect(where("deleteAccount")).toBe("Você › Conta");
-    expect(where("vault")).toBe("Configurações › Conectores");
+    expect(where("vault")).toBe("Configurações");
     expect(where("roles")).toBe("Configurações › Pessoas");
     expect(where("aiAccounts")).toBe("Configurações › IA e uso");
     // A personal workspace (ADR 0159 §3): its short list under Configurações, the rest under Avançado.
@@ -94,6 +94,8 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     expect(names("NOTIFICACOES")).toEqual(["Notificações"]);
     // The theme is a row of Aparência now: found by its own name.
     expect(names("tema escuro")).toEqual(["Tema"]);
+    for (const q of ["senhas", "senha", "login", "chave", "cofre", "vault", "password"])
+      expect(names(q)).toContain("Cofre");
     expect(names("senhas")[0]).toBe("Cofre");
     expect(names("")).toEqual([]);
     expect(names("zzz")).toEqual([]);

@@ -26,6 +26,11 @@
       "emailLead": "ログインやアカウントの作成に使います。",
       "signUp": "はじめまして。チームではなんと呼ばれていますか？"
     },
+    "cover": {
+      "title": "ワークスペースにログイン",
+      "lead": "人とAIエージェントが、一緒に働く。",
+      "email": "メールで続ける"
+    },
     "server": {
       "line": "サーバー: {{host}} ·",
       "change": "変更",
@@ -44,6 +49,13 @@
       "footCloud": "agentes.chat Cloud にログイン中",
       "footOn": "ログイン先: {{host}}",
       "footSwitch": "変更",
+      "menuCloud": "Cloud",
+      "menuTitle": "ワークスペースはどこにありますか？",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "自分のサーバー",
+      "menuOwnSub": "アドレスを入力",
+      "menuGet": "自分のサーバーを用意する",
+      "menuGetSub": "自分のコンピューターやサーバーで",
       "now": "{{host}}に接続中",
       "invalid": "アドレスを確認してください（例: agentes.example.com）。",
       "unreachable": "{{host}}に接続できません。アドレスと接続を確認して、もう一度お試しください。",

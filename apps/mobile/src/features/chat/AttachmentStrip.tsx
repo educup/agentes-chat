@@ -1,5 +1,6 @@
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { Image } from "expo-image";
+import { type ComponentRef, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Platform, Text as RNText, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
@@ -11,7 +12,8 @@ import { extensionOf, extLabel, isLocalPdf, videoClock } from "../files/logic";
 import { FileTile } from "../files/MessageFiles";
 import { LocalPdfPage } from "../files/pdf-preview";
 import { VideoFirstFrame } from "../files/VideoPlayer";
-import { TILE_H, tileWidth } from "./attachment-size";
+import type { AttachLanding, Frame } from "./attach/geometry";
+import { TILE_H, TILE_RADIUS, tileWidth } from "./attachment-size";
 
 /** A photo, video or file picked for the next message, waiting in the field until it is sent with the words. */
 export interface PendingFile {
@@ -33,7 +35,7 @@ export interface PendingFile {
 /** How many go in one message. */
 export const MAX_PENDING = 10;
 
-const RADIUS = 12;
+const RADIUS = TILE_RADIUS;
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const TILE_IN = FadeIn.duration(180).easing(EASE_OUT);
 const TILE_OUT = FadeOut.duration(120).easing(EASE_OUT);
@@ -69,17 +71,26 @@ export function AttachmentStrip({
   files,
   preparing = false,
   onRemove,
+  landing,
 }: {
   files: PendingFile[];
   /** A picker is still handing files over (iOS converting a video): a thumbnail with a spinner holds their place. */
   preparing?: boolean;
   onRemove: (id: string) => void;
+  /**
+   * Photos flying in from the attachment panel (`AttachPanel`): their thumbnails say where they are and wait unseen
+   * (no fade of their own) until their copies land on them.
+   */
+  landing?: AttachLanding;
 }) {
   const { t } = useTranslation();
   const { colors: c, reducedMotion } = useTheme();
   const glass = useFieldGlass();
+  const waiting = useSyncExternalStore(landing?.flying.subscribe ?? NO_LISTENING, landing?.flying.get ?? NO_FLIGHTS);
   if (files.length === 0 && !preparing) return null;
   const motion = reducedMotion ? {} : { entering: TILE_IN, exiting: TILE_OUT, layout: TILE_MOVE };
+  // A thumbnail whose copy is flying to it comes in under the copy, not with a fade of its own.
+  const landed = reducedMotion ? {} : { exiting: TILE_OUT, layout: TILE_MOVE };
   return (
     <ScrollView
       horizontal
@@ -88,11 +99,15 @@ export function AttachmentStrip({
       style={styles.strip}
       contentContainerStyle={styles.row}
     >
-      {files.map((f) => (
-        <Animated.View key={f.id} {...motion}>
-          <Tile file={f} glass={glass} onRemove={() => onRemove(f.id)} />
-        </Animated.View>
-      ))}
+      {files.map((f) => {
+        const flying = waiting.has(f.id);
+        return (
+          <Animated.View key={f.id} {...(flying ? landed : motion)} style={flying ? styles.flying : undefined}>
+            {flying && landing ? <LandingSpot id={f.id} onFrame={landing.onFrame} /> : null}
+            <Tile file={f} glass={glass} onRemove={() => onRemove(f.id)} />
+          </Animated.View>
+        );
+      })}
       {preparing ? (
         <Animated.View
           key="preparing"
@@ -109,6 +124,32 @@ export function AttachmentStrip({
         </Animated.View>
       ) : null}
     </ScrollView>
+  );
+}
+
+const NO_FLIGHTS = (): ReadonlySet<string> => NOTHING_FLYING;
+const NOTHING_FLYING: ReadonlySet<string> = new Set();
+const NO_LISTENING = () => () => {};
+
+/**
+ * Where a thumbnail sits in the window, for the copy flying to it: measured as it is laid out, and again as the field
+ * grows to its new row and the dock settles under it.
+ */
+function LandingSpot({ id, onFrame }: { id: string; onFrame: (id: string, frame: Frame) => void }) {
+  const spot = useRef<ComponentRef<typeof View>>(null);
+  const measure = useCallback(() => {
+    spot.current?.measureInWindow((x, y, w, h) => {
+      if (w > 0 && h > 0) onFrame(id, { x, y, w, h });
+    });
+  }, [id, onFrame]);
+  useEffect(() => {
+    const again = [setTimeout(measure, 120), setTimeout(measure, 260)];
+    return () => {
+      for (const timer of again) clearTimeout(timer);
+    };
+  }, [measure]);
+  return (
+    <View ref={spot} collapsable={false} onLayout={measure} pointerEvents="none" style={StyleSheet.absoluteFill} />
   );
 }
 
@@ -208,6 +249,8 @@ function Tile({ file: f, glass, onRemove }: { file: PendingFile; glass: boolean;
 
 const styles = StyleSheet.create({
   strip: { flexGrow: 0 },
+  // Its copy is still flying to it.
+  flying: { opacity: 0 },
   row: { flexDirection: "row", gap: 8 },
   tile: { height: TILE_H, borderRadius: RADIUS, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   // A file: its type's tile and its words side by side, room on the right for the ×.

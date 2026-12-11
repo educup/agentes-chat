@@ -5,12 +5,14 @@ import type { ErrorBoundaryProps } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { useArrival } from "@/features/arrival/useArrival";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
 import { AfterLaunch } from "@/features/launch/after-launch";
 import { Lightbox } from "@/features/lightbox/Lightbox";
 import { noteWorkspaceOnScreen } from "@/features/links/on-screen";
 import { LiveActivityWork } from "@/features/live-activity/LiveActivityWork";
+import { PushFacesWork } from "@/features/push-faces/PushFacesWork";
 import { ShareInbox } from "@/features/share/ShareInbox";
 import { useConnection, useRememberAgentLooks } from "@/features/shared/hooks";
 import { useAppIconBadge } from "@/features/shared/queries";
@@ -61,6 +63,8 @@ export default function AppLayout() {
       </AfterLaunch>
       {/* The agents at work in the iPhone's Dynamic Island and on its Lock Screen (ADR 0210). */}
       <LiveActivityWork />
+      {/* The agents' and people's faces, which the phone's pushes show in place of the app's icon. */}
+      <PushFacesWork />
       {/* What reaches me while the app is open, out of the camera's island (ADR 0071 §9). */}
       <NoticeIsland />
       {/* The live connection down for two minutes: why, and one way out. */}
@@ -97,6 +101,9 @@ function AppWork() {
   }, [orgId]);
   // The moment a plan turned on since this phone last looked (ADR 0079): the web's, after paying.
   usePlanTurnedOn();
+  // Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
+  // addendum).
+  useArrival();
   // What I sent while the connection was down goes out once it's back, whatever screen is open.
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -174,7 +181,12 @@ function AppSheets() {
       <Sheet.Screen name="approval/[id]" options={auto} />
       <Sheet.Screen name="approval-details/[id]" options={full} />
       <Sheet.Screen name="approval-text/[id]" options={full} />
-      <Sheet.Screen name="paid-moment" options={auto} />
+      {/* The welcome (ADR 0264's addendum), opened in turn by `useArrival`: each sheet sized to what it holds, the
+          tour as tall as its tallest page (a page of the screen's height left an empty band over its foot). */}
+      <Sheet.Screen name="arrival-ai" options={auto} />
+      <Sheet.Screen name="arrival-photo" options={auto} />
+      <Sheet.Screen name="arrival-permissions" options={auto} />
+      <Sheet.Screen name="arrival-tour" options={auto} />
       <Sheet.Screen name="wiki-new" options={o.wikiNew} />
       <Sheet.Screen name="new-channel" options={o.newChannel} />
       <Sheet.Screen name="new-chat" options={full} />

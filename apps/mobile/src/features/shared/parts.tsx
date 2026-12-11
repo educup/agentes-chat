@@ -198,9 +198,10 @@ const ActionRow = memo(function ActionRow({ item: it }: { item: ActionItem; lead
   // How many lines the label took as laid out, where it may wrap (iOS): beside more than one line nothing is centred.
   const [labelLines, setLabelLines] = useState(1);
   const countsLines = !ANDROID && !it.oneLine;
-  // iOS, more than one line that keeps the row's room (a label and its one-line hint, a label that wraps): the icon
-  // and what is on the right on the label's first line too, a face's top with that line's.
-  const firstLine = !ANDROID && !tall && (Boolean(it.hint) || labelLines > 1);
+  // iOS, past two lines that keep the row's room (a label that wraps twice, or wraps over its one-line hint): the icon
+  // and what is on the right on the label's first line too, a face's top with that line's. Two lines stay centred, as
+  // a two-line row is on both systems.
+  const firstLine = !ANDROID && !tall && labelLines + (it.hint ? 1 : 0) > 2;
   const onLine = (size: number) => (tall || firstLine ? leadBox(line, size) : null);
   const press = it.onPress;
   return (

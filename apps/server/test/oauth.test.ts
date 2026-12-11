@@ -218,7 +218,8 @@ describe("metadata documents (CIMD)", () => {
       host: null,
       brand: null,
       returnsTo: "localhost:51234",
-      reservedNameWarning: true,
+      // No address to check a program's name against: the page names it calmly instead of warning on every sign-in.
+      reservedNameWarning: false,
     });
   });
 
@@ -415,7 +416,7 @@ describe("consent", () => {
       host: null,
       brand: null,
       returnsTo: "127.0.0.1:33418",
-      reservedNameWarning: true,
+      reservedNameWarning: false,
     });
     expect(await show(CURSOR_CALLBACK, "whatever")).toMatchObject({
       displayKind: "app_scheme",
