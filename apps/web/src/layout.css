@@ -13674,6 +13674,12 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   .agp-addacct__step.ac-iconline > .ac-btn {
     max-width: calc(100% - 32px);
   }
+  /* The primary link opens the provider's page on its own row, spanning the panel on phones. */
+  .ai-panel--plan .agp-addacct__step.ac-iconline > a.ac-btn--primary {
+    margin-left: 0;
+    flex-basis: 100%;
+    max-width: 100%;
+  }
   /* The panel's one main button under its form (the endpoint's "Concluir") as wide as the panel, as a card's is. */
   .ai-panel .ai-endpoint__foot > :only-child {
     flex: 1;
