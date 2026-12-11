@@ -56,9 +56,6 @@ import {
  */
 export const OPENROUTER_API = "https://openrouter.ai/api/v1";
 
-/** OpenRouter's app attribution: the product's name and site, never a self-hosted server's own address. */
-const ATTRIBUTION = { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Title": "agentes.chat" };
-
 /** An OpenRouter model id (`z-ai/glm-5.3`, `~z-ai/glm-latest`): the catalog's ids have a slash only on Command Code's. */
 export const isOpenRouterModel = (model: string) =>
   model.includes("/") && !isCustomModel(model) && !model.startsWith("commandcode:") && !model.startsWith("vercel:");
@@ -274,7 +271,6 @@ function refresh(): Promise<void> {
     try {
       // ponytail: one page of up to 1000, the most popular first; follow `links.next` if the list outgrows it.
       const res = await f(`${OPENROUTER_API}/models?sort=most-popular&limit=1000`, {
-        headers: ATTRIBUTION,
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`OpenRouter answered ${res.status}`);
@@ -319,7 +315,7 @@ export async function checkOpenRouterKey(
   if (!KEY_SHAPE.test(apiKey)) return "invalid";
   try {
     const res = await f(`${OPENROUTER_API}/key`, {
-      headers: { authorization: `Bearer ${apiKey}`, ...ATTRIBUTION },
+      headers: { authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(5000),
     });
     if (res.status === 401 || res.status === 403) return "invalid";
@@ -674,7 +670,6 @@ export function createOpenRouterProvider(
         const client = new OpenAI({
           apiKey,
           baseURL: compatible?.baseURL ?? OPENROUTER_API,
-          ...(compatible ? {} : { defaultHeaders: ATTRIBUTION }),
           maxRetries: options.maxRetries ?? 2,
           fetch: options.fetch,
           ...(vercel ? { logLevel: "off" as const } : {}),
@@ -842,7 +837,7 @@ async function openRouterImages(http: typeof fetch, request: ImageRequest, apiKe
       try {
         res = await http(`${OPENROUTER_API}/images`, {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...ATTRIBUTION },
+          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({
             model: request.model,
             prompt: request.prompt,
@@ -942,7 +937,7 @@ async function openRouterStartVideo(http: typeof fetch, request: VideoRequest, a
   try {
     res = await http(`${OPENROUTER_API}/videos`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...ATTRIBUTION },
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: request.model,
         prompt: request.prompt,
@@ -997,7 +992,7 @@ async function openRouterCheckVideo(
   apiKey: string,
   signal?: AbortSignal,
 ): Promise<VideoCheck> {
-  const headers = { authorization: `Bearer ${apiKey}`, ...ATTRIBUTION };
+  const headers = { authorization: `Bearer ${apiKey}` };
   let res: Response;
   try {
     res = await http(`${OPENROUTER_API}/videos/${encodeURIComponent(jobId)}`, { headers, signal });

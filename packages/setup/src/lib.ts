@@ -776,7 +776,6 @@ export async function checkJevKey(key: string, fetchFn: typeof fetch = fetch): P
         headers: {
           authorization: `Bearer ${key}`,
           "content-type": "application/json",
-          ...(openRouter ? { "HTTP-Referer": "https://agentes.chat", "X-OpenRouter-Title": "agentes.chat" } : {}),
         },
         body: JSON.stringify({
           model: openRouter ? "~typesafe/jev-latest" : "jev-latest",
