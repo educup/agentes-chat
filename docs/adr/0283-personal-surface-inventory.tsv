@@ -103,6 +103,10 @@ background-delivery	user.files.purge	not-personal-reachable	source:0303442aba9e	
 background-delivery	vault.sync	not-personal-reachable	source:8fa1732c22fc	Delivers an encrypted vault synchronization update.
 background-delivery	voice.transcribe	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	waitlist.contact	not-personal-reachable	source:92d98288e2e9	Saves a registration waitlist submission.
+background-delivery	agents.no_internet_notice	personal-safe	guard:notify	Names only the computer and the cause, to its owner or the admins who configure lending; no agent, run or message.
+background-delivery	surface.answer_kept	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+background-delivery	surface.plan_started	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+background-delivery	video.check	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	apps/server/src/engine.ts#desktopPointers/publishUserEvent(dynamic):1	personal-safe	guard:authorizeStream	authorizeStream is called on this path.
 event-publisher	apps/server/src/engine.ts#images/publish(wake):1	personal-safe	guard:authorizeStream	authorizeStream is called on this path.
 event-publisher	apps/server/src/operator/limits.ts#registerOperatorLimits/publishOrgEvent(org.broadcast):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -190,7 +194,6 @@ event-publisher	packages/engine/src/agent-proposals.ts#createProposedRoutine/pub
 event-publisher	packages/engine/src/agent-proposals.ts#settle/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/agent-proposals.ts#settle/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/agent-proposals.ts#supersedeOlderProposals/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
-event-publisher	packages/engine/src/agent-proposals.ts#thinks/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-proxies.ts#removeAgentProxy/publishDevicesChanged(dynamic):1	personal-safe	guard:mayChange	mayChange is called on this path.
 event-publisher	packages/engine/src/agent-proxies.ts#setAgentProxy/publishDevicesChanged(dynamic):1	personal-safe	guard:mayChange	mayChange is called on this path.
 event-publisher	packages/engine/src/agent-status.ts#announceAgentStatus/publishOrgEvent(org.broadcast):1	personal-safe	test:agent-status	The tested output boundary applies the owner and other-viewer privacy rules.
@@ -543,7 +546,6 @@ event-publisher	packages/engine/src/first-agents.ts#saveFirstAgents/publishUserE
 event-publisher	packages/engine/src/first-delivery.ts#fireOne/publishDelivery(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	packages/engine/src/follow-through.ts#cancelFollowUp/publishLine(dynamic):1	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 event-publisher	packages/engine/src/follow-through.ts#execute/publishLine(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-event-publisher	packages/engine/src/follow-through.ts#execute/publishLine(dynamic):2	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/follow-through.ts#publishLine/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/follow-through.ts#wakeFollowUp/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-publisher	packages/engine/src/follow-through.ts#wakeFollowUp/publishLine(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -919,7 +921,6 @@ event-publisher	packages/engine/src/routines.ts#fireClaimedRun/publishRoutineRun
 event-publisher	packages/engine/src/routines.ts#fireClaimedRun/publishUserEvent(mention):1	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 event-publisher	packages/engine/src/routines.ts#resumeArchivedAgentRoutines/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 event-publisher	packages/engine/src/routines.ts#resumeRoutineBySystem/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
-event-publisher	packages/engine/src/routines.ts#runRoutineNow/publishRoutineRuns(dynamic):1	personal-safe	guard:publishRoutineRuns	publishRoutineRuns is called on this path.
 event-publisher	packages/engine/src/routines.ts#setRoutineActive/publishListChanged(dynamic):1	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 event-publisher	packages/engine/src/routines.ts#takeOverRoutine/publishListChanged(dynamic):1	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 event-publisher	packages/engine/src/routines.ts#updateRoutine/publishListChanged(dynamic):1	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
@@ -1029,8 +1030,6 @@ event-publisher	packages/engine/src/vault/items.ts#moveVaultItem/publishVaultCha
 event-publisher	packages/engine/src/vault/items.ts#setVaultItemsAccess/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	packages/engine/src/vault/items.ts#updateVaultItem/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	packages/engine/src/vault/keys.ts#importVaultKeys/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
-event-publisher	packages/engine/src/vault/requests.ts#saveSecretRequestToVault/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
-event-publisher	packages/engine/src/vault/requests.ts#saveSecretRequestToVault/publishVaultChanged(dynamic):2	personal-safe	guard:getMembership	getMembership is called on this path.
 event-publisher	packages/engine/src/vault/sync.ts#ended/publishVaultChanged(dynamic):1	personal-safe	guard:publishVaultChanged	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/voice.ts#beat/publishTyping(dynamic):1	personal-safe	guard:publishTyping	Uses the named recipient or typed state notification publisher.
 event-publisher	packages/engine/src/voice.ts#dropClip/publishUserEvent(voice.dropped):1	personal-safe	guard:publishUserEvent	publishUserEvent addresses the authenticated recipient's topic
@@ -1067,6 +1066,28 @@ event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishCha
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishListChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/workspace-reset.ts#resetWorkspace/publishOrgEvent(org.broadcast):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
+event-publisher	packages/engine/src/agent-proposals.ts#giveLines/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/apps/agent-tools.ts#registerAgentTools/publishAgentsChanged(dynamic):5	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/code-sessions.ts#renameCodeConversation/publishChannelEvent(thread.updated):1	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+event-publisher	packages/engine/src/code-sessions.ts#setCodeConversationClosed/publishChannelEvent(thread.updated):1	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+event-publisher	packages/engine/src/executor.ts#brainUnavailable/publishMessageCreated(dynamic):2	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/executor.ts#cliOutput/publishChannelEvent(agent.tool.output):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
+event-publisher	packages/engine/src/executor.ts#noInternetOver/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/follow-through.ts#cancelOwn/publishLine(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/machine-accounts.ts#setAccountCredits/publishAccountsChanged(dynamic):1	personal-safe	guard:requireActiveMembership	Only the account's owner switches its credits; the event is a bare refresh of the accounts list.
+event-publisher	packages/engine/src/machine-accounts.ts#setOwnCredits/publishAccountsChanged(dynamic):1	personal-safe	guard:requireActiveMembership	Only the computer's pairer switches its own sign-in's credits; the event is a bare refresh of the accounts list.
+event-publisher	packages/engine/src/routines.ts#startRoutineNow/publishRoutineRuns(dynamic):1	personal-safe	guard:publishRoutineRuns	publishRoutineRuns is called on this path.
+event-publisher	packages/engine/src/surfaces/connect-views.ts#agentsChanged/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
+event-publisher	packages/engine/src/surfaces/connect-views.ts#agentsChanged/publishMachineAgentsChanged(dynamic):1	personal-safe	guard:publishUserEvent	A bare refresh signal for the computers' agent lists; no agent content.
+event-publisher	packages/engine/src/surfaces/secret-view.ts#saveViewSecret/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
+event-publisher	packages/engine/src/vault/requests.ts#answerSecretItem/publishSecret(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/vault/requests.ts#keepInVault/publishVaultChanged(dynamic):1	personal-safe	guard:publishVaultChanged	Uses the named recipient or typed state notification publisher.
+event-publisher	packages/engine/src/vault/requests.ts#keepInVault/publishVaultChanged(dynamic):2	personal-safe	guard:publishVaultChanged	Uses the named recipient or typed state notification publisher.
+event-publisher	packages/engine/src/vault/requests.ts#shareSavedWithRequest/publishSecret(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/vault/requests.ts#shareSavedWithRequest/publishVaultChanged(dynamic):1	personal-safe	guard:getMembership	getMembership is called on this path.
+event-publisher	packages/engine/src/videos.ts#failVideo/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/videos.ts#finishVideo/publishDelivery(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+event-publisher	packages/engine/src/videos.ts#finishVideo/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 event-type	`budget.${level}`	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	account.failure	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	ack	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
@@ -1402,7 +1423,6 @@ model	packages/engine/src/dashboards/suggestions.ts#result/complete:1	personal-s
 model	packages/engine/src/endpoints.ts#connection/complete:1	not-personal-reachable	source:fb6a832715b9	An administrator tests an endpoint with a fixed diagnostic prompt, independent of any run.
 model	packages/engine/src/endpoints.ts#probe/complete:1	not-personal-reachable	source:67ce2a18fda7	An administrator's opt-in tests the endpoint's structured output with a fixed diagnostic prompt, independent of any run.
 model	packages/engine/src/executor.ts#embedEarly/embed:1	personal-safe	guard:checkModelSource	checkModelSource is called on this path.
-model	packages/engine/src/executor.ts#queryEmbedding/sharedQueryEmbedding:1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 model	packages/engine/src/file-pulls.ts#body/stream:1	not-personal-reachable	source:69011a7ce2ad	Reads a stored file stream for an authorized pull.
 model	packages/engine/src/follow-through.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks run provenance and personal runs cannot schedule follow-ups
 model	packages/engine/src/gateway.ts#complete/streamWithinCap:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
@@ -1434,7 +1454,7 @@ model	packages/engine/src/live/assets.ts#stream/stream:1	not-personal-reachable	
 model	packages/engine/src/live/comment-tools.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge requires agent and run provenance for the image payload
 model	packages/engine/src/live/images.ts#generateInChat/generateImages:1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 model	packages/engine/src/live/images.ts#runImageRequest/generateImages:1	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
-model	packages/engine/src/live/tools.ts#tools/generateImage:1	not-personal-reachable	source:d18864a9a745	Constructs a tool definition; its runtime model dispatch is inventoried separately.
+model	packages/engine/src/live/tools.ts#tools/generateImage:1	not-personal-reachable	source:05a31e105df3	Constructs a tool definition; its runtime model dispatch is inventoried separately.
 model	packages/engine/src/messages.ts#judged/everyoneShape:1	personal-safe	guard:refuseSealedThread	refuseSealedThread is called on this path.
 model	packages/engine/src/messages.ts#judged/personMentionAddressees:1	personal-safe	guard:refuseSealedThread	refuseSealedThread is called on this path.
 model	packages/engine/src/mission-commands.ts#ask/ask:1	personal-safe	guard:standingJudge	standingJudge is called on this path.
@@ -1473,6 +1493,9 @@ model	packages/engine/src/thread-assess.ts#result/complete:1	personal-safe	guard
 model	packages/engine/src/tool-label-words.ts#result/complete:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
 model	packages/engine/src/tool-loading.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks the run before it chooses tool groups
 model	packages/engine/src/waits.ts#answers/ask:1	personal-safe	guard:standingJudge	standingJudge checks run provenance before judging a handoff reply
+model	packages/engine/src/continuation.ts#answers/ask:2	personal-safe	guard:standingJudge	standingJudge is called on this path.
+model	packages/engine/src/executor.ts#embedQuery/sharedQueryEmbedding:1	personal-safe	guard:standingRefusal	A personal agent's run embeds nothing (`stored.scope`); others go through standingRefusal.
+model	packages/engine/src/executor.ts#queryEmbedding/embed:1	personal-safe	guard:standingRefusal	A personal agent's run embeds nothing (`stored.scope`); others go through standingRefusal.
 route	ALL /.well-known/oauth-authorization-server	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
 route	ALL /.well-known/oauth-protected-resource	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
 route	ALL /.well-known/oauth-protected-resource/mcp	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
@@ -1650,7 +1673,7 @@ route	GET /api/app/authorize/{req}	personal-safe	guard:consentView	consentView i
 route	GET /api/app/avatars/{userId}/{file}	not-personal-reachable	source:1e0bd8c01f99	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/app/connector-icons/{orgId}/{connectionId}/{file}	personal-safe	guard:getMembership	getMembership is called on this path.
 route	GET /api/app/connectors/catalog	not-personal-reachable	source:5102d0fdbe15	connectors serves its own account, integration or system resource under its route permissions
-route	GET /api/app/connectors/oauth/callback	not-personal-reachable	source:f3b931a89c29	connectors serves its own account, integration or system resource under its route permissions
+route	GET /api/app/connectors/oauth/callback	not-personal-reachable	source:9109080f934c	connectors serves its own account, integration or system resource under its route permissions
 route	GET /api/app/device-accounts	not-personal-reachable	source:92785977b0ae	account serves its own account, integration or system resource under its route permissions
 route	GET /api/app/gif-key	not-personal-reachable	source:4902ab9aae79	gif-key serves its own account, integration or system resource under its route permissions
 route	GET /api/app/github-app/callback	not-personal-reachable	source:f109aee5b838	github-app serves its own account, integration or system resource under its route permissions
@@ -1663,7 +1686,7 @@ route	GET /api/app/invitations/{token}/state	not-personal-reachable	source:3fe34
 route	GET /api/app/jev	not-personal-reachable	source:e738182df554	jev serves its own account, integration or system resource under its route permissions
 route	GET /api/app/jev/models	not-personal-reachable	source:a5078fe45c61	Lists supported instance decision models and names from the model catalog, without usage or conversation data.
 route	GET /api/app/machines/device/{userCode}	personal-safe	guard:getMembership	getMembership is called on this path.
-route	GET /api/app/mail/composio/callback	not-personal-reachable	source:c6816170a185	mail serves its own account, integration or system resource under its route permissions
+route	GET /api/app/mail/composio/callback	not-personal-reachable	source:983142a8cdcb	mail serves its own account, integration or system resource under its route permissions
 route	GET /api/app/me	not-personal-reachable	source:3bf292f0491e	account serves its own account, integration or system resource under its route permissions
 route	GET /api/app/me/sign-ins	not-personal-reachable	source:4484c8598c81	account serves its own account, integration or system resource under its route permissions
 route	GET /api/app/me/surface-links	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
@@ -2618,6 +2641,38 @@ route	surface POST /api/surface/v1/messages	personal-safe	guard:personalApproval
 route	surface POST /api/surface/v1/questions/{questionId}/answer	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 route	surface POST /api/surface/v1/reactions	personal-safe	guard:requirePersonalCardRead	requirePersonalCardRead is called on this path.
 route	surface PUT /api/surface/v1/links/{linkId}/workspace	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
+route	DELETE /api/app/view/connect-ai/sign-in	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
+route	GET /api/app/organizations/{orgId}/code-sessions/{sessionId}/commands	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+route	GET /api/app/organizations/{orgId}/secret-requests/{requestId}/saved	personal-safe	guard:getMembership	getMembership is called on this path.
+route	GET /api/app/view/approval	not-personal-reachable	source:010ac4e59d57	Returns the view session's subject, resolved for its linked person by getApproval's canDecide when the link was minted and opened; no personal data beyond what that decider may see.
+route	GET /api/app/view/connect	not-personal-reachable	source:4aa25efcd459	A connect page names an app and whose connection it makes; no agent, run or message.
+route	GET /api/app/view/connect-ai	personal-safe	guard:canReadPlanQuota	canReadPlanQuota is called on this path.
+route	GET /api/app/view/connect-ai/sign-in	personal-safe	guard:canReadPlanQuota	canReadPlanQuota is called on this path.
+route	GET /api/app/view/plan	personal-safe	guard:requireBrowserAccess	requireBrowserAccess is called on this path.
+route	GET /api/app/view/secret	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
+route	operator GET /api/operator/v1/machine-network	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator GET /api/operator/v1/orgs/{orgId}/agents-reach	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	operator PUT /api/operator/v1/orgs/{orgId}/routines/{routineId}/trusted	personal-safe	guard:safeEqual	safeEqual is called on this path.
+route	PATCH /api/app/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+route	POST /api/app/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}/close	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+route	POST /api/app/organizations/{orgId}/code-sessions/{sessionId}/conversations/{rootId}/open	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
+route	POST /api/app/organizations/{orgId}/secret-requests/{requestId}/items/{index}	personal-safe	guard:getMembership	getMembership is called on this path.
+route	POST /api/app/organizations/{orgId}/secret-requests/{requestId}/share	personal-safe	guard:getMembership	getMembership is called on this path.
+route	POST /api/app/view/approval/decide	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
+route	POST /api/app/view/billing-link	personal-safe	guard:requireBrowserAccess	requireBrowserAccess is called on this path.
+route	POST /api/app/view/connect-ai/endpoint-models	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
+route	POST /api/app/view/connect-ai/key	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
+route	POST /api/app/view/connect-ai/sign-in	personal-safe	guard:policyFor	policyFor is called on this path.
+route	POST /api/app/view/connect-ai/sign-in/code	personal-safe	guard:requireActiveMembership	requireActiveMembership is called on this path.
+route	POST /api/app/view/connect-ai/use	personal-safe	guard:canReadPlanQuota	canReadPlanQuota is called on this path.
+route	POST /api/app/view/connect/complete	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
+route	POST /api/app/view/connect/database	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
+route	POST /api/app/view/connect/start	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
+route	POST /api/app/view/secret/answer	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
+route	POST /api/app/view/secret/decline	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
+route	POST /api/app/view/secret/vault	personal-safe	guard:personalApprovalVisibleSql	personalApprovalVisibleSql is called on this path.
+route	PUT /api/app/organizations/{orgId}/ai-accounts/{accountId}/credits	personal-safe	guard:requireActiveMembership	Only the account's owner switches its credits (`setAccountCredits`).
+route	PUT /api/app/organizations/{orgId}/machines/{machineId}/own-credits	personal-safe	guard:requireActiveMembership	Only the computer's pairer switches its own sign-in's credits (`setOwnCredits`).
 websocket-upgrade	apps/server/src/realtime/live.ts#upgrade/server.upgrade:1	personal-safe	guard:personUpgrade	personUpgrade is called on this path.
 websocket-upgrade	apps/server/src/realtime/machines.ts#upgrade/server.upgrade:1	not-personal-reachable	source:57704a63f9c3	Upgrades to the runner registration protocol. The machine hub authorizes the machine before attaching it.
 websocket-upgrade	apps/server/src/realtime/streams.ts#upgrade/server.upgrade:1	personal-safe	guard:personUpgrade	personUpgrade is called on this path.

@@ -179,7 +179,10 @@ test("every run's end is read once by the judge, in any language: a promise in J
 });
 
 test("no nudge or follow-up tool tells the agent to say when it comes back: the line people see says it", async () => {
-  const tools = await createFollowUpToolSource({}).tools({} as never);
+  // A workspace agent's tools: a personal agent has none (ADR 0283), so the source reads the agent first.
+  f = await setup({ followUps: true });
+  const tools = await createFollowUpToolSource({}).tools({ db: f.db, orgId: f.org.id, agentId: f.agent.id } as never);
+  expect(tools.length).toBeGreaterThan(0);
   for (const text of [
     FOLLOW_THROUGH_NUDGE,
     FOLLOW_THROUGH_NUDGE_DM,

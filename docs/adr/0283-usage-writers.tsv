@@ -28,7 +28,7 @@ executor.ts#postUsagePauseCard percent	d6441917de48	The caller supplies the resu
 executor.ts#postUsagePauseCard percent	e5a511ce367e	The caller supplies the result of publicReset and publicPercent before posting the card.
 executor.ts#postUsagePauseCard resetsAt	9a0a7211a784	The caller supplies the result of publicReset and publicPercent before posting the card.
 executor.ts#postUsagePauseCard resetsAt	9a0a7211a784	The caller supplies the result of publicReset and publicPercent before posting the card.
-executor.ts#postUsagePauseCard usageWait	354d0412846c	The caller supplies the result of publicReset and publicPercent before posting the card.
+executor.ts#postUsagePauseCard usageWait	c0a77550750c	The caller supplies the result of publicReset and publicPercent before posting the card. creditsEnded is set only when publicPlanReading allows the plan's reading.
 executor.ts#refusalOf resetsAt	5414ea355427	The raw provider refusal is used to choose and schedule the wait.
 executor.ts#refusalOf resetsAt	fe53a46f8e88	The raw provider refusal is used to choose and schedule the wait.
 executor.ts#refusalOf resetsAt	fe53a46f8e88	The raw provider refusal is used to choose and schedule the wait.
@@ -41,8 +41,8 @@ executor.ts#waitForUsage resetsAt	publicReset	The value flows from publicReset.
 executor.ts#waitForUsage resetsAt	publicReset	The value flows from publicReset.
 executor.ts#waitForUsage usagePause	498973d0b157	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
 executor.ts#waitForUsage usagePause	f32d816544cc	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
-executor.ts#waitForUsage usageWait	52b49a2e16bf	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
 executor.ts#waitForUsage usageWait	716ecabb45ac	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls.
+executor.ts#waitForUsage usageWait	d35122a06609	The transcript keeps exact scheduling state. The conversation note carries publicResetsAt and the wait controls. creditsEnded is set only when publicPlanReading allows the plan's reading.
 executor.ts#waitForUsage used	publicPercent	The value flows from publicPercent.
 executor.ts#waitForUsage used	publicPercent	The value flows from publicPercent.
 live-activity.ts#pausedOf resetsAt	a2983120cba4	Input passed to publicReset before the Live Activity is produced.
