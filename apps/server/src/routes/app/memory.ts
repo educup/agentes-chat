@@ -16,6 +16,7 @@ import {
   getAgent,
   isHowTo,
   isPlaybook,
+  isServerReason,
   itemVisibleIn,
   itemWords,
   LATER_REASONS,
@@ -284,7 +285,8 @@ function proposalWhy(r: ProposalRow, items: ContextItem[]) {
     return { why: words.map((w) => w.text).join(" "), whyCode: words.find((w) => w.how)?.how ?? null };
   if (r.target === "skill") return { why: "", whyCode: "skill" as const };
   if (r.itemIds.length > 0) return { why: "", whyCode: "seen" as const };
-  const whyCode = SERVER_REASONS[r.rationale] ?? null;
+  // Its own key only (forty-first round): a reason named like an inherited property is words.
+  const whyCode = isServerReason(r.rationale) ? (SERVER_REASONS[r.rationale] ?? null) : null;
   return { why: whyCode && !LATER_REASONS.has(whyCode) ? "" : r.rationale, whyCode };
 }
 

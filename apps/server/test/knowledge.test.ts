@@ -398,3 +398,27 @@ test("the team week's reasons reach people as codes, and the list ends an inbox 
   await list();
   expect(await open()).toEqual([]);
 });
+
+test("forty-first round: a proposal's reason named like an inherited property reaches people as words", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, agentId } = await seedOrg(owner);
+  const api = (path: string) => owner(`/api/app/organizations/${orgId}${path}`);
+  const [me] = await t.db.select().from(schema.organizationMembers).where(eq(schema.organizationMembers.orgId, orgId));
+  await t.db.insert(schema.contextProposals).values({
+    orgId,
+    target: "agent_settings",
+    agentId,
+    baseHash: "x",
+    proposedText: "",
+    diff: "",
+    settings: [],
+    requestedByUserId: me?.userId ?? "",
+    rationale: "toString",
+  });
+  const res = await api("/proposals");
+  expect(res.status).toBe(200);
+  const { proposals } = (await res.json()) as { proposals: { why: string; whyCode: string | null }[] };
+  expect(proposals).toMatchObject([{ why: "toString", whyCode: null }]);
+});
