@@ -131,6 +131,52 @@ test("only admins hold it, and its owner can't lift the hold", async () => {
   expect(mine?.adminHold).toMatchObject({ at: expect.any(String) });
 });
 
+test("the admin overview groups personal agents without private details and reflects the workspace switch", async () => {
+  const w = await workspace();
+  const made = await w.bruno("/agents", {
+    json: { name: "Dot", handle: "dot", scope: "personal", instructions: "private-work-instructions" },
+  });
+  expect(made.status).toBe(201);
+  const dot = (await made.json()) as Row;
+  await seedUsage(w.orgId, dot.id, "claude-sonnet-5-5");
+  const list = await w.owner("/personal-agents");
+  expect(list.status).toBe(200);
+  const overview = (await list.json()) as {
+    agents: Record<string, unknown>[];
+    people: Record<string, unknown>[];
+  };
+  expect(overview.agents).toHaveLength(1);
+  expect(overview.agents[0]).toMatchObject({ id: dot.id, name: "Dot", status: "active", brain: "model" });
+  expect(Object.keys(overview.agents[0] ?? {}).sort()).toEqual([
+    "appearance",
+    "brain",
+    "createdOn",
+    "external",
+    "handle",
+    "hold",
+    "id",
+    "keySource",
+    "lastActiveOn",
+    "name",
+    "ownerName",
+    "ownerUserId",
+    "reach",
+    "status",
+  ]);
+  expect(JSON.stringify(overview)).not.toContain("private-work-instructions");
+  expect(overview.people).toEqual([expect.objectContaining({ agents: 1, tokens: 420, costUsd: 0.025 })]);
+  expect((await w.bruno("/personal-agents")).status).toBe(403);
+  expect((await w.bruno("/personal-agents/settings", { method: "PATCH", json: { enabled: false } })).status).toBe(403);
+  const disabled = await w.owner("/personal-agents/settings", { method: "PATCH", json: { enabled: false } });
+  expect(disabled.status).toBe(200);
+  expect(await disabled.json()).toMatchObject({ enabled: false });
+  expect(await (await w.owner("/personal-agents")).json()).toMatchObject({
+    settings: { enabled: false },
+    agents: [{ id: dot.id, status: "off", hold: null }],
+  });
+  expect((await w.bruno("/agents", { json: { name: "Other", handle: "other", scope: "personal" } })).status).toBe(403);
+});
+
 test("two people's @dot live side by side; a third @dot of the same owner is refused with a free one", async () => {
   const w = await workspace();
   expect((await w.bruno("/agents", { json: { name: "Dot", handle: "dot", scope: "personal" } })).status).toBe(201);

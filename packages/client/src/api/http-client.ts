@@ -243,6 +243,8 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalAgentsOverview,
+  PersonalAgentsSettings,
   PersonalReachSettings,
   PersonLimits,
   PersonUsage,
@@ -1819,6 +1821,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       newWebhookSecret: (orgId, appId) =>
         request<IntegrationAppSecrets>(`${org(orgId)}/integration-apps/${enc(appId)}/webhook-secret`, { json: {} }),
       remove: (orgId, appId) => request<void>(`${org(orgId)}/integration-apps/${enc(appId)}`, { method: "DELETE" }),
+    },
+    personalAgents: {
+      overview: (orgId) => request<PersonalAgentsOverview>(`${org(orgId)}/personal-agents`),
+      updateSettings: (orgId, patch) =>
+        request<PersonalAgentsSettings>(`${org(orgId)}/personal-agents/settings`, { method: "PATCH", json: patch }),
     },
     externalAgents: {
       list: (orgId) => request<ExternalAgentsList>(`${org(orgId)}/external-agents`),

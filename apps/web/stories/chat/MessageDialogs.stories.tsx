@@ -68,7 +68,7 @@ export const SaveToWiki: StoryObj = filesScreen(ENG, {
 export const DeleteMessage: StoryObj = screen(ENG, {
   play: async () => {
     const row = await hoverMessage(/login has been answering/);
-    await userEvent.click(await row.findByRole("button", { name: "More message actions", exact: true }), {
+    await userEvent.click(await row.findByRole("button", { name: /^More message actions$/ }), {
       pointerEventsCheck: 0,
     });
     await userEvent.click(await page().findByRole("menuitem", { name: "Delete message" }));

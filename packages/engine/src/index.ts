@@ -336,6 +336,7 @@ export * from "./permissions";
 export * from "./person-usage";
 export * from "./person-usage-report";
 export * from "./personal-agents/activity";
+export * from "./personal-agents/admin";
 export * from "./personal-agents/handles";
 export * from "./personal-agents/manage";
 export * from "./personal-agents/reach";

@@ -1131,6 +1131,66 @@ export interface PersonalReachSummary {
   dms: { mode: PersonalReachMode["mode"]; count?: number };
 }
 
+/** The workspace's switches for personal agents (ADR 0283 §9), as Settings › Personal agents reads and sets them. */
+export interface PersonalAgentsSettings {
+  /** Members may have personal agents; off holds every one at once. */
+  enabled: boolean;
+  /** Personal agents may think on the workspace's default key. */
+  workspaceKey: boolean;
+  /** What one person may spend a month on personal agents on the workspace's key, in USD; null: no cap of its own. */
+  monthlyBudgetUsd: number | null;
+  /** How many live personal agents one person may have (1 to `limits.perPerson`); null: the server's most. */
+  perPerson: number | null;
+}
+
+/** Why a personal agent works or not, as its admins read it: paused by one of them, or all off by the switch. */
+export type PersonalAgentStatus = "active" | "held" | "off";
+
+/**
+ * One member's personal agent in the admins' list (ADR 0283 §9): who it is and whose, the kind of brain, where its key
+ * comes from, its reach modes, the UTC days it was made and last worked, and its pause. Never a conversation, a run,
+ * a model, a plan, an account or a key's name.
+ */
+export interface PersonalAgentAdminRow {
+  id: string;
+  name: string;
+  handle: string;
+  appearance: AgentLookInput | null;
+  ownerUserId: string;
+  ownerName: string;
+  brain: BrainKind;
+  external: boolean;
+  /** The API brain's key: the workspace's default, or one of its owner's own (never named); null for other brains. */
+  keySource: "workspace" | "own" | null;
+  reach: { channels: PersonalReachMode["mode"]; dms: PersonalReachMode["mode"] };
+  createdOn: string;
+  lastActiveOn: string | null;
+  status: PersonalAgentStatus;
+  hold: { at: string; by: string | null } | null;
+}
+
+/** One person's personal agents as a sum: how many live, and what the workspace's keys spent for them this month. */
+export interface PersonalAgentsPerson {
+  userId: string;
+  name: string;
+  agents: number;
+  tokens: number;
+  /** Null for a reader without `view_usage`. */
+  costUsd: number | null;
+}
+
+/** Settings › Personal agents (ADR 0283 §9), for `administrator` and `manage_agents`. */
+export interface PersonalAgentsOverview {
+  settings: PersonalAgentsSettings;
+  /** The server's ceilings: the workspace may only lower `perPerson`. */
+  limits: { perPerson: number; external: number; perDay: number; routines: number };
+  agents: PersonalAgentAdminRow[];
+  people: PersonalAgentsPerson[];
+  /** The first day (UTC) of the month `people` sums. */
+  since: string;
+  seesCost: boolean;
+}
+
 export interface Agent {
   id: string;
   name: string;

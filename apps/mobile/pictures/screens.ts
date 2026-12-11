@@ -233,6 +233,14 @@ export const SHOTS: Shot[] = [
   },
   {
     area: "Settings",
+    screen: "Personal agents",
+    state: "With agents",
+    world: "personal-agents-admin",
+    route: "(app)/(main,sheet)/settings/personal-agents.tsx",
+    path: "/settings/personal-agents",
+  },
+  {
+    area: "Settings",
     screen: "Notifications",
     state: "Loaded",
     world: "team",

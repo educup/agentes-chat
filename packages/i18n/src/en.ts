@@ -2909,6 +2909,64 @@ export const en = {
       /** "Just for me" opened (a link) on a server without personal agents. */
       unsupported: "Personal agents aren't available here yet.",
     },
+    /**
+     * Settings › Personal agents (ADR 0283 §9), for admins: the workspace's switches, every member's personal agents by
+     * person and what the workspace paid for them this month. Admins pause or delete one, never read its conversations.
+     */
+    admin: {
+      switches: "For the whole workspace",
+      enabled: "People can create personal agents",
+      enabledHelp: "Off pauses every personal agent until it's on again. Nothing is deleted.",
+      workspaceKey: "Personal agents can use the workspace's key",
+      workspaceKeyHelp: "Off, they think only on their owner's own plan or key.",
+      /** Shown under the workspace key's switch while it's on: what one person may spend on it a month. */
+      budget: "Monthly budget per person",
+      budgetHelp: "What each person may spend a month on the workspace's key for their personal agents.",
+      noBudget: "No limit of its own",
+      perPerson: "Personal agents per person",
+      perPersonHelp: "Lowering it deletes nothing. It only stops new ones.",
+      emptyTitle: "No personal agents yet",
+      empty: "When people create agents of their own, they show here.",
+      search: "Search by person or agent",
+      /** {{query}}: what was typed in the search. */
+      noMatch: "Nobody matches {{query}}",
+      /** Under a person's name: what the workspace's keys spent for their personal agents this month. */
+      usage: "{{tokens}} tokens this month",
+      usageCost: "{{tokens}} tokens, {{cost}} this month",
+      usageBudget: "{{tokens}} tokens, {{cost}} of {{budget}} this month",
+      /** {{date}}: the first day of the month, in UTC. */
+      usageNote: "Usage since {{date}} (UTC), paid by the workspace. People's own keys and plans aren't counted.",
+      /** A person whose personal agents were all archived or deleted, but who used some this month. */
+      noneLive: "No personal agents now",
+      /** What thinks for a personal agent, as admins may know it. */
+      brain: {
+        external: "External",
+        workspaceKey: "API, the workspace's key",
+        ownKey: "API, their own key",
+      },
+      /** What it reads, by mode only: {{channels}} and {{dms}} are the words below. */
+      reach: "Reads {{channels}} and {{dms}}",
+      reachChannels: {
+        mentioned: "channels only where it's called",
+        all: "all their channels",
+        some: "some of their channels",
+      },
+      reachDms: {
+        mentioned: "direct messages only where it's called",
+        all: "all their direct messages",
+        some: "some of their direct messages",
+      },
+      /** {{date}}: a UTC day, never a time. */
+      lastActive: "Active on {{date}}",
+      neverActive: "Never active",
+      /** Every personal agent, while the workspace's switch is off. */
+      off: "Paused for the whole workspace",
+      actions: "Actions for {{name}}",
+      deleteTitle: "Delete {{name}}?",
+      /** {{owner}}: whose agent it is. */
+      deleteText: "It's deleted for good, and {{owner}} is told.",
+      deleted: "Agent deleted",
+    },
   },
   /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */
   sidebarFavorites: {
@@ -7095,6 +7153,8 @@ export const en = {
       held: "An admin paused your {{name}}",
       released: "An admin let your {{name}} work again",
       deleted: "An admin deleted your {{name}}",
+      /** The workspace stopped lending its key to personal agents: the agent has no AI until its owner gives it one. */
+      workspaceKeyOff: "Personal agents can no longer use the workspace's key: give your {{name}} another AI",
     },
     what: {
       mention: "<b>{{name}}</b> mentioned you",
@@ -21133,6 +21193,7 @@ export const en = {
     change: {
       mergedWithoutAsking: "Merged in {{repo}} without asking",
       accentChanged: "Changed the workspace's accent color",
+      personalAgentsChanged: "Changed the settings of personal agents",
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Approved a request",
@@ -21339,6 +21400,7 @@ export const en = {
       voice: "Voice",
       integrations: "Integrations",
       external: "External agents",
+      personal_agents: "Personal agents",
       apps: "AI apps",
       approvals: "Approvals",
       about: "About agentes.chat",
@@ -21375,6 +21437,7 @@ export const en = {
       voice: "Voice messages in conversations, and who turns voice into text.",
       integrations: "Apps that post in channels as themselves, like a support bot.",
       external: "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot.",
+      personal_agents: "Each person's own agents, and what the workspace allows them.",
       apps: "Ask the agents for tasks from Claude, Cursor and other apps.",
       approvals: "Who decides for you when an agent asks for your approval.",
       about: "Who makes it, its license and where its source code is.",

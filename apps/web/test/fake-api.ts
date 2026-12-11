@@ -86,6 +86,8 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalAgentsOverview,
+  PersonalAgentsSettings,
   PersonLimits,
   PersonUsage,
   PlanAccountUsage,
@@ -1518,6 +1520,13 @@ function presenceOf(state: FakeState, userId: string): Pick<Person, "online" | "
 }
 
 export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
+  let personalSettings: PersonalAgentsSettings = {
+    enabled: true,
+    workspaceKey: false,
+    monthlyBudgetUsd: null,
+    perPerson: null,
+  };
+
   const log = (method: string, ...args: unknown[]): void => {
     state.calls.push({ method, args });
   };
@@ -2989,6 +2998,54 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.calls.push({ method: "agentGroups.move", args: [orgId, agentId, input] });
         state.agentGroups = moveInGroups(state.agentGroups ?? [], agentId, input.groupId, input.index);
         return structuredClone(state.agentGroups);
+      },
+    },
+    personalAgents: {
+      overview: async (orgId): Promise<PersonalAgentsOverview> => {
+        log("personalAgents.overview", orgId);
+        const agents: PersonalAgentsOverview["agents"] = state.agents.flatMap((agent) => {
+          if (agent.scope !== "personal" || !agent.ownerUserId || !agent.ownerName) return [];
+          return [
+            {
+              id: agent.id,
+              name: agent.name,
+              handle: agent.handle,
+              appearance: agent.appearance ?? null,
+              ownerUserId: agent.ownerUserId,
+              ownerName: agent.ownerName,
+              brain: "model",
+              external: false,
+              keySource: "workspace",
+              reach: { channels: "mentioned", dms: "mentioned" },
+              createdOn: agent.createdAt.slice(0, 10),
+              lastActiveOn: null,
+              status: agent.adminHold ? "held" : personalSettings.enabled ? "active" : "off",
+              hold: agent.adminHold ?? null,
+            },
+          ];
+        });
+        const people = [...new Map(agents.map((agent) => [agent.ownerUserId, agent.ownerName]))].map(
+          ([userId, name]) => ({
+            userId,
+            name,
+            agents: agents.filter((agent) => agent.ownerUserId === userId).length,
+            tokens: 420,
+            costUsd: 0.025,
+          }),
+        );
+        return {
+          settings: personalSettings,
+          limits: { perPerson: 25, external: 5, perDay: 50, routines: 50 },
+          agents,
+          people,
+          since: `${NOW.toISOString().slice(0, 7)}-01`,
+          seesCost: true,
+        };
+      },
+      updateSettings: async (orgId, patch) => {
+        log("personalAgents.updateSettings", orgId, patch);
+        personalSettings = { ...personalSettings, ...patch };
+        return personalSettings;
       },
     },
     agents: {

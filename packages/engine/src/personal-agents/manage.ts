@@ -31,16 +31,39 @@ export const PERSONAL_LIMITS = { perPerson: 25, external: 10, perDay: 20, routin
 export interface PersonalAgentSettings {
   /** Members may create personal agents; off holds every one, computed at read. On by default. */
   enabled: boolean;
-  /** Personal agents may think on the workspace's key (a later phase reads it). Off by default. */
+  /** Personal agents may think on the workspace's key (the Model Gateway reads it). Off by default. */
   workspaceKey: boolean;
+  /**
+   * What each person may spend a month on personal agents on the workspace's key, in nano-USD (ADR 0283 §8); null: no
+   * cap of its own (the person's limit of ADR 0141 still counts it). Checked before each call with the owner's keys.
+   */
+  monthlyBudgetNanoUsd: number | null;
+  /** How many live personal agents one person may have, at most `PERSONAL_LIMITS.perPerson`; null: that many. */
+  perPerson: number | null;
 }
+
+/** A stored per-person limit that is a whole number from 1 to `PERSONAL_LIMITS.perPerson`, else none. */
+const perPersonOf = (v: unknown) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= PERSONAL_LIMITS.perPerson ? v : null;
+
+/** A stored monthly budget that is a whole, non-negative number of nano-USD, else none. */
+const budgetOf = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
 
 /** `organization_settings.personal_agents` with its defaults (`schema.PersonalAgentSettings` as stored). */
 export function personalAgentSettingsOf(
   stored: schema.PersonalAgentSettings | null | undefined,
 ): PersonalAgentSettings {
-  return { enabled: stored?.enabled !== false, workspaceKey: stored?.workspaceKey === true };
+  return {
+    enabled: stored?.enabled !== false,
+    workspaceKey: stored?.workspaceKey === true,
+    monthlyBudgetNanoUsd: budgetOf(stored?.monthlyBudgetNanoUsd),
+    perPerson: perPersonOf(stored?.perPerson),
+  };
 }
+
+/** How many live personal agents one person may have in this workspace: its own limit, never above the server's. */
+export const personalAgentCap = (settings: Pick<PersonalAgentSettings, "perPerson">) =>
+  Math.min(PERSONAL_LIMITS.perPerson, settings.perPerson ?? PERSONAL_LIMITS.perPerson);
 
 /** The workspace's switches for personal agents (no row: the defaults). */
 export async function personalAgentSettings(db: Executor, orgId: string): Promise<PersonalAgentSettings> {
@@ -92,11 +115,14 @@ export async function assertPersonalAgentCapacity(
       from ${agents} a
       where a.org_id = ${orgId}::uuid and a.scope = 'personal' and a.owner_user_id = ${actorId}`),
   );
-  if ((counts?.live ?? 0) >= PERSONAL_LIMITS.perPerson) {
+  // The workspace may lower the 25 (ADR 0283 §9, "the limit per person"); one lowered under what someone has archives
+  // nothing, it only stops a new one or a restore.
+  const cap = personalAgentCap(await personalAgentSettings(db, orgId));
+  if ((counts?.live ?? 0) >= cap) {
     throw new TooManyError(
-      `You already have ${PERSONAL_LIMITS.perPerson} personal agents: archive one to make another`,
+      `You already have ${cap} personal agents: archive one to make another`,
       "personal_agent.limit",
-      { limit: PERSONAL_LIMITS.perPerson },
+      { limit: cap },
     );
   }
   if (options.external && (counts?.external ?? 0) >= PERSONAL_LIMITS.external) {
@@ -263,12 +289,15 @@ export async function personalAgentRemover(
   throw new ForbiddenError();
 }
 
-/** Tells a personal agent's owner what an admin did with it (`personal_agent`: `held`, `released`, `deleted`). */
+/**
+ * Tells a personal agent's owner what an admin did with it (`personal_agent`: `held`, `released`, `deleted`), or that the
+ * workspace's key it thought on is no longer lent (`workspace_key_off`, ADR 0283 §8).
+ */
 export async function tellOwner(
   deps: { db: Database; pubsub?: PubSub },
   orgId: string,
   agent: { id: string; name: string; ownerUserId: string | null },
-  reason: "held" | "released" | "deleted",
+  reason: "held" | "released" | "deleted" | "workspace_key_off",
   actorId: string,
 ) {
   if (!agent.ownerUserId || agent.ownerUserId === actorId) return;
@@ -278,7 +307,9 @@ export async function tellOwner(
       ? `An administrator paused your ${agent.name}.`
       : reason === "released"
         ? `An administrator let your ${agent.name} work again.`
-        : `An administrator deleted your ${agent.name}.`;
+        : reason === "workspace_key_off"
+          ? `Personal agents can no longer use the workspace's key: give your ${agent.name} another AI.`
+          : `An administrator deleted your ${agent.name}.`;
   await notify(deps, {
     orgId,
     userIds: [agent.ownerUserId],

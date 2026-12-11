@@ -229,6 +229,7 @@ const views = (title: string): World => ({
 });
 
 export const WORLDS: Record<string, World> = {
+  "personal-agents-admin": { signedIn: true, state: withPersonalAgents },
   team: { signedIn: true, state: team, prepare: teamApi },
   offers: { signedIn: true, state: offers, prepare: teamApi },
   /** The team on a server with personal agents (ADR 0283): Walter's own Dot, and João's mentioned in #eng. */

@@ -95,6 +95,8 @@ export function personalAgentNoticeLine(t: TFunction, n: Pick<AppNotification, "
       return t("notifications.personalAgent.held", { name });
     case "released":
       return t("notifications.personalAgent.released", { name });
+    case "workspace_key_off":
+      return t("notifications.personalAgent.workspaceKeyOff", { name });
     default:
       return t("notifications.personalAgent.deleted", { name });
   }

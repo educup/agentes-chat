@@ -77,6 +77,7 @@ import { memoryRoutes } from "./routes/app/memory";
 import { missionRoutes } from "./routes/app/missions";
 import { notificationRoutes } from "./routes/app/notifications";
 import { personUsageRoutes } from "./routes/app/person-usage";
+import { personalAgentRoutes } from "./routes/app/personal-agents";
 import { planUsageRoutes } from "./routes/app/plan-usage";
 import { pluginRoutes } from "./routes/app/plugins";
 import { problemReportRoutes } from "./routes/app/problem-reports";
@@ -321,6 +322,8 @@ export function createApp(options: AppOptions) {
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
     api.route("/app", externalAgentRoutes(deps));
+    // Settings › Personal agents (ADR 0283 §9): the admins' list, hold and switches.
+    api.route("/app", personalAgentRoutes(deps));
     registerExternalAgentSchema(api, deps);
     registerIntegrationApi(api, deps);
     api.route("/app", githubAppRoutes(deps));
