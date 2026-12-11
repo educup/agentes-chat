@@ -191,6 +191,9 @@ describe("missions with executor agent (ADR 0029)", () => {
     lines = await threadMessages(mission.threadRootId);
     const notice = lines.find((m) => (m.meta.machineTask as { id?: string } | undefined)?.id === task.taskId);
     expect(notice?.hop).toBe(0);
+    // It names the run that started the task, as its non-mission twin does (R19, forty-fifth round).
+    expect(taskRow?.runId).toBeTruthy();
+    expect(notice?.meta.producerRunIds).toEqual([taskRow?.runId]);
     const woken = (await f.db.select().from(schema.agentRuns)).find((r) => r.triggerMessageId === notice?.id);
     expect(woken?.hop).toBe(1);
     const [decision] = await f.db.select().from(schema.missionDecisions);

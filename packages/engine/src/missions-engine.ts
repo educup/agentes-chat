@@ -230,6 +230,8 @@ export interface TellOptions {
   kind?: WakeKind;
   /** The notice's own body and meta (a task's end); default: the text as `meta.missionInbox`. */
   notice?: { body: string; meta: Record<string, unknown> };
+  /** The runs whose words the line carries (R19, forty-fifth round: a task's title and what its computer said). */
+  producerRunIds?: string[];
   /** The answer to a paused call (a blocking decision or review): resume that run when it waits on it. */
   resume?: NonNullable<ToolResult["pause"]>;
   /** A new main session (planning after a proposal or a new brain): its first turn starts it. */
@@ -333,10 +335,13 @@ export async function tellMainSession(
         stretchId: options.stretchId ?? null,
       },
       body: options.notice?.body ?? (noMentions(body).slice(0, 39_000) || "…"),
-      meta: options.notice?.meta ?? {
-        missionInbox: { missionId: fresh.id, from, text: noMentions(body), requestedBy: requester, kind },
-        bodyCode: "mission_inbox",
-        bodyParams: { from },
+      meta: {
+        ...(options.notice?.meta ?? {
+          missionInbox: { missionId: fresh.id, from, text: noMentions(body), requestedBy: requester, kind },
+          bodyCode: "mission_inbox",
+          bodyParams: { from },
+        }),
+        ...(options.producerRunIds?.length ? { producerRunIds: options.producerRunIds } : {}),
       },
     });
     const started = answers

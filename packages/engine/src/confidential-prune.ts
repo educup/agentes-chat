@@ -51,12 +51,37 @@ const DAY_MS = 86_400_000;
 export async function pruneConfidential(
   deps: { db: Database; pubsub?: PubSub; blobs?: BlobStoreResolver },
   now = new Date(),
-): Promise<{ sealed: number; messages: number; runs: number }> {
+): Promise<{ sealed: number; messages: number; runs: number; failed: number }> {
   const { db } = deps;
-  const result = { sealed: await sealStragglers(db), messages: 0, runs: 0 };
+  const result = { sealed: await sealStragglers(db), messages: 0, runs: 0, failed: 0 };
   const cutoff = new Date(now.getTime() - CONFIDENTIAL_KEEP_DAYS * DAY_MS);
   const old = await db.select().from(confidentialThreads).where(lt(confidentialThreads.markedAt, cutoff));
   for (const thread of old) {
+    // One thread that can't be pruned now never stops the others' (forty-fifth round): told by its code only.
+    try {
+      await pruneThread(deps, thread, now, result);
+    } catch (error) {
+      result.failed++;
+      const code =
+        (error as { code?: unknown; cause?: { code?: unknown } })?.cause?.code ?? (error as { code?: unknown }).code;
+      console.warn("confidential prune: a thread failed", {
+        threadId: thread.rootMessageId,
+        code: String(code ?? "unknown"),
+      });
+    }
+  }
+  return result;
+}
+
+async function pruneThread(
+  deps: { db: Database; pubsub?: PubSub; blobs?: BlobStoreResolver },
+  thread: typeof confidentialThreads.$inferSelect,
+  now: Date,
+  result: { messages: number; runs: number },
+) {
+  const { db } = deps;
+  const cutoff = new Date(now.getTime() - CONFIDENTIAL_KEEP_DAYS * DAY_MS);
+  {
     const ofThread = and(eq(agentRuns.orgId, thread.orgId), eq(agentRuns.threadRootId, thread.rootMessageId));
     const blanked = await db.transaction(async (tx) => {
       // What a run of the thread wrote outside it is sealed like the thread's own messages and goes with them: its
@@ -90,7 +115,12 @@ export async function pruneConfidential(
       );
       const rows: Message[] = await tx
         .update(messages)
-        .set({ body: CONFIDENTIAL_STUB, meta: REMOVED_META })
+        // Whose words each was and whose reach it carries stay (forty-fifth round, `meta_provenance_part`): no update may
+        // change them, and nothing of its words is in them.
+        .set({
+          body: CONFIDENTIAL_STUB,
+          meta: sql`${JSON.stringify(REMOVED_META)}::jsonb || meta_provenance_part(${messages.meta})`,
+        })
         .where(kept)
         .returning();
       await tx

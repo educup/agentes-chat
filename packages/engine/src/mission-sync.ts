@@ -401,6 +401,8 @@ async function wakeAgentForTask(deps: MissionDeps, mission: MissionRow, task: Ma
       body: notice.body,
       meta: { ...notice.meta, machineTask: { ...notice.meta.machineTask, missionId: mission.id } },
     },
+    // The run that started it, as its non-mission twin names it (R19, forty-fifth round): it may have reached since.
+    ...(task.runId ? { producerRunIds: [task.runId] } : {}),
   });
 }
 
