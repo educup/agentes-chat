@@ -63,7 +63,7 @@ test("a personal run's held reply is deleted whole: the gate lets the deletion t
     orgId: f.org.id,
     channelId: f.general.id,
     threadId: run.threadRootId,
-    author: { type: "agent", agentId: pia.id, runId: run.id, hop: 1, stretchId: null },
+    author: { type: "agent", agentId: pia.id, runId: run.id, hop: 1 },
     body: "HELDWORDS we decided to ship",
     meta: { producerRunIds: [run.id] },
   });

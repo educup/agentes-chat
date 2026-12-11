@@ -2237,19 +2237,20 @@ async function routineContext(
   const speaks = brief.report === "always" || (brief.trigger === "manual" && !last);
   const lastAt = last ? (last.startedAt ?? last.at) : null;
   const stored = current?.event && Object.keys(current.event).length > 0 ? current.event : null;
-  // Queued mail is checked again as the agent's access stands now: a run can wait, or start again, after it changed.
-  const checked =
-    stored?.type === "email.received" ? await mailEventForModel(db, run.orgId, routineId, stored, now) : stored;
   // What fired it, as this run may read it (ADR 0283 §13, eighteenth round, R1): its source's creator access and, for a
   // personal agent, its audience; else its type and how many alone (`routineEventAsRun`).
   const { routineEventAsRun } = await import("./personal-agents/routine-events");
-  const event = await routineEventAsRun(
+  const gated = await routineEventAsRun(
     db,
     run,
     agent,
     { id: routineId, agentId: run.agentId, creatorUserId: brief.creatorUserId ?? null },
-    checked,
+    stored,
   );
+  // Queued mail is checked again as the agent's access stands now: a run can wait, or start again, after it changed.
+  // What the gate above left out reaches it as that mail being no longer its own to read (`mailEventForModel`).
+  const event =
+    gated?.type === "email.received" ? await mailEventForModel(db, run.orgId, routineId, gated, now) : gated;
   const name = brief.name || row?.name || "routine";
   const who = creator ?? "its creator";
 

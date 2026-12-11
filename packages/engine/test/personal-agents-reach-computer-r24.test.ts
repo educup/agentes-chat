@@ -91,7 +91,7 @@ describe("twenty-fourth round: a failed send (M1)", () => {
 });
 
 describe("twenty-fourth round: a deletion's card (M2)", () => {
-  test("names only a message the read policy lets through, and takes nothing else in", async () => {
+  test("refuses a message the read policy doesn't let through, naming and taking in nothing", async () => {
     const { mail } = await mailbox({ senders: ["@acme.com"] }, false);
     mail.box.add({ id: "e1", from: { address: "eve@evil.com" }, subject: "Assunto proibido", text: "x" });
     const ctx = await runIn(fx().general.id);
@@ -99,9 +99,13 @@ describe("twenty-fourth round: a deletion's card (M2)", () => {
       message_id: "e1",
       why: "It is spam from an unknown sender; deleting it keeps the inbox clean for the team.",
     });
-    if (asked.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(asked)}`);
-    expect(asked.approval.title).not.toContain("Assunto proibido");
-    expect(asked.approval.title).not.toContain("eve@evil.com");
+    // Outside the read policy the action isn't offered at all (the privacy gaps' rule, #54), so no card names it; the
+    // refusal says the policy, never the message, and nothing of it is taken in.
+    if (asked.type !== "result") throw new Error(`expected a refusal, got ${JSON.stringify(asked)}`);
+    expect(asked.output.isError).toBe(true);
+    expect(asked.output.content).toContain("Not allowed");
+    expect(JSON.stringify(asked)).not.toContain("Assunto proibido");
+    expect(JSON.stringify(asked)).not.toContain("eve@evil.com");
     expect(await heldReached(fx().db, fx().org.id, ctx.runId)).toBeNull();
   });
 });

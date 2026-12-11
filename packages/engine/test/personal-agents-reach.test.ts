@@ -2068,7 +2068,14 @@ describe("round 7 (ADR 0283 §13)", () => {
   test("a held message's row keeps only allowlisted structure: ids, enums, counters and flags", async () => {
     f = await setup();
     const w = await world();
-    const fileId = crypto.randomUUID();
+    // A file that exists: a message's attachments must (the privacy gaps' `filesLive`).
+    const fileId = (
+      await createArtifact(f.artifactDeps, { type: "person", userId: w.bruno.id }, f.org.id, {
+        title: "segredo.pdf",
+        channelId: w.finance.id,
+        content: { kind: "document", markdown: "x" },
+      })
+    ).id;
     const held = await insertMessage(f.db, {
       orgId: f.org.id,
       channelId: w.finance.id,

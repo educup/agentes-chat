@@ -86,6 +86,8 @@ export function queuedMatchesFilter(
 
 interface QueuedMail {
   id: string;
+  /** The one folder it was read in, as phase 2 stamped it (before `folders` was kept): judged by it, never assumed. */
+  folder?: string;
   /** The mailbox it came from (absent on mail queued before it was kept: the event's `accountId`). */
   accountId?: string;
   from: string;
@@ -175,7 +177,7 @@ const queuedFacts = (
   polled: boolean,
 ): MailFacts => ({
   accountId: q.accountId ?? eventAccountId,
-  folders: q.folders ?? (polled ? [watchFolder] : []),
+  folders: q.folders ?? (q.folder ? [q.folder] : polled ? [watchFolder] : []),
   address: q.address ?? addressIn(q.from),
   date: q.date,
 });

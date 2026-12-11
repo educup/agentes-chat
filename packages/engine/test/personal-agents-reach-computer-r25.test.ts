@@ -128,8 +128,10 @@ describe("twenty-fifth round: a deletion's card names only its own run's read (M
     );
     const second = await runIn(fx().general.id);
     const asked = await invoke(second, "mail_support_trash", { message_id: "t1", why: WHY });
-    if (asked.type !== "approval") throw new Error(`expected an approval, got ${asked.type}`);
-    expect(asked.approval.title).not.toContain("Proposta sigilosa");
+    // Outside the policy now, the action isn't offered (#54): nothing names it, the earlier run's read included.
+    if (asked.type !== "result") throw new Error(`expected a refusal, got ${asked.type}`);
+    expect(asked.output.isError).toBe(true);
+    expect(JSON.stringify(asked)).not.toContain("Proposta sigilosa");
   });
 });
 

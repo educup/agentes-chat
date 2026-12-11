@@ -68,7 +68,7 @@ const readableAlways = sql`${messages.deletedAt} is null and ${messages.meta} ->
  * What it may read, for this agent: `readableAlways`, and a question or a note another agent sent it only while the
  * conversation it came from still allows it (ADR 0283 §13, `consultationMessageReadableSql`).
  */
-const readableBy = (agentId: string) =>
+const externalReadable = (agentId: string) =>
   and(
     readableAlways,
     consultationMessageReadableSql(sql`${agentId}::uuid`, {
@@ -197,7 +197,7 @@ export async function readExternalThread(
   const [message] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.messageId), readableBy(p.agentId)));
+    .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.messageId), externalReadable(p.agentId)));
   if (!message) throw new NotFoundError("Message not found", "external_agent.message");
   const channel = await memberChannel(db, p, message.channelId);
   const limit = Math.min(Math.max(input.limit ?? 30, 1), 100);
@@ -210,7 +210,7 @@ export async function readExternalThread(
         eq(messages.orgId, p.orgId),
         eq(messages.id, rootId),
         eq(messages.channelId, channel.id),
-        readableBy(p.agentId),
+        externalReadable(p.agentId),
       ),
     );
   const replies = (
@@ -222,7 +222,7 @@ export async function readExternalThread(
           eq(messages.orgId, p.orgId),
           eq(messages.channelId, channel.id),
           eq(messages.threadId, rootId),
-          readableBy(p.agentId),
+          externalReadable(p.agentId),
         ),
       )
       .orderBy(desc(messages.id))
@@ -240,7 +240,7 @@ export async function readExternalThread(
               eq(messages.channelId, channel.id),
               isNull(messages.threadId),
               lt(messages.id, message.id),
-              readableBy(p.agentId),
+              externalReadable(p.agentId),
             ),
           )
           .orderBy(desc(messages.id))
@@ -275,7 +275,7 @@ export async function readExternalConversation(
           eq(messages.channelId, channel.id),
           isNull(messages.threadId),
           input.before ? lt(messages.id, input.before) : undefined,
-          readableBy(p.agentId),
+          externalReadable(p.agentId),
         ),
       )
       .orderBy(desc(messages.id))
@@ -286,7 +286,7 @@ export async function readExternalConversation(
     ? await db
         .select({ threadId: messages.threadId, count: sql<number>`count(*)::int` })
         .from(messages)
-        .where(and(eq(messages.orgId, p.orgId), inArray(messages.threadId, ids), readableBy(p.agentId)))
+        .where(and(eq(messages.orgId, p.orgId), inArray(messages.threadId, ids), externalReadable(p.agentId)))
         .groupBy(messages.threadId)
     : [];
   const count = new Map(counts.map((c) => [c.threadId, c.count]));
@@ -349,7 +349,7 @@ export async function postAsExternalAgent(
     const [target] = await deps.db
       .select({ id: messages.id, channelId: messages.channelId, threadId: messages.threadId })
       .from(messages)
-      .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.replyTo), readableBy(p.agentId)));
+      .where(and(eq(messages.orgId, p.orgId), eq(messages.id, input.replyTo), externalReadable(p.agentId)));
     if (!target) throw new NotFoundError("Message not found", "external_agent.message");
     const channel = await memberChannel(deps.db, p, target.channelId);
     channelId = target.channelId;
@@ -374,7 +374,7 @@ export async function postAsExternalAgent(
               eq(messages.channelId, channelId),
               eq(messages.id, threadId),
               isNull(messages.threadId),
-              readableBy(p.agentId),
+              externalReadable(p.agentId),
             ),
           )
       : [];
@@ -532,7 +532,7 @@ async function duplicateOf(
         eq(messages.id, claim.messageId),
         eq(messages.channelId, where.channelId),
         where.threadId ? eq(messages.threadId, where.threadId) : isNull(messages.threadId),
-        readableBy(p.agentId),
+        externalReadable(p.agentId),
         sql`exists (select 1 from ${channels} c where c.id = ${messages.channelId}
             and c.org_id = ${p.orgId}::uuid and c.archived_at is null)`,
         externalReadsSql(sql`${p.agentId}::uuid`, sql`${messages.channelId}`),

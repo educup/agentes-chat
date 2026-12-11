@@ -17,6 +17,7 @@ import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
+import { quietAgent } from "../personal-agents/computer";
 import { runReachedLocked } from "../personal-agents/files";
 import { ownerAloneHolds, ownerDmAlone } from "../personal-agents/owner-send";
 import { heldReached, isPersonalAgentId, lockAudience } from "../personal-agents/reach";
@@ -361,6 +362,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     account: MailAccountRow,
     id: string,
     refuse?: (m: MailMessage) => string | null,
+    /** Checked against the policy and nothing more: not taken in, not remembered (a personal agent's card). */
+    options: { peek?: boolean } = {},
   ) {
     let exact = false;
     const m = await withMailbox(
@@ -374,6 +377,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     );
     const refused = refuse?.(m) ?? null;
     if (refused) throw new MailRefused(refused);
+    if (options.peek) return m;
     if (!(await admitAppResult(at.db, at, account.createdByUserId ?? null))) throw new MailWithheld();
     remember(at.runId, account.id, m, exact);
     return m;
@@ -470,10 +474,18 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         ? { ok: false, message: `Not allowed: this agent may only use the folders ${shown(policy.folders)}.` }
         : { ok: true };
 
-    const checkMessage = async (ctx: ToolContext, id: string): Promise<CallCheck> => {
+    const checkMessage = async (
+      ctx: ToolContext,
+      id: string,
+      /** An action on the message (move, archive, trash): a personal agent's card names it by its id alone. */
+      options: { acting?: boolean } = {},
+    ): Promise<CallCheck> => {
       const { db } = ctx;
       try {
-        await read(ctx, account, id, (m) => messageRefusal(policy, m, now()));
+        // A personal agent's card for an action takes nothing in (ADR 0283 §13, twenty-fifth round): a preview is no
+        // reason to hold its run. The read policy still decides whether the action is offered at all.
+        const peek = options.acting === true && (await quietAgent(db, ctx.orgId, ctx.agentId));
+        await read(ctx, account, id, (m) => messageRefusal(policy, m, now()), { peek });
         return { ok: true };
       } catch (error) {
         if (error instanceof MailRefused)
@@ -1205,7 +1217,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       (input) => `Moved to ${str(input.folder)}.`,
       async (input, ctx) => {
         const destination = folderAllowed(str(input.folder));
-        return destination.ok ? checkMessage(ctx, str(input.message_id)) : destination;
+        return destination.ok ? checkMessage(ctx, str(input.message_id), { acting: true }) : destination;
       },
     );
     const mark = organize(
@@ -1227,7 +1239,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       [],
       (p, input) => p.archive(str(input.message_id)),
       () => "Archived.",
-      (input, ctx) => checkMessage(ctx, str(input.message_id)),
+      (input, ctx) => checkMessage(ctx, str(input.message_id), { acting: true }),
     );
     const trash = organize(
       "trash",
@@ -1238,7 +1250,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       () => "Moved to the trash.",
       // Read it first (`checkMessage`): the approval card says which message goes, and only one the agent's read
       // policy lets through is trashed (a personal agent's run takes it in, as any read of it does).
-      (input, ctx) => checkMessage(ctx, str(input.message_id)),
+      (input, ctx) => checkMessage(ctx, str(input.message_id), { acting: true }),
     );
 
     // Actions an admin turned off for this mailbox never become tools.
