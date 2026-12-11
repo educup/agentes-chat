@@ -1258,6 +1258,20 @@ test("a confidential thread's run: what its steps and the task it started hold i
 });
 
 test("no GET says anything else the database holds: a canary in every other text column, and none comes back", async () => {
+  // A line whose provenance no update may change (forty-fifth round): its kind, run and wake stay, every word goes.
+  const run = crypto.randomUUID();
+  await t.db.insert(schema.messages).values({
+    orgId: org.orgId,
+    channelId: org.channelId,
+    authorType: "agent",
+    authorAgentId: org.agentId,
+    body: "a follow-up's words",
+    meta: {
+      notice: { kind: "follow_up", text: "its words", refs: { runId: run, heldFrom: run, wake: "1", about: "words" } },
+      sayNow: { runId: run },
+      producerRunIds: [run],
+    },
+  });
   expect(await poison(t.db, KEPT)).toBeGreaterThan(500);
   // A run's job is its run's by its name alone, and its name is text: the confidential run's job gets its own back.
   await t.db

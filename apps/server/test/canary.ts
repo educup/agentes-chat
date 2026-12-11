@@ -48,7 +48,12 @@ export async function poison(db: Database, keep: Record<string, string[]>) {
   // This discriminator has a database-enforced vocabulary, so it cannot carry a canary. Nor can an audience: the
   // database checks every held message against the people it names (ADR 0283 §5, `personal_audience_gate`).
   const constrained = new Set(["agents.scope", "messages.audience", "agent_runs.personal_audience"]);
-  const kept = Object.entries(keep).flatMap(([table, names]) => names.map((name) => `${table}.${name}`));
+  // Nor what says whose words a message is and whose reach it carries: ids and kinds no update may change
+  // (`meta_fixed_paths`, `producerRunIds` only ever added to; forty-fifth round), the one list the prune keeps too.
+  const fixed = rowsOf<{ path: string }>(
+    await db.execute(sql.raw("select unnest(meta_fixed_paths() || '{producerRunIds}'::text[]) as path")),
+  ).map((r) => `messages.meta.${r.path}`);
+  const kept = [...Object.entries(keep).flatMap(([table, names]) => names.map((name) => `${table}.${name}`)), ...fixed];
   const paths = `array[${kept.map((k) => `'canary.${k}'`).join(", ")}]::text[]`;
   await db.execute(sql.raw("create sequence canary_n"));
   await db.execute(sql.raw(CANARY_JSON));
