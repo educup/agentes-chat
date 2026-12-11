@@ -48,6 +48,7 @@ import { ChatWallpaper, WallpaperBand } from "./ChatWallpaper";
 import { takeComposerRequest, useComposerRequest } from "./composer-request";
 import { openingDockHeight, rememberDockHeight } from "./dock-height";
 import { FirstDay } from "./FirstDay";
+import { ForumView } from "./Forum";
 import { GroupCover, useGroupConversation } from "./GroupCover";
 import { useListEnd } from "./list-end";
 import { endsOnNoAiCard, noAiBanner } from "./no-ai-banner";
@@ -819,280 +820,290 @@ function Chat({
             onHoldPill={onHoldPill}
             leavePlace={leavePlace}
           />
-          {hasPin ? (
-            // The bar is see-through (the conversation runs under it): an open mission's card starts below it. Pinned
-            // messages have no bar here: they wait above the first message, revealed by pulling down (`PinnedLines`).
-            // On Android the bar's own band stands behind it, as over the conversation.
-            <View style={{ backgroundColor: walled ? "transparent" : c.bg, paddingTop: headerHeight }}>
-              {barBand}
-              {pinned ? (
-                <View style={styles.pin}>
-                  <MissionCardView mission={pinned} pinned />
-                </View>
-              ) : codePlan ? (
-                <View style={styles.pin}>
-                  <CodePlanCard session={codePlan} />
+          {channel?.layout === "forum" && !isThread && member ? (
+            <View style={{ flex: 1, paddingTop: headerHeight }}>
+              <ForumView key={channelId} channel={channelId} />
+            </View>
+          ) : (
+            <>
+              {hasPin ? (
+                // The bar is see-through (the conversation runs under it): an open mission's card starts below it. Pinned
+                // messages have no bar here: they wait above the first message, revealed by pulling down (`PinnedLines`).
+                // On Android the bar's own band stands behind it, as over the conversation.
+                <View style={{ backgroundColor: walled ? "transparent" : c.bg, paddingTop: headerHeight }}>
+                  {barBand}
+                  {pinned ? (
+                    <View style={styles.pin}>
+                      <MissionCardView mission={pinned} pinned />
+                    </View>
+                  ) : codePlan ? (
+                    <View style={styles.pin}>
+                      <CodePlanCard session={codePlan} />
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
-            </View>
-          ) : null}
-          {PERF_BENCH ? <OpeningMark at="body" /> : null}
-          <DockGestureArea dock={dock} lift={lift}>
-            {loading ? null : (
-              <>
-                {/* Mounted before the first message too: a list that appears while the keyboard is already up never
+              {PERF_BENCH ? <OpeningMark at="body" /> : null}
+              <DockGestureArea dock={dock} lift={lift}>
+                {loading ? null : (
+                  <>
+                    {/* Mounted before the first message too: a list that appears while the keyboard is already up never
                   hears it open, and its first message landed under it. Right after the first frame (`listUp`). */}
-                {listUp ? (
-                  <ChatList
-                    when={when}
-                    dir={dir}
-                    meId={meId}
-                    canMission={canMission}
-                    canReply={canReply}
-                    flashId={flashId}
+                    {listUp ? (
+                      <ChatList
+                        when={when}
+                        dir={dir}
+                        meId={meId}
+                        canMission={canMission}
+                        canReply={canReply}
+                        flashId={flashId}
+                        channelId={channelId}
+                        threadId={threadId}
+                        orgId={orgId}
+                        connectInline={connectInline}
+                        hands={hands}
+                        offerAt={offerAt}
+                        consultFolds={consultFolds}
+                        isFresh={isFresh}
+                        isThread={isThread}
+                        linkThreads={linkThreads}
+                        replying={replying}
+                        quiet={quiet}
+                        rhythm={rhythm}
+                        seenBy={seenBy}
+                        seenId={seenId}
+                        walled={walled}
+                        markAt={markAt}
+                        receipt={receipt}
+                        receiptId={receiptId}
+                        receipts={receipts}
+                        atStart={atStart}
+                        startCover={startCover}
+                        headerHeight={headerHeight}
+                        keyboardDragSettled={keyboardDragSettled}
+                        keyboardDragStarted={keyboardDragStarted}
+                        dmAgent={dmAgent}
+                        fetchOlder={fetchOlder}
+                        loadingOlder={loadingOlder}
+                        olderFailed={olderFailed}
+                        rightHand={rightHand}
+                        setupIntro={setupIntro}
+                        waveFrom={waveFrom}
+                        dragging={dragging}
+                        releaseAtEnd={releaseAtEnd}
+                        openPinsHere={openPinsHere}
+                        goToPinHere={goToPinHere}
+                        hasPins={hasPins}
+                        stickers={stickers}
+                        placed={placed}
+                        settled={settled}
+                        listFade={listFade}
+                        listFrame={listFrame}
+                        watchList={watchList}
+                        rightHandId={rightHandId}
+                        dm={dm}
+                        thread={thread}
+                        jumpToMessage={jumpToMessage}
+                        rowLook={rowLook}
+                        stoppedRuns={stoppedRuns}
+                        stopsMoved={stopsMoved}
+                        openedMessages={openedMessages}
+                        selecting={selecting}
+                        workLine={workLine}
+                        timePull={timePull}
+                        timePan={timePan}
+                        attachList={attachList}
+                        listScroll={listScroll}
+                        shownRows={shownRows}
+                        readHold={readHold}
+                        far={far}
+                        gap={gap}
+                        freeze={freeze}
+                        onListReady={onListReady}
+                        loadOlder={loadOlder}
+                        loadNewer={loadNewer}
+                        onListScroll={onListScroll}
+                        lift={lift}
+                        listEnd={listEnd}
+                        listPad={listPad}
+                        hasPin={hasPin}
+                        topEdge={edgeInList && !hasPin ? topEdge : null}
+                      />
+                    ) : null}
+                    {showList ? null : (
+                      // A conversation with nothing yet: the agent's first day or a quiet line, over the empty list, above
+                      // the dock (its height read here alone).
+                      <DockRoom dock={dock}>
+                        {(dockHeight) => {
+                          // A DM's intro before its first message (the right hand's greeting, a new agent's checklist): below
+                          // the bar, above the box, its buttons answering the first tap while the keyboard is up, the
+                          // keyboard going with a drag and its last rows reachable above it.
+                          const introScroll = {
+                            contentContainerStyle: { paddingTop: headerHeight, paddingBottom: dockHeight },
+                            scrollIndicatorInsets: { top: headerHeight, bottom: dockHeight },
+                            keyboardShouldPersistTaps: "handled" as const,
+                            keyboardDismissMode: "interactive" as const,
+                            automaticallyAdjustKeyboardInsets: true,
+                          };
+                          return (
+                            <View style={StyleSheet.absoluteFill}>
+                              {dmAgent && rightHand ? (
+                                <ScrollView {...introScroll}>
+                                  <RightHandIntro agent={dmAgent} channelId={channelId} waveFrom={waveFrom} />
+                                </ScrollView>
+                              ) : dmAgent && setupIntro ? (
+                                <ScrollView {...introScroll}>
+                                  <AgentSetupIntro agent={dmAgent} channelId={channelId} />
+                                </ScrollView>
+                              ) : dmAgent && !isThread ? (
+                                <FirstDay
+                                  agent={dmAgent}
+                                  topInset={headerHeight}
+                                  bottomInset={dockHeight}
+                                  keyboardLift={lift}
+                                  onAsk={onSend}
+                                  channelId={channelId}
+                                />
+                              ) : channel && helloAgent && !dm && !isThread ? (
+                                <ChannelHello
+                                  channelId={channelId}
+                                  channel={channel.name}
+                                  topic={channel.topic}
+                                  agents={[helloAgent, ...talkable.filter((a) => a.id !== helloAgent.id)]}
+                                  members={roster.data ?? []}
+                                  topInset={headerHeight}
+                                  bottomInset={dockHeight}
+                                  keyboardLift={lift}
+                                  onAsk={onSend}
+                                  group={group}
+                                />
+                              ) : (
+                                <View style={[styles.center, { paddingBottom: dockHeight }]}>
+                                  {/* No button: the composer under it is the next step. */}
+                                  <FirstUse place="chat" size="panel" acts={member && channel?.can?.post !== false} />
+                                </View>
+                              )}
+                            </View>
+                          );
+                        }}
+                      </DockRoom>
+                    )}
+                  </>
+                )}
+                {/* The messages on their way, or the list still placing itself at its end: their shape, never a blank screen. */}
+                {skeleton ? (
+                  <DockRoom dock={dock}>
+                    {(dockHeight) => (
+                      <ChatSkeleton look={rowLook} top={hasPin ? 0 : headerHeight} bottom={dockHeight} />
+                    )}
+                  </DockRoom>
+                ) : null}
+                {underBar}
+                {channel && !dm && !isThread && member && showList && settled ? (
+                  // The channel greets you under the bar, as the web's: a newcomer's #general, or the first channel of a day.
+                  // It drops in, over the list, after the push.
+                  <ChannelGreeting
                     channelId={channelId}
-                    threadId={threadId}
-                    orgId={orgId}
-                    connectInline={connectInline}
-                    hands={hands}
-                    offerAt={offerAt}
-                    consultFolds={consultFolds}
-                    isFresh={isFresh}
-                    isThread={isThread}
-                    linkThreads={linkThreads}
-                    replying={replying}
-                    quiet={quiet}
-                    rhythm={rhythm}
-                    seenBy={seenBy}
-                    seenId={seenId}
-                    walled={walled}
-                    markAt={markAt}
-                    receipt={receipt}
-                    receiptId={receiptId}
-                    receipts={receipts}
-                    atStart={atStart}
-                    startCover={startCover}
-                    headerHeight={headerHeight}
-                    keyboardDragSettled={keyboardDragSettled}
-                    keyboardDragStarted={keyboardDragStarted}
-                    dmAgent={dmAgent}
-                    fetchOlder={fetchOlder}
-                    loadingOlder={loadingOlder}
-                    olderFailed={olderFailed}
-                    rightHand={rightHand}
-                    setupIntro={setupIntro}
-                    waveFrom={waveFrom}
-                    dragging={dragging}
-                    releaseAtEnd={releaseAtEnd}
-                    openPinsHere={openPinsHere}
-                    goToPinHere={goToPinHere}
-                    hasPins={hasPins}
-                    stickers={stickers}
-                    placed={placed}
-                    settled={settled}
-                    listFade={listFade}
-                    listFrame={listFrame}
-                    watchList={watchList}
-                    rightHandId={rightHandId}
-                    dm={dm}
-                    thread={thread}
-                    jumpToMessage={jumpToMessage}
-                    rowLook={rowLook}
-                    stoppedRuns={stoppedRuns}
-                    stopsMoved={stopsMoved}
-                    openedMessages={openedMessages}
-                    selecting={selecting}
-                    workLine={workLine}
-                    timePull={timePull}
-                    timePan={timePan}
-                    attachList={attachList}
-                    listScroll={listScroll}
-                    shownRows={shownRows}
-                    readHold={readHold}
-                    far={far}
-                    gap={gap}
-                    freeze={freeze}
-                    onListReady={onListReady}
-                    loadOlder={loadOlder}
-                    loadNewer={loadNewer}
-                    onListScroll={onListScroll}
-                    lift={lift}
-                    listEnd={listEnd}
-                    listPad={listPad}
-                    hasPin={hasPin}
-                    topEdge={edgeInList && !hasPin ? topEdge : null}
+                    channelName={channel.name}
+                    messages={top.data}
+                    agentIds={channelAgents}
+                    top={headerHeight + 8}
+                    touched={touched}
                   />
                 ) : null}
-                {showList ? null : (
-                  // A conversation with nothing yet: the agent's first day or a quiet line, over the empty list, above
-                  // the dock (its height read here alone).
-                  <DockRoom dock={dock}>
-                    {(dockHeight) => {
-                      // A DM's intro before its first message (the right hand's greeting, a new agent's checklist): below
-                      // the bar, above the box, its buttons answering the first tap while the keyboard is up, the
-                      // keyboard going with a drag and its last rows reachable above it.
-                      const introScroll = {
-                        contentContainerStyle: { paddingTop: headerHeight, paddingBottom: dockHeight },
-                        scrollIndicatorInsets: { top: headerHeight, bottom: dockHeight },
-                        keyboardShouldPersistTaps: "handled" as const,
-                        keyboardDismissMode: "interactive" as const,
-                        automaticallyAdjustKeyboardInsets: true,
-                      };
-                      return (
-                        <View style={StyleSheet.absoluteFill}>
-                          {dmAgent && rightHand ? (
-                            <ScrollView {...introScroll}>
-                              <RightHandIntro agent={dmAgent} channelId={channelId} waveFrom={waveFrom} />
-                            </ScrollView>
-                          ) : dmAgent && setupIntro ? (
-                            <ScrollView {...introScroll}>
-                              <AgentSetupIntro agent={dmAgent} channelId={channelId} />
-                            </ScrollView>
-                          ) : dmAgent && !isThread ? (
-                            <FirstDay
-                              agent={dmAgent}
-                              topInset={headerHeight}
-                              bottomInset={dockHeight}
-                              keyboardLift={lift}
-                              onAsk={onSend}
-                              channelId={channelId}
-                            />
-                          ) : channel && helloAgent && !dm && !isThread ? (
-                            <ChannelHello
-                              channelId={channelId}
-                              channel={channel.name}
-                              topic={channel.topic}
-                              agents={[helloAgent, ...talkable.filter((a) => a.id !== helloAgent.id)]}
-                              members={roster.data ?? []}
-                              topInset={headerHeight}
-                              bottomInset={dockHeight}
-                              keyboardLift={lift}
-                              onAsk={onSend}
-                              group={group}
-                            />
-                          ) : (
-                            <View style={[styles.center, { paddingBottom: dockHeight }]}>
-                              {/* No button: the composer under it is the next step. */}
-                              <FirstUse place="chat" size="panel" acts={member && channel?.can?.post !== false} />
-                            </View>
-                          )}
-                        </View>
-                      );
-                    }}
-                  </DockRoom>
+                {peeking ? null : (
+                  <ChatDock
+                    lift={lift}
+                    peekAgentId={peekAgentId}
+                    showList={showList}
+                    settled={settled}
+                    pull={pull}
+                    boxHeight={boxHeight}
+                    far={far}
+                    atEnd={atEnd}
+                    gap={gap}
+                    readHold={readHold}
+                    unseen={unseen}
+                    jumpRest={jumpRest}
+                    toEnd={toEnd}
+                    floatRest={floatRest}
+                    composerFloat={composerFloat}
+                    selecting={selecting}
+                    onQuoteText={quoteText}
+                    composerRef={composerRef}
+                    onComposerBoxLayout={onComposerBoxLayout}
+                    bottomPad={bottomPad}
+                    walled={walled}
+                    wallSize={wallSize}
+                    backdrop={backdrop}
+                    keyboardAt={keyboardAt}
+                    banner={banner}
+                    org={org}
+                    notices={notices}
+                    member={member}
+                    awayAsk={awayAsk}
+                    seeAsk={seeAsk}
+                    runs={runs}
+                    lineBase={lineBase}
+                    consultData={consultData}
+                    canStop={canStop}
+                    stopRun={stopRun}
+                    waitingFirst={waitingFirst}
+                    waitingHere={waitingHere}
+                    seeWaiting={seeWaiting}
+                    live={live}
+                    meId={meId}
+                    threadId={threadId}
+                    seeConsult={seeConsult}
+                    openBrowserLine={openBrowserLine}
+                    lineStop={lineStop}
+                    returnLine={returnLine}
+                    dmAgent={dmAgent}
+                    channel={channel}
+                    capsuleRest={capsuleRest}
+                    placeholder={placeholder}
+                    sendFromField={sendFromField}
+                    working={working}
+                    plusFromField={plusFromField}
+                    plusAnchor={plusAnchor}
+                    composerMedia={composerMedia}
+                    channelId={channelId}
+                    prefill={prefill}
+                    captionBack={captionBack}
+                    quoteInsert={quoteInsert}
+                    replyAt={replyAt}
+                    composerBanner={composerBanner}
+                    composerAttachments={composerAttachments}
+                    pending={pending}
+                    canAttach={canAttach}
+                    longFromField={longFromField}
+                    mentionCard={mentionCard}
+                    onType={onType}
+                    onText={onText}
+                    onFocusField={onFocusField}
+                    orgId={orgId}
+                    dmAgentId={dmAgentId}
+                    quote={quote}
+                    voiceOn={voiceOn}
+                    afterVoice={afterVoice}
+                    voiceFromField={voiceFromField}
+                    voiceAsk={voiceAsk}
+                    onRecording={onRecording}
+                    admin={admin}
+                    join={join}
+                  />
                 )}
-              </>
-            )}
-            {/* The messages on their way, or the list still placing itself at its end: their shape, never a blank screen. */}
-            {skeleton ? (
-              <DockRoom dock={dock}>
-                {(dockHeight) => <ChatSkeleton look={rowLook} top={hasPin ? 0 : headerHeight} bottom={dockHeight} />}
-              </DockRoom>
-            ) : null}
-            {underBar}
-            {channel && !dm && !isThread && member && showList && settled ? (
-              // The channel greets you under the bar, as the web's: a newcomer's #general, or the first channel of a day.
-              // It drops in, over the list, after the push.
-              <ChannelGreeting
-                channelId={channelId}
-                channelName={channel.name}
-                messages={top.data}
-                agentIds={channelAgents}
-                top={headerHeight + 8}
-                touched={touched}
-              />
-            ) : null}
-            {peeking ? null : (
-              <ChatDock
-                lift={lift}
-                peekAgentId={peekAgentId}
-                showList={showList}
-                settled={settled}
-                pull={pull}
-                boxHeight={boxHeight}
-                far={far}
-                atEnd={atEnd}
-                gap={gap}
-                readHold={readHold}
-                unseen={unseen}
-                jumpRest={jumpRest}
-                toEnd={toEnd}
-                floatRest={floatRest}
-                composerFloat={composerFloat}
-                selecting={selecting}
-                onQuoteText={quoteText}
-                composerRef={composerRef}
-                onComposerBoxLayout={onComposerBoxLayout}
-                bottomPad={bottomPad}
-                walled={walled}
-                wallSize={wallSize}
-                backdrop={backdrop}
-                keyboardAt={keyboardAt}
-                banner={banner}
-                org={org}
-                notices={notices}
-                member={member}
-                awayAsk={awayAsk}
-                seeAsk={seeAsk}
-                runs={runs}
-                lineBase={lineBase}
-                consultData={consultData}
-                canStop={canStop}
-                stopRun={stopRun}
-                waitingFirst={waitingFirst}
-                waitingHere={waitingHere}
-                seeWaiting={seeWaiting}
-                live={live}
-                meId={meId}
-                threadId={threadId}
-                seeConsult={seeConsult}
-                openBrowserLine={openBrowserLine}
-                lineStop={lineStop}
-                returnLine={returnLine}
-                dmAgent={dmAgent}
-                channel={channel}
-                capsuleRest={capsuleRest}
-                placeholder={placeholder}
-                sendFromField={sendFromField}
-                working={working}
-                plusFromField={plusFromField}
-                plusAnchor={plusAnchor}
-                composerMedia={composerMedia}
-                channelId={channelId}
-                prefill={prefill}
-                captionBack={captionBack}
-                quoteInsert={quoteInsert}
-                replyAt={replyAt}
-                composerBanner={composerBanner}
-                composerAttachments={composerAttachments}
-                pending={pending}
-                canAttach={canAttach}
-                longFromField={longFromField}
-                mentionCard={mentionCard}
-                onType={onType}
-                onText={onText}
-                onFocusField={onFocusField}
-                orgId={orgId}
-                dmAgentId={dmAgentId}
-                quote={quote}
-                voiceOn={voiceOn}
-                afterVoice={afterVoice}
-                voiceFromField={voiceFromField}
-                voiceAsk={voiceAsk}
-                onRecording={onRecording}
-                admin={admin}
-                join={join}
-              />
-            )}
-            {/* Android: the snackbar keeps over the composer's box while the conversation is in view, rising with it
+                {/* Android: the snackbar keeps over the composer's box while the conversation is in view, rising with it
                 on the keyboard by the dock's own `lift` (a pane's foot in it). The box's height is read here alone,
                 so a field growing a line or the working line coming and going never draws the dock again for it. */}
-            {ANDROID && !peeking ? (
-              <DockRoom dock={dock}>
-                {(height) => <ToastAnchorInView height={Math.round(height)} ridesKeyboard keyboardLift={lift} />}
-              </DockRoom>
-            ) : null}
-          </DockGestureArea>
+                {ANDROID && !peeking ? (
+                  <DockRoom dock={dock}>
+                    {(height) => <ToastAnchorInView height={Math.round(height)} ridesKeyboard keyboardLift={lift} />}
+                  </DockRoom>
+                ) : null}
+              </DockGestureArea>
+            </>
+          )}
           <TeamFlight barHeight={headerHeight} />
           {/* The "+"'s panel over the keyboard (iOS): it grows out of the composer's "+". */}
           {peeking ? null : (

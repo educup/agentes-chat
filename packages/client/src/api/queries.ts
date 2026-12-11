@@ -2638,6 +2638,10 @@ export function useAddChannelMember(orgId: string) {
  * from there too, or it would stay "sending…" next to the real one.
  */
 export function cacheMessage(qc: ReturnType<typeof useQueryClient>, orgId: string, landed: Message) {
+  if (landed.meta?.forum || landed.threadId) {
+    const queryKey = ["org", orgId, "channel", landed.channelId, "forum", "posts"];
+    if (qc.getQueryData(queryKey)) void qc.invalidateQueries({ queryKey });
+  }
   const deleted = qc.getQueryData<Record<string, Message>>(deletionsKey(orgId, landed.channelId));
   const latest = scrubDeletedMessages([landed], deleted)[0] ?? landed;
   // A run that handed work over before this message of it came: its lines go under it.

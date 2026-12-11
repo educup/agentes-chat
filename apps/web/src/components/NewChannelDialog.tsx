@@ -28,6 +28,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { usePersonalView } from "@/hooks/usePersonalView";
+import { LayoutChoice } from "./Forum";
 import { GroupFace } from "./GroupFace";
 import { memberOf, PeoplePicker, type PickKey } from "./MemberPicker";
 import { useOrg } from "./org-context";
@@ -275,6 +276,7 @@ export function NewChannelDialog({
   const channels = useChannels(org.id);
   const { solo } = usePersonalView();
   const [name, setName] = useState("");
+  const [layout, setLayout] = useState<"chat" | "forum">("chat");
   const [topic, setTopic] = useState("");
   const [access, setAccess] = useState<ChannelAccess>(
     roleIds?.length ? { mode: "roles", roleIds } : { mode: "public", roleIds: [] },
@@ -287,6 +289,7 @@ export function NewChannelDialog({
     mutationFn: async () => {
       return api.chat.createChannel(org.id, {
         name: name.trim(),
+        ...(layout === "forum" ? { layout } : {}),
         topic: topic.trim() || undefined,
         ...accessInput(access),
         ...(groupId ? { groupId } : {}),
@@ -308,6 +311,7 @@ export function NewChannelDialog({
   useEffect(() => {
     if (!open) return;
     setName("");
+    setLayout("chat");
     setTopic("");
     setAccess(roleIds?.length ? { mode: "roles", roleIds } : { mode: "public", roleIds: [] });
     setGroupId(null);
@@ -375,6 +379,7 @@ export function NewChannelDialog({
             ) : (
               nameField
             )}
+            <LayoutChoice value={layout} change={setLayout} />
             <Field label={t("newChannel.topic")} id="ch-topic">
               <Input
                 value={topic}

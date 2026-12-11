@@ -8,6 +8,7 @@ import { PushOfferLine } from "../../push/PushOfferLine";
 import { FanStrip } from "../../queue/parts";
 import { useColors } from "../../shared/hooks";
 import { AgentReceiptLine, EveryoneLine } from "../AgentReceipts";
+import { ActionLinks } from "../Forum";
 import { MessageMenuFor } from "../MessageMenu";
 import { MessageRow } from "../MessageRow";
 import { useRowDirectory } from "../row-data";
@@ -143,6 +144,7 @@ export const ChatMessage = memo(function ChatMessage({
       <SwipeReply enabled={canReply && !m.local && !m.deletedAt && !selecting} onReply={reply}>
         {NATIVE_MENU && !m.deletedAt && !selecting ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
       </SwipeReply>
+      {m.meta?.actions ? <ActionLinks message={m} /> : null}
       <LayoutAnimationConfig skipEntering>
         {m.author.type === "agent" && m.mentionedAgentIds.length > 1 ? (
           <FanStrip message={m} receipt={fanReceipt} />

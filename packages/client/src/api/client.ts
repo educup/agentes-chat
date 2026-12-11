@@ -2070,6 +2070,7 @@ export interface ApiClient {
   };
   /** Boards and widgets (ADR 0135). */
   dashboards: DashboardsApi;
+  forum?: ReturnType<typeof import("./forum").createForumApi>;
   /** Spreadsheets, presentations and canvases edited together (ADR 0196), their pictures and Office previews. */
   live: LiveApi;
   /** Code sessions (ADR 0215): a request in its own worktree on an agent's computer, with its conversation. */

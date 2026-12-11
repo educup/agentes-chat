@@ -34,6 +34,7 @@ import type {
   VaultOverview,
 } from "../vault/types";
 import type { HttpApi, OpenedWorkspace } from "./client";
+import { createForumApi } from "./forum";
 import { ApiError, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
 import type {
   AccountDeletionPlan,
@@ -2144,6 +2145,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ThreadInfo>(`${org(orgId)}/threads/${enc(threadId)}/${action}`, { json: {} }),
     },
     dashboards: createDashboardsApi(request),
+    forum: createForumApi(request),
     live: createLiveApi(request, { upload: files.upload, base }),
     code: createCodeApi(request),
     missions: ((): HttpApi["missions"] => {
