@@ -819,8 +819,8 @@ export async function decryptCredential(
   apiKey: string;
   workspaceId?: string;
   options?: CredentialRow["options"];
-  /** A person's own key: its owner (ADR 0283 §8). Null: the workspace's. */
-  ownerUserId?: string | null;
+  /** The owner's id for a personal key (ADR 0283 §8). */
+  ownerUserId?: string;
 } | null> {
   const row = await usableCredentialRow(db, orgId, credentialId, owner);
   if (!row) return null;
@@ -838,7 +838,7 @@ export async function decryptCredential(
     apiKey,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),
     options: row.options ?? {},
-    ownerUserId: row.ownerUserId,
+    ...(row.ownerUserId === null ? {} : { ownerUserId: row.ownerUserId }),
   };
 }
 
