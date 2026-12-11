@@ -26,6 +26,8 @@ import { getAgentCached, workspaceHomeId } from "../agents";
 import { agentOwnerIds, OWNER_COLUMNS, ownsAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { isChannelMember } from "../channels";
+import { CONFIDENTIAL_KEEP_DAYS, CONFIDENTIAL_STUB } from "../confidential";
+import { CONFIDENTIAL_REMOVED_CODE, CONFIDENTIAL_REMOVED_TEXT } from "../confidential-prune";
 import { answersAgentsOnly } from "../consultations";
 import { openPersonAgentDm } from "../dms";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "../errors";
@@ -199,6 +201,13 @@ export interface BrowserHandoffView {
    */
   seat?: typeof SHARED_SEAT;
   note: string | null;
+  /**
+   * The confidential prune took what was asked and the note (ADR 0190 §8): `instructions` is the removed line, and these
+   * word it in the reader's language as a pruned message's are (`chat.body.confidential_removed`).
+   */
+  confidential?: true;
+  bodyCode?: typeof CONFIDENTIAL_REMOVED_CODE;
+  bodyParams?: { days: number };
   /** Pending: the agent's deadline. Null once a person has control (no deadline then). */
   expiresAt: string | null;
   createdAt: string;
@@ -206,6 +215,7 @@ export interface BrowserHandoffView {
 }
 
 export function handoffView(h: BrowserHandoffRow): BrowserHandoffView {
+  const pruned = h.instructions === CONFIDENTIAL_STUB;
   return {
     id: h.id,
     agentId: h.agentId,
@@ -213,11 +223,18 @@ export function handoffView(h: BrowserHandoffRow): BrowserHandoffView {
     machineId: h.machineId,
     screen: h.screen,
     kind: h.kind,
-    instructions: h.instructions,
+    instructions: pruned ? (h.kind === "ask" ? CONFIDENTIAL_REMOVED_TEXT : "") : h.instructions,
+    ...(pruned && h.kind === "ask"
+      ? {
+          confidential: true as const,
+          bodyCode: CONFIDENTIAL_REMOVED_CODE,
+          bodyParams: { days: CONFIDENTIAL_KEEP_DAYS },
+        }
+      : {}),
     status: h.status,
     requestedForUserId: h.requestedForUserId,
     controllerUserId: h.controllerUserId,
-    note: h.note,
+    note: pruned ? null : h.note,
     expiresAt: h.status === "pending" ? h.expiresAt.toISOString() : null,
     createdAt: h.createdAt.toISOString(),
     resolvedAt: h.resolvedAt?.toISOString() ?? null,
@@ -793,10 +810,10 @@ export async function getHandoff(db: Database, userId: string, orgId: string, ha
  * The handoff as everyone in its conversation gets it (the card, its events): the note only on
  * "Não consegui", which the card shows. The agent reads every note (`handoffResultText`).
  */
-const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHandoffView> => ({
-  ...(await handoffViewFor(db, row)),
-  note: row.status === "failed" ? row.note : null,
-});
+const cardView = async (db: Executor, row: BrowserHandoffRow): Promise<BrowserHandoffView> => {
+  const view = await handoffViewFor(db, row);
+  return row.status === "failed" ? view : { ...view, note: null };
+};
 
 /**
  * Writes the handoff's state into its chat card (`meta.browserHandoff`); takeovers have no card of their own. Through
@@ -900,7 +917,9 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
   return {
     status: row.status === "active" && row.controllerUserId ? "active" : "pending",
     ...(person?.name ? { controller: person.name } : {}),
-    ...(row.instructions && told ? { request: row.instructions.slice(0, 300) } : {}),
+    ...(row.instructions && row.instructions !== CONFIDENTIAL_STUB && told
+      ? { request: row.instructions.slice(0, 300) }
+      : {}),
     link,
   };
 }
@@ -1394,7 +1413,7 @@ export async function finishHandoff(
       .update(browserHandoffs)
       .set({
         status: input.result,
-        note,
+        note: sql`case when ${browserHandoffs.instructions} = confidential_stub() then null else ${note} end`,
         // "Couldn't" from someone who never took control changed nothing on the page: nobody is recorded in
         // control, so the agent isn't made to read the page first (its browser may not even be open).
         controllerUserId: current.controllerUserId ?? (input.result === "done" ? actorId : null),
@@ -1455,7 +1474,11 @@ export async function withdrawHandoff(deps: HandoffDeps, handoffId: string, byRu
   const [row] = await deps.db.transaction(async (tx) => {
     const rows = await tx
       .update(browserHandoffs)
-      .set({ status: "withdrawn", note: reason, resolvedAt: new Date() })
+      .set({
+        status: "withdrawn",
+        note: sql`case when ${browserHandoffs.instructions} = confidential_stub() then null else ${reason} end`,
+        resolvedAt: new Date(),
+      })
       .where(
         and(
           eq(browserHandoffs.id, handoffId),

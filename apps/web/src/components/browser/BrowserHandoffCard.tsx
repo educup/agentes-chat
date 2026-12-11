@@ -2,6 +2,7 @@ import type { BrowserHandoff } from "@agenteschat/client";
 import {
   drivesOnDesktop,
   HANDOFF_OVER,
+  handoffAsk,
   handoffIsMine,
   handoffScreen,
   isWaitingHandoff,
@@ -149,7 +150,7 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
               : undefined
         }
         answer={answer}
-        lead={current.instructions}
+        lead={handoffAsk(current, t)}
         object={{
           logo: (
             <RequestTile>
@@ -182,7 +183,7 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
             </Button>
           ) : undefined
         }
-        what={current.instructions}
+        what={handoffAsk(current, t)}
       />
       {showBrowser && (
         <BrowserCard agentId={current.agentId} name={name} handoff={current} onSettled={() => setHere(false)} />

@@ -1,4 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
@@ -42,6 +43,15 @@ export function browserHandoffOf(meta: unknown): BrowserHandoff | null {
     ? (h as unknown as BrowserHandoff)
     : null;
 }
+
+/**
+ * What a request asks, in the reader's language: its instructions, or the removed line once the confidential prune
+ * took them (ADR 0190 §8), worded as a pruned message is.
+ */
+export const handoffAsk = (h: Pick<BrowserHandoff, "instructions" | "bodyCode" | "bodyParams">, t: TFunction) =>
+  h.bodyCode === "confidential_removed" && h.bodyParams
+    ? t("chat.body.confidential_removed", { days: h.bodyParams.days })
+    : h.instructions;
 
 /** Still waiting for someone, or someone is in it now. */
 export const isOpenHandoff = (h: Pick<BrowserHandoff, "status">) => h.status === "pending" || h.status === "active";
