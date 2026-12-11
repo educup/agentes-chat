@@ -554,6 +554,18 @@ export async function personalScopeOf(
   const agentsDm = here ? isAgentOnlyDm(here) : false;
   const hereOnly = (ownerId: string) => ({ owner: ownerId, channels: agentsDm && here ? [here.id] : [], alone: false });
   if (!owner || agent.archivedAt || !here) return hereOnly(owner ?? "");
+  // A routine of its owner's (ADR 0283 §14): nobody is behind its run (ADR 0053), and it reads its personal reach
+  // narrowed by where it reports, the run's anchor (`anchorsOfRun`: the brief's `deliverTo`), as a reply's is.
+  const routine = run.runId ? await ownersRoutineReport(db, run.orgId, run.runId, owner, here.dmKey) : null;
+  if (routine) {
+    const reach = await personalReach(db, agent, [routine]);
+    const { soleReader } = await import("../right-hand");
+    const alone = (await soleReader(db, routine, agent.id)) === owner;
+    const readers =
+      (run.runId ? await storedAudience(db, run.orgId, run.runId) : null) ??
+      (await audienceOfAnchors(db, run.orgId, [routine]));
+    return { owner, channels: alone ? reach : await readByEvery(db, run.orgId, reach, readers), alone };
+  }
   const behind = run.runId ? await personBehindRun(db, run.orgId, run.runId) : null;
   if (behind !== owner) {
     // Nobody the agent works for read here: at most the conversation it is in, when its owner reads it.
@@ -575,6 +587,33 @@ export async function personalScopeOf(
     (await audienceOfAnchors(db, run.orgId, anchors));
   const readable = alone ? reach : await readByEvery(db, run.orgId, reach, readers);
   return { owner, channels: [...new Set([...(agentsDm ? [here.id] : []), ...readable])], alone: alone && !agentsDm };
+}
+
+/**
+ * Where a personal agent's routine run reports (ADR 0283 §14), when the run is in its routine's room and the routine
+ * is its owner's (the brief's creator, set by the server as it fired): the conversation of its `deliverTo`. Null for any
+ * other run.
+ */
+async function ownersRoutineReport(
+  db: Executor,
+  orgId: string,
+  runId: string,
+  owner: string,
+  roomKey: string | null,
+): Promise<string | null> {
+  const { isRoutineRoomKey } = await import("../routine-brief");
+  if (!UUID.test(runId) || !isRoutineRoomKey(roomKey)) return null;
+  const [run] = await db
+    .select({ triggerMessageId: schema.agentRuns.triggerMessageId })
+    .from(schema.agentRuns)
+    .where(sql`${schema.agentRuns.orgId} = ${orgId}::uuid and ${schema.agentRuns.id} = ${runId}::uuid`);
+  if (!run) return null;
+  const { routineBriefOfRun } = await import("../background");
+  const brief = await routineBriefOfRun(db, { orgId, triggerMessageId: run.triggerMessageId });
+  if (!brief || brief.creatorUserId !== owner) return null;
+  const { anchorsOfRun } = await import("./consultation-audience");
+  const [anchor] = await anchorsOfRun(db, orgId, runId);
+  return anchor ?? null;
 }
 
 /** The person behind a run (ADR 0053), or null: a routine's, an unattended one's. */

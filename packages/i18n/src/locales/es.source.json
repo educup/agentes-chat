@@ -8008,6 +8008,9 @@
   "channel.routineReportHide": {
     "value": "Hide the report"
   },
+  "channel.routineMovedToOwner": {
+    "value": "Sent here because you can no longer post in the original conversation."
+  },
   "channel.routineKind": {
     "value": "Routine"
   },
@@ -44431,6 +44434,15 @@
   },
   "errors.personalAgent.dailyLimit": {
     "value": "You made {{limit}} personal agents today. Try again tomorrow."
+  },
+  "errors.personalAgent.routineTarget": {
+    "value": "Choose your DM with this agent or a channel where you can post."
+  },
+  "errors.personalAgent.sharedSource": {
+    "value": "Choose a source you own or have permission to manage."
+  },
+  "errors.personalAgent.routineLimit": {
+    "value": "You have {{limit}} active routines across your personal agents. Pause one to add another."
   },
   "errors.personalAgent.ownerOnly": {
     "value": "A personal agent talks only to its owner, and only they change it."

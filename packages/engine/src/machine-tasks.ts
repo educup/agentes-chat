@@ -23,7 +23,7 @@ import { WRITE_HOLDING_STATUSES } from "./code-session-write";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutText } from "./format";
-import { routineDeliveryBlock } from "./hand-off";
+import { routineDelivery } from "./hand-off";
 import { taskEndLine, taskEndText } from "./machine-task-text";
 import {
   getMachineById,
@@ -1489,8 +1489,10 @@ export async function wakeConversationForTask(deps: TaskDeps, taskId: string, op
   const brief = origin?.background
     ? routineBriefOf((await getMessage(deps.db, row.orgId, origin.triggerMessageId))?.meta)
     : null;
-  const blocked = brief ? await routineDeliveryBlock(deps.db, brief) : null;
-  const report = brief && !blocked ? brief.deliverTo : undefined;
+  // A personal agent's routine is placed again (ADR 0283 §14): where its owner may post now, else their DM with it.
+  const placed = brief ? await routineDelivery(deps.db, brief) : null;
+  const blocked = placed && "block" in placed ? placed.block : null;
+  const report = placed && "brief" in placed ? placed.brief.deliverTo : undefined;
   const channelId = report?.channelId ?? row.channelId;
   const eligible = await eligibleChannelAgents(
     deps.db,
