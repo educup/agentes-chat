@@ -71,7 +71,9 @@ export function runOfHeld(m: { agentRunId?: string | null; meta: Record<string, 
 /** Every run a message names as producing its words (`producerRunIds`), well-formed ids only. */
 function producersOfHeld(m: { meta: Record<string, unknown> | null }): string[] {
   const ids = Array.isArray(m.meta?.producerRunIds) ? (m.meta?.producerRunIds as unknown[]) : [];
-  return [...new Set(ids.filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)))];
+  // One malformed id and none counts (forty-ninth round): it stays held.
+  const good = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
+  return ids.every(good) ? [...new Set(ids)] : [];
 }
 
 /**

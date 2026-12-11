@@ -392,11 +392,23 @@ BEGIN
       AND NEW.body IS NOT DISTINCT FROM OLD.body AND NEW.meta IS NOT DISTINCT FROM OLD.meta THEN
       RETURN NEW;
     END IF;
+    -- A pruned message stays pruned (ADR 0190, forty-ninth round): a card's state written after the prune (a live
+    -- hand-over synced) keeps only what the allowlist keeps, its body stays the stub, and what is held for it is never
+    -- written again. No words come back, held or not.
+    IF TG_OP = 'UPDATE' AND coalesce(OLD.meta ->> 'pruned', '') = 'true' THEN
+      NEW.body := OLD.body;
+      NEW.meta := held_meta_redacted(coalesce(NEW.meta, '{}'::jsonb)) || meta_provenance_part(OLD.meta)
+        || jsonb_build_object('pruned', true)
+        || CASE WHEN OLD.meta ? 'sealedBody' THEN jsonb_build_object('sealedBody', OLD.meta -> 'sealedBody')
+          ELSE '{}'::jsonb END;
+      RETURN NEW;
+    END IF;
     -- A held message the confidential prune blanks (ADR 0190, forty-seventh round): exactly its stub and its removed
     -- meta over its own provenance (`confidential_removed_meta`), in its place and to its audience. It only takes words
     -- away, so nobody's reading is checked (one who joined since, a run whose audience narrowed), and what is held is
     -- replaced whole, never merged: no word of it is left anywhere.
     IF TG_OP = 'UPDATE' AND OLD.audience IS NOT NULL AND NEW.channel_id = OLD.channel_id
+      AND NEW.thread_id IS NOT DISTINCT FROM OLD.thread_id AND NEW.agent_run_id IS NOT DISTINCT FROM OLD.agent_run_id
       AND NEW.audience IS NOT DISTINCT FROM OLD.audience AND NEW.body = confidential_stub()
       AND NEW.meta = confidential_removed_meta(OLD.meta) THEN
       INSERT INTO message_held_text (message_id, org_id, body, meta, updated_at)

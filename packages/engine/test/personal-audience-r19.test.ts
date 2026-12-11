@@ -158,7 +158,10 @@ export function classify(kind: string, raw: string): keyof Omit<Counts, "unlinke
     if (!/^\.insert\((schema\.)?messages\)/.test(call)) return null;
     // Its rows built elsewhere count as an agent's until classified.
     const literal = /\.values\(\s*\{/.test(call);
-    if (literal ? !/authorType:[^,\n]*"agent"/.test(call) : !/\.values\(/.test(call)) return null;
+    // A literal row is a person's only when it says so outright (forty-ninth round): an author from a variable or a
+    // spread counts as an agent's until classified.
+    const person = /authorType: "person"/.test(call) && !/"agent"/.test(call);
+    if (literal ? person : !/\.values\(/.test(call)) return null;
     if (/agentRunId: (?!null)/.test(call)) return "run";
     return LINK.test(call) ? "linked" : "unlinked";
   }
@@ -237,5 +240,8 @@ describe("R19: a run's words name their run (forty-third and forty-fifth rounds)
     ).toBe("unlinked");
     expect(classify("tellMainSession", "tellMainSession(deps, m, text, { kind })")).toBe("unlinked");
     expect(classify(".insert", `.insert(messages).values({ authorType: "agent", body })`)).toBe("unlinked");
+    expect(classify(".insert", ".insert(messages).values({ authorType: kind, body })")).toBe("unlinked");
+    expect(classify(".insert", ".insert(messages).values({ ...row, body })")).toBe("unlinked");
+    expect(classify(".insert", `.insert(messages).values({ authorType: "person", body })`)).toBeNull();
   });
 });

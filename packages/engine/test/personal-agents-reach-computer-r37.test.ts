@@ -528,6 +528,21 @@ describe("forty-fifth round: an unreached run's routine report opens to who read
     expect((await openToChannel(fx().db, fx().org.id, rows)).has(added?.message.id ?? "")).toBe(true);
   });
 
+  test("one malformed producer id and it stays held (forty-ninth round)", async () => {
+    const { openToChannel } = await import("../src/personal-agents/held-text");
+    const { report } = await digest();
+    const out = await report("Nada novo.", false);
+    const [row] = await fx()
+      .db.select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, out?.message.id ?? ""));
+    if (!row) throw new Error("no post");
+    const ids = row.meta.producerRunIds as string[];
+    expect((await openToChannel(fx().db, fx().org.id, [row])).has(row.id)).toBe(true);
+    const tampered = { ...row, meta: { ...row.meta, producerRunIds: [...ids, "not-a-run"] } };
+    expect((await openToChannel(fx().db, fx().org.id, [tampered])).has(row.id)).toBe(false);
+  });
+
   test("a day post one of whose runs reached: kept for who it was checked for", async () => {
     const { openToChannel } = await import("../src/personal-agents/held-text");
     const { report } = await digest();
