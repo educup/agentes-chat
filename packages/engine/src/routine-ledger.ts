@@ -5,12 +5,12 @@ import { confidentialThreadSql } from "./confidential";
 import { widgetRoutineEnded } from "./dashboards/refresh-ledger";
 import { publishDelivery } from "./delivery";
 import { publishRoutineRuns } from "./events";
-import { deliverRoutineReport, routineDeliveryBlock } from "./hand-off";
+import { deliverRoutineReport, routineDelivery } from "./hand-off";
 import { releaseRoutineEmails } from "./mail/inbound";
 import { notifyRoutineFailed, notifyRoutineFinished, resolveRoutineTrouble } from "./notification-producers";
 import { enqueue } from "./outbox";
 import { audienceFirst } from "./personal-agents/gate";
-import { heldReached, storedAudience } from "./personal-agents/reach";
+import { heldReached } from "./personal-agents/reach";
 import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
@@ -276,7 +276,8 @@ async function reportEveryTime(
   const outcome = await deps.db.transaction(async (tx) => {
     // A held run's report: the audience lock before any row (ADR 0283 §5).
     await audienceFirst(tx, run.id);
-    const block = await routineDeliveryBlock(tx, brief);
+    const place = await routineDelivery(tx, brief);
+    const block = "block" in place ? place.block : null;
     if (block) {
       await tx
         .update(routineRuns)
@@ -295,7 +296,7 @@ async function reportEveryTime(
     return {
       delivered: await deliverRoutineReport(tx, {
         run: { id: run.id, orgId: run.orgId, agentId },
-        brief,
+        brief: "brief" in place ? place.brief : brief,
         text: record,
         code: "auto_report",
         // Its final text is its record, written for the next run, not for people: the agent tells them.

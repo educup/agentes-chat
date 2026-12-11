@@ -3611,6 +3611,7 @@ export const en = {
     routineTagTip: "Open the routine",
     routineReport: "See the report",
     routineReportHide: "Hide the report",
+    routineMovedToOwner: "Sent here because you can no longer post in the original conversation.",
     /** At the top of a routine's message (its head, on the phone and the web): what it is, under the routine's name. */
     routineKind: "Routine",
     /** At the top of a reminder's message, under "Reminder": whom it is for. */
@@ -19154,6 +19155,9 @@ export const en = {
       limit: "You already have {{limit}} personal agents. Archive one to make another.",
       /** `personal_agent.daily_limit`: a person made as many personal agents as a day allows. */
       dailyLimit: "You made {{limit}} personal agents today. Try again tomorrow.",
+      routineTarget: "Choose your DM with this agent or a channel where you can post.",
+      sharedSource: "Choose a source you own or have permission to manage.",
+      routineLimit: "You have {{limit}} active routines across your personal agents. Pause one to add another.",
       /** `personal_agent.owner_only`: who talks to a personal agent and who edits it are fixed: its owner. */
       ownerOnly: "A personal agent talks only to its owner, and only they change it.",
       /** `personal_agent.workspace_key`: a personal agent can't be pointed at one of the workspace's API keys. */

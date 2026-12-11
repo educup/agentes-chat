@@ -40,6 +40,11 @@ export interface RoutineBrief {
   creatorUserId: string | null;
   /** The routine's conversation: where `hand_off` posts (or wakes the agent) and where its approval cards go. */
   deliverTo: { channelId: string; threadId: string | null };
+  /**
+   * A personal agent's routine whose own place its owner can no longer post in (ADR 0283 §14): that place, while the
+   * report goes to its owner's DM with it (`deliverTo`) with one line saying why.
+   */
+  movedFromChannelId?: string;
   /** "Um documento no Drive" (target `artifact`): its files go to the shared Drive, whatever `deliverTo` is. */
   toDrive?: boolean;
   access: RoutineAccess;
@@ -78,6 +83,7 @@ export function routineBriefOf(meta: Record<string, unknown> | null | undefined)
     name: typeof b.name === "string" ? b.name : "",
     creatorUserId: typeof b.creatorUserId === "string" ? b.creatorUserId : null,
     deliverTo: { channelId: to.channelId, threadId: typeof to.threadId === "string" ? to.threadId : null },
+    ...(typeof b.movedFromChannelId === "string" ? { movedFromChannelId: b.movedFromChannelId } : {}),
     ...(b.toDrive === true ? { toDrive: true } : {}),
     access: routineAccessOf(b.access),
     report: routineReportOf(b.report),
