@@ -370,64 +370,72 @@ describe("forty-first round: a card's producers, one definition (F)", () => {
   });
 });
 
-describe("forty-third round: a routine's report carries the reach of the runs that wrote it (core M1, R19)", () => {
-  /** A personal agent's routine reporting to its owner's DM, and one firing's report by a run (`reached` or not). */
-  async function digest() {
-    await personal();
-    const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
-    const [routine] = await fx()
-      .db.insert(schema.routines)
-      .values({
-        orgId: fx().org.id,
-        agentId: fx().agent.id,
-        name: "Digest",
-        prompt: "x",
-        target: { type: "dm" },
-        triggerType: "event",
-        access: "act",
-        createdByUserId: fx().owner.id,
-      })
+/** A personal agent's routine reporting to its owner's DM, and one firing's report by a run (`reached` or not). */
+async function digest() {
+  await personal();
+  const dm = await openPersonAgentDm(fx().db, fx().org.id, fx().owner.id, fx().agent.id);
+  const [routine] = await fx()
+    .db.insert(schema.routines)
+    .values({
+      orgId: fx().org.id,
+      agentId: fx().agent.id,
+      name: "Digest",
+      prompt: "x",
+      target: { type: "dm" },
+      triggerType: "event",
+      access: "act",
+      createdByUserId: fx().owner.id,
+    })
+    .returning();
+  if (!routine) throw new Error("no routine");
+  const report = async (text: string, reached: boolean) => {
+    const [fired] = await fx()
+      .db.insert(schema.routineRuns)
+      .values({ orgId: fx().org.id, routineId: routine.id, at: new Date(), trigger: "event", status: "started" })
       .returning();
-    if (!routine) throw new Error("no routine");
-    const report = async (text: string, reached: boolean) => {
-      const [fired] = await fx()
-        .db.insert(schema.routineRuns)
-        .values({ orgId: fx().org.id, routineId: routine.id, at: new Date(), trigger: "event", status: "started" })
-        .returning();
-      const run = await runIn(dm.id);
-      if (reached) await absorb(fx().db, fx().org.id, run.runId, { audience: [fx().owner.id], reached: true });
-      const { deliverRoutineReport } = await import("../src/hand-off");
-      const brief = {
-        routineId: routine.id,
-        routineRunId: fired?.id ?? "",
-        name: "Digest",
-        creatorUserId: fx().owner.id,
-        deliverTo: { channelId: dm.id, threadId: null },
-        access: "act",
-        report: "when_new",
-        trigger: "event",
-      } as never;
-      return deliverRoutineReport(fx().db, {
+    const run = await runIn(dm.id);
+    if (reached) await absorb(fx().db, fx().org.id, run.runId, { audience: [fx().owner.id], reached: true });
+    else {
+      // Its audience taken as it starts, reaching nothing.
+      const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+      await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: run.runId, agentId: fx().agent.id });
+    }
+    const { deliverRoutineReport } = await import("../src/hand-off");
+    const brief = {
+      routineId: routine.id,
+      routineRunId: fired?.id ?? "",
+      name: "Digest",
+      creatorUserId: fx().owner.id,
+      deliverTo: { channelId: dm.id, threadId: null },
+      access: "act",
+      report: "when_new",
+      trigger: "event",
+    } as never;
+    // In its own transaction, as `hand_off` and the auto report call it.
+    return fx().db.transaction((tx) =>
+      deliverRoutineReport(tx, {
         run: { id: run.runId, orgId: fx().org.id, agentId: fx().agent.id },
         brief,
         text,
         wake: false,
-      });
-    };
-    /** Whether a later run in the DM reading the report is reached by it. */
-    const readerReached = async (messageId: string) => {
-      const reader = await runIn(dm.id);
-      const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
-      await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: reader.runId, agentId: fx().agent.id });
-      const [post] = await fx().db.select().from(schema.messages).where(eq(schema.messages.id, messageId));
-      if (!post) throw new Error("no post");
-      const { readAsRun } = await import("../src/personal-agents/admit");
-      await readAsRun(fx().db, fx().org.id, reader.runId, [post]);
-      return (await heldReached(fx().db, fx().org.id, reader.runId)) !== null;
-    };
-    return { report, readerReached };
-  }
+      }),
+    );
+  };
+  /** Whether a later run in the DM reading the report is reached by it. */
+  const readerReached = async (messageId: string) => {
+    const reader = await runIn(dm.id);
+    const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: reader.runId, agentId: fx().agent.id });
+    const [post] = await fx().db.select().from(schema.messages).where(eq(schema.messages.id, messageId));
+    if (!post) throw new Error("no post");
+    const { readAsRun } = await import("../src/personal-agents/admit");
+    await readAsRun(fx().db, fx().org.id, reader.runId, [post]);
+    return (await heldReached(fx().db, fx().org.id, reader.runId)) !== null;
+  };
+  return { report, readerReached };
+}
 
+describe("forty-third round: a routine's report carries the reach of the runs that wrote it (core M1, R19)", () => {
   test("a reached run's new report: the run that reads it is reached", async () => {
     const { report, readerReached } = await digest();
     const out = await report("SECRETMAIL digest", true);
@@ -488,5 +496,25 @@ describe("forty-third round: a public file held by any of its producers (files L
     await markReached(fx().db, fx().org.id, reader.runId, { artifacts: [file.id] });
     const [row] = await fx().db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, reader.runId));
     expect(row?.personalReached).toBe(true);
+  });
+});
+
+describe("forty-fifth round: an unreached run's routine report opens to who reads its conversation (memory L1, R4)", () => {
+  async function opened(reached: boolean) {
+    const { openToChannel } = await import("../src/personal-agents/held-text");
+    const { report } = await digest();
+    const out = await report(reached ? "SECRETMAIL digest" : "Nada novo.", reached);
+    const rows = await fx()
+      .db.select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, out?.message.id ?? ""));
+    expect(rows[0]?.audience).not.toBeNull();
+    return (await openToChannel(fx().db, fx().org.id, rows)).has(out?.message.id ?? "");
+  }
+  test("an unreached run's report: open, as a workspace agent's", async () => {
+    expect(await opened(false)).toBe(true);
+  });
+  test("a reached run's report: kept for who it was checked for", async () => {
+    expect(await opened(true)).toBe(false);
   });
 });

@@ -57,8 +57,14 @@ export function runOfHeld(m: { agentRunId?: string | null; meta: Record<string, 
   if (m.agentRunId) return m.agentRunId;
   const notice = m.meta?.notice as { kind?: unknown; refs?: { runId?: unknown; wake?: unknown } } | undefined;
   const said = m.meta?.sayNow as { runId?: unknown } | undefined;
+  // A message naming exactly one run whose words it is (`producerRunIds`: a routine's report, forty-fifth round, R4 parity
+  // with a workspace agent's report); several runs' words are no one run's own.
+  const producers = Array.isArray(m.meta?.producerRunIds) ? (m.meta?.producerRunIds as unknown[]) : [];
   const id =
-    said?.runId ?? (notice?.kind === "follow_up" && !notice.refs?.wake ? notice.refs?.runId : undefined) ?? null;
+    said?.runId ??
+    (notice?.kind === "follow_up" && !notice.refs?.wake ? notice.refs?.runId : undefined) ??
+    (producers.length === 1 ? producers[0] : undefined) ??
+    null;
   return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
 }
 
