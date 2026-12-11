@@ -1047,6 +1047,8 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       const pid = await program();
       const id = "c0000000-0000-4000-8000-0000000000a1";
       expect(await holds.start(agent, A, { op: "keep.start", holdId: id, pid })).toEqual({ held: true });
+      // The holder can be alive before logind lists its lock on a busy guest.
+      await until(() => (ours()?.length ?? 0) > 0, 10_000);
       const [lock] = ours() ?? [];
       console.log(`a program's hold: ${JSON.stringify(lock)}`);
       expect(lock?.slice(0, 5)).toEqual(["idle", brand.name, "keep_running", "block", 0]);
