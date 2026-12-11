@@ -1,0 +1,5 @@
+# Bun reads only the bunfig.toml of the directory it runs in. These are the root bunfig.toml's test preloads, so
+# `bun test` run here loads what CI loads from the root (the upstream locale catalogs, the first file's timeout, the
+# DOM). packages/i18n/test/package-bunfig.test.ts keeps every copy equal to the root's.
+[test]
+preload = ["../../packages/i18n/test/preload.ts", "../../packages/db/test/preload.ts", "../../packages/ui/testing/preload.ts", "../../packages/ui/testing/preload-done.ts"]
