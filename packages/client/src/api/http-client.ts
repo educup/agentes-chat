@@ -999,7 +999,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ).groups,
     },
     agents: {
-      list: async (orgId) => (await request<{ agents: Agent[] }>(`${org(orgId)}/agents`)).agents,
+      // `personal=1` (ADR 0283 §4, `api` 3): someone else's personal agents too, as rows to name their messages by id.
+      list: async (orgId) => (await request<{ agents: Agent[] }>(`${org(orgId)}/agents?personal=1`)).agents,
       planUsage: (orgId, agentId) => request<AgentPlanUsage>(`${org(orgId)}/agents/${enc(agentId)}/usage`),
       performance: (orgId, agentId) => request<AgentPerformance>(`${org(orgId)}/agents/${enc(agentId)}/performance`),
       team: (orgId) => request<Team>(`${org(orgId)}/team`),
@@ -1079,7 +1080,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE", query: { purge: "true" } }),
       setReach: (orgId, agentId, reach) =>
         request<PersonalReachSettings>(`${org(orgId)}/agents/${enc(agentId)}/reach`, { method: "PUT", json: reach }),
-      former: async (orgId) => (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents`)).agents,
+      setAdminHold: (orgId, agentId, held) =>
+        request<{ heldAt: string | null; heldBy: string | null }>(`${org(orgId)}/agents/${enc(agentId)}/admin-hold`, {
+          method: "PUT",
+          json: { held },
+        }),
+      // `personal=1`: someone else's archived personal agents too, as members saw them (ADR 0283 §4).
+      former: async (orgId) =>
+        (await request<{ agents: FormerAgent[] }>(`${org(orgId)}/former-agents?personal=1`)).agents,
       models: () => request<{ models: Model[]; defaultModel: string }>("/api/app/models"),
       credentials: async (orgId) =>
         (await request<{ credentials: Credential[] }>(`${org(orgId)}/credentials`)).credentials,
@@ -1091,11 +1099,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           models: { id: string; label?: string; images?: true; contextWindow?: number }[];
           error?: string;
         }>(`${org(orgId)}/credentials/endpoint-models`, { json: input }),
-      setEndpointModels: (orgId, id, models) =>
-        request<{ models: EndpointModel[]; checks: EndpointCheck[] }>(`${org(orgId)}/credentials/${enc(id)}/models`, {
-          method: "PUT",
-          json: { models },
-        }),
+      setEndpointModels: (orgId, id, models, backgroundTasks) =>
+        request<{ models: EndpointModel[]; checks: EndpointCheck[]; backgroundTasks?: boolean }>(
+          `${org(orgId)}/credentials/${enc(id)}/models`,
+          {
+            method: "PUT",
+            json: { models, backgroundTasks },
+          },
+        ),
       rotateCredential: (orgId, id, input) =>
         request<Credential>(`${org(orgId)}/credentials/${enc(id)}/rotate`, { json: input }),
       removeCredential: (orgId, id, purge, release) =>
@@ -1260,6 +1271,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       leave: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}/leave`, { json: {} }),
       card: (orgId, channelId) => request<ChannelCard>(`${org(orgId)}/channels/${enc(channelId)}/card`),
       messageCard: (orgId, messageId) => request<MessageCard>(`${org(orgId)}/messages/${enc(messageId)}/card`),
+      deleteMessage: (orgId, messageId) =>
+        request<Message>(`${org(orgId)}/messages/${enc(messageId)}`, { method: "DELETE" }),
       idRef: (orgId, id) => request<IdRef>(`${org(orgId)}/refs/${enc(id)}`),
       update: (orgId, channelId, input) =>
         request<Channel>(`${org(orgId)}/channels/${enc(channelId)}`, { method: "PATCH", json: input }),
@@ -1332,10 +1345,18 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         })) ?? null,
       messages: async (orgId, channelId, options = {}) => {
         const path = `${org(orgId)}/channels/${enc(channelId)}/messages`;
-        const { threadId, before, after, around, limit, onCards } = options;
-        const query = { threadId, before, after, around, limit, include: onCards ? "cards" : undefined };
+        const { threadId, before, after, around, deletedIds, limit, onCards } = options;
+        const query = {
+          threadId,
+          before,
+          after,
+          around,
+          deletedIds: deletedIds?.join(","),
+          limit,
+          include: onCards ? "cards" : undefined,
+        };
         const { messages, cards } = await request<{ messages: Message[]; cards?: MessageCards }>(path, { query });
-        steerStore.seed(channelId, messages);
+        if (!deletedIds) steerStore.seed(channelId, messages);
         if (cards) onCards?.(cards);
         return messages;
       },

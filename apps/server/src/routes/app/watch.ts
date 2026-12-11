@@ -1,5 +1,5 @@
 import {
-  pushLocale,
+  requestLocale,
   WATCH_CHAT_MESSAGES,
   WATCH_CHATS_MAX,
   WATCH_NOW_MAX,
@@ -8,6 +8,7 @@ import {
   watchChatOf,
   watchSnapshotOf,
 } from "@agenteschat/engine";
+import { DEFAULT_LOCALE } from "@agenteschat/i18n/locale";
 import { createRoute, z } from "@hono/zod-openapi";
 import { type AppDeps, createAppRouter, errors, json, requireSession, security } from "./context";
 
@@ -167,7 +168,7 @@ export function watchRoutes(deps: AppDeps) {
       },
     }),
     async (c) => {
-      const locale = pushLocale(...(c.req.header("accept-language") ?? "").split(",").map((t) => t.split(";")[0]));
+      const locale = requestLocale(c.req.header("accept-language")) ?? DEFAULT_LOCALE;
       const online = (orgId: string) => deps.adapters.presence.online(orgId);
       return c.json(await watchSnapshotOf(deps.db, c.get("user").id, locale, { online }), 200);
     },

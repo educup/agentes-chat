@@ -127,6 +127,16 @@ export async function cedePersonalHandles(db: Executor, orgId: string, handles: 
         updatedAt: new Date(),
       })
       .where(eq(agents.id, h.id));
+    // An earlier handle given up (no move of the current one): recorded as the current one's is, under the same
+    // private audit action, so the owner's record of what went and when is whole.
+    for (const alias of aliases.filter((a) => a !== h.handle))
+      await recordAudit(db, {
+        orgId,
+        actor: { type: "system", id: null },
+        action: "agent.handle_ceded",
+        target: { type: "agent", id: h.id },
+        details: { from: alias, to, alias: true },
+      });
     if (to === h.handle) continue;
     await recordAudit(db, {
       orgId,

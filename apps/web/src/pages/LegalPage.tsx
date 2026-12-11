@@ -7,17 +7,17 @@ import { Fragment, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { SourceCodeLink } from "@/components/SourceCodeLink";
 import { SupportLine } from "@/components/Standing";
-import { type LocaleCode, locales, usePageT } from "@/i18n";
+import { type LocaleCode, locales, savedLocale, usePageT } from "@/i18n";
 import { useDocumentTitle } from "@/lib/desktop";
 import "./legal.css";
 
 /**
  * agentes.chat Cloud's Terms of Use and Privacy Policy (`/terms`, `/privacy` on the Cloud): public pages, the same
- * text as the landing page's (`@agenteschat/i18n/legal`). They open in English wherever the reader is, and the
+ * text as the landing page's (`@agenteschat/i18n/legal`). They open in the reader's app language, and the
  * switch shows Portuguese here only.
  */
 export function LegalPage({ kind }: { kind: LegalKind }) {
-  const [lang, setLang] = useState<LocaleCode>("en");
+  const [lang, setLang] = useState<LocaleCode>(() => savedLocale());
   const t = usePageT(lang);
   const doc = legalDocument(kind, lang);
   const other = legalDocument(kind === "terms" ? "privacy" : "terms", lang);

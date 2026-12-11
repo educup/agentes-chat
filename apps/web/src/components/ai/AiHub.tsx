@@ -221,7 +221,7 @@ function AccountAgents({ logins }: { logins: readonly AiHubAccount[] }) {
       {ids.length > 0 && (
         <AvatarStack aria-hidden="true">
           {ids.slice(0, 4).map((id) => (
-            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+            <AgentAvatar key={id} agentId={id} name={dir.liveAgentName(id) ?? ""} size="xs" />
           ))}
         </AvatarStack>
       )}
@@ -271,7 +271,7 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
   const grokLogins = removableLogins(ai.data?.accounts ?? [], "grok");
   const shown = blocks.find((b) => b.some((l) => l.id === open));
   const connect = connectAi && mayConnect && !hold && (
-    <Button size="sm" icon="plus" onClick={() => addAccount()}>
+    <Button size="sm" icon="plus" data-add-ai-account onClick={() => addAccount()}>
       {t("aiHub.choice.add")}
     </Button>
   );
@@ -384,7 +384,7 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
           actions={
             connectAi &&
             mayConnect && (
-              <Button variant="primary" icon="plus" onClick={() => addAccount()}>
+              <Button variant="primary" icon="plus" data-add-ai-account onClick={() => addAccount()}>
                 {t("aiHub.choice.add")}
               </Button>
             )
@@ -621,7 +621,7 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
                         <>
                           <AvatarStack>
                             {agentIds.slice(0, AGENT_FACES).map((id) => (
-                              <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+                              <AgentAvatar key={id} agentId={id} name={dir.liveAgentName(id) ?? ""} size="xs" />
                             ))}
                           </AvatarStack>
                           {agentIds.length}

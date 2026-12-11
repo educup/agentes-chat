@@ -34,8 +34,9 @@ test("several quoted passages are stored in order, each with its message and aut
     authorName: f.owner.name,
   };
   expect(sent.meta.quotes).toEqual([
-    { text: "Rodar a migração de preços na sexta", source },
-    { text: "às 10h de sábado", source },
+    // Each passage keeps the line of the reply that quotes it.
+    { text: "Rodar a migração de preços na sexta", line: 0, source },
+    { text: "às 10h de sábado", line: 3, source },
   ]);
 });
 
@@ -62,7 +63,7 @@ test("in a file's conversation, a passage of the file is quoted with the file; a
     ],
   });
   expect(sent.meta.quotes).toEqual([
-    { text: "frete de março", source: { kind: "file", artifactId: sheet.id, title: "Custos" } },
+    { text: "frete de março", line: 0, source: { kind: "file", artifactId: sheet.id, title: "Custos" } },
   ]);
 });
 

@@ -2702,6 +2702,25 @@
     "ofOwner": "de {{owner}}",
     "personalOf": "{{name}} (de {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Tus agentes",
+    "chip": "Personal",
+    "chipOf": "Personal (de {{owner}})",
+    "held": "Pausado por un admin",
+    "heldBy": "Pausado por {{name}}",
+    "pause": "Pausar",
+    "release": "Reanudar",
+    "paused": "Agente pausado",
+    "released": "Agente reanudado",
+    "new": {
+      "forMe": "Solo para mí",
+      "forMeHint": "Solo tú hablas con él. Lee lo que tú lees, donde lo permitas.",
+      "forTeam": "Para el workspace",
+      "forTeamHint": "El agente del equipo, con las reglas del workspace.",
+      "setupFailed": "{{name}} se creó, pero no se configuró su IA: {{reason}}",
+      "unsupported": "Los agentes personales aún no están disponibles aquí."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoritos",
     "add": "Añadir a favoritos",
@@ -3151,6 +3170,9 @@
     "working_other": "{{count}} agentes trabajando"
   },
   "channel": {
+    "deleteMessage": "Eliminar mensaje",
+    "deleteMessageConfirm": "¿Eliminar este mensaje y sus adjuntos sin compartir para todos? El almacenamiento con versiones puede conservar copias de archivos, transcripciones y grabaciones durante 30 días.",
+    "messageDeleted": "Mensaje eliminado",
     "teamStalled": "Equipo detenido",
     "settingsNav": {
       "permissions": "Permisos",
@@ -3693,7 +3715,8 @@
       "withoutMention": "Por su cuenta",
       "mentionOnly": "Solo cuando lo mencionan",
       "skillOn": "Activada",
-      "skillOff": "Desactivada"
+      "skillOff": "Desactivada",
+      "withheld": "Cambiado (solo esa persona lo ve)"
     },
     "rules": {
       "spreadTitle": "Una regla para todos los agentes",
@@ -4010,6 +4033,7 @@
   "routing": {
     "title": "Quién elige a los agentes",
     "reflectionOff": "La memoria aún no aprende de las conversaciones terminadas: para eso necesita una clave de proveedor, arriba.",
+    "endpointUnavailable": "Las tareas en segundo plano están en pausa. Autoriza un endpoint, guarda y prueba un modelo.",
     "how": "Cómo se elige a los agentes",
     "by": {
       "jev": "Jev elige quién responde cada mensaje sin mención.",
@@ -11447,6 +11471,9 @@
     "picks": "{{provider}} · Buenas opciones"
   },
   "endpoint": {
+    "backgroundTasks": "Usar este endpoint para tareas en segundo plano",
+    "backgroundTasksHelp": "El enrutamiento y las tareas en segundo plano pueden enviar el historial de conversaciones a este endpoint y generar cargos en su clave.",
+    "testAgain": "El endpoint cambió. Guárdalo y vuelve a probarlo.",
     "option": "Otro proveedor",
     "optionSub": "Compatible con OpenAI o Claude: un gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nombre",
@@ -11468,6 +11495,7 @@
     "addModel": "Añadir un modelo",
     "add": "Añadir",
     "modelPlaceholder": "Id del modelo, como llama-4",
+    "systemModel": "Este modelo del endpoint debe pasar primero la prueba de herramientas.",
     "modelInvalid": "Eso no parece un id de modelo.",
     "priceIn": "{{model}}: precio de entrada",
     "priceOut": "{{model}}: precio de salida",

@@ -1,6 +1,7 @@
 import type { ErrorReporter, KeyWrapper, PlatformCredentials, PubSub, SearchKind } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
 import {
+  contextWindowOf,
   costNanoUsd,
   customModelOf,
   customModelsOf,
@@ -60,14 +61,16 @@ import {
 } from "@agenteschat/providers";
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
-import { caches } from "./cache";
+import { caches, TtlCache } from "./cache";
 import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { decryptCredential, usableCredentialRow } from "./credentials";
 import { isPersonalDm } from "./dms";
-import { loadEndpointModels } from "./endpoints";
+import { EndpointSourceError, type EndpointSources, endpointSourcesAllowed } from "./endpoint-sources";
+import { loadEndpointModels, systemEndpointAllows } from "./endpoints";
 import { BudgetExceededError, ForbiddenError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
-import { getOrMake } from "./format";
+import { cutTextEnd, getOrMake } from "./format";
+import { contextBudgetTokens } from "./input-budget";
 import { maySql, type RolePermission } from "./permissions";
 import { addPersonSpend, assertPersonUnderLimit, personSpendAdded } from "./person-usage";
 import { assertCanWork, standingRefusal } from "./standing";
@@ -184,10 +187,18 @@ export interface GatewayCall {
  */
 export interface OrgCall {
   orgId: string;
+  /** An administrator is testing this endpoint with a fixed, synthetic prompt. */
+  endpointCheck?: true;
+  /** A person explicitly invoked this operation with the content it sends. */
+  interactive?: true;
+  /** Verifiable provenance of the content passed to a workspace endpoint. */
+  sources?: EndpointSources;
   kind: "router" | "summary";
   model: string;
   system: SystemPrompt;
   messages: ModelMessage[];
+  /** A user message with history that can be shortened independently of its enclosing prompt. */
+  history?: { text: string; earlier?: string; wrap(history: string, earlier?: string): string };
   maxTokens: number;
   outputSchema?: Record<string, unknown>;
   /** Tools the model may call (an endpoint's test call, ADR 0146); none run here. */
@@ -200,6 +211,37 @@ export interface OrgCall {
   threadRootId?: string;
   channelId?: string;
   signal?: AbortSignal;
+}
+
+function orgHistory(input: NonNullable<OrgCall["history"]>, request: ModelRequest, window?: number): ModelMessage {
+  const wrapped = (history: string, earlier?: string): ModelMessage => ({
+    role: "user",
+    content: input.wrap(history, earlier),
+  });
+  if (window === undefined) return wrapped(input.text, input.earlier);
+  // Use UTF-8 bytes as a conservative bound without assuming the endpoint uses a particular tokenizer.
+  const bytes = (history: string, earlier?: string) => Buffer.byteLength(JSON.stringify(wrapped(history, earlier)));
+  const instructions = Buffer.byteLength(
+    JSON.stringify([request.system, request.messages, request.tools, request.outputSchema]),
+  );
+  const budget = contextBudgetTokens(window, request.maxTokens) - instructions - 128;
+  if (budget <= bytes(""))
+    throw new ValidationError("The endpoint model's window is too small for this task's instructions");
+  const history = newestWithin(input.text, (text) => bytes(text) <= budget);
+  const earlier = input.earlier && newestWithin(input.earlier, (text) => bytes(history, text) <= budget);
+  return wrapped(history, earlier);
+}
+
+function newestWithin(text: string, fits: (tail: string) => boolean) {
+  if (fits(text)) return text;
+  let kept = 0;
+  let limit = text.length;
+  while (kept < limit) {
+    const length = Math.ceil((kept + limit) / 2);
+    if (fits(cutTextEnd(text, length))) kept = length;
+    else limit = length - 1;
+  }
+  return cutTextEnd(text, kept);
 }
 
 export interface GatewayResult extends ModelResult {
@@ -313,8 +355,12 @@ const masked = (
  *    (partial usage, flagged `partial`).
  * Keys exist in memory only for the duration of the call.
  */
+export const ENDPOINT_TASK_TIMEOUT_MS = 30_000;
+const ENDPOINT_BACKOFF_MS = 60_000;
+
 export function createModelGateway(deps: ModelGatewayDeps) {
   const now = deps.now ?? (() => new Date());
+  const endpointFailures = new TtlCache<number>(ENDPOINT_BACKOFF_MS);
   const { db } = deps;
   let embedFailures = 0;
   /** Query vectors by organization and words, while their call runs and for `QUERY_VECTOR_TTL_MS` after. */
@@ -382,6 +428,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     /** A workspace endpoint's address and API style (ADR 0146). */
     endpoint?: Endpoint;
     gateway?: VercelRoutingPolicy;
+    endpointSettings?: schema.StoredEndpoint;
     credentialId: string | null;
   };
   const label = (provider: string) => (PROVIDERS as Record<string, { label: string }>)[provider]?.label ?? provider;
@@ -396,7 +443,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           project: c.options?.project,
           gateway: c.options?.gateway,
           ...(c.options?.endpoint
-            ? { endpoint: { style: c.options.endpoint.style, baseURL: c.options.endpoint.baseURL } }
+            ? {
+                endpoint: { style: c.options.endpoint.style, baseURL: c.options.endpoint.baseURL },
+                endpointSettings: c.options.endpoint,
+              }
             : {}),
           credentialId,
         }
@@ -650,14 +700,23 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   }
 
   /** The output cap sent: the call's, within the most the model may write (its row's, else what was learned). */
-  async function capOf(maxTokens: number, info: ModelInfo, provider: ModelProvider, model: string, key: Key) {
+  async function capOf(
+    maxTokens: number,
+    info: ModelInfo,
+    provider: ModelProvider,
+    model: string,
+    key: Key,
+    signal?: AbortSignal,
+  ) {
     const at = limitKey(key, model);
     // Also for a model its row knows: a refusal may have said the row is wrong for this key.
     await loadLimit(at, key, model);
+    signal?.throwIfAborted();
     if (!info.maxOutputTokens && !learnedLimits.has(at) && provider.outputLimit) {
       const told = await provider
-        .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}) })
+        .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}), signal })
         .catch(() => null);
+      signal?.throwIfAborted();
       await learnLimit(at, key, model, told);
     }
     const windowCap = info.provider === "custom" ? outputLimitFromWindow(model) : maxTokens;
@@ -1172,7 +1231,14 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         model: agent.model,
         system: call.system,
         messages: call.messages,
-        maxTokens: await capOf(call.maxTokens, vercelRouting?.models[0].info ?? info, provider, agent.model, key),
+        maxTokens: await capOf(
+          call.maxTokens,
+          vercelRouting?.models[0].info ?? info,
+          provider,
+          agent.model,
+          key,
+          call.signal,
+        ),
         tools: call.tools,
         ...(call.effort ? { effort: call.effort } : {}),
         ...(call.cacheTtl ? { cacheTtl: call.cacheTtl } : {}),
@@ -1674,21 +1740,35 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const personal = await checkOrgModelSource(call);
       const providerId = modelProvider(call.model);
       if (!providerId) throw new ValidationError(`Model ${call.model} is not in the catalog`);
+      const isEndpoint = providerId === "custom";
+      const timeout = isEndpoint ? AbortSignal.timeout(ENDPOINT_TASK_TIMEOUT_MS) : undefined;
+      const signal = timeout && call.signal ? AbortSignal.any([timeout, call.signal]) : (timeout ?? call.signal);
       const provider = providerFor(providerId);
       const key = personal
         ? await personalWorkspaceKey(call.orgId, providerId, call.model)
         : await orgKey(call.orgId, providerId, call.model);
+      const background = isEndpoint && !call.endpointCheck && !call.interactive;
+      const parsed = parseCustomModel(call.model);
+      if (background && (!parsed || !systemEndpointAllows(key.endpointSettings, parsed.model)))
+        throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");
+      if (background && !(await endpointSourcesAllowed(db, call.orgId, call.sources))) throw new EndpointSourceError();
+      const failureKey = background ? `${call.orgId}:${key.credentialId}` : null;
+      if (failureKey && (endpointFailures.get(failureKey) ?? 0) >= 2)
+        throw new ProviderError("The endpoint is cooling down after failed background tasks", true);
+      const failed = () => {
+        if (failureKey) endpointFailures.set(failureKey, (endpointFailures.get(failureKey) ?? 0) + 1);
+      };
       const info = await infoFor(call.orgId, call.model);
       const vercelRouting = providerId === "vercel" ? await vercelRoutingFor(call.model, key.gateway) : undefined;
       const request: ModelRequest = {
         model: call.model,
         system: call.system,
         messages: call.messages,
-        maxTokens: await capOf(call.maxTokens, vercelRouting?.models[0].info ?? info, provider, call.model, key),
+        maxTokens: call.maxTokens,
         ...(call.tools ? { tools: call.tools } : {}),
         outputSchema: call.outputSchema,
         effort: call.effort,
-        signal: call.signal,
+        signal,
       };
       const base = {
         orgId: call.orgId,
@@ -1703,6 +1783,36 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       let result: ModelResult;
       const beforeDispatch = () => checkOrgModelSource(call);
       try {
+        request.maxTokens = await capOf(
+          call.maxTokens,
+          vercelRouting?.models[0].info ?? info,
+          provider,
+          call.model,
+          key,
+          signal,
+        );
+        signal?.throwIfAborted();
+        if (call.history)
+          request.messages = [
+            ...request.messages,
+            orgHistory(call.history, request, background ? contextWindowOf(call.model) : undefined),
+          ];
+        // The endpoint can be turned off while its output-limit lookup is in flight.
+        if (background && parsed) {
+          const [current] = await db
+            .select({ options: providerCredentials.options })
+            .from(providerCredentials)
+            .where(
+              and(
+                eq(providerCredentials.id, parsed.credentialId),
+                eq(providerCredentials.orgId, call.orgId),
+                isNull(providerCredentials.revokedAt),
+              ),
+            );
+          if (!systemEndpointAllows(current?.options.endpoint, parsed.model))
+            throw new MissingCredentialError("This endpoint is not ready for workspace background tasks");
+          signal?.throwIfAborted();
+        }
         result = await streamWithinCap(
           provider,
           request,
@@ -1717,6 +1827,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           beforeDispatch,
         );
       } catch (error) {
+        if (signal?.aborted || error instanceof ProviderError) failed();
         const usage =
           error instanceof ProviderError ? await partialUsage(error, provider, request, key, beforeDispatch) : null;
         const served = error instanceof ProviderError ? error.partial?.vercel : undefined;
@@ -1738,6 +1849,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         gatewayUsage: result.gatewayUsage,
         partial: false,
       });
+      if (background && call.outputSchema && !result.structuredTool) {
+        failed();
+        throw new ProviderError("The endpoint did not call the structured-output tool", false);
+      }
+      if (failureKey) endpointFailures.delete(failureKey);
       return { ...result, usageRecordId: record.id, costNanoUsd: record.cost, maxTokens: request.maxTokens };
     },
   };

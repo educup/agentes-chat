@@ -1,9 +1,11 @@
-import { type Message, usePinMessage } from "@agenteschat/client";
+import { type Message, mayDeleteMessage, useDeleteMessage, usePinMessage } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { can } from "@agenteschat/client/lib/permissions";
 import { listedText } from "@agenteschat/client/lib/voice";
-import { Button, EmojiPickerPopover, MoreMenu } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, EmojiPickerPopover, MoreMenu } from "@agenteschat/ui";
 import { chartBlocksOf, chartBlockToWidgetSpec } from "@agenteschat/ui/widgets/spec";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
@@ -83,6 +85,36 @@ export function PersonMessageActions({
   );
 }
 
+function DeleteMessageDialog({ orgId, messageId, close }: { orgId: string; messageId: string; close: () => void }) {
+  const { t, i18n } = useTranslation();
+  const remove = useDeleteMessage(orgId);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !remove.isPending) close();
+      }}
+      title={t("channel.deleteMessage")}
+      description={t("channel.deleteMessageConfirm")}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      <DialogFooter note={remove.isError ? errorText(t, remove.error, i18n.language) : undefined}>
+        <Button disabled={remove.isPending} onClick={close}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant="danger"
+          loading={remove.isPending}
+          onClick={() => remove.mutate(messageId, { onSuccess: close })}
+        >
+          {t("channel.deleteMessage")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
 /**
  * A message's menu (lib/context-menu.ts), one list for its right click and its "…" (`more`): reactions with every
  * emoji, Responder, Copiar texto, Copiar link, Fixar mensagem, Salvar na wiki. With text selected in it, the
@@ -97,7 +129,8 @@ export function useMessageMenu(
   options: { feedback?: boolean; agentName?: string; readOnly?: boolean } = {},
 ) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
+  const qc = useQueryClient();
   const toast = useToast();
   const actions = useChannelActions();
   const reactions = useMessageReactions(message.id, message.reactions, { feedback: options.feedback });
@@ -105,6 +138,8 @@ export function useMessageMenu(
   const [saving, setSaving] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deletable = !options.readOnly && mayDeleteMessage(qc, org, me.user.id, message);
   const labels = useEmojiLabels();
   const pin = usePinMessage(org.id);
   // An agent's chart can go on a board as a widget (ADR 0135): the first one the message has that reads as one.
@@ -117,7 +152,7 @@ export function useMessageMenu(
   );
   const [pinningChart, setPinningChart] = useState(false);
   const entries = (selected: string, touch = false): MenuEntry[] => {
-    if (message.local) return [];
+    if (message.local || message.deletedAt) return [];
     const copy = (text: string, id: string, label: string): MenuEntry => ({
       kind: "item",
       id,
@@ -229,6 +264,19 @@ export function useMessageMenu(
           ] satisfies MenuEntry[])
         : []),
       ...(words ? [wiki(text)] : []),
+      ...(deletable
+        ? [
+            { kind: "separator" } as const,
+            {
+              kind: "item",
+              id: "delete",
+              icon: "trash",
+              danger: true,
+              label: t("channel.deleteMessage"),
+              run: () => setDeleting(true),
+            } as const,
+          ]
+        : []),
     ];
   };
   const onContextMenu = contextMenuHandler((e) => entries(selectedTextAt(e.target)));
@@ -236,6 +284,7 @@ export function useMessageMenu(
   const more = tidy(entries(""));
   const dialog = (
     <>
+      {deleting && <DeleteMessageDialog orgId={org.id} messageId={message.id} close={() => setDeleting(false)} />}
       {saving !== null && (
         <SaveToWikiDialog
           open
@@ -276,5 +325,5 @@ export function useMessageMenu(
       )}
     </>
   );
-  return { onContextMenu, touch, more, dialog };
+  return { onContextMenu, touch, more, dialog, deletable };
 }

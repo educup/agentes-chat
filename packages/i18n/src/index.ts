@@ -7,48 +7,28 @@
 import { brandText } from "./brand";
 import { brandLocale } from "./brand-locale";
 import { en } from "./en";
-import type { AppLocale } from "./locale";
-import de from "./locales/de.json";
+import { type AppLocale, type LocaleCatalog, localeEntry, resolveLocale } from "./locale";
 import es from "./locales/es.json";
-import fr from "./locales/fr.json";
-import id from "./locales/id.json";
-import it from "./locales/it.json";
-import ja from "./locales/ja.json";
-import ko from "./locales/ko.json";
-import nl from "./locales/nl.json";
-import pl from "./locales/pl.json";
-import ru from "./locales/ru.json";
-import tr from "./locales/tr.json";
-import zhHans from "./locales/zh-Hans.json";
 import type { LocaleStrings } from "./plurals";
-import { ptBR } from "./pt-BR";
 
 export { en, type Translations as Strings, type Translations } from "./en";
 export { fillPluralGaps, type LocaleStrings } from "./plurals";
 export { ptBR } from "./pt-BR";
 
 /** Every language's strings as written. */
-export const STRINGS: Record<AppLocale, LocaleStrings> = {
+export const STRINGS: LocaleCatalog<LocaleStrings> = {
   en,
-  "pt-BR": ptBR,
   es,
-  fr,
-  de,
-  it,
-  nl,
-  ja,
-  ko,
-  "zh-Hans": zhHans,
-  id,
-  tr,
-  pl,
-  ru,
 };
 
 /** i18next resources for every language at once, one namespace (`translation`), plural gaps filled. */
-export const resources = /* @__PURE__ */ Object.fromEntries(
-  Object.entries(STRINGS).map(([code, strings]) => [code, { translation: brandLocale(code as AppLocale, strings) }]),
-) as Record<AppLocale, { translation: LocaleStrings }>;
+export function localeResources(strings: Partial<Record<AppLocale, LocaleStrings>>) {
+  return Object.fromEntries(
+    Object.entries(strings).map(([code, text]) => [code, { translation: brandLocale(code as AppLocale, text) }]),
+  ) as Record<AppLocale, { translation: LocaleStrings }>;
+}
+
+export const resources = /* @__PURE__ */ localeResources(STRINGS);
 
 const leafAt = (tree: LocaleStrings, key: string): unknown =>
   key
@@ -62,10 +42,13 @@ const leafAt = (tree: LocaleStrings, key: string): unknown =>
  * context does.
  */
 export function serverText(code: AppLocale, key: string, vars: Record<string, string> = {}, context?: string): string {
+  const resolved = resolveLocale(code);
   const forms =
-    vars.count === undefined ? [] : [`${key}_${new Intl.PluralRules(code).select(Number(vars.count))}`, `${key}_other`];
+    vars.count === undefined
+      ? []
+      : [`${key}_${new Intl.PluralRules(resolved).select(Number(vars.count))}`, `${key}_other`];
   for (const k of [...(context ? [`${key}_${context}`] : []), ...forms, key]) {
-    const raw = leafAt(STRINGS[code], k) ?? leafAt(en, k);
+    const raw = leafAt(localeEntry(STRINGS, resolved), k) ?? leafAt(en, k);
     if (typeof raw === "string")
       return brandText(raw, k.split(".").at(-1)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => vars[name] ?? m);
   }

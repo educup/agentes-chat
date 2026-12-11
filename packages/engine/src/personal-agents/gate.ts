@@ -13,7 +13,7 @@ import { anchorReadersSql, audienceOfAnchors, lockAudience, storedAudience } fro
  * The engine checks first, for a typed refusal and to store who a message was checked for (`gateMessage`). The
  * database then verifies every held row itself, per write, under the shared audience lock: the `personal_audience_gate`
  * trigger reads the destination's readers through `personal_channel_readers` and `personal_file_readers`, the same SQL
- * as `anchorReadersSql` and `fileReadersSql` rendered into migration 0428 (`channelReadersFunctionSql`,
+ * as `anchorReadersSql` and `fileReadersSql` rendered into migration 0432 (`channelReadersFunctionSql`,
  * `fileReadersFunctionSql`; a test keeps them the same). A row edited for a held run that the row itself doesn't name
  * (a routine's report rewritten in place) names that run for the statement (`asEditingRun`).
  */
@@ -106,7 +106,7 @@ export async function asEditingRun<T>(tx: Executor, runId: string, write: () => 
   return out;
 }
 
-/** The body of `personal_channel_readers(p_org, p_channel)`: `anchorReadersSql`, as migration 0428 defines it. */
+/** The body of `personal_channel_readers(p_org, p_channel)`: `anchorReadersSql`, as migration 0432 defines it. */
 export const channelReadersFunctionSql = (): SQL =>
   sql`select ar.user_id from ${anchorReadersSql(sql.raw("p_org"), sql.raw("p_channel"))} ar`;
 

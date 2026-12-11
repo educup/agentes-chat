@@ -119,7 +119,7 @@ export function WorkingLine({
   const { colors: c } = useTheme();
   const reduced = useReducedMotion();
   const piece = useLinePiece();
-  const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
+  const agentName = (id: string) => dir.liveAgentName(id) ?? t("channel.unknownAgent");
   const entries = workingEntries(runs, consults, agentName);
   const asking = barAsking(entries);
   const agents = entries.filter((e) => e.type === "agent");
@@ -363,7 +363,7 @@ export function LineStop({
   const dir = useRowDirectory();
   const c = useTheme().colors;
   if (runs.length === 0) return null;
-  const nameOf = (run: LiveRun) => dir.agentById.get(run.agentId)?.name ?? t("channel.unknownAgent");
+  const nameOf = (run: LiveRun) => dir.liveAgentName(run.agentId) ?? t("channel.unknownAgent");
   // Right away, nothing asked: what it did stays and "Continuar" picks it up again.
   const stopNow = (run: LiveRun) => {
     haptics.firm();

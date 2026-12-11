@@ -2526,6 +2526,25 @@
     "ofOwner": "{{owner}}の",
     "personalOf": "{{name}}（{{owner}}さんの）"
   },
+  "personalAgents": {
+    "yours": "あなたのエージェント",
+    "chip": "個人用",
+    "chipOf": "個人用（{{owner}}さんの）",
+    "held": "管理者が一時停止中",
+    "heldBy": "{{name}}さんが一時停止中",
+    "pause": "一時停止",
+    "release": "再開",
+    "paused": "エージェントを一時停止しました",
+    "released": "エージェントを再開しました",
+    "new": {
+      "forMe": "自分専用",
+      "forMeHint": "話せるのはあなただけ。あなたが許した場所で、あなたが読めるものを読みます。",
+      "forTeam": "ワークスペース用",
+      "forTeamHint": "ワークスペースのルールに従うチームのエージェント。",
+      "setupFailed": "{{name}}を作成しましたが、AIを設定できませんでした: {{reason}}",
+      "unsupported": "個人エージェントはここではまだ使えません。"
+    }
+  },
   "sidebarFavorites": {
     "title": "お気に入り",
     "add": "お気に入りに追加",
@@ -2915,6 +2934,9 @@
     "working_other": "{{count}}体のエージェントが作業中"
   },
   "channel": {
+    "deleteMessage": "メッセージを削除",
+    "deleteMessageConfirm": "このメッセージと共有されていない添付ファイルを全員から削除しますか？バージョン管理されたストレージには、ファイル、文字起こし、録音のコピーが30日間残る場合があります。",
+    "messageDeleted": "メッセージを削除しました",
     "teamStalled": "チームが停止中",
     "settingsNav": {
       "permissions": "権限",
@@ -3416,7 +3438,8 @@
       "withoutMention": "自分の判断で",
       "mentionOnly": "メンションされたときだけ",
       "skillOn": "オン",
-      "skillOff": "オフ"
+      "skillOff": "オフ",
+      "withheld": "変更済み（本人のみ表示）"
     },
     "rules": {
       "spreadTitle": "すべてのエージェントへのルール",
@@ -3685,6 +3708,7 @@
   "routing": {
     "title": "エージェントを選ぶ担当",
     "reflectionOff": "メモリーはまだ終わった会話から学びません: そのためには上でプロバイダーのキーを追加してください。",
+    "endpointUnavailable": "バックグラウンド処理は一時停止中です。エンドポイントを許可し、モデルを保存してテストしてください。",
     "how": "エージェントの選び方",
     "by": {
       "jev": "メンションのないメッセージには、Jevが回答するエージェントを選びます。",
@@ -10619,6 +10643,9 @@
     "picks": "{{provider}} · おすすめ"
   },
   "endpoint": {
+    "backgroundTasks": "このエンドポイントをバックグラウンド処理に使用",
+    "backgroundTasksHelp": "ルーティングや処理により会話履歴がこのエンドポイントに送信され、キーに料金が発生することがあります。",
+    "testAgain": "エンドポイントが変更されました。保存してもう一度テストしてください。",
     "option": "その他のプロバイダー",
     "optionSub": "OpenAI または Claude 互換: ゲートウェイ、Ollama、vLLM、LM Studio、LiteLLM",
     "name": "名前",
@@ -10640,6 +10667,7 @@
     "addModel": "モデルを追加",
     "add": "追加",
     "modelPlaceholder": "モデル ID (例: llama-4)",
+    "systemModel": "このエンドポイントのモデルは、先にツールのテストに合格する必要があります。",
     "modelInvalid": "モデル ID ではないようです。",
     "priceIn": "{{model}}: 入力の料金",
     "priceOut": "{{model}}: 出力の料金",

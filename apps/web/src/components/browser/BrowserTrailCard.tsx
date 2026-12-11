@@ -79,7 +79,7 @@ export function BrowserTrailCard({
   const time = formatTime(i18n.language, last.at);
   const by = stopped ? stopperOf(stopped, me.user.id) : null;
   const person = stopperName(by, {
-    agent: (id) => dir.anyAgent(id)?.name,
+    agent: (id) => dir.agentName(id),
     person: (id) => dir.memberById.get(id)?.name,
   });
   // Done needs no line (the message has its time); stopped says who and when.

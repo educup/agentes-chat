@@ -96,6 +96,38 @@ function verified(statement: unknown, secret: string) {
   return { header: json(header), claims: json(payload) };
 }
 
+test("a caller statement is signed after the session opens, and a cancelled call sends nothing", async () => {
+  f = await setup();
+  const mcp = fakeGithubMcp();
+  const deps = depsOf(f, mcp);
+  await connectTools(f, deps);
+  const admitted = new Date(NOW.getTime() + 61_000);
+  let now = NOW;
+  let cancellation: AbortController | undefined;
+  const source = createConnectorToolSource({
+    ...deps,
+    now: () => now,
+    connect: async (...args) => {
+      const session = await mcp.connect(...args);
+      now = admitted;
+      cancellation?.abort(new Error("Run cancelled while waiting"));
+      return session;
+    },
+    callerIdentity: new Map([["tools.example.com", SECRET]]),
+  });
+  const ctx = await runContext(f);
+  const tool = (await source.tools(ctx)).find((candidate) => candidate.name === "tools_pull_request_read");
+  if (!tool) throw new Error("expected the read tool");
+  now = NOW;
+  await tool.execute(INPUT, ctx);
+  const [call] = toolCalls(mcp);
+  if (!call) throw new Error("expected a tool call");
+  expect(verified(statementOf(call), SECRET)?.claims.iat).toBe(admitted.getTime() / 1000);
+  cancellation = new AbortController();
+  await expect(tool.execute(INPUT, { ...ctx, signal: cancellation.signal })).rejects.toThrow("Run cancelled");
+  expect(toolCalls(mcp)).toHaveLength(1);
+});
+
 test("a listed host: each tool call carries a statement signed with its secret that names the caller; the handshake and the listing carry none", async () => {
   f = await setup();
   const mcp = fakeGithubMcp();

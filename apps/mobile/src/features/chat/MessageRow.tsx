@@ -242,13 +242,28 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   const entering = useLandingEntrance(reduced);
   const body = (
     <LayoutAnimationConfig key={opened ? "opened" : "row"} skipEntering>
-      <RowBody {...props} />
+      {props.message.deletedAt ? (
+        <DeletedRow createdAt={props.message.createdAt} thread={props.thread} />
+      ) : (
+        <RowBody {...props} />
+      )}
     </LayoutAnimationConfig>
   );
   const row = props.thread ? <ThreadRootMark threadId={props.thread.id}>{body}</ThreadRootMark> : body;
   // A row of a thread's first load, as its screen opens: it fades in after the one above it.
   return entering ? <Animated.View entering={entering}>{row}</Animated.View> : row;
 });
+
+function DeletedRow({ createdAt, thread }: { createdAt: string; thread: ThreadInfo | undefined }) {
+  const { t, when } = useRowEnv();
+  return (
+    <View style={styles.deleted}>
+      <Text tone="muted">{t("channel.messageDeleted")}</Text>
+      <Text tone="muted">{when.time(createdAt)}</Text>
+      {thread && <ThreadLink thread={thread} />}
+    </View>
+  );
+}
 
 interface RowProps {
   message: Message;
@@ -393,7 +408,7 @@ function RowBody({
   // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
   // place. On its thread's screen, and where it is read only, it stays whole. Who it talks to is found among every
   // agent, unlisted ones too, by their handles, once per directory (`rowTalkOf`).
-  const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.agentById) : null;
+  const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.mentionFind) : null;
   // A GIF or a sticker (ADR 0091); with no words, the message is the picture alone (no empty bubble).
   const media = messageMediaOf(meta);
   // The one an agent adds after its own reply carries the reply's run: the run's tools, questions and stop line
@@ -593,7 +608,7 @@ function RowBody({
   // A comment with a pin on a picture, a video or a PDF, resolved (ADR 0208): who did it, under it.
   const resolved = liveRef && !m.local && isPinnedSelection(liveRef.selection) ? resolvedOf(meta) : null;
   const myHandle = useRowMyHandle();
-  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle);
+  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle, dir.mentionFind, meId);
   // The amber that marks a mention of me: never on a reminder, whose head ("For you") or tag already says it.
   const tintsMe = mentionsMe && !reminder;
 
@@ -730,6 +745,9 @@ function RowBody({
               accent={accent}
               channelRefs={channelRefsOf(m.meta)}
               mentionMeta={m.meta ?? undefined}
+              mentionedAgentIds={m.mentionedAgentIds}
+              mentionedUserIds={m.mentionedUserIds}
+              mentionedAt={m.createdAt}
               {...(solidInk ? { ink: solidInk } : {})}
             />
           )}
@@ -958,6 +976,9 @@ function RowBody({
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
       mentionMeta={m.meta ?? undefined}
+      mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
+      mentionedAt={m.createdAt}
     />
   ) : null;
   const saying = (text: string) => (
@@ -968,6 +989,9 @@ function RowBody({
       accent={accent}
       channelRefs={channelRefsOf(m.meta)}
       mentionMeta={m.meta ?? undefined}
+      mentionedAgentIds={m.mentionedAgentIds}
+      mentionedUserIds={m.mentionedUserIds}
+      mentionedAt={m.createdAt}
     />
   );
   const words = deviceWait ? (
@@ -1589,7 +1613,7 @@ function SurfaceMark({ tag, color }: { tag: { label: string; hint: string; mark:
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
   const { t } = useRowEnv();
   const dir = useRowDirectory();
-  const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("mobile.chat.someone"));
+  const from = agentGrammar(dir.liveAgentName(c.agentId) ?? t("mobile.chat.someone"));
   return (
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>
@@ -1763,6 +1787,7 @@ function RowParts({
 const ON_SOLID = "#ffffff";
 
 const styles = StyleSheet.create({
+  deleted: { paddingHorizontal: MSG_INSET },
   // Readable turns: more room between turns, a quieter name and time.
   msg: {
     flexDirection: "row",

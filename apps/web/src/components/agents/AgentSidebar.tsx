@@ -444,8 +444,8 @@ function UsageSection({ agent }: { agent: Agent }) {
   const { org } = useOrg();
   const detail = useAgentDetail(org.id, agent.id);
   const usage = useUsage(org.id);
-  const used = detail.data?.budgetUsedPercent ?? 0;
-  if (!detail.data || !usageShown(agent.brain, used).budget) return null;
+  const used = detail.data?.budgetUsedPercent;
+  if (!detail.data || used === undefined || !usageShown(agent.brain, used).budget) return null;
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
   const limit = detail.data.monthlyBudgetUsd ?? detail.data.defaultBudgetUsd;
   const value =

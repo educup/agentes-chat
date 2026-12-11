@@ -705,6 +705,32 @@ describe("tools through Composio", () => {
     });
   });
 
+  test("a Composio download is limited by the bytes left in the same result", async () => {
+    f = await setup();
+    const limits: (number | undefined)[] = [];
+    const kept = await keepComposioFiles(
+      {
+        client: {
+          fetchFile: async (_url, maxBytes) => {
+            limits.push(maxBytes);
+            if (limits.length > 1) throw new FileTooLargeError(maxBytes ?? 0);
+            return new Uint8Array(ARTIFACT_LIMITS.fileBytes - 2);
+          },
+        },
+        resolveHost: async () => ["93.184.216.34"],
+      },
+      await runOf(f),
+      {
+        content: "",
+        isError: false,
+        data: [{ s3url: "https://files.example/first" }, { s3url: "https://files.example/second" }],
+      },
+      "Google Drive",
+    );
+    expect(limits).toEqual([ARTIFACT_LIMITS.fileBytes, 2]);
+    expect(kept).toContain("total attachment byte limit");
+  });
+
   test("an action that fails answers in the service's own words, even ones that read like an outage", async () => {
     const w = await world();
     await w.connect("ana@acme.com");

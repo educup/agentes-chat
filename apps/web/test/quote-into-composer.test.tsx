@@ -75,8 +75,8 @@ describe("Citar: several passages in one message", () => {
     const post = state.calls.find((c) => c.method === "chat.post")?.args[2] as Record<string, unknown>;
     expect(post.body).toBe("> na sexta de manhã\nNa quinta.\n\n> às 10h de sábado\nSegunda.");
     expect(post.quotes).toEqual([
-      { text: "na sexta de manhã", messageId: PLAN_ID },
-      { text: "às 10h de sábado", messageId: PLAN_ID },
+      { text: "na sexta de manhã", messageId: PLAN_ID, line: 0 },
+      { text: "às 10h de sábado", messageId: PLAN_ID, line: 3 },
     ]);
   });
 });

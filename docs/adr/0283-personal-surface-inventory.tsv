@@ -13,6 +13,7 @@ background-delivery	agent.plan_lent	personal-safe	guard:notify	notify is called 
 background-delivery	agent.plan_opened	not-personal-reachable	source:6591af7cc08b	Queues account plan onboarding email.
 background-delivery	agents.media	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	approvals_digest.post	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
+background-delivery	artifact.blob.cleanup	not-personal-reachable	source:f27d795308d7	Removes the stored bytes of a file that is already deleted and no longer referenced; it publishes nothing and returns no content.
 background-delivery	autonomy.later	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	browser.handoff_remind	personal-safe	guard:publishUserEvent	publishUserEvent is called on this path.
 background-delivery	catch_up.check	personal-safe	guard:visibleMessageSql	visibleMessageSql is called on this path.
@@ -52,6 +53,7 @@ background-delivery	machine.wake_overdue	not-personal-reachable	source:f37f41182
 background-delivery	mcp_event.deliver	personal-safe	test:personal-external-parked-worker	A personal external agent's MCP event leaves only while its owner is an active member, carries ids only, and waits through the worker without spending its tries while parked (ADR 0283 §10, §11).
 background-delivery	memory.move_learned	personal-safe	guard:publishListChanged	publishListChanged is called on this path.
 background-delivery	mention.report_once	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
+background-delivery	message.cleanup	not-personal-reachable	source:e1f8dbb17e09	Redacts the ended runs that read a deleted message and purges its stored files and voice; it publishes nothing and returns no content.
 background-delivery	message.posted	personal-safe	guard:posted	Delegates to message admission and the per-recipient publishers inventoried at their own sites.
 background-delivery	message.route_released	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 background-delivery	mission.check_done	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -719,6 +721,14 @@ event-publisher	packages/engine/src/management.ts#updateChannel/publishChannelsC
 event-publisher	packages/engine/src/media-tools.ts#postMedia/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers projects replies, cards and routing receipts per recipient
 event-publisher	packages/engine/src/member-status.ts#announcePresence/publishOrgEvent(org.broadcast):1	not-personal-reachable	source:f59bc3e09208	Workspace routing signal or workspace configuration change; personal work is sent separately to its owner.
 event-publisher	packages/engine/src/member-status.ts#setMyStatus/publishOrgEvent(org.broadcast):1	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publish(channel.message_deleted):1	personal-safe	guard:requirePersonalCardRead	Only a private card's owner can find or delete it; the socket layer sends its placeholder to that owner alone (privateCardAudience).
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishChannelEvent(artifact.deleted):1	personal-safe	guard:requirePersonalCardRead	Only a reader allowed to delete the message reaches it; it names files the message's author made for that message alone.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishChannelEvent(message.deleted):1	personal-safe	guard:requirePersonalCardRead	Only a private card's owner can find or delete it; channelActivityForViewers reads the stored row and keeps a private card's placeholder with its owner.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishChannelEvent(thread.updated):1	personal-safe	guard:requirePersonalCardRead	Only a reader allowed to delete the message reaches it; the event names a thread root whose context changed and carries no content.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishListChanged(dynamic):1	personal-safe	guard:requirePersonalCardRead	Only a reader allowed to delete the message reaches it; a list-changed signal carries no content.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishListChanged(dynamic):2	personal-safe	guard:requirePersonalCardRead	Only a reader allowed to delete the message reaches it; a list-changed signal carries no content.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishUserEvent(notification.removed):1	personal-safe	guard:requirePersonalCardRead	Each event goes to the person whose own notification was removed; nobody reads another person's inbox.
+event-publisher	packages/engine/src/message-deletion.ts#deleteMessage/publishUserEvent(notification.upserted):1	personal-safe	guard:requirePersonalCardRead	Each event goes to the person whose own notification lost the deleted words; nobody reads another person's inbox.
 event-publisher	packages/engine/src/message-memories.ts#announceMessageMemories/publishChannelEvent(message.memories):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/messages.ts#postPersonMessage/publishChannelEvent(agent.thinking):1	personal-safe	test:live-work-details	The tested output boundary applies the owner and other-viewer privacy rules.
 event-publisher	packages/engine/src/messages.ts#postPersonMessage/publishChannelEvent(message.routed):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -1134,6 +1144,7 @@ event-type	channel.archived	not-personal-reachable	source:643d54371042	Protocol 
 event-type	channel.member_added	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	channel.member_removed	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	channel.member_updated	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
+event-type	channel.message_deleted	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	channel.muted	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	channel.permissions	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	channel.read	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
@@ -1199,6 +1210,7 @@ event-type	mention	not-personal-reachable	source:643d54371042	Protocol name only
 event-type	message.actions	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	message.claimed	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	message.created	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
+event-type	message.deleted	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	message.handled	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	message.memories	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	message.pinned	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
@@ -1389,7 +1401,8 @@ model	packages/engine/src/continuation.ts#ask/ask:1	personal-safe	guard:standing
 model	packages/engine/src/continuation.ts#continuationVerdict/ask:1	not-personal-reachable	source:81fa2d5bc39a	The wrapper delegates to the inventoried judge call with its run and agent provenance.
 model	packages/engine/src/continuation.ts#continuationVerdict/ask:2	not-personal-reachable	source:482ca0818ab5	The wrapper delegates to the inventoried judge call with its run and agent provenance.
 model	packages/engine/src/dashboards/suggestions.ts#result/complete:1	personal-safe	guard:personalWorkspaceKey	personalWorkspaceKey is called on this path.
-model	packages/engine/src/endpoints.ts#r/complete:1	not-personal-reachable	source:d8e5ea69efc3	administrator tests an endpoint with a diagnostic prompt, independent of any run
+model	packages/engine/src/endpoints.ts#connection/complete:1	not-personal-reachable	source:fb6a832715b9	An administrator tests an endpoint with a fixed diagnostic prompt, independent of any run.
+model	packages/engine/src/endpoints.ts#probe/complete:1	not-personal-reachable	source:67ce2a18fda7	An administrator's opt-in tests the endpoint's structured output with a fixed diagnostic prompt, independent of any run.
 model	packages/engine/src/executor.ts#embedEarly/embed:1	personal-safe	guard:checkModelSource	checkModelSource is called on this path.
 model	packages/engine/src/executor.ts#queryEmbedding/sharedQueryEmbedding:1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 model	packages/engine/src/file-pulls.ts#body/stream:1	not-personal-reachable	source:69011a7ce2ad	Reads a stored file stream for an authorized pull.
@@ -1603,6 +1616,7 @@ route	DELETE /api/app/organizations/{orgId}/machines/{machineId}/cli-install	per
 route	DELETE /api/app/organizations/{orgId}/mail/accounts/{accountId}	not-personal-reachable	source:44fd28b1cb87	mail serves its own account, integration or system resource under its route permissions
 route	DELETE /api/app/organizations/{orgId}/me/avatar	not-personal-reachable	source:cf475b1a5704	account serves its own account, integration or system resource under its route permissions
 route	DELETE /api/app/organizations/{orgId}/members/{userId}	not-personal-reachable	source:e40de1e3d5b8	account serves its own account, integration or system resource under its route permissions
+route	DELETE /api/app/organizations/{orgId}/messages/{messageId}	personal-safe	guard:requirePersonalCardRead	A personal agent's private card reads as missing to everyone but its owner, who alone can delete it; its placeholder, event and audit row stay with the owner.
 route	DELETE /api/app/organizations/{orgId}/messages/{messageId}/reactions	personal-safe	guard:requirePersonalCardRead	requirePersonalCardRead is called on this path.
 route	DELETE /api/app/organizations/{orgId}/missions/{missionId}/command-rules/{ruleId}	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 route	DELETE /api/app/organizations/{orgId}/missions/{missionId}/participants/{userId}	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -1958,14 +1972,14 @@ route	GET /api/native/download/{version}/{file}	not-personal-reachable	source:ce
 route	GET /api/native/latest	not-personal-reachable	source:485aa87f2d00	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/oauth/authorize	not-personal-reachable	source:7d28c47650bf	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/openapi.json	not-personal-reachable	source:aeabc3294caf	Publishes service metadata, protocol discovery or a health response.
-route	GET /api/reference	not-personal-reachable	source:bad4e48befb6	Serves the localized API documentation wrapper without workspace records.
+route	GET /api/reference	not-personal-reachable	source:7ddc28480af9	Serves the localized API documentation wrapper without workspace records.
 route	GET /api/site-icons/{file}{[a-z0-9.-]+\.webp}	not-personal-reachable	source:e1b2a0fdff6b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/v1/channels	personal-safe	guard:appChannels	appChannels is called on this path.
 route	GET /api/v1/messages	personal-safe	test:integration-messages	Polling, posting and webhook regression checks the shared reply and private-card boundary.
 route	GET /apple-app-site-association	not-personal-reachable	source:1b382f5ed010	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
-route	GET /help	not-personal-reachable	source:7cf49051c1f4	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
-route	GET /help/	not-personal-reachable	source:7cf49051c1f4	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
-route	GET /help/{slug}	not-personal-reachable	source:7cf49051c1f4	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
+route	GET /help	not-personal-reachable	source:1328abbe166b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
+route	GET /help/	not-personal-reachable	source:1328abbe166b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
+route	GET /help/{slug}	not-personal-reachable	source:1328abbe166b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /i/{code}	not-personal-reachable	source:2a6ca36fac9b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /i/{code}/ps	not-personal-reachable	source:2a6ca36fac9b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /install	not-personal-reachable	source:0f485586fff9	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
@@ -2421,7 +2435,7 @@ route	POST /api/app/organizations/{orgId}/threads/{threadId}/reopen	personal-saf
 route	POST /api/app/organizations/{orgId}/threads/{threadId}/return	personal-safe	guard:approvalDecisionSql	approvalDecisionSql is called on this path.
 route	POST /api/app/organizations/{orgId}/threads/{threadId}/unarchive	personal-safe	guard:approvalDecisionSql	approvalDecisionSql is called on this path.
 route	POST /api/app/organizations/{orgId}/tokens	personal-safe	guard:getMembership	getMembership is called on this path.
-route	POST /api/app/organizations/{orgId}/tool-labels	not-personal-reachable	source:ac336706c2d4	tool-labels serves its own account, integration or system resource under its route permissions
+route	POST /api/app/organizations/{orgId}/tool-labels	not-personal-reachable	source:4f62c1b83aff	tool-labels serves its own account, integration or system resource under its route permissions
 route	POST /api/app/organizations/{orgId}/unread-threads/read	personal-safe	guard:getMembership	getMembership is called on this path.
 route	POST /api/app/organizations/{orgId}/usage/limits/request	personal-safe	test:person-limit-notices	The requested raise and its real push expose the workspace budget, with no personal activity details.
 route	POST /api/app/organizations/{orgId}/usage/people/{userId}/raise	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
@@ -2533,7 +2547,7 @@ route	PUT /api/app/organizations/{orgId}/code-sessions/{sessionId}/file	personal
 route	PUT /api/app/organizations/{orgId}/connector-oauth-clients	not-personal-reachable	source:59f87035e5a7	connectors-custom serves its own account, integration or system resource under its route permissions
 route	PUT /api/app/organizations/{orgId}/connectors/custom/{serverId}/tools	not-personal-reachable	source:0a7466f2f490	connectors-custom serves its own account, integration or system resource under its route permissions
 route	PUT /api/app/organizations/{orgId}/credentials/{credentialId}/gateway	not-personal-reachable	source:58fd3a185455	Updates the workspace Vercel gateway credential's routing only. This path returns credential metadata, never personal work.
-route	PUT /api/app/organizations/{orgId}/credentials/{credentialId}/models	not-personal-reachable	source:3f4b5b0274c8	Workspace credential configuration and provider status, independent of an agent or run.
+route	PUT /api/app/organizations/{orgId}/credentials/{credentialId}/models	not-personal-reachable	source:a4c9d5e77d84	Workspace credential configuration and provider status, independent of an agent or run.
 route	PUT /api/app/organizations/{orgId}/dashboards/{dashboardId}/layout	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	PUT /api/app/organizations/{orgId}/dashboards/{dashboardId}/share	personal-safe	guard:canTalkTo	canTalkTo is called on this path.
 route	PUT /api/app/organizations/{orgId}/dashboards/home-choice	personal-safe	guard:getMembership	getMembership is called on this path.

@@ -370,6 +370,14 @@ describe("the agent's AI", () => {
       read("NoAiCard.tsx"),
       read("connect-flow.ts"),
     ]);
+    // The key is checked for whom the flow is now through `keyChecker` (ADR 0283 §8), on every page and on save.
+    expect(sheet).toContain("const keyFor = keyChecker(org, (id) => dir.agentById.get(id), ask.agentId);");
+    expect(sheet).toContain("const mayAddKey = keyFor(flow.pickedAgent);");
+    expect(sheet).toMatch(/onSaveKey=\{\(\) =>\s*\/\/[^\n]*\n\s*keyFor\(flow\.pickedAgent\) &&/);
+    expect(sheet).not.toContain("mayAddKeyFor(");
+    expect(connect).toContain("const keyHere = props.keyFor ? props.keyFor(agentId) : props.mayAddKey;");
+    expect(connect).toMatch(/<PlanPage\s+\{\.\.\.props\}\s+mayAddKey=\{keyHere\}/);
+    expect(connect).toContain("<KeyPage {...props} mayAddKey={keyHere}");
     // No sign-in drawn under the list (it never scrolled to it, and the keyboard covered it): its plan's page.
     expect(settings).not.toContain("<AddAccount");
     expect(settings).toContain("plan: planOfAccount(a),");
@@ -610,7 +618,7 @@ describe("the agent's AI", () => {
     expect(connect).toContain("have={picked?.have ?? have}");
     expect(connect).toContain("value={picked ?? (busy ? tapped : undefined)}");
     // The workspace's keys, for who may add them, on the flow's one screen: no sheet or inline variant is left.
-    expect(connect).toContain("useCredentials(orgId, mayAddKey && forAgent !== undefined)");
+    expect(connect).toContain("useCredentials(orgId, keyHere && forAgent !== undefined)");
     expect(connect).not.toContain("sheetTitle");
     expect(connect).not.toContain("keyButton");
   });
@@ -1014,7 +1022,9 @@ describe("the agent's AI", () => {
     // Conta, Modelo and Esforço as the one choice every picker shares.
     const accountAt = screen.indexOf('<GroupedHeader>{t("agentPage.work.brain.account")}</GroupedHeader>');
     expect(accountAt).toBeGreaterThan(0);
-    expect(screen.indexOf('target={{ kind: "agent", agentId }}')).toBeGreaterThan(accountAt);
+    expect(screen.indexOf('target={{ kind: "agent", agentId, personal: isPersonalAgent(agent) }}')).toBeGreaterThan(
+      accountAt,
+    );
     expect(screen).toContain("const input = accountInput(view, a);");
     // Another agent's login, someone else's plan or one at its limit asks first in a line under the list; its button
     // takes it at once, said under the account with Undo, never in an alert.
@@ -1098,7 +1108,7 @@ describe("the agent's AI", () => {
       'const steps = ready || gate.state === "preparing" || (gate.state === "offline" && signingIn);',
     );
     expect(connect).toContain('} else if (why && !(gate.state === "offline" && signingIn)) {');
-    expect(connect).toContain("offersKeyNow(gate, hold !== null) && !signingIn");
+    expect(connect).toContain("offersKeyNow(gate, hold !== null, mayAddKey) && !signingIn");
     expect(connect).toContain("onSigningIn={setSigningIn}");
     expect(flow).toMatch(
       /useEffect\(\(\) => \{\s*onSigningIn\?\.\(begun\);\s*return \(\) => onSigningIn\?\.\(false\);/,

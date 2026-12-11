@@ -21,7 +21,8 @@ const en = tOf("en");
 const es = tOf("es");
 
 /** The catalog: a tool's own name → its words, in each language's strings. */
-const labelsOf = (code: AppLocale) => (STRINGS[code].toolNames as { label: Record<string, string> }).label;
+const labelsOf = (code: AppLocale) =>
+  (STRINGS[code]?.toolNames as { label: Record<string, string> } | undefined)?.label ?? {};
 const KEYS = Object.keys(enStrings.toolNames.label);
 
 const approval = (over: Partial<Approval>): Approval =>

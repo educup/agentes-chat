@@ -182,6 +182,11 @@ async function fireTelegramRoutines(
 ) {
   let fired = 0;
   for (const m of heard) {
+    // Its audience holds here too: a personal bot's message starts only its person's routines; one sent before the bot
+    // became the team's starts none.
+    if (m.audience === "withheld") continue;
+    const owner = m.audience === "person" ? connection.ownerUserId : null;
+    if (m.audience === "person" && !owner) continue;
     fired += await fireRoutineEvent(
       { db },
       connection.orgId,
@@ -201,7 +206,10 @@ async function fireTelegramRoutines(
           audience: connection.ownerUserId ? [connection.ownerUserId] : "workspace",
         },
       },
-      { dedupeKey: `telegram:${connection.id}:${m.updateId}` },
+      {
+        dedupeKey: `telegram:${connection.id}:${m.updateId}`,
+        ...(owner ? { visibleTo: async (userId: string) => userId === owner } : {}),
+      },
     );
   }
   return fired;

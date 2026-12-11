@@ -712,7 +712,8 @@
       "externalAgents.webhook",
       "externalAgents.personal",
       "routines.chat.author.app",
-      "routines.chat.emojis"
+      "routines.chat.emojis",
+      "personalAgents.chip"
     ],
     "fr": [
       "agentPage.work.brain.efforts.ultra",

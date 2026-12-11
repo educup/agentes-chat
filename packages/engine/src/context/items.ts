@@ -375,6 +375,7 @@ export interface NewContextItem {
 
 /** Inserts an item (content checked) and enqueues its indexing, in the caller's transaction. */
 export async function insertContextItem(tx: Executor, input: NewContextItem): Promise<ContextItem> {
+  await lockContextSources(tx, input);
   checkContent(`${input.title ?? ""}\n${input.content}`);
   const evidence = input.evidence ?? [];
   const [row] = await tx
@@ -420,6 +421,30 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
       maxAttempts: 3,
     });
   return row;
+}
+
+/** A reflection that raced a message deletion must rebuild its sources before it can save. */
+async function lockContextSources(tx: Executor, input: NewContextItem) {
+  if (input.sourceIds?.length) {
+    const sources = await tx
+      .select({ deletedAt: messages.deletedAt })
+      .from(messages)
+      .where(and(eq(messages.orgId, input.orgId), inArray(messages.id, input.sourceIds)))
+      .orderBy(messages.id)
+      .for("share");
+    if (sources.some((source) => source.deletedAt)) throw new NotFoundError("Message not found");
+  }
+  const runRefs = input.evidence?.filter((e) => e.type === "self" && UUID_REF.test(e.ref)).map((e) => e.ref);
+  if (runRefs?.length) {
+    const { agentRuns } = schema;
+    const runs = await tx
+      .select({ redacted: agentRuns.contextRedactedAt })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, input.orgId), inArray(agentRuns.id, runRefs)))
+      .orderBy(agentRuns.id)
+      .for("share");
+    if (runs.some((run) => run.redacted)) throw new NotFoundError("Run not found");
+  }
 }
 
 /** The right hand's look at a new rule (`right-hand-rules.ts`), queued with it. */
@@ -631,7 +656,9 @@ export async function consolidateItem(
     );
     if (plan) {
       const done = await db.transaction(async (tx) => {
+        // The audience lock (a shared write's gate) before the source rows (R9), then the sources still standing.
         await judging.beforeWrite?.(tx, input);
+        await lockContextSources(tx, input);
         return applyPlan(tx, input, plan, judging.mayReplace);
       });
       if (done) return done;
@@ -643,6 +670,13 @@ export async function consolidateItem(
   // where it answers (`injectableChannels`, which `admitsCandidate` checks again with the rest).
   const readable = await writerChannels(db, input.orgId, judging, input);
   return db.transaction(async (tx) => {
+    // A run's write is gated (`beforeWrite`, which takes the workspace's audience lock): that lock before the source
+    // and run rows `lockContextSources` holds (R9), as the plan's path above keeps it.
+    if (judging.beforeWrite) {
+      const { audienceIfPersonal } = await import("../personal-agents/gate");
+      await audienceIfPersonal(tx, input.orgId);
+    }
+    await lockContextSources(tx, input);
     const existing = await tx
       .select()
       .from(contextItems)

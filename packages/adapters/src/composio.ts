@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
  */
 import {
   arr,
+  base64Bytes,
   clampLimit,
   decodeBase64,
   decodeBase64Text,
@@ -52,7 +53,7 @@ import {
   type MailSummary,
   type OutgoingMail,
 } from "./mail";
-import { readCapped } from "./read-capped";
+import { CONNECTOR_RESPONSE_BYTES, type ResponseBuffer, readCapped } from "./read-capped";
 import { withoutTokens } from "./redact";
 import { verifyStandardWebhook } from "./standard-webhooks";
 
@@ -183,12 +184,14 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     method: string,
     path: string,
     body?: unknown,
-    opts: { allowNotFound?: boolean; answered?: () => void } = {},
+    opts: { allowNotFound?: boolean; answered?: () => void; buffer?: ResponseBuffer } = {},
   ): Promise<Obj | null> {
     let res: Response;
+    opts.buffer?.signal?.throwIfAborted();
     try {
       res = await http(`${base}${path}`, {
         method,
+        signal: opts.buffer?.signal,
         headers: {
           "x-api-key": options.apiKey,
           accept: "application/json",
@@ -197,11 +200,15 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
     } catch (error) {
+      opts.buffer?.signal?.throwIfAborted();
       throw new MailError(`could not reach Composio: ${error instanceof Error ? error.message : String(error)}`, true);
     }
     opts.answered?.();
     if (opts.allowNotFound && res.status === 404) return null;
-    const text = await res.text().catch(() => "");
+    const read = readCapped(res, CONNECTOR_RESPONSE_BYTES, opts.buffer);
+    const bytes = await (opts.buffer ? read : read.catch(() => new Uint8Array()));
+    if (!bytes) throw new MailError(`Composio's response exceeds ${CONNECTOR_RESPONSE_BYTES / 1024 ** 2} MiB`, false);
+    const text = new TextDecoder().decode(bytes);
     let json: unknown = {};
     try {
       json = text ? JSON.parse(text) : {};
@@ -261,7 +268,13 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     } catch {}
   }
 
-  async function executeTool(slug: string, account: ComposioAccount, args: Record<string, unknown>, version?: string) {
+  async function executeTool(
+    slug: string,
+    account: ComposioAccount,
+    args: Record<string, unknown>,
+    version?: string,
+    buffer?: ResponseBuffer,
+  ) {
     await options.beforeToolCall?.({ slug, userId: account.userId });
     let answered = false;
     let result: Obj | null = null;
@@ -278,6 +291,7 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
           ...(version ? { version } : {}),
         },
         {
+          buffer,
           answered: () => {
             answered = true;
           },
@@ -292,7 +306,11 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     return withoutTokens(result.data ?? {});
   }
 
-  async function listTools(toolkit: ComposioToolkit, version: string): Promise<ComposioTool[]> {
+  async function listTools(
+    toolkit: ComposioToolkit,
+    version: string,
+    buffer?: ResponseBuffer,
+  ): Promise<ComposioTool[]> {
     const tools: ComposioTool[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
@@ -303,7 +321,7 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
         limit: "1000",
         ...(cursor ? { cursor } : {}),
       });
-      const result = await request("GET", `/tools?${query}`);
+      const result = await request("GET", `/tools?${query}`, undefined, { buffer });
       for (const item of arr(result?.items).map(obj)) {
         const slug = str(item.slug);
         if (!slug) continue;
@@ -338,20 +356,21 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     executeTool,
     listTools,
 
-    async fetchFile(url, maxBytes = Number.POSITIVE_INFINITY) {
+    async fetchFile(url, maxBytes = Number.POSITIVE_INFINITY, buffer) {
       if (!/^https:\/\//i.test(url)) throw new MailError("Composio returned a file URL that is not https", false);
       let res: Response;
       try {
         // A presigned link answers at its own address: a redirect could lead anywhere, our own network included.
-        res = await http(url, { redirect: "error" });
+        res = await http(url, { redirect: "error", signal: buffer?.signal });
       } catch (error) {
+        buffer?.signal?.throwIfAborted();
         throw new MailError(
           `could not download the file: ${error instanceof Error ? error.message : String(error)}`,
           true,
         );
       }
       if (!res.ok) throw new MailError(`could not download the file (${res.status})`, res.status >= 500);
-      const data = await readCapped(res, maxBytes);
+      const data = await readCapped(res, maxBytes, buffer);
       if (!data) throw new FileTooLargeError(maxBytes);
       return data;
     },
@@ -435,12 +454,25 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
     },
 
     async createMailTrigger(input) {
-      let triggerConfig: Obj = {};
+      let triggerConfig: Obj;
+      const folder = input.folder.trim() || "INBOX";
       if (input.toolkit === "gmail") {
         const query = input.query?.trim();
-        triggerConfig = query
-          ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
-          : { labelIds: "INBOX" };
+        if (folder.toUpperCase() === "INBOX") {
+          triggerConfig = query
+            ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
+            : { labelIds: "INBOX" };
+        } else if (folder === GMAIL_ALL) {
+          // All Mail: no label to watch, the spam and the trash left out.
+          triggerConfig = { query: query ? `-in:spam -in:trash ${query}` : "-in:spam -in:trash" };
+        } else {
+          // A query takes precedence over `labelIds` at Composio, and Gmail's search names labels, not their ids: with
+          // a filter the label is left to our own check (`ingestMail`), which never trusts the subscription.
+          triggerConfig = { labelIds: folder, ...(query ? { query } : {}) };
+        }
+      } else {
+        // Outlook's trigger takes `folder_id`: a folder id or a well-known name (its own default is `inbox`).
+        triggerConfig = { folder_id: folder.toUpperCase() === "INBOX" ? "inbox" : folder };
       }
       const result = await request("POST", `/trigger_instances/${COMPOSIO_MAIL_TRIGGERS[input.toolkit]}/upsert`, {
         connected_account_id: input.connectedAccountId,
@@ -605,11 +637,15 @@ export function gmailMessage(raw: Obj): MailMessage {
   const snippetSource = str(raw.snippet) ?? str(preview.body) ?? text;
   const attachments = gmailAttachments(raw, payload);
   const folder = labels.find((label) => label in GMAIL_ROLES);
+  // A message carries every label it is in; All Mail holds all but the spam and the trash.
+  const folders =
+    labels.length > 0 && !labels.some((l) => l === "SPAM" || l === "TRASH") ? [...labels, GMAIL_ALL] : labels;
   const deliveredTo = gmailDeliveredTo(payload);
   return {
     id: str(raw.messageId ?? raw.id ?? raw.message_id) ?? "",
     threadId: str(raw.threadId ?? raw.thread_id),
     ...(folder ? { folder } : {}),
+    ...(folders.length > 0 ? { folders } : {}),
     from: parseAddressList(headers.from ?? raw.sender ?? raw.from)[0] ?? null,
     to: parseAddressList(headers.to ?? raw.to),
     cc: parseAddressList(headers.cc ?? raw.cc),
@@ -963,6 +999,11 @@ function outlookProvider(client: ComposioClient, account: ComposioAccount): Mail
   }
 
   return {
+    async inboxId() {
+      const data = unwrap(await exec("OUTLOOK_GET_MAIL_FOLDER", { mail_folder_id: "inbox", select: "id" }));
+      return str(data.id) ?? null;
+    },
+
     async listFolders() {
       const data = unwrap(await exec("OUTLOOK_LIST_MAIL_FOLDERS", { top: 100 }));
       return arr(data.value ?? data.folders)
@@ -1114,6 +1155,7 @@ function outlookProvider(client: ComposioClient, account: ComposioAccount): Mail
 export async function composioFile(
   client: Pick<ComposioClient, "fetchFile">,
   data: unknown,
+  maxBytes?: number,
 ): Promise<{ data: Uint8Array; contentType?: string }> {
   const outer = unwrap(data);
   const candidates = [obj(outer.file), outer];
@@ -1122,14 +1164,20 @@ export async function composioFile(
       candidate.mimetype ?? candidate.mimeType ?? candidate.contentType ?? candidate.content_type,
     );
     const inline = str(candidate.contentBytes ?? candidate.content_bytes ?? candidate.base64 ?? candidate.data);
-    if (inline && !/^https?:\/\//i.test(inline)) return { data: decodeBase64(inline), contentType };
+    if (inline && !/^https?:\/\//i.test(inline)) {
+      const encoded = inline.replace(/\s+/g, "");
+      const bytes = base64Bytes(encoded);
+      if (bytes === null) throw new MailError("Composio returned invalid base64 attachment content", false);
+      if (maxBytes !== undefined && bytes > maxBytes) throw new FileTooLargeError(maxBytes);
+      return { data: decodeBase64(encoded), contentType };
+    }
     const url = str(
       candidate.s3url ?? candidate.s3_url ?? candidate.url ?? candidate.download_url ?? candidate.downloadUrl,
     );
-    if (url) return { data: await client.fetchFile(url), contentType };
+    if (url) return { data: await client.fetchFile(url, maxBytes), contentType };
   }
   if (typeof outer.file === "string" && /^https:\/\//i.test(outer.file)) {
-    return { data: await client.fetchFile(outer.file) };
+    return { data: await client.fetchFile(outer.file, maxBytes) };
   }
   throw new MailError("Composio returned no attachment content", false);
 }

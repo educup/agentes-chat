@@ -67,7 +67,7 @@ test("a personal workspace's pushes speak of one person and their agents, never 
   const keys = Object.keys(PUSH.en).filter((k) => k.endsWith("Personal"));
   expect(keys.length).toBe(7);
   for (const locale of LOCALE_CODES)
-    expect({ locale, missing: keys.filter((k) => !(k in PUSH[locale])) }).toEqual({ locale, missing: [] });
+    expect({ locale, missing: keys.filter((k) => !(k in (PUSH[locale] ?? {}))) }).toEqual({ locale, missing: [] });
 });
 
 test("a language without a word says it in English", () => {

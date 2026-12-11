@@ -611,6 +611,16 @@ BEGIN
 END $$;--> statement-breakpoint
 CREATE TRIGGER messages_held_text_drop AFTER DELETE ON messages
   FOR EACH ROW EXECUTE FUNCTION personal_held_text_drop();--> statement-breakpoint
+-- A message deleted in place (its row kept as a tombstone, ADR 0292's deletion) takes its held words with it too: what
+-- was kept out of band is gone with the words the row had.
+CREATE OR REPLACE FUNCTION personal_held_text_drop_deleted() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM message_held_text WHERE message_id = NEW.id;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER messages_held_text_deleted AFTER UPDATE OF deleted_at ON messages
+  FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL)
+  EXECUTE FUNCTION personal_held_text_drop_deleted();--> statement-breakpoint
 -- ADR 0283 §13: a run's provenance, what it absorbed from what it read. One shape (`jsonb`, the engine's `Provenance`):
 -- `audience`, the people its words may reach (narrowed: ∩). Every path that hands a run words goes through these
 -- functions, so a later property (another key here, with its own column and rule) is added in them alone:

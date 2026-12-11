@@ -53,7 +53,7 @@ const PACKAGES = [
   "kotlinx/coroutines",
 ];
 
-/** A package name (`chat.agentes.app`) as a class-name path (`chat/agentes/app`). */
+/** A package name as a JVM class-name path. */
 function packagePath(name) {
   if (!/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(name)) {
     throw new Error(`with-android-baseline-profile: "${name}" isn't a Java package name`);

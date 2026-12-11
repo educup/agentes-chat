@@ -179,6 +179,12 @@ export const agentRuns = pgTable(
      * prompt caches stay valid). See docs/adr/0015-tool-gateway-and-approvals.md.
      */
     transcript: jsonb().$type<Record<string, unknown>>(),
+    /** A deleted message could have entered this run's context. Its operational history is still available. */
+    contextRedactedAt: timestamp({ withTimezone: true }),
+    /** Exact message sources delivered to the run, including conversation reads in other channels. */
+    contextMessageIds: uuid().array().default(sql`'{}'::uuid[]`),
+    /** Conversations read after exceeding the exact source limit. Empty means the whole workspace. */
+    contextOverflowChannels: uuid().array(),
     /**
      * A personal agent's run (ADR 0283 §5): every person who could read where its answer goes, taken once before its
      * context is read and never widened. What it reads is narrowed for exactly them, and every delivery is refused once
@@ -283,6 +289,8 @@ export const agentRuns = pgTable(
     // One run per (trigger, agent): redelivered outbox events can't double-answer.
     unique().on(t.triggerMessageId, t.agentId),
     index().on(t.orgId, t.status),
+    index("agent_runs_context_messages_idx").using("gin", t.contextMessageIds),
+    index("agent_runs_context_overflow_idx").on(t.orgId).where(sql`${t.contextOverflowChannels} is not null`),
     index().on(t.threadRootId),
     // An agent's recent work across conversations (context: "Seu trabalho recente").
     index().on(t.orgId, t.agentId, t.createdAt),

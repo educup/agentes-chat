@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { resources } from "@agenteschat/i18n";
 import { brandStrings } from "@agenteschat/i18n/brand";
-import { LOCALES } from "@agenteschat/i18n/locale";
+import { LOCALES, SHIPPED_LOCALES } from "@agenteschat/i18n/locale";
 import { checkLocale } from "@agenteschat/i18n/testing";
 import { uncodedCommands } from "../../../packages/i18n/test/command-code";
 import identical from "../../../packages/i18n/test/identical.json";
@@ -34,10 +34,16 @@ function leaves(o: object, prefix = ""): string[] {
 test("every language against English: keys, plural forms, placeholders, tags (ADR 0122)", () => {
   for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
     const problems = [
-      ...checkLocale({ source: mobileEn, target: MOBILE[code], code, ready, identical: same("mobile-base", code) }),
+      ...checkLocale({
+        source: mobileEn,
+        target: MOBILE[code] ?? {},
+        code,
+        ready,
+        identical: same("mobile-base", code),
+      }),
       ...checkLocale({
         source: featureKeysEn,
-        target: FEATURES[code],
+        target: FEATURES[code] ?? {},
         code,
         ready,
         identical: same("mobile-features", code),
@@ -47,8 +53,8 @@ test("every language against English: keys, plural forms, placeholders, tags (AD
   }
 });
 
-test("the stores and the system list only ready languages, each with its iOS permission texts", () => {
-  const ready = LOCALES.filter((l) => l.ready).map((l) => l.code);
+test("the stores and the system list only shipped languages, each with its iOS permission texts", () => {
+  const ready = SHIPPED_LOCALES;
   const config = appConfig({ config: {} } as never);
   const localization = config.plugins?.find((p) => Array.isArray(p) && p[0] === "expo-localization") as
     | [string, { supportedLocales: string[] }]

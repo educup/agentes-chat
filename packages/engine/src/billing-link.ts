@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, type Database, eq, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { normalizeAppearance } from "@agenteschat/tokens/look";
 import { zonedParts, zonedTimeForward } from "./cron";
 import { cutText } from "./format";
@@ -416,7 +416,7 @@ export async function mintBillingLink(
     email: user.email,
     name: user.name,
     role: membership.role === "owner" ? "owner" : "admin",
-    locale: appLocale([user.locale], true) ?? "en",
+    locale: resolveLocale(user.locale),
     from,
     ...(input.plan && PLAN_CLAIM.test(input.plan) ? { plan: input.plan } : {}),
     return: placeIn(orgId, input.returnTo) ?? `/org/${orgId}${RETURN_TO[from] ?? ""}`,

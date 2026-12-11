@@ -41,7 +41,7 @@ export function ReturnLine({
   const now = useNow(60_000);
   const text = useRef<HTMLSpanElement>(null);
   const first = returns[0];
-  const name = first ? (dir.anyAgent(first.agentId)?.name ?? t("channel.unknownAgent")) : "";
+  const name = first ? (dir.agentName(first.agentId) ?? t("channel.unknownAgent")) : "";
   const sentence = first ? returnSentence(t, i18n.language, first, markInk(name), { canAnswer, now }) : "";
   const step = useFitStep(text, 2, `${sentence}|${first?.about ?? ""}`, ".ac-typing__said > b");
   if (!first) return null;
@@ -54,7 +54,7 @@ export function ReturnLine({
       <span className="ac-typing__avatars" aria-hidden="true">
         {returnFaces(returns).map((id) => (
           <span key={id} className="ac-typing__tok">
-            <AgentAvatar agentId={id} size="xs" name={dir.anyAgent(id)?.name ?? ""} state="idle" />
+            <AgentAvatar agentId={id} size="xs" name={dir.agentName(id) ?? ""} state="idle" />
           </span>
         ))}
       </span>
@@ -142,7 +142,7 @@ function ReturnsPopover({
       </div>
       <div className="thread-pop__list">
         {returns.map((r) => {
-          const name = dir.anyAgent(r.agentId)?.name ?? t("channel.unknownAgent");
+          const name = dir.agentName(r.agentId) ?? t("channel.unknownAgent");
           const g = agentGrammar(name);
           const busy = going.has(r.messageId);
           const reply = r.replyMessageId;

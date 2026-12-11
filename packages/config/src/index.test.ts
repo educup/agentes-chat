@@ -516,10 +516,10 @@ describe("GITHUB_APP_PRIVATE_KEY", () => {
 });
 
 describe("phone push settings", () => {
-  test("auto by default, relay service opt-in, and relay URLs require https", () => {
+  test("auto by default, relay service opt-in, and explicit relay URLs require https", () => {
     const config = loadConfig(valid);
     expect(config.PUSH_SENDER).toBe("auto");
-    expect(config.PUSH_RELAY_URL).toBe("https://app.agentes.chat/api/push-relay/v1");
+    expect(config.PUSH_RELAY_URL).toBeUndefined();
     expect(config.PUSH_RELAY_SERVE).toBe("off");
     expect(loadConfig({ ...valid, PUSH_SENDER: "off", PUSH_RELAY_SERVE: "on" })).toMatchObject({
       PUSH_SENDER: "off",
@@ -527,6 +527,10 @@ describe("phone push settings", () => {
     });
     expect(() => loadConfig({ ...valid, PUSH_SENDER: "expo" })).toThrow("PUSH_SENDER");
     expect(() => loadConfig({ ...valid, PUSH_RELAY_URL: "http://relay.example/v1" })).toThrow("PUSH_RELAY_URL");
+    expect(() => loadConfig({ ...valid, PUSH_SENDER: "relay" })).toThrow("PUSH_RELAY_URL");
+    expect(
+      loadConfig({ ...valid, PUSH_SENDER: "relay", PUSH_RELAY_URL: "https://relay.example/v1" }).PUSH_RELAY_URL,
+    ).toBe("https://relay.example/v1");
   });
 });
 

@@ -71,7 +71,7 @@ export function useWidgetWords() {
   const failure = useCallback(
     (w: Pick<Widget, "failure" | "agentId">) => {
       if (!w.failure) return "";
-      const name = dir.anyAgent(w.agentId)?.name ?? "";
+      const name = dir.agentName(w.agentId) ?? "";
       return widgetFailureText(t, w.failure, name);
     },
     [t, dir],
@@ -79,7 +79,7 @@ export function useWidgetWords() {
   const wait = useCallback(
     (w: Pick<Widget, "status" | "agentId"> & { wait?: Widget["wait"] }) => {
       const waiting = widgetWaiting({ status: w.status, wait: w.wait ?? null }, now);
-      const name = dir.anyAgent(w.agentId)?.name ?? "";
+      const name = dir.agentName(w.agentId) ?? "";
       return waiting ? widgetWaitText(t, i18n.language, waiting, name, new Date(now)) : "";
     },
     [t, i18n.language, dir, now],

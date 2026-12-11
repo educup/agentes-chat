@@ -44,6 +44,7 @@ import {
   deleteAccount,
   deleteAgent,
   deleteContextItem,
+  deleteMessage,
   describeSkill,
   drainOutbox,
   editAgent,
@@ -124,7 +125,7 @@ import {
 } from "../src";
 import { checkAsked } from "../src/context/asked";
 import { renderSteered } from "../src/live-steer";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, makeAdmin, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 import { provePrivacy } from "./personal-privacy";
 
@@ -291,6 +292,12 @@ describe("a personal agent's scope (ADR 0283 §1, §2)", () => {
     expect(await codeOf(updateAgent(f.db, bruno.id, f.org.id, dot.id, { ownerUserId: f.owner.id }))).toBe("forbidden");
     // Its owner renames it.
     expect((await updateAgent(f.db, bruno.id, f.org.id, dot.id, { name: "Dottie" })).name).toBe("Dottie");
+    // And changes its look (ADR 0283 §2, `editAgent`'s appearance); an admin doesn't.
+    const look = { color: "teal" as const, eyes: "happy" as const };
+    expect((await editAgent({ db: f.db }, bruno.id, f.org.id, dot.id, { appearance: look })).appearance).toMatchObject(
+      look,
+    );
+    expect(await codeOf(editAgent({ db: f.db }, f.owner.id, f.org.id, dot.id, { appearance: look }))).toBe("forbidden");
     // The check constraint holds even a write that skips the code.
     const widened = f.db.execute(sql`update agents set audience_mode = 'everyone' where id = ${dot.id}::uuid`);
     expect(await widened.then(() => "saved").catch(() => "refused")).toBe("refused");
@@ -1651,6 +1658,47 @@ privacy("channel active runs, task manager and computer queue keep personal runs
   compare(await computerQueue(f.db, owner.id, f.org.id, machine.machineId), queue, run.id);
   expect(queue).toMatchObject({ working: [], hidden: { working: 1, waiting: 0 } });
   expect((await computerQueue(f.db, owner.id, f.org.id, machine.machineId)).working[0]?.runId).toBe(run.id);
+});
+
+test("a personal agent's private card is deleted by its owner alone, and its placeholder stays theirs", async () => {
+  f = await setup();
+  const owner = await member("owner");
+  const { dot, run, trigger } = await personalToolContext(owner.id);
+  const channelId = f.general.id;
+  const card = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId,
+    threadId: trigger.id,
+    author: { type: "agent", agentId: dot.id, runId: run.id, hop: 1 },
+    body: "Private card",
+    meta: { questionId: crypto.randomUUID() },
+  });
+  const deps = { db: f.db, pubsub: f.pubsub };
+  // Deleting an agent's card in a shared channel takes an administrator; only its owner can find this one.
+  await makeAdmin(f.db, f.org.id, owner.id);
+  // Another administrator can't tell the card from a missing message.
+  expect(await codeOf(deleteMessage(deps, f.owner.id, f.org.id, card.id))).toBe("not_found");
+  const deleted = await deleteMessage(deps, owner.id, f.org.id, card.id);
+  expect(deleted.deletedAt).toBeTruthy();
+
+  const held = (viewer: string) =>
+    listMessages(f.db, viewer, f.org.id, channelId, { threadId: trigger.id, includeDeleted: true });
+  expect((await held(f.owner.id)).map((m) => m.id)).not.toContain(card.id);
+  expect((await held(owner.id)).map((m) => m.id)).toContain(card.id);
+  const checked = (viewer: string) => listMessages(f.db, viewer, f.org.id, channelId, { deletedIds: [card.id] });
+  expect(await checked(f.owner.id)).toEqual([]);
+  expect((await checked(owner.id)).map((m) => m.id)).toEqual([card.id]);
+
+  const event = await channelActivityForViewers(f.db, f.org.id, {
+    type: "message.deleted",
+    channelId,
+    message: deleted,
+  });
+  expect(event(f.owner.id)).toBeNull();
+  expect(event(owner.id)).toMatchObject({ message: { id: card.id } });
+  const audited = async (viewer: string) =>
+    (await listAudit(f.db, viewer, f.org.id)).rows.filter((row) => row.action === "message.deleted");
+  expect(await audited(f.owner.id)).toEqual([]);
 });
 
 test("shared task boards keep older personal background work and its update details with the owner", async () => {

@@ -19,6 +19,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import type { ControlAppUse } from "@agenteschat/adapters/runner-control";
 import { brand } from "@agenteschat/i18n/brand";
+import educupDesktop from "../../desktop/src-tauri/tauri.educup.conf.json";
 import { unpackCommand } from "./cli-copies";
 import { RunnerError } from "./errors";
 
@@ -96,8 +97,21 @@ const TAKES_TEXT: ReadonlySet<AppsCommand> = new Set(["type", "set-value"]);
 /** Commands that only read: they don't mark the agent as using the app. */
 const READS: ReadonlySet<AppsCommand> = new Set(["list-apps", "list-windows", "snapshot", "find", "get", "is"]);
 
-/** agentes.chat itself, by display name, bundle id (`chat.agentes.desktop`) or executable (`agentes-runner`). */
-const isOwnApp = (name: string) => /agentes/i.test(name) || name.toLowerCase().includes(brand.name.toLowerCase());
+/** Desktop app names the OS or CLI can report, including the packaged fork's identifiers. */
+const ownDesktopIds = new Set(
+  [
+    educupDesktop.identifier,
+    educupDesktop.mainBinaryName,
+    `${educupDesktop.mainBinaryName}.exe`,
+    `${educupDesktop.mainBinaryName}.desktop`,
+  ].map((id) => id.toLowerCase()),
+);
+const isOwnApp = (name: string) => {
+  const normalized = name.trim().toLowerCase();
+  return (
+    normalized.includes("agentes") || normalized.includes(brand.name.toLowerCase()) || ownDesktopIds.has(normalized)
+  );
+};
 /**
  * The person's web browsers, by the names `list-apps` and `launch` take (macOS, Windows, Linux) and bundle ids. Our web
  * app runs in them signed in as the person, and its tab titles don't name us ("#general · Acme"), so a window title

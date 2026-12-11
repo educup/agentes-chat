@@ -1,5 +1,5 @@
 import type { AgentPlanUsage } from "@agenteschat/client";
-import { useAgentPlanUsage, useApi } from "@agenteschat/client";
+import { useAgentPlanUsage, useApi, useForgetAgentWork } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import {
   formatMonth,
@@ -25,10 +25,11 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { Button, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
+import { Button, EmptyState, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
+import { personalProfileParts, usageScreenOf } from "../agents/logic";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useOwnsAgent, usePullRefresh } from "../shared/hooks";
+import { useColors, useDirectory, useMeId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { Loaded, PushedHeader } from "../shared/parts";
 import { AccountHead, PlanMeter, PlanModels, Swatch, UsageCard, UsageDays } from "./parts";
@@ -47,8 +48,14 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   const dir = useDirectory();
   const owns = useOwnsAgent();
   const insets = useSafeAreaInsets();
-  const usage = useAgentPlanUsage(orgId, agentId);
   const agent = dir.agentById.get(agentId);
+  // Someone else's personal agent (reached by its address): its usage is its owner's. What a person's agents cost the
+  // workspace is in the usage views, per person, never here (ADR 0283 §9). Nothing is asked until the agent is known.
+  const parts = personalProfileParts(agent, useMeId());
+  const shows = usageScreenOf(parts);
+  const usage = useAgentPlanUsage(orgId, agentId, shows === "usage");
+  // Someone else's: what the cache held of its work goes too, its usage included.
+  useForgetAgentWork(orgId, agentId, shows === "ownerOnly");
   const name = agent?.name ?? "";
   // Its owner (or one who holds the role that answers for it, ADR 0085, addendum of 2026-11-21) and who manages it (the
   // server's `canManage`) change what it thinks with, as on its page (the right hand's is each person's own, on its
@@ -65,11 +72,13 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
     </View>
   ) : null;
   // Looking at the plans: their usage is looked up again (it comes back as `machine.updated`).
+  // Only where its usage shows: someone else's personal agent asks its plans nothing.
   useEffect(() => {
-    void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
-  }, [api, orgId]);
+    if (shows === "usage") void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
+  }, [api, orgId, shows]);
   // A pull asks the plans for their usage again and reads the agent's month again.
   const pull = usePullRefresh(() => {
+    if (shows !== "usage") return Promise.resolve();
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
     return usage.refetch();
   });
@@ -92,8 +101,12 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
       >
         {/* The numbers fade in over the spinner; numbers already here when the screen opens just show. */}
         <LayoutAnimationConfig skipEntering>
-          {usage.isLoading ? <SkeletonList rows={3} /> : null}
-          {!usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
+          {shows === "ownerOnly" ? (
+            <EmptyState icon="lock" title={t("errors.personalAgent.ownerOnly")} />
+          ) : shows === "waiting" || usage.isLoading ? (
+            <SkeletonList rows={3} />
+          ) : null}
+          {shows === "usage" && !usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} /> : null}
           {data ? (
             <Loaded>
               <View style={styles.stack}>
@@ -209,7 +222,7 @@ function Now({
   // Who else thinks with it now; one that used it earlier this month only counts in the windows' parts.
   const others = current.agents
     .filter((a) => a.now && a.agentId !== agentId)
-    .map((a) => dir.agentById.get(a.agentId)?.name ?? a.name);
+    .map((a) => dir.liveAgentName(a.agentId) ?? a.name);
   return (
     <UsageCard
       icon="clock"

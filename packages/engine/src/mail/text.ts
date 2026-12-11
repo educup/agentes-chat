@@ -77,3 +77,14 @@ export function matchesAddressRules(rules: string[], address: string) {
   const domain = a.slice(a.lastIndexOf("@"));
   return rules.some((r) => (r.startsWith("@") ? domain === r : a === r));
 }
+
+/** The folders a message is known to be in, as its mailbox reported them (its folder; Gmail: every label). */
+export function reportedFolders(m: { folder?: string; folders?: string[] }): string[] {
+  return [...new Set([...(m.folder ? [m.folder] : []), ...(m.folders ?? [])])];
+}
+
+/** `INBOX` names the inbox in any case (IMAP's own rule, and the name a routine gets by default). */
+const sameFolder = (a: string, b: string) => a === b || (a.toUpperCase() === "INBOX" && b.toUpperCase() === "INBOX");
+
+/** Whether one of `folders` is `folder`. */
+export const inFolder = (folders: string[], folder: string) => folders.some((f) => sameFolder(f, folder));

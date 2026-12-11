@@ -2526,6 +2526,25 @@
     "ofOwner": "{{owner}} 的",
     "personalOf": "{{name}}（{{owner}} 的）"
   },
+  "personalAgents": {
+    "yours": "你的智能体",
+    "chip": "个人",
+    "chipOf": "个人（{{owner}} 的）",
+    "held": "已被管理员暂停",
+    "heldBy": "已被 {{name}} 暂停",
+    "pause": "暂停",
+    "release": "恢复",
+    "paused": "智能体已暂停",
+    "released": "智能体已恢复",
+    "new": {
+      "forMe": "仅限自己",
+      "forMeHint": "只有你能和它对话。它在你允许的地方读取你能读的内容。",
+      "forTeam": "用于工作区",
+      "forTeamHint": "团队的智能体，遵循工作区的规则。",
+      "setupFailed": "已创建 {{name}}，但未能设置它的 AI：{{reason}}",
+      "unsupported": "个人智能体在这里还不可用。"
+    }
+  },
   "sidebarFavorites": {
     "title": "收藏",
     "add": "加入收藏",
@@ -2915,6 +2934,9 @@
     "working_other": "{{count}} 个智能体正在工作"
   },
   "channel": {
+    "deleteMessage": "删除消息",
+    "deleteMessageConfirm": "要为所有人删除此消息及其未共享的附件吗？启用版本控制的存储可能会将文件、转录文本和录音的副本保留 30 天。",
+    "messageDeleted": "消息已删除",
     "teamStalled": "团队停滞",
     "settingsNav": {
       "permissions": "权限",
@@ -3415,7 +3437,8 @@
       "withoutMention": "自主回复",
       "mentionOnly": "仅在被提及时",
       "skillOn": "已开启",
-      "skillOff": "已关闭"
+      "skillOff": "已关闭",
+      "withheld": "已更改（仅本人可见）"
     },
     "rules": {
       "spreadTitle": "适用于所有智能体的规则",
@@ -3684,6 +3707,7 @@
   "routing": {
     "title": "谁来挑选智能体",
     "reflectionOff": "记忆还不会从结束的对话中学习：需要在上方添加一个服务商密钥。",
+    "endpointUnavailable": "后台任务已暂停。请授权一个端点，然后保存并测试模型。",
     "how": "如何挑选智能体",
     "by": {
       "jev": "对于没有提及的消息，由 Jev 挑选回答者。",
@@ -10662,6 +10686,9 @@
     "picks": "{{provider}} · 推荐选择"
   },
   "endpoint": {
+    "backgroundTasks": "使用此端点处理后台任务",
+    "backgroundTasksHelp": "路由和任务可能会将对话历史发送到此端点，并通过其密钥产生费用。",
+    "testAgain": "端点已更改。请保存并重新测试。",
     "option": "其他提供方",
     "optionSub": "兼容 OpenAI 或 Claude：网关、Ollama、vLLM、LM Studio、LiteLLM",
     "name": "名称",
@@ -10683,6 +10710,7 @@
     "addModel": "添加模型",
     "add": "添加",
     "modelPlaceholder": "模型 ID，例如 llama-4",
+    "systemModel": "此端点模型必须先通过工具测试。",
     "modelInvalid": "这看起来不像模型 ID。",
     "priceIn": "{{model}}：输入价格",
     "priceOut": "{{model}}：输出价格",

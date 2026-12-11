@@ -40,6 +40,7 @@ import {
   editAgent,
   editorsOf,
   endpointOrgsOf,
+  formerPersonalStubs,
   getAgent,
   getAgentBrain,
   getAgentProposal,
@@ -87,7 +88,7 @@ import {
   setReportsTo,
   setVercelRouting,
   speakerOf,
-  summaryModelReady,
+  summaryModelStatus,
   TEAM_TEMPLATES,
   unarchiveAgent,
   undoTeam,
@@ -176,13 +177,17 @@ const toAgent = (
   const v = agentView(a);
   const { monthlyBudgetNanoUsd, ...rest } = v;
   const seesDetails = seesAgentDetails(a, viewerId, viewer);
+  // Someone else's personal agent, to who sees its configuration (an admin, ADR 0283 §9): what it is set up as and
+  // the kind of AI it thinks with, never its plan's usage, whose plan or its opening, its budget or its spend. The one
+  // rule for this list and the agent's detail (`management.ts`).
+  const activity = seesAgentActivity(a, viewerId);
   return {
     ...rest,
     instructions: seesDetails ? rest.instructions : "",
     seesDetails,
-    ...(brain ? { brain } : {}),
-    ...(budgetUsedPercent !== undefined && seesDetails && seesAgentActivity(a, viewerId) ? { budgetUsedPercent } : {}),
-    ...(seesCost
+    ...(brain ? { brain: activity ? brain : { kind: brain.kind, model: null } } : {}),
+    ...(budgetUsedPercent !== undefined && seesDetails && activity ? { budgetUsedPercent } : {}),
+    ...(seesCost && activity
       ? { monthlyBudgetUsd: monthlyBudgetNanoUsd === null ? null : nanoUsdToUsd(monthlyBudgetNanoUsd) }
       : {}),
     createdAt: v.createdAt.toISOString(),
@@ -525,7 +530,12 @@ export function agentRoutes(deps: AppDeps) {
               .openapi({ description: "Make it the workspace's default key in the same call (onboarding)." }),
             gateway: VercelRouting.optional(),
             endpoint: z
-              .object({ style: EndpointStyle, baseURL: z.string().min(1).max(500), models: z.array(EndpointModel) })
+              .object({
+                style: EndpointStyle,
+                baseURL: z.string().min(1).max(500),
+                models: z.array(EndpointModel),
+                backgroundTasks: z.boolean().optional(),
+              })
               .optional()
               .openapi({ description: "`custom` only: the endpoint's address, API and the models it offers." }),
           }),
@@ -635,17 +645,37 @@ export function agentRoutes(deps: AppDeps) {
       summary: "Change an endpoint's models and prices, then test each again (admins, ADR 0146)",
       request: {
         params: OrgParams.extend({ credentialId: z.uuid() }),
-        body: body(z.object({ models: z.array(EndpointModel) })),
+        body: body(z.object({ models: z.array(EndpointModel), backgroundTasks: z.boolean().optional() })),
       },
-      responses: { 200: json(z.object({ models: z.array(EndpointModel), checks: z.array(EndpointCheck) })), ...errors },
+      description: "Model changes clear background-task permission. Save the new configuration before opting in again.",
+      responses: {
+        200: json(
+          z.object({
+            models: z.array(EndpointModel),
+            checks: z.array(EndpointCheck),
+            backgroundTasks: z.boolean().optional(),
+          }),
+        ),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId, credentialId } = c.req.valid("param");
       const userId = c.get("user").id;
-      await updateEndpointModels(db, userId, orgId, credentialId, c.req.valid("json").models.map(modelIn));
+      const input = c.req.valid("json");
+      await updateEndpointModels(db, userId, orgId, credentialId, input.models.map(modelIn), input.backgroundTasks);
       const checks = await endpointChecks(deps, userId, orgId, credentialId);
       const saved = (await listCredentials(db, userId, orgId)).find((r) => r.id === credentialId);
-      return c.json({ models: (saved?.endpoint?.models ?? []).map(modelOut), checks }, 200);
+      return c.json(
+        {
+          models: (saved?.endpoint?.models ?? []).map(modelOut),
+          checks,
+          ...(saved?.endpoint?.backgroundTasks !== undefined
+            ? { backgroundTasks: saved.endpoint.backgroundTasks }
+            : {}),
+        },
+        200,
+      );
     },
   );
 
@@ -825,12 +855,25 @@ export function agentRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Agents no longer in the team (archived or deleted): the name, role and look their messages still show",
-      request: { params: OrgParams },
+      request: {
+        params: OrgParams,
+        query: z.object({
+          personal: z.enum(["0", "1"]).optional().openapi({
+            description:
+              "`1`: someone else's archived personal agents too, as minimal entries (name, look, handle history; `listed: false`), so old messages that stored them still name them (ADR 0283 §4, `api` 3).",
+          }),
+        }),
+      },
       responses: { 200: json(z.object({ agents: z.array(FormerAgent) })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ agents: await listFormerAgents(db, c.get("user").id, orgId) }, 200);
+      const actor = c.get("user").id;
+      const [full, stubs] = await Promise.all([
+        listFormerAgents(db, actor, orgId),
+        c.req.valid("query").personal === "1" ? formerPersonalStubs(db, actor, orgId) : Promise.resolve([]),
+      ]);
+      return c.json({ agents: [...full, ...stubs] }, 200);
     },
   );
 
@@ -918,6 +961,7 @@ export function agentRoutes(deps: AppDeps) {
             apiKey: z.boolean(),
             /** Memory reflects on finished conversations: a summary model it can call (ADR 0167). */
             reflection: z.boolean(),
+            reflectionReason: z.literal("endpoint").optional(),
             widgetsReady: z.array(z.string()).openapi({
               description:
                 "The right hand's widgets waiting for an AI, or stopped after failing in a row, whose build has one now, among those the viewer sees: whose AI its build thinks with is each widget's own people's (who made it, its routine's creator, else the workspace's).",
@@ -933,13 +977,13 @@ export function agentRoutes(deps: AppDeps) {
       await requirePermission(db, userId, orgId, "read");
       const status = aiStatusDeps(deps);
       const context = deps.extras?.context;
-      const [ai, routing, reflection, widgetsReady] = await Promise.all([
+      const [ai, routing, summary, widgetsReady] = await Promise.all([
         orgAiStatus(status, orgId, userId),
         orgRouting(status, deps.extras?.router?.routing ?? null, orgId, userId),
-        context ? summaryModelReady(context, orgId) : false,
+        context ? summaryModelStatus(context, orgId) : { reflection: false },
         rightHandWidgetsReady({ db, ai: status }, orgId, userId),
       ]);
-      return c.json({ ...ai, ...routing, reflection, widgetsReady }, 200);
+      return c.json({ ...ai, ...routing, ...summary, widgetsReady }, 200);
     },
   );
 

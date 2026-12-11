@@ -152,7 +152,7 @@ export function TaskManagerPage({
   const causes = shownCauses(all);
   // A computer with a line holds work too (each turn waits its place): a row of the same block, with Ver fila.
   const lined = computersBesides(computers, causes).filter((c) => c.inLine > 0);
-  const nameOf = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+  const nameOf = (id: string) => dir.agentName(id) ?? t("channel.unknownAgent");
   const query = q.trim().toLocaleLowerCase();
   const matches = (task: ManagedTask) => {
     if (!query) return true;
@@ -227,8 +227,8 @@ export function TaskManagerPage({
       look={look}
       meId={me.user.id}
       agentName={nameOf(task.agentId)}
-      chain={delegationText(t, task, (id) => dir.anyAgent(id)?.name, me.user.id)}
-      helping={task.delegation?.from ? taskHelping(t, task, (id) => dir.anyAgent(id)?.name) : null}
+      chain={delegationText(t, task, (id) => dir.agentName(id), me.user.id)}
+      helping={task.delegation?.from ? taskHelping(t, task, (id) => dir.agentName(id)) : null}
       stopAll={
         task.helpers
           ? {
@@ -339,7 +339,7 @@ export function TaskManagerPage({
           key={e.runId}
           task={e}
           agentName={nameOf(e.agentId)}
-          nameOf={(id) => dir.anyAgent(id)?.name}
+          nameOf={(id) => dir.agentName(id)}
           meId={me.user.id}
           selected={panel === e.runId}
           onOpen={() => setPanel(e.runId)}

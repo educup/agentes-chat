@@ -233,7 +233,7 @@ struct WatchAPI {
     req.setValue(session.cookie, forHTTPHeaderField: "Cookie")
     req.setValue("mobile", forHTTPHeaderField: "X-Agentes-Client")
     req.setValue("application/json", forHTTPHeaderField: "Accept")
-    req.setValue(session.locale ?? Locale.preferredLanguages.first ?? "en", forHTTPHeaderField: "Accept-Language")
+    req.setValue(session.locale ?? Locale.preferredLanguages.first, forHTTPHeaderField: "Accept-Language")
     if let body {
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
       req.httpBody = try JSONSerialization.data(withJSONObject: body)

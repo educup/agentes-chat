@@ -7,6 +7,7 @@ import {
   type Executor,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -30,6 +31,7 @@ import { sealedItemSql } from "../personal-agents/reach";
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
+import { runHasDeletedMessage } from "../run-message-sources";
 import { addRunStep } from "../runs";
 import type { ToolContext } from "../tools/types";
 import { agentBudgetState } from "../usage";
@@ -477,6 +479,7 @@ export interface LearnResult {
     | "model_failed"
     | "right_hand"
     | "learning_off"
+    | "deleted"
     | "confidential";
   saved: { id: string; action: string; trust: string; scopeType: string }[];
   rejected: { content: string; reason: "no_sources" | "secret" | "refused" }[];
@@ -511,6 +514,27 @@ export async function learnRun(
   if (!run) return { ...out, skipped: "missing" };
   // A run held to an audience (ADR 0283 §13) teaches nothing others keep: refused here too, whenever it was queued.
   if (run.personalReached) return { ...out, skipped: "learning_off" };
+  if (run.contextRedactedAt) return { ...out, skipped: "deleted" };
+  if (run.contextMessageIds?.length || run.contextOverflowChannels !== null) {
+    const [redacted] = await db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.id, run.id), runHasDeletedMessage));
+    if (redacted) return { ...out, skipped: "deleted" };
+  }
+  // Learning reads the run's tool calls as well as its messages. Either can carry words from the deleted turn.
+  const [deleted] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        isNotNull(messages.deletedAt),
+        inArray(messages.id, run.replyMessageId ? [run.triggerMessageId, run.replyMessageId] : [run.triggerMessageId]),
+      ),
+    )
+    .limit(1);
+  if (deleted) return { ...out, skipped: "deleted" };
   // Before the daily count: the run's last turn end finds the whole run, not just its first turn.
   if (run.status === "queued" || run.status === "running") return { ...out, skipped: "running" };
   const [busy] = await db
@@ -644,6 +668,17 @@ export async function learnRun(
   const known = personalRun ? await notReaching(db, run, inDm) : inDm;
   const shownSkills = personalRun ? ownSkills.filter((k) => !k.ownerUserId) : ownSkills;
 
+  const sources = {
+    runIds: [run.id],
+    messageIds: conversation.messages.map((message) => message.id),
+    noteIds: known.map((note) => note.id),
+  };
+  let model: string;
+  try {
+    model = await resolveSummaryModel(deps, run.orgId, sources);
+  } catch {
+    return { ...out, skipped: "no_model" };
+  }
   const lines = conversation.messages.map(
     (m, i) =>
       `m${i + 1} ${isTrustedMessage(m) ? "" : "[untrusted] "}[${conversation.names.get(m.id) ?? "?"}]: ${cutText(m.body, 1500)}`,
@@ -662,12 +697,6 @@ export async function learnRun(
     `Already in memory: ${known.map((k) => k.title || k.subject).join("; ") || "nothing"}.`,
   ].join("\n");
 
-  let model: string;
-  try {
-    model = await resolveSummaryModel(deps, run.orgId);
-  } catch {
-    return { ...out, skipped: "no_model" };
-  }
   // What it read to learn may have reached the run (ADR 0283 R3, nineteenth round): checked before the workspace's model
   // is asked, which reads none of a reached run's words (the gateway refuses it too).
   if (await (await import("../personal-agents/reach")).heldReached(deps.db, run.orgId, run.id))
@@ -680,6 +709,7 @@ export async function learnRun(
       runId: run.id,
       kind: "summary",
       model,
+      sources,
       system: (await isPersonalWorkspace(deps.db, run.orgId)) ? LEARN_SYSTEM_PERSONAL : LEARN_SYSTEM,
       messages: [{ role: "user", content: `<turn>\n${cutTextEnd(text, LEARN_INPUT_CHARS)}\n</turn>` }],
       maxTokens: 3000,
@@ -791,8 +821,7 @@ export async function learnRun(
           at: now,
         });
     }
-    if (cited.calls.some((c) => !readsOutside(c) && c.result && !c.result.isError))
-      evidence.push({ type: "self", ref: run.id, agentId: agent.id, at: now });
+    if (cited.calls.length) evidence.push({ type: "self", ref: run.id, agentId: agent.id, at: now });
     // A person's preference only from a message they typed themselves (`ownTyped`), never inferred.
     const person =
       item.scope === "person"
@@ -1005,6 +1034,7 @@ async function conversationOf(db: Database, run: typeof agentRuns.$inferSelect) 
       and(
         eq(messages.orgId, run.orgId),
         eq(messages.channelId, run.channelId),
+        isNull(messages.deletedAt),
         threadId ? or(eq(messages.threadId, threadId), eq(messages.id, threadId)) : isNull(messages.threadId),
         lte(messages.createdAt, until),
       ),

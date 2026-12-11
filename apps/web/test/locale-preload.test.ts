@@ -6,12 +6,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { loadStrings } from "@agenteschat/i18n/load";
-import { type AppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
-import { loadI18n, savedLocale } from "../src/i18n";
+import { type AppLocale, LOCALE_CODES, SHIPPED_LOCALES } from "@agenteschat/i18n/locale";
+import { loadI18n } from "../src/i18n";
 import { LOCALE_FILES, localeOfModule, preloadLocale } from "../vite-locale-preload";
 
 const INDEX = readFileSync(join(import.meta.dir, "../index.html"), "utf8");
-const FILES = Object.fromEntries(LOCALE_CODES.map((code) => [code, `/assets/${code}-x1.js`]));
+const FILES = Object.fromEntries(SHIPPED_LOCALES.map((code) => [code, `/assets/${code}-x1.js`]));
 
 afterEach(() => localStorage.clear());
 
@@ -36,28 +36,15 @@ function preloaded(env: { stored?: string; cookie?: string; languages: string[] 
   return Object.entries(FILES).find(([, file]) => file === links[0])?.[0];
 }
 
-/** What the app starts in, for the same browser. */
-function started(env: { stored?: string; cookie?: string; languages: string[] }) {
-  if (env.stored) localStorage.setItem("agentes.locale", env.stored);
-  else localStorage.removeItem("agentes.locale");
-  return savedLocale(env.languages, env.cookie ?? "");
-}
-
 describe("the language file loads with the app (#1)", () => {
-  test("index.html preloads the very language the app starts in", () => {
-    const browsers = [
-      { stored: "de", languages: ["pt-BR"] },
-      { stored: "auto", cookie: "agentes_locale=fr", languages: ["ja-JP"] },
-      { cookie: "theme=dark; agentes_locale=es", languages: ["en-US"] },
-      { languages: ["pt-PT"] },
-      { languages: ["en-GB"] },
-      { languages: ["zh-TW"] },
-      { languages: ["in"] },
-      { languages: ["xx", "ko-KR"] },
-      { stored: "klingon", languages: ["it-IT"] },
-      { languages: [] },
-    ];
-    for (const env of browsers) expect({ env, file: preloaded(env) }).toEqual({ env, file: started(env) });
+  test("index.html preloads one of the shipped languages, Spanish by default", () => {
+    expect(preloaded({ stored: "ru", languages: ["es"] })).toBe("en");
+    expect(preloaded({ stored: "en-GB", languages: ["es"] })).toBe("en");
+    expect(preloaded({ stored: "auto", cookie: "agentes_locale=en", languages: ["es-MX"] })).toBe("es");
+    expect(preloaded({ cookie: "agentes_locale=es", languages: ["en-US"] })).toBe("es");
+    expect(preloaded({ languages: ["pt-BR", "en-GB"] })).toBe("en");
+    expect(preloaded({ languages: ["pt-BR", "es"] })).toBe("es");
+    expect(preloaded({ languages: [] })).toBe("es");
   });
 
   test("in development there is no map: nothing is preloaded, and the page's boot fallback is untouched", () => {
@@ -87,7 +74,7 @@ describe("the language file loads with the app (#1)", () => {
       handler: (html: string, ctx: { bundle: typeof bundle }) => string;
     };
     expect(hook.handler(`<script>const f = (${LOCALE_FILES})[x];</script>`, { bundle })).toBe(
-      '<script>const f = ({"pt-BR":"/assets/pt-BR-a1.js","en":"/assets/en-b2.js","de":"/assets/de-c3.js"})[x];</script>',
+      '<script>const f = ({"en":"/assets/en-b2.js"})[x];</script>',
     );
   });
 
@@ -97,7 +84,9 @@ describe("the language file loads with the app (#1)", () => {
     for (const code of LOCALE_CODES)
       loadStrings[code] = () => {
         fetched.push(code);
-        return real[code]();
+        const load = real[code];
+        if (!load) throw new Error(`Missing test catalog for ${code}`);
+        return load();
       };
     try {
       const i18n = await loadI18n("pt-BR");

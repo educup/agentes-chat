@@ -880,7 +880,7 @@ test("a newer Vercel key keeps OpenAI titles and summaries with a cold or warm c
   try {
     for (const list of [{}, vercelList]) {
       setVercelModels(list, Object.keys(list).length ? Date.now() : 0);
-      expect(await resolveSummaryModel(f.context, f.org.id)).toBe("gpt-6-luna");
+      expect(await resolveSummaryModel(f.context, f.org.id, undefined)).toBe("gpt-6-luna");
       expect(await assessThread(f.context, { orgId: f.org.id, threadRootId: root.id })).toEqual({
         title: "Release plan",
         resolved: false,

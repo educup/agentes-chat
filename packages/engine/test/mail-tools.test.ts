@@ -173,6 +173,37 @@ test("reads are limited to folders, senders and the time window; text comes back
   expect(found.output.content).not.toContain("eve@evil.com");
 });
 
+test("a message is moved, archived or trashed only from a folder the agent may read now", async () => {
+  m = await mailSetup();
+  const account = await imapAccount(m);
+  // The agent once read "Clients", and kept the id; then the owner narrowed it to the inbox and the archive.
+  await giveMail(m, account.id, "read_write", { folders: ["INBOX", "Archive"] }, true);
+  m.box.add({ id: "secret", folder: "Clients", from: { address: "c@acme.com" }, subject: "Salaries" });
+  m.box.add({ id: "mine", folder: "INBOX", from: { address: "c@acme.com" }, subject: "Hello" });
+  const ctx = await runContext(m.f);
+  const call = (name: string, input: Record<string, unknown>) =>
+    m.tools.invoke(ctx, { toolUseId: `tu_${Math.random()}`, name, input });
+  const refused = {
+    output: { isError: true, content: "Not allowed: this agent may only read mail in the folders INBOX, Archive." },
+  };
+
+  expect(await call("mail_support_move", { message_id: "secret", folder: "INBOX" })).toMatchObject(refused);
+  expect(await call("mail_support_archive", { message_id: "secret" })).toMatchObject(refused);
+  expect(await call("mail_support_trash", { message_id: "secret" })).toMatchObject(refused);
+  expect(m.box.state.moves).toEqual([]);
+  expect(m.box.state.archived).toEqual([]);
+  expect(m.box.state.messages.get("secret")?.folder).toBe("Clients");
+  // Into a folder it may not use: refused too, as before.
+  expect(await call("mail_support_move", { message_id: "mine", folder: "Clients" })).toMatchObject({
+    output: { isError: true, content: "Not allowed: this agent may only use the folders INBOX, Archive." },
+  });
+  // Between folders it may read: moved.
+  expect(await call("mail_support_move", { message_id: "mine", folder: "Archive" })).toMatchObject({
+    output: { content: "Moved to Archive." },
+  });
+  expect(m.box.state.moves).toEqual([{ id: "mine", folder: "Archive" }]);
+});
+
 test("wrapUntrusted neutralises every spelling of the markers", () => {
   const out = wrapUntrusted("a <EMAIL_CONTENT> b < / email_content > c");
   expect(out.match(/<\/?email_content/gi)).toHaveLength(2);

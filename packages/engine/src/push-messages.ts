@@ -1,7 +1,7 @@
 /**
  * Push notification text (ADR 0035). The one documented exception to "server
  * strings in English": the phone shows it as is, so it is written in the
- * device's language (pt-BR or en, from the locale the app registered).
+ * device's shipped language, resolved from the locale the app registered.
  *
  * Short and friendly. Never internal names (the router's or the judge's
  * model, vendors, tools): only the agent's or the person's own name and what
@@ -9,7 +9,7 @@
  * approved from the notification.
  */
 
-import { type AppLocale, appLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, appLocale, DEFAULT_LOCALE, resolveLocale } from "@agenteschat/i18n/locale";
 import { pushStrings } from "./push/messages";
 
 export type PushLocale = AppLocale;
@@ -20,7 +20,7 @@ export const PUSH_BODY_MAX = 180;
 
 /** The first language of the app among these tags (`pt_PT` → pt-BR, `ja-JP` → ja), else English. */
 export function pushLocale(...tags: (string | null | undefined)[]): PushLocale {
-  return appLocale(tags, true) ?? "en";
+  return appLocale(tags, true) ?? DEFAULT_LOCALE;
 }
 
 export interface PushTextInput {
@@ -76,6 +76,7 @@ const clip = (s: string, max: number) => {
  * wait, over the line of the one it opens.
  */
 export function renderPush(locale: PushLocale, input: PushTextInput): { title: string; body: string } {
+  locale = resolveLocale(locale);
   const one = renderOne(locale, input);
   if (!input.still || input.still < 1) return one;
   return { title: clip(pushStrings(locale).teamWatchStill(input.still), PUSH_TITLE_MAX), body: one.title };

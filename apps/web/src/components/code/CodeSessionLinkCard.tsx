@@ -44,7 +44,7 @@ export function CodeSessionLinkCard({ message, notice }: { message: Message; not
       <section className="mi-card mi-linkcard" aria-label={t("codeSessions.link.label", { title: s.title })}>
         <MissionHead
           agentId={s.agentId}
-          agentName={dir.anyAgent(s.agentId)?.name ?? t("channel.unknownAgent")}
+          agentName={dir.agentName(s.agentId) ?? t("channel.unknownAgent")}
           title={s.member ? <Link {...session}>{s.title}</Link> : s.title}
           meta={[s.repo, statShown(s) ? <StatCount key="stat" session={s} /> : null]}
           right={

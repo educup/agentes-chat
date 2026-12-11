@@ -25,9 +25,8 @@ import {
   type DraftQuote,
   draftQuotes,
   forgetQuotes,
-  insertQuote,
+  insertRememberedQuote,
   MAX_QUOTES,
-  rememberQuote,
 } from "@agenteschat/client/lib/quotes";
 import { localMeta } from "@agenteschat/client/lib/reply";
 import { retryAnswer } from "@agenteschat/client/lib/retry-answer";
@@ -234,8 +233,7 @@ export function useChatSend({
             toast({ title: t("channel.quoteFull", { max: MAX_QUOTES }), icon: "x" });
             return null;
           }
-          rememberQuote(quoteKey, passage, { kind: "message", messageId });
-          return insertQuote(draft, caret, passage);
+          return insertRememberedQuote(quoteKey, draft, caret, passage, { kind: "message", messageId });
         },
       });
     },
@@ -435,7 +433,7 @@ export function useChatSend({
             {
               onSuccess: (m) => {
                 toast({
-                  title: t("mobile.newMission.created", { name: dir.agentById.get(soleAgent)?.name ?? "" }),
+                  title: t("mobile.newMission.created", { name: dir.liveAgentName(soleAgent) ?? "" }),
                   agentId: m.agentId,
                 });
                 if (m.threadId !== threadId) router.push(chatHref(m.channelId, m.threadId));

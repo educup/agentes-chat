@@ -2707,6 +2707,25 @@
     "ofOwner": "de {{owner}}",
     "personalOf": "{{name}} (de {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Vos agents",
+    "chip": "Personnel",
+    "chipOf": "Personnel (de {{owner}})",
+    "held": "Mis en pause par un admin",
+    "heldBy": "Mis en pause par {{name}}",
+    "pause": "Mettre en pause",
+    "release": "Reprendre",
+    "paused": "Agent en pause",
+    "released": "Agent repris",
+    "new": {
+      "forMe": "Juste pour moi",
+      "forMeHint": "Vous seul lui parlez. Il lit ce que vous lisez, là où vous le permettez.",
+      "forTeam": "Pour l'espace",
+      "forTeamHint": "L'agent de l'équipe, selon les règles de l'espace.",
+      "setupFailed": "{{name}} a été créé, mais son IA n'a pas été configurée : {{reason}}",
+      "unsupported": "Les agents personnels ne sont pas encore disponibles ici."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoris",
     "add": "Ajouter aux favoris",
@@ -3157,6 +3176,9 @@
     "working_other": "{{count}} agents au travail"
   },
   "channel": {
+    "deleteMessage": "Supprimer le message",
+    "deleteMessageConfirm": "Supprimer ce message et ses pièces jointes non partagées pour tout le monde ? Le stockage versionné peut conserver les copies des fichiers, transcriptions et enregistrements pendant 30 jours.",
+    "messageDeleted": "Message supprimé",
     "teamStalled": "Équipe bloquée",
     "settingsNav": {
       "permissions": "Autorisations",
@@ -3702,7 +3724,8 @@
       "withoutMention": "De sa propre initiative",
       "mentionOnly": "Seulement quand on le mentionne",
       "skillOn": "Activée",
-      "skillOff": "Désactivée"
+      "skillOff": "Désactivée",
+      "withheld": "Modifié (seule cette personne le voit)"
     },
     "rules": {
       "spreadTitle": "Une règle pour tous les agents",
@@ -4019,6 +4042,7 @@
   "routing": {
     "title": "Qui choisit les agents",
     "reflectionOff": "La mémoire n’apprend pas encore des conversations terminées : il faut pour cela une clé de fournisseur, ci-dessus.",
+    "endpointUnavailable": "Les tâches sont en pause. Autorisez un point de terminaison, puis enregistrez et testez un modèle.",
     "how": "Comment les agents sont choisis",
     "by": {
       "jev": "Jev choisit qui répond à chaque message sans mention.",
@@ -11500,6 +11524,9 @@
     "picks": "{{provider}} · Bons choix"
   },
   "endpoint": {
+    "backgroundTasks": "Utiliser ce point de terminaison pour les tâches en arrière-plan",
+    "backgroundTasksHelp": "Le routage et les tâches peuvent envoyer l’historique des conversations à ce point de terminaison et entraîner des frais sur sa clé.",
+    "testAgain": "Le point de terminaison a changé. Enregistrez-le et testez-le à nouveau.",
     "option": "Autre fournisseur",
     "optionSub": "Compatible OpenAI ou Claude : une passerelle, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nom",
@@ -11521,6 +11548,7 @@
     "addModel": "Ajouter un modèle",
     "add": "Ajouter",
     "modelPlaceholder": "Id du modèle, comme llama-4",
+    "systemModel": "Ce modèle doit d’abord réussir le test des outils du point de terminaison.",
     "modelInvalid": "Cela ne ressemble pas à un id de modèle.",
     "priceIn": "{{model}} : prix d'entrée",
     "priceOut": "{{model}} : prix de sortie",

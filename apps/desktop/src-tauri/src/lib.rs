@@ -426,7 +426,9 @@ pub(crate) fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
     if url.len() > 4096 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("not a link the app opens".into());
     }
-    if is_sign_in_url(url) || is_app_download(url) || is_help_page(url) {
+    let educup_releases = app.config().identifier == servers::EDUCUP_IDENTIFIER
+        && url == "https://github.com/educup/agentes-chat/releases";
+    if educup_releases || is_sign_in_url(url) || is_app_download(url) || is_help_page(url) {
         return app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());
     }
     let page: Url = url.parse().map_err(|_| "not a URL")?;
@@ -615,7 +617,7 @@ const UPDATE_PROGRESS_EVENT: &str = "update://progress";
 /// Err "cancelled": Cancel dropped the check or the download.
 #[tauri::command]
 async fn update_install(app: AppHandle) -> Result<bool, String> {
-    if FORK_PRIVACY {
+    if FORK_PRIVACY || app.config().identifier == servers::EDUCUP_IDENTIFIER {
         return Ok(false);
     }
     // Windows runs the installer and ends the app at once, and the installer can't replace the files of a
@@ -777,8 +779,9 @@ fn migrate_login_item(app: &AppHandle) {
 pub fn run() {
     // The opening's start (vitals.rs).
     vitals::started();
+    let context = tauri::generate_context!();
     // Before any thread starts: WebKitGTK reads how to draw once.
-    graphics::choose();
+    graphics::choose(&context.config().identifier);
     // Taken once: a later reopen for an update keeps a start at login in the background.
     let reopened = std::env::var_os(REOPENED_VAR).is_some() || std::env::args().any(|a| a == REOPENED_ARG);
     std::env::remove_var(REOPENED_VAR);
@@ -809,7 +812,6 @@ pub fn run() {
         // the site may not do, so the click did nothing. The main window routes those itself (`on_new_window`).
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Runners::default())
         .manage(PopoverClock(Mutex::new(None)))
         .manage(servers::Servers::default())
@@ -993,8 +995,13 @@ pub fn run() {
         }
         let _ = webview.reload();
     });
+    let builder = if FORK_PRIVACY || context.config().identifier == servers::EDUCUP_IDENTIFIER {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    };
     let app = builder
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building agentes.chat");
 
     app.run(|app, event| match event {

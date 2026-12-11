@@ -151,6 +151,23 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     expect(fetch.compareDocumentPosition(typed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  test("workspace background tasks require an explicit, explained opt-in", async () => {
+    const state = seedState();
+    const { add } = await openForm(state);
+    const option = within(add).getByRole("checkbox", { name: "Usar este endpoint em tarefas em segundo plano" });
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    expect(add.textContent).toContain("gerar cobranças na chave");
+    await click(option);
+    await type(within(add).getByLabelText("Nome"), "Workspace gateway");
+    await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1");
+    await type(within(add).getByRole("textbox", { name: "Adicionar um modelo" }), "qwen");
+    await click(within(add).getByRole("button", { name: "Adicionar" }));
+    await click(within(add).getByRole("button", { name: "Salvar e testar" }));
+    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
+      endpoint: { backgroundTasks: true },
+    });
+  });
+
   test("a long list gets a search over it: ticked models stay on top, the rest filter by their id, no select-all", async () => {
     const ids = [
       ...["deepseek-v4", "deepseek-r2", "kimi-k2", "glm-5", "minimax-m2"],

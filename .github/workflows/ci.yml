@@ -185,6 +185,9 @@ jobs:
       - name: Boundaries and fork workflow tests
         if: success() || failure()
         run: bun test scripts/check-boundaries.test.ts scripts/fork-workflows.test.ts
+      - name: EducUp release validation tests
+        if: success() || failure()
+        run: python3 -B .github/scripts/test_verify_educup_release.py
       - name: Geometry check's own test
         if: success() || failure()
         run: bun test scripts/geometry/check.test.ts
@@ -321,12 +324,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The backend suite (PGlite, servers) on five runners at once. One file after another, a third of it took
+  # The backend suite (PGlite, servers) on seven runners at once. One file after another, a third of it took
   # 13 to 20 minutes on a runner whose other cores sat idle (2026-11-10), so each runner now spreads its files
   # over its cores and Bun does the split. In three, a shard took 9 to 17 minutes on GitHub's 4 vCPU runners
-  # (2026-11-11), so the split is in five. The paths select the same test files as before.
+  # (2026-11-11), so the split went to five; in five, the slowest took 23 of the step's 25 minutes (2026-12-09),
+  # so the split is in seven. The paths select the same test files as before.
   test-backend:
-    name: Test (backend ${{ matrix.shard }}/5)
+    name: Test (backend ${{ matrix.shard }}/7)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
@@ -334,7 +338,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     env:
       # The engine's own folder only: the suites in its subfolders are not part of this job.
       PATHS: >-
@@ -346,7 +350,7 @@ jobs:
       - *cache-bun
       - *install
       # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits
-      # them in five by count. Splitting by each file's measured time was tried (2026-11-10): the shards then
+      # them in seven by count. Splitting by each file's measured time was tried (2026-11-10): the shards then
       # opened with their heaviest files all at once and ran 40 to 60% longer.
       - name: Test
         timeout-minutes: 25
@@ -355,7 +359,7 @@ jobs:
         # step runs them on the free runner.
         env:
           PRIVACY_PROOFS: separate
-        run: bun test --parallel --shard=${{ matrix.shard }}/5 $PATHS 2>&1 | tee test.log
+        run: bun test --parallel --shard=${{ matrix.shard }}/7 $PATHS 2>&1 | tee test.log
       - name: Privacy proofs
         if: matrix.shard == 1 && !cancelled()
         timeout-minutes: 10
@@ -405,7 +409,7 @@ jobs:
           GEOMETRY_OUT: ${{ runner.temp }}/geometry
         # Three workers for every four cores: with every core busy, tests that wait on a timer or on work off the
         # JS thread (a 30 ms limit, WebCrypto, a socket's retry) failed now and then, a different one each run. Bun
-        # splits the files in four by count, as the backend's five.
+        # splits the files in four by count, as the backend's seven.
         run: |
           cores=$(nproc)
           workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1

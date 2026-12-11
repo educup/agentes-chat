@@ -12,7 +12,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { AUTO_MODEL } from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { accountOrderSql } from "./ai-accounts/chain";
@@ -288,7 +288,7 @@ export async function scrubRightHandReply(
     triggerMessageId: run.triggerMessageId,
   }).catch(() => null);
   const [person] = personId ? await db.select({ locale: users.locale }).from(users).where(eq(users.id, personId)) : [];
-  const out = scrubSignIns(text, serverText(appLocale([person?.locale], true) ?? "en", "chat.body.redacted"));
+  const out = scrubSignIns(text, serverText(resolveLocale(person?.locale), "chat.body.redacted"));
   await recordAudit(db, {
     orgId: run.orgId,
     actor: { type: "agent", id: run.agentId },

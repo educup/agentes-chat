@@ -17,11 +17,13 @@ import {
 } from "@agenteschat/db";
 import {
   cheapModelOf,
+  endpointModelId,
   ensureOpenRouterModels,
   isKnownModel,
   modelInfo,
   modelProvider,
   ProviderError,
+  parseCustomModel,
   routerModelOf,
 } from "@agenteschat/providers";
 import { audienceSql } from "./audience";
@@ -30,7 +32,11 @@ import { summarizeGrants } from "./capabilities";
 import { isConfidential } from "./confidential";
 import { quotedLine, quotesLine } from "./context";
 import { addAgentReaction, isOneEmojiReaction, normalizeReaction } from "./context/feedback";
+import { usableCredentialRow } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
+import { type EndpointSources, endpointSourcesAllowed } from "./endpoint-sources";
+import { ENDPOINT_SYSTEM_PROBE, systemEndpointAllows } from "./endpoints";
+import { MissingCredentialError } from "./errors";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
 import { cutText, hasQuestionMark, wordCount } from "./format";
 import type { ModelGateway } from "./gateway";
@@ -92,6 +98,8 @@ export interface RoutingLine {
 export interface RoutingInput {
   orgId: string;
   channel: { id: string; name: string; topic: string };
+  /** The messages used to build the routing window. */
+  sourceMessageIds?: readonly string[];
   /**
    * What it decides on: the message, after the same person's messages right before it that it decides on
    * together (`RouterDeps.quietMs`, cut to fit `ROUTER_MESSAGE_CHARS` with it), one per line, with everyone
@@ -487,12 +495,16 @@ export const ROUTER_MODEL_TIMEOUT_MS = 8000;
 export function createLlmRouterStrategy(deps: {
   gateway: ModelGateway;
   /** The organization's small model (`smallModelFor`); null: none, the step is skipped. */
-  resolveModel(orgId: string): Promise<string | null>;
+  resolveModel(orgId: string, sources: EndpointSources): Promise<string | null>;
 }): RouterStrategy {
   return {
     name: "llm",
     async decide(input) {
-      const model = await deps.resolveModel(input.orgId);
+      const sources = {
+        channelIds: [input.channel.id],
+        messageIds: [input.message.id, ...(input.sourceMessageIds ?? [])],
+      };
+      const model = await deps.resolveModel(input.orgId, sources);
       if (!model) throw new RouterSkip();
       const { system, prompt, schema } = routerPrompt(input);
       const signal = AbortSignal.timeout(ROUTER_MODEL_TIMEOUT_MS);
@@ -501,6 +513,7 @@ export function createLlmRouterStrategy(deps: {
           orgId: input.orgId,
           kind: "router",
           model,
+          sources,
           system,
           messages: [{ role: "user", content: prompt }],
           // Thinking counts toward the cap: a model that can't turn it off needs room for it.
@@ -591,8 +604,32 @@ export async function smallModelFor(
   deps: { db: Executor; gateway: Pick<ModelGateway, "hasModelCredential"> },
   orgId: string,
   perProvider: Record<string, string> = {},
+  sources?: EndpointSources,
 ): Promise<string | null> {
-  return (await caches.credentials.getOrLoad(`${orgId}:default:@router`, async () => {
+  if (sources) {
+    const candidate = await selectSmallModel(deps, orgId, perProvider, true);
+    if (!candidate || !parseCustomModel(candidate) || (await endpointSourcesAllowed(deps.db, orgId, sources)))
+      return candidate;
+  }
+  return selectSmallModel(deps, orgId, perProvider, false);
+}
+
+/** A status read checks availability without a prompt. */
+export function smallModelStatus(
+  deps: { db: Executor; gateway: Pick<ModelGateway, "hasModelCredential"> },
+  orgId: string,
+  perProvider: Record<string, string>,
+) {
+  return selectSmallModel(deps, orgId, perProvider, true);
+}
+
+async function selectSmallModel(
+  deps: { db: Executor; gateway: Pick<ModelGateway, "hasModelCredential"> },
+  orgId: string,
+  perProvider: Record<string, string>,
+  allowEndpoint: boolean,
+) {
+  return (await caches.credentials.getOrLoad(`${orgId}:default:@router:${allowEndpoint}`, async () => {
     const pick = (provider: string) => {
       const own = perProvider[provider];
       return own && modelInfo(own)?.provider === provider ? own : routerModelOf(provider);
@@ -606,8 +643,16 @@ export async function smallModelFor(
     const keys = await orgKeyProviders(deps.db, orgId);
     if (keys.has("openrouter")) await ensureOpenRouterModels();
     // Its own model only while it can be priced: one OpenRouter no longer lists (or before its list) is passed over.
-    if (settings?.model && isKnownModel(settings.model) && (await reachable(settings.model))) return settings.model;
-    for (const provider of new Set([await orgModelProvider(deps.db, orgId), ...SMALL_MODEL_ORDER])) {
+    if (settings?.model) {
+      const known = parseCustomModel(settings.model)
+        ? allowEndpoint && (await checkedEndpointModel(deps.db, orgId, settings.model))
+        : isKnownModel(settings.model);
+      if (known && (await reachable(settings.model))) return settings.model;
+    }
+    const key = await orgModelKey(deps.db, orgId);
+    const endpointModel = allowEndpoint ? await endpointSystemModel(deps.db, orgId, key?.id) : null;
+    if (endpointModel && (await reachable(endpointModel))) return endpointModel;
+    for (const provider of new Set([key?.provider ?? "anthropic", ...SMALL_MODEL_ORDER])) {
       const model = pick(provider);
       if (keys.has(provider) && (await reachable(model))) return model;
     }
@@ -633,13 +678,55 @@ export async function orgKeyProviders(db: Executor, orgId: string): Promise<Set<
  * with its list: until the list is read, an outage the caller waits out, never
  * Claude (another key).
  */
-export async function cheapModelForOrg(db: Database, orgId: string, perProvider: Record<string, string>) {
-  const provider = await orgModelProvider(db, orgId);
+export async function cheapModelForOrg(
+  db: Database,
+  orgId: string,
+  perProvider: Record<string, string>,
+  allowEndpoint = false,
+) {
+  const key = await orgModelKey(db, orgId);
+  const provider = key?.provider ?? "anthropic";
+  const endpointModel = allowEndpoint ? await endpointSystemModel(db, orgId, key?.id) : null;
+  if (endpointModel) return endpointModel;
+  if (key?.provider === "custom") throw new EndpointSystemModelError();
   if (provider === "openrouter") await ensureOpenRouterModels();
   const model = perProvider[provider] ?? cheapModelOf(provider);
   if (model) return model;
   if (provider === "openrouter") throw new ProviderError("could not reach provider", true);
   return perProvider.anthropic ?? "claude-haiku-5-5";
+}
+
+/** An explicit endpoint permission covers workspace tasks. A probe on a regular agent key grants no permission. */
+async function endpointSystemModel(db: Executor, orgId: string, preferredId?: string) {
+  const keys = schema.providerCredentials;
+  const rows = await db
+    .select({ id: keys.id, options: keys.options })
+    .from(keys)
+    .where(and(eq(keys.orgId, orgId), eq(keys.provider, "custom"), isNull(keys.revokedAt)))
+    .orderBy(sql`${keys.id} = ${preferredId ?? null} desc nulls last`, desc(keys.createdAt), asc(keys.id));
+  for (const { id, options } of rows) {
+    const endpoint = options.endpoint;
+    if (endpoint?.backgroundTasks !== true) continue;
+    const model = endpointModelId(
+      id,
+      endpoint.models.filter((m) => m.systemProbe === ENDPOINT_SYSTEM_PROBE).map((m) => ({ id: m.id })),
+    );
+    if (model) return model;
+  }
+  return null;
+}
+
+export async function checkedEndpointModel(db: Executor, orgId: string, model: string): Promise<boolean> {
+  const parsed = parseCustomModel(model);
+  if (!parsed) return false;
+  const key = await usableCredentialRow(db, orgId, parsed.credentialId);
+  return key?.provider === "custom" && systemEndpointAllows(key.options.endpoint, parsed.model);
+}
+
+export class EndpointSystemModelError extends MissingCredentialError {
+  constructor() {
+    super("The workspace has no approved endpoint model that passed its background-task test");
+  }
 }
 
 /** The workspace's default or newest key eligible for automatic models and system tasks. */
@@ -1456,6 +1543,7 @@ export async function routeMessage(
     result = await deps.strategy.decide({
       orgId: message.orgId,
       channel,
+      sourceMessageIds: [...history, ...(root ? [root] : [])].map((item) => item.id),
       message: {
         id: message.id,
         author: author?.name ?? "someone",

@@ -401,6 +401,7 @@ import {
   unreadNow,
   whileHeld,
 } from "./run-inbox";
+import { recordRunMessageSources } from "./run-message-sources";
 import { deliverNoticeToRun } from "./run-resume";
 import { runState } from "./run-state";
 import { issueRunToolToken, revokeRunToolTokens } from "./run-tool-tokens";
@@ -2329,7 +2330,7 @@ async function executeRunInner(
             .from(schema.messages)
             .where(and(eq(schema.messages.orgId, run.orgId), eq(schema.messages.id, run.triggerMessageId)))
             .then((rows) => readAsRun(db, run.orgId, run.id, rows))
-            .then(embedEarly),
+            .then((rows) => (rows[0]?.deletedAt ? rows : embedEarly(rows))),
     deps.tools ? deps.tools.granted(ctx, heldBack) : Promise.resolve([]),
     needsContext && agent && !agent.archivedAt
       ? agentAiState({ db, gateway: deps.gateway, machines: deps.machines }, agent, run)
@@ -3237,6 +3238,15 @@ async function executeRunInner(
     const issueId = context.issueId;
     if (issueId) later(() => linkRunToIssue({ db, pubsub: deps.pubsub }, run, issueId));
     const system: ContextBlock[] = [...context.system];
+    const messageSources = [...context.messageSources];
+    const knowledgeIds = [...new Set([...memory.itemIds, ...rules.itemIds])];
+    if (knowledgeIds.length) {
+      const items = await db
+        .select({ sourceIds: schema.contextItems.sourceIds })
+        .from(schema.contextItems)
+        .where(and(eq(schema.contextItems.orgId, run.orgId), inArray(schema.contextItems.id, knowledgeIds)));
+      for (const item of items) messageSources.push(...item.sourceIds);
+    }
     if (contextDeps && context.stats.truncated) {
       // Long thread: the summary kept stands in for what didn't fit, at once; one covering the newest messages is
       // written beside the turn, for the next (`get_summary` waits for it when this turn needs it). An agent that
@@ -3256,12 +3266,13 @@ async function executeRunInner(
         readable !== null &&
         !(await admitRunItems(db, run.orgId, run.id, [readable]).catch(() => new Set<string>())).has(readable.id);
       const summary = withheld ? null : readable;
-      if (summary)
+      if (summary) {
+        messageSources.push(...summary.sourceIds);
         system.push({
           conversation: true,
           text: `# Earlier in this thread (summary)\n${itemLabel(summary)} ${summary.content}`,
         });
-      else if (asks && !withheld) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
+      } else if (asks && !withheld) system.push({ conversation: true, text: SUMMARY_COMING_NOTE });
       prof.part("summary");
     }
     // Per turn like memory: who the run acts for picks the rules, so they never move the cached prompt.
@@ -3353,6 +3364,7 @@ async function executeRunInner(
       // The daily report counts these runs as read-only (`autonomy-report.ts`).
       ...(heldBack.length > 0 ? { heldBack } : {}),
     };
+    await recordRunMessageSources(db, { orgId: run.orgId, runId: run.id }, messageSources);
     later(() => addRunStep(db, run, "context", stats));
     const promptNames = ["rules", "org", "agent", "team", "skills"];
     const personal = [...new Set(granted.flatMap((t) => (t.ownerUserId ? [`personal:${t.ownerUserId}`] : [])))];
@@ -3851,6 +3863,11 @@ async function executeRunInner(
     );
     await saveTranscript(db, t);
     // Awaited, not `later`: the Tool Gateway reads it to take a routine's own actions from the run (`readJoined`).
+    await recordRunMessageSources(
+      db,
+      { orgId: run.orgId, runId: run.id },
+      rows.map((m) => m.id),
+    );
     await addRunStep(db, run, "context", { steeredMessageIds: rows.map((m) => m.id) });
     await publishChannelEvent(deps.pubsub, {
       type: "agent.run.read",
@@ -5859,6 +5876,11 @@ async function executeRunInner(
       appendUserText(t, read.map((m) => m.text).join("\n\n"));
       widenRequest(t, read.map((m) => m.text).join("\n\n"));
       // Awaited, not queued behind slower writes: the brain's next tool call may come before the queue drains.
+      await recordRunMessageSources(
+        db,
+        { orgId: run.orgId, runId: run.id },
+        read.map((m) => m.id),
+      );
       await addRunStep(db, run, "context", { steeredMessageIds: read.map((m) => m.id), live: true }).catch(() => {});
       // Read mid-turn: owed now (a `pass` later in this turn is refused), written without the rest of
       // the transcript (the bridge may be writing it).

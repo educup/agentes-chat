@@ -122,7 +122,7 @@ export function AgentTasksPanel({
   const { stop, stopping } = useTaskStop();
   const [confirming, setConfirming] = useState(false);
   useEscClose(onClose);
-  const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(agentId) ?? t("channel.unknownAgent");
   const title = t("taskManager.agentTasks", { name });
   const { waiting } = agentSummary(tasks);
   const done = ended.filter((e) => e.agentId === agentId && e.status === "done").length;
@@ -260,7 +260,7 @@ function TaskCard({
       : taskState(task) === "queued"
         ? [t("taskManager.state.queued"), where].filter(Boolean).join(" · ")
         : [where, program, formatDuration(t, taskAge(task, now))].filter(Boolean).join(" · ");
-  const name = dir.anyAgent(task.agentId)?.name ?? t("channel.unknownAgent");
+  const name = dir.agentName(task.agentId) ?? t("channel.unknownAgent");
   const hasSteps = steps.data?.steps.some((s) => s.kind === "tool_call") ?? false;
   return (
     <li className="tm-taskcard ac-card" data-open={open || undefined}>

@@ -50,8 +50,11 @@ function countingApi(parts: WorkspaceBoot["parts"] | Error | null) {
   const api = {
     chat: {
       channels: () => answer("channels", [{ id: "c1", name: "geral", own: true }]),
-      messages: (_o: string, channelId: string, options: { after?: string } = {}) =>
-        answer(`messages:${channelId}${options.after ? ":after" : ""}`, [msg({ id: "m-1", channelId })]),
+      messages: (_o: string, channelId: string, options: { after?: string; deletedIds?: string[] } = {}) =>
+        answer(
+          `messages:${channelId}${options.after ? ":after" : options.deletedIds ? ":deleted" : ""}`,
+          options.deletedIds ? [] : [msg({ id: "m-1", channelId })],
+        ),
     },
     dms: { list: () => answer("dms", [{ channelId: "d1", own: true }]) },
     orgs: {
@@ -154,7 +157,8 @@ test("a catch-up reads the shared lists in one go and the open conversation; the
   release();
   await caught;
   await until(() => reads.includes("messages:c1"));
-  expect(reads.sort()).toEqual(["boot", "consultations:c1", "inbox", "messages:c1"]);
+  // The held messages are also checked for deletions (ADR 0292), by their IDs only.
+  expect(reads.sort()).toEqual(["boot", "consultations:c1", "inbox", "messages:c1", "messages:c1:deleted"]);
   // Marked: each one reads when it shows next.
   expect(qc.getQueryState(keys.agentDetail("o1", "a1"))?.isInvalidated).toBe(true);
   expect(qc.getQueryState(keys.issues("o1"))?.isInvalidated).toBe(true);

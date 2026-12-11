@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAccess, Connection, ConnectorDef } from "@agenteschat/client";
 import { connectedItems } from "@agenteschat/client/lib/connected";
-import { othersPersonalOf, usesOf } from "../../src/features/agents/logic";
+import { othersPersonalOf, personalProfileParts, profileReads, usesOf } from "../../src/features/agents/logic";
 import { connectionTabs } from "../../src/features/connectors/logic";
 import { translator } from "./fixtures";
 
@@ -258,16 +258,33 @@ describe("An agent's screen: the viewer's own marked Pessoal, someone else's onl
     } as AgentAccess;
     expect(othersPersonalOf(withOthers, "bia").map((c) => c.connectionId)).toEqual(["c-joao"]);
     expect(othersPersonalOf(null, "bia")).toEqual([]);
+    // Who may take them off asks for them: its owner, who manages it or connectors, with its details, never on
+    // someone else's personal agent (`profileReads`).
+    const workspaceAgent = personalProfileParts({ scope: "workspace", ownerUserId: "ana" }, "bia");
+    expect(profileReads(workspaceAgent, true, { decides: true }).othersAccess).toBe(true);
+    expect(profileReads(workspaceAgent, true, {}).othersAccess).toBe(false);
+    expect(profileReads(workspaceAgent, false, { managesConnectors: true }).othersAccess).toBe(false);
+    expect(
+      profileReads(personalProfileParts({ scope: "personal", ownerUserId: "ana" }, "bia"), true, {
+        decides: true,
+        managesConnectors: true,
+      }).othersAccess,
+    ).toBe(false);
     const screen = src("features/agents/AgentProfileScreen.tsx");
-    expect(screen).toContain('const takesOff = details && (decides || can(org, "manage_connectors"));');
-    expect(screen).toContain("useAgentAccess(orgId, id, takesOff, { others: true })");
+    expect(screen).toContain('managesConnectors: can(org, "manage_connectors"),');
+    // Someone else's come only from the others tree (`useAgentProfileReads`' `othersAccess`, asked with
+    // `{ others: true }`: apps/web/test/agent-profile-reads.test.tsx), never the viewer's own access or the team's.
+    expect(screen).toContain("const theirs = othersPersonalOf(privateReads.othersAccess.data, meId);");
+    expect(screen).not.toMatch(/othersPersonalOf\((?!privateReads\.othersAccess\.data)/);
     expect(screen).toContain('t("connectors.personal.turnOff")');
     expect(screen).toContain('text: t("connectors.personal.worksWhenAsked")');
   });
 
   test("someone else's mailbox shows only while this agent holds it, by its name", () => {
     const mailSection = src("features/agents/AgentMailSection.tsx");
-    expect(mailSection).toContain("useMailAccounts(orgId, enabled, { others: true })");
+    // The mailboxes come from the profile's reads (`useAgentProfileReads`, asked with `{ others: true }`).
+    expect(mailSection).toContain("const list = (reads.mailAccounts.data ?? []).filter(");
+    expect(mailSection).not.toContain("useMailAccounts(");
     expect(mailSection).toContain("a.agents.some((x) => x.agentId === agentId)");
     expect(mailSection).toContain("address: account.address || mailboxName(t, account)");
   });

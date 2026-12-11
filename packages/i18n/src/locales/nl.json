@@ -2618,6 +2618,25 @@
     "ofOwner": "van {{owner}}",
     "personalOf": "{{name}} (van {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Jouw agents",
+    "chip": "Persoonlijk",
+    "chipOf": "Persoonlijk (van {{owner}})",
+    "held": "Gepauzeerd door een admin",
+    "heldBy": "Gepauzeerd door {{name}}",
+    "pause": "Pauzeren",
+    "release": "Hervatten",
+    "paused": "Agent gepauzeerd",
+    "released": "Agent hervat",
+    "new": {
+      "forMe": "Alleen voor mij",
+      "forMeHint": "Alleen jij praat ermee. Hij leest wat jij leest, waar jij het toestaat.",
+      "forTeam": "Voor de workspace",
+      "forTeamHint": "De agent van het team, volgens de regels van de workspace.",
+      "setupFailed": "{{name}} is gemaakt, maar de AI is niet ingesteld: {{reason}}",
+      "unsupported": "Persoonlijke agents zijn hier nog niet beschikbaar."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favorieten",
     "add": "Toevoegen aan favorieten",
@@ -3037,6 +3056,9 @@
     "working_other": "{{count}} agents aan het werk"
   },
   "channel": {
+    "deleteMessage": "Bericht verwijderen",
+    "deleteMessageConfirm": "Dit bericht en de niet-gedeelde bijlagen voor iedereen verwijderen? Opslag met versiebeheer kan kopieën van bestanden, transcripties en opnamen 30 dagen bewaren.",
+    "messageDeleted": "Bericht verwijderd",
     "teamStalled": "Team staat stil",
     "settingsNav": {
       "permissions": "Rechten",
@@ -3558,7 +3580,8 @@
       "withoutMention": "Uit zichzelf",
       "mentionOnly": "Alleen bij vermelding",
       "skillOn": "Aan",
-      "skillOff": "Uit"
+      "skillOff": "Uit",
+      "withheld": "Gewijzigd (alleen die persoon ziet het)"
     },
     "rules": {
       "spreadTitle": "Een regel voor alle agenten",
@@ -3851,6 +3874,7 @@
   "routing": {
     "title": "Wie de agents kiest",
     "reflectionOff": "Het geheugen leert nog niet van afgeronde gesprekken: daarvoor is een sleutel van een aanbieder nodig, hierboven.",
+    "endpointUnavailable": "Achtergrondtaken zijn gepauzeerd. Sta een endpoint toe, sla een model op en test het.",
     "how": "Hoe agents worden gekozen",
     "by": {
       "jev": "Jev kiest wie elk bericht zonder vermelding beantwoordt.",
@@ -11128,6 +11152,9 @@
     "picks": "{{provider}} · Goede keuzes"
   },
   "endpoint": {
+    "backgroundTasks": "Dit endpoint voor achtergrondtaken gebruiken",
+    "backgroundTasksHelp": "Routering en taken kunnen gespreksgeschiedenis naar dit endpoint sturen en kosten op de sleutel veroorzaken.",
+    "testAgain": "Het endpoint is gewijzigd. Sla het op en test het opnieuw.",
     "option": "Andere provider",
     "optionSub": "Compatibel met OpenAI of Claude: een gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Naam",
@@ -11149,6 +11176,7 @@
     "addModel": "Een model toevoegen",
     "add": "Toevoegen",
     "modelPlaceholder": "Model-id, zoals llama-4",
+    "systemModel": "Dit endpointmodel moet eerst slagen voor de tooltest.",
     "modelInvalid": "Dat lijkt geen model-id.",
     "priceIn": "{{model}}: invoerprijs",
     "priceOut": "{{model}}: uitvoerprijs",

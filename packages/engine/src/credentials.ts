@@ -32,11 +32,13 @@ import { caches } from "./cache";
 import { openSecret, SealedValueError, sealSecret } from "./crypto";
 import {
   cleanEndpointModels,
+  ENDPOINT_CHANGED,
   ENDPOINT_NO_KEY,
   type EndpointModel,
   type EndpointNet,
   endpointAddress,
   loadEndpointModels,
+  reviseEndpoint,
   type StoredEndpoint,
 } from "./endpoints";
 import {
@@ -311,7 +313,7 @@ export async function createCredential(
     /** Make it the workspace's default key (onboarding does this in the same call). */
     makeDefault?: boolean;
     /** `custom` only, and required there: the endpoint's address, API style and models (ADR 0146). */
-    endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[] };
+    endpoint?: { style: EndpointStyle; baseURL: string; models: EndpointModel[]; backgroundTasks?: boolean };
     gateway?: VercelRoutingPolicy;
   },
   /**
@@ -334,6 +336,7 @@ export async function createCredential(
     style: input.endpoint.style,
     baseURL: await endpointAddress(input.endpoint.baseURL, input.endpoint.style, opts.net ?? { allowPrivate: false }),
     models: cleanEndpointModels(input.endpoint.models),
+    ...(input.endpoint.backgroundTasks !== undefined ? { backgroundTasks: input.endpoint.backgroundTasks } : {}),
   };
   await checkKey(input.provider, apiKey, opts.fetch);
   if (input.gateway && input.provider !== "vercel")
@@ -481,10 +484,7 @@ async function resave(
   },
 ) {
   const before = row.options.endpoint;
-  const endpoint = input.endpoint && {
-    ...input.endpoint,
-    models: cleanEndpointModels(input.endpoint.models, before?.style === input.endpoint.style ? before.models : []),
-  };
+  const endpoint = before && input.endpoint ? reviseEndpoint(before, input.endpoint) : input.endpoint;
   const label = input.label === PROVIDERS[input.provider].label ? row.label : input.label;
   return db.transaction(async (tx) => {
     const [r] = await tx
@@ -498,8 +498,21 @@ async function resave(
             }
           : {}),
       })
-      .where(and(eq(providerCredentials.id, row.id), eq(providerCredentials.orgId, orgId)))
+      .where(
+        and(
+          eq(providerCredentials.id, row.id),
+          eq(providerCredentials.orgId, orgId),
+          ...(endpoint
+            ? [
+                eq(providerCredentials.options, row.options),
+                eq(providerCredentials.secretCiphertext, row.secretCiphertext),
+                isNull(providerCredentials.revokedAt),
+              ]
+            : []),
+        ),
+      )
       .returning();
+    if (endpoint && !r) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
     if (input.makeDefault) await setDefault(tx, orgId, input.provider, row.id);
     if (r) await auditCredential(tx, orgId, actorId, "credential.resaved", r);
     caches.credentials.delete(`${orgId}:${row.id}`);
@@ -856,7 +869,10 @@ export async function rotateCredential(
         ? {
             options: {
               ...(values.options ?? current.options),
-              endpoint: { ...endpoint, models: endpoint.models.map(({ check: _check, ...m }) => m) },
+              endpoint: {
+                ...endpoint,
+                models: endpoint.models.map(({ check: _check, systemProbe: _probe, ...m }) => m),
+              },
             },
           }
         : {}),
@@ -866,9 +882,16 @@ export async function rotateCredential(
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        ...(endpoint
+          ? [
+              eq(providerCredentials.options, current.options),
+              eq(providerCredentials.secretCiphertext, current.secretCiphertext),
+            ]
+          : []),
       ),
     )
     .returning();
+  if (!row && endpoint) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
   if (!row) throw new NotFoundError("Credential not found");
   await auditCredential(db, orgId, actorId, "credential.key_changed", row);
   caches.credentials.delete(`${orgId}:${credentialId}`);
@@ -1023,12 +1046,32 @@ export async function removeCredentialCopies(
     const endpoint = kept.options.endpoint;
     if (endpoint) {
       const models = [...endpoint.models];
-      for (const m of copies.flatMap((r) => r.options.endpoint?.models ?? []))
+      for (const { systemProbe: _probe, ...m } of copies.flatMap((r) => r.options.endpoint?.models ?? []))
         if (!models.some((o) => o.id === m.id)) models.push(m);
-      await tx
-        .update(providerCredentials)
-        .set({ options: { ...kept.options, endpoint: { ...endpoint, models } } })
-        .where(eq(providerCredentials.id, kept.id));
+      if (models.length !== endpoint.models.length) {
+        const [updated] = await tx
+          .update(providerCredentials)
+          .set({
+            options: {
+              ...kept.options,
+              endpoint: {
+                ...endpoint,
+                backgroundTasks: false,
+                models: models.map(({ systemProbe: _probe, ...model }) => model),
+              },
+            },
+          })
+          .where(
+            and(
+              eq(providerCredentials.id, kept.id),
+              eq(providerCredentials.options, kept.options),
+              eq(providerCredentials.secretCiphertext, kept.secretCiphertext),
+              isNull(providerCredentials.revokedAt),
+            ),
+          )
+          .returning({ id: providerCredentials.id });
+        if (!updated) throw new ConflictError("The endpoint changed. Test it again.", ENDPOINT_CHANGED);
+      }
     }
     await tx
       .delete(providerCredentials)

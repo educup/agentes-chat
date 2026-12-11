@@ -25,16 +25,19 @@ const NO_PINS: SidebarPins = { agents: [], channels: [], people: [] };
  * agents talked.
  */
 export function dayOnePins(
-  agents: readonly Pick<Agent, "id" | "name" | "ownerUserId">[],
+  agents: readonly (Pick<Agent, "id" | "name" | "ownerUserId"> & Partial<Pick<Agent, "scope">>)[],
   myUserId: string,
   lastActive: ReadonlyMap<string, string> = new Map(),
   groups: readonly AgentGroup[] = [],
 ): string[] {
-  return agents
-    .filter((a) => a.ownerUserId === myUserId && !groupOf(groups, a.id))
-    .sort((a, b) => (lastActive.get(b.id) ?? "").localeCompare(lastActive.get(a.id) ?? ""))
-    .slice(0, SIDEBAR_PIN_LIMIT)
-    .map((a) => a.id);
+  return (
+    agents
+      // A personal agent has its own section, "Seus agentes" (ADR 0283 §12).
+      .filter((a) => a.ownerUserId === myUserId && a.scope !== "personal" && !groupOf(groups, a.id))
+      .sort((a, b) => (lastActive.get(b.id) ?? "").localeCompare(lastActive.get(a.id) ?? ""))
+      .slice(0, SIDEBAR_PIN_LIMIT)
+      .map((a) => a.id)
+  );
 }
 
 /**

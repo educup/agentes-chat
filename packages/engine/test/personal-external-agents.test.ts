@@ -2610,7 +2610,7 @@ describe("sources on phase 2's held-text store (ADR 0283 §13, phase 2 round 6)"
     // Its words are out of band; its sources are ids and stay on the row.
     const [stored] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, copy.id));
     expect(stored?.body).toBe("");
-    // The allowlist keeps the sources' ids on the row (`held_meta_rule`, extended in 0429), a null `messageId` too
+    // The allowlist keeps the sources' ids on the row (`held_meta_rule`, extended in 0433), a null `messageId` too
     // (phase 2's thirty-seventh round: an allowlisted path's null carries no words).
     expect((stored?.meta.consultation as { origins?: ConsultationOrigin[] } | undefined)?.origins).toEqual([
       { channelId: financeId, messageId: null },

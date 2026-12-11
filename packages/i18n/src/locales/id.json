@@ -2526,6 +2526,25 @@
     "ofOwner": "milik {{owner}}",
     "personalOf": "{{name}} (milik {{owner}})"
   },
+  "personalAgents": {
+    "yours": "Agen kamu",
+    "chip": "Pribadi",
+    "chipOf": "Pribadi (milik {{owner}})",
+    "held": "Dijeda oleh admin",
+    "heldBy": "Dijeda oleh {{name}}",
+    "pause": "Jeda",
+    "release": "Lanjutkan",
+    "paused": "Agen dijeda",
+    "released": "Agen dilanjutkan",
+    "new": {
+      "forMe": "Hanya untukku",
+      "forMeHint": "Hanya kamu yang bicara dengannya. Ia membaca yang kamu baca, di tempat yang kamu izinkan.",
+      "forTeam": "Untuk workspace",
+      "forTeamHint": "Agen tim, dengan aturan workspace.",
+      "setupFailed": "{{name}} sudah dibuat, tapi AI-nya belum diatur: {{reason}}",
+      "unsupported": "Agen pribadi belum tersedia di sini."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favorit",
     "add": "Tambahkan ke favorit",
@@ -2915,6 +2934,9 @@
     "working_other": "{{count}} agen bekerja"
   },
   "channel": {
+    "deleteMessage": "Hapus pesan",
+    "deleteMessageConfirm": "Hapus pesan ini dan lampiran yang tidak dibagikan untuk semua orang? Penyimpanan berversi dapat menyimpan salinan file, transkrip, dan rekaman selama 30 hari.",
+    "messageDeleted": "Pesan dihapus",
     "teamStalled": "Tim terhenti",
     "settingsNav": {
       "permissions": "Izin",
@@ -3416,7 +3438,8 @@
       "withoutMention": "Atas inisiatif sendiri",
       "mentionOnly": "Hanya saat disebut",
       "skillOn": "Aktif",
-      "skillOff": "Nonaktif"
+      "skillOff": "Nonaktif",
+      "withheld": "Diubah (hanya orang itu yang melihatnya)"
     },
     "rules": {
       "spreadTitle": "Aturan untuk semua agen",
@@ -3685,6 +3708,7 @@
   "routing": {
     "title": "Siapa yang memilih agen",
     "reflectionOff": "Memori belum belajar dari percakapan yang selesai: untuk itu perlu kunci penyedia, di atas.",
+    "endpointUnavailable": "Tugas latar belakang dijeda. Izinkan endpoint, lalu simpan dan uji model.",
     "how": "Cara agen dipilih",
     "by": {
       "jev": "Jev memilih siapa yang menjawab tiap pesan tanpa sebutan.",
@@ -10675,6 +10699,9 @@
     "picks": "{{provider}} · Pilihan bagus"
   },
   "endpoint": {
+    "backgroundTasks": "Gunakan endpoint ini untuk tugas latar belakang",
+    "backgroundTasksHelp": "Perutean dan tugas dapat mengirim riwayat percakapan ke endpoint ini dan menimbulkan biaya pada kuncinya.",
+    "testAgain": "Endpoint berubah. Simpan dan uji lagi.",
     "option": "Penyedia lain",
     "optionSub": "Kompatibel dengan OpenAI atau Claude: gateway, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Nama",
@@ -10696,6 +10723,7 @@
     "addModel": "Tambahkan model",
     "add": "Tambah",
     "modelPlaceholder": "Id model, seperti llama-4",
+    "systemModel": "Model endpoint ini harus lulus uji alat terlebih dahulu.",
     "modelInvalid": "Itu tidak terlihat seperti id model.",
     "priceIn": "{{model}}: harga input",
     "priceOut": "{{model}}: harga output",

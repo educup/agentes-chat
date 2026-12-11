@@ -6496,6 +6496,51 @@
   "sidebarAgents.personalOf": {
     "value": "{{name}} ({{owner}}'s)"
   },
+  "personalAgents.yours": {
+    "value": "Your agents"
+  },
+  "personalAgents.chip": {
+    "value": "Personal"
+  },
+  "personalAgents.chipOf": {
+    "value": "Personal ({{owner}}'s)"
+  },
+  "personalAgents.held": {
+    "value": "Paused by an admin"
+  },
+  "personalAgents.heldBy": {
+    "value": "Paused by {{name}}"
+  },
+  "personalAgents.pause": {
+    "value": "Pause"
+  },
+  "personalAgents.release": {
+    "value": "Resume"
+  },
+  "personalAgents.paused": {
+    "value": "Agent paused"
+  },
+  "personalAgents.released": {
+    "value": "Agent resumed"
+  },
+  "personalAgents.new.forMe": {
+    "value": "Just for me"
+  },
+  "personalAgents.new.forMeHint": {
+    "value": "Only you talk to it. It reads what you read, where you let it."
+  },
+  "personalAgents.new.forTeam": {
+    "value": "For the workspace"
+  },
+  "personalAgents.new.forTeamHint": {
+    "value": "The team's agent, under the workspace's rules."
+  },
+  "personalAgents.new.setupFailed": {
+    "value": "{{name}} was created, but its AI wasn't set: {{reason}}"
+  },
+  "personalAgents.new.unsupported": {
+    "value": "Personal agents aren't available here yet."
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },
@@ -7503,6 +7548,15 @@
       "one": "{{count}} agent working",
       "other": "{{count}} agents working"
     }
+  },
+  "channel.deleteMessage": {
+    "value": "Delete message"
+  },
+  "channel.deleteMessageConfirm": {
+    "value": "Delete this message and its unshared attachments for everyone? Versioned storage may keep copies of files, transcripts and recordings for 30 days."
+  },
+  "channel.messageDeleted": {
+    "value": "Message deleted"
   },
   "channel.teamStalled": {
     "value": "Team stalled"
@@ -8842,6 +8896,9 @@
   "rightHand.value.skillOff": {
     "value": "Off"
   },
+  "rightHand.value.withheld": {
+    "value": "Changed (only they see it)"
+  },
   "rightHand.rules.spreadTitle": {
     "value": "A rule for every agent"
   },
@@ -9534,6 +9591,9 @@
   },
   "routing.reflectionOff": {
     "value": "Memory doesn't learn from finished conversations yet: that needs a provider key, added above."
+  },
+  "routing.endpointUnavailable": {
+    "value": "Background tasks are paused. Allow an endpoint to run them, then save and test a model."
   },
   "routing.how": {
     "value": "How agents are picked"
@@ -26890,6 +26950,15 @@
   "models.picks": {
     "value": "{{provider}} · Good picks"
   },
+  "endpoint.backgroundTasks": {
+    "value": "Use this endpoint for background tasks"
+  },
+  "endpoint.backgroundTasksHelp": {
+    "value": "Routing and background tasks may send workspace conversation history to this endpoint and incur charges on its key."
+  },
+  "endpoint.testAgain": {
+    "value": "The endpoint changed. Save and test it again."
+  },
   "endpoint.option": {
     "value": "Other provider"
   },
@@ -26946,6 +27015,9 @@
   },
   "endpoint.modelPlaceholder": {
     "value": "Model id, like llama-4"
+  },
+  "endpoint.systemModel": {
+    "value": "This endpoint model must pass the tool test first."
   },
   "endpoint.modelInvalid": {
     "value": "That doesn't look like a model id."

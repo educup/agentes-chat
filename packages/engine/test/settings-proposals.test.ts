@@ -311,6 +311,49 @@ describe("a change the person asked for and may make (ADR 0092 §5)", () => {
     expect((await own())?.brainModel).toBeNull();
   });
 
+  test("a change to a person's own AI shows its models to them alone: others' history and audit say only it changed", async () => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+      name: "MacBook",
+      protocol: ACCOUNTS_PROTOCOL,
+      exec: true,
+    });
+    await f.db
+      .update(schema.machines)
+      .set({
+        pairedByUserId: bia.id,
+        executors: { claude: { version: "2.1.318", loggedIn: true }, detectedAt: new Date().toISOString() },
+      })
+      .where(eq(schema.machines.id, machineId));
+    const lodi = await lodiOf(f);
+    await setAgentBrain({ db: f.db }, bia.id, f.org.id, lodi.id, {
+      scope: "mine",
+      brain: "claude_code",
+      account: null,
+    });
+    // The model she thinks with now is hers: nobody else's to read.
+    await f.db
+      .update(schema.rightHandBrains)
+      .set({ brainModel: "haiku" })
+      .where(eq(schema.rightHandBrains.userId, bia.id));
+    const ctx = await lodiRun(f, bia.id, "muda seu modelo pro opus", true);
+    await call(f, ctx, { changes: [{ agent: "@lodi", model: "opus" }], reason: "Bia pediu trocar o haiku pelo opus" });
+    const { rows } = await cardRows(f, bia.id);
+    const [row] = rows;
+    expect(row?.settings).toEqual([{ field: "model", from: "haiku", to: "opus", person: bia.id }]);
+    expect(row?.rationale).toContain("haiku");
+
+    // The whole row and the whole audit as an admin reads them: neither model, nor the words naming them.
+    const [seen] = await listProposals(f.db, f.owner.id, f.org.id, { ids: [row?.id ?? ""] });
+    expect(seen?.settings).toEqual([{ field: "model", from: null, to: null, person: bia.id, withheld: true }]);
+    expect(JSON.stringify(seen)).not.toMatch(/haiku|opus/);
+    const audit = (await listAudit(f.db, f.owner.id, f.org.id)).rows;
+    expect(audit.some((r) => Array.isArray(r.details.settings))).toBe(true);
+    expect(audit.some((r) => r.action === "agent.brain")).toBe(true);
+    expect(JSON.stringify(audit)).not.toMatch(/haiku|opus/);
+  });
+
   test("the effort is a row of its own, for any agent and the right hand, with Undo", async () => {
     f = await setup({ rightHand: true });
     const ctx = await lodiRun(f, f.owner.id, "faz o dev pensar mais, e você também", true);

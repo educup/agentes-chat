@@ -4,12 +4,14 @@ import { brand } from "@agenteschat/i18n/brand";
 import { loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
+  activeLocaleCodes,
   appLocale,
   DEFAULT_LOCALE,
-  isAppLocale,
-  LOCALE_CODES,
+  FALLBACK_LOCALE,
+  localeEntry,
   localeInfo,
   readyLocales,
+  resolveLocale,
 } from "@agenteschat/i18n/locale";
 import i18n, { type i18n as I18n, type InitOptions } from "i18next";
 import { useEffect, useState } from "react";
@@ -51,7 +53,7 @@ const read = (key: string) => {
 
 export function readLocaleState(): LocaleState {
   const v = read(STORAGE_KEY);
-  return { stored: v === "auto" || isAppLocale(v) ? v : null, pending: read(PENDING_KEY) === "1" };
+  return { stored: v === "auto" ? v : v ? resolveLocale(v) : null, pending: read(PENDING_KEY) === "1" };
 }
 
 export function rememberLocale(store: AppLocale | "auto", pending: boolean) {
@@ -64,7 +66,7 @@ export function rememberLocale(store: AppLocale | "auto", pending: boolean) {
   }
 }
 
-/** The browser's own language among those people can pick ("pt-PT" → pt-BR, "en-GB" → en), else English. */
+/** The browser's first supported language, or the fork default. */
 export const detectedLocale = (languages: readonly string[] = browserLanguages()): AppLocale =>
   appLocale(languages) ?? DEFAULT_LOCALE;
 
@@ -76,7 +78,7 @@ const cookieValue = (cookie: string, name: string) =>
 
 /**
  * The language to start in: this browser's choice, else the one picked on the landing (its cookie), else the
- * browser's own, else English.
+ * browser's own, else the fork default.
  */
 export function savedLocale(
   languages: readonly string[] = browserLanguages(),
@@ -85,15 +87,17 @@ export function savedLocale(
   const { stored } = readLocaleState();
   if (stored && stored !== "auto") return stored;
   if (stored === "auto") return detectedLocale(languages);
-  return appLocale([cookieValue(cookie, LANDING_COOKIE)]) ?? detectedLocale(languages);
+  const saved = cookieValue(cookie, LANDING_COOKIE);
+  return saved ? resolveLocale(saved) : detectedLocale(languages);
 }
 
 const retryOnce = <T>(load: () => Promise<T>) => load().catch(() => load());
 
 /** Downloads `code` into the instance without switching to it (a page shown in another language). */
 export function loadLocale(code: LocaleCode, instance: I18n = i18n): Promise<void> {
+  code = resolveLocale(code);
   if (instance.hasResourceBundle(code, "translation")) return Promise.resolve();
-  return retryOnce(loadStrings[code]).then((strings) => {
+  return retryOnce(localeEntry(loadStrings, code)).then((strings) => {
     instance.addResourceBundle(code, "translation", strings);
   });
 }
@@ -115,6 +119,7 @@ let wanted: LocaleCode | null = null;
 
 /** Shows the app in `code` once it has downloaded (if it can't, the language stays as it was). */
 export function setLocale(code: LocaleCode, instance: I18n = i18n) {
+  code = resolveLocale(code);
   wanted = code;
   const apply = () => {
     if (wanted !== code) return;
@@ -158,8 +163,8 @@ export function useServerLocale(user: { id: string; locale?: string | null; loca
 
 const options = (lng: LocaleCode): InitOptions => ({
   lng,
-  fallbackLng: DEFAULT_LOCALE,
-  supportedLngs: LOCALE_CODES,
+  fallbackLng: FALLBACK_LOCALE,
+  supportedLngs: activeLocaleCodes,
   load: "currentOnly",
   // `device`: this computer's name in the desktop app's words ("Use this Mac"; lib/desktop.ts sets it there).
   interpolation: { escapeValue: false, defaultVariables: { device: "Mac" } },
@@ -174,8 +179,9 @@ const options = (lng: LocaleCode): InitOptions => ({
  * so English, every key's fallback, comes only with one that isn't ready.
  */
 export async function loadI18n(lng: LocaleCode): Promise<I18n> {
-  const codes = [...new Set<LocaleCode>(localeInfo(lng).ready ? [lng] : [lng, DEFAULT_LOCALE])];
-  const strings = await Promise.all(codes.map((code) => retryOnce(loadStrings[code])));
+  lng = resolveLocale(lng);
+  const codes = [...new Set<LocaleCode>(localeInfo(lng).ready ? [lng] : [lng, FALLBACK_LOCALE])];
+  const strings = await Promise.all(codes.map((code) => retryOnce(localeEntry(loadStrings, code))));
   const instance = i18n.createInstance();
   void instance.use(initReactI18next).init({
     ...options(lng),

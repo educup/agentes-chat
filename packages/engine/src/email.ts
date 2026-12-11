@@ -17,7 +17,7 @@ import {
 } from "@agenteschat/db";
 import { brand } from "@agenteschat/i18n/brand";
 import { formatMoneyUsd, isFeminineName } from "@agenteschat/i18n/format";
-import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { localeInfo, registryLocale, resolveLocale } from "@agenteschat/i18n/locale";
 import { deepMerge } from "@agenteschat/i18n/tree";
 import { nanoUsdToUsd } from "@agenteschat/providers";
 import { z } from "zod";
@@ -78,9 +78,8 @@ const SENDER_NAME = brand.name;
 /** The sender when `EMAIL_FROM` is unset, at this server's host (`loadConfig` sets the Cloud's: ping@agentes.chat). */
 export const defaultEmailFrom = (publicUrl: string) => `${SENDER_NAME} <ping@${new URL(publicUrl).hostname}>`;
 
-/** A stored or chosen language as an email locale: any registry language ("pt-PT" reads pt-BR), else English. */
-export const emailLocale = (value: unknown): EmailLocale =>
-  (typeof value === "string" ? appLocale([value], true) : null) ?? "en";
+/** A stored or chosen language as an email locale: a shipped locale with the fork default for older preferences. */
+export const emailLocale = (value: unknown): EmailLocale => resolveLocale(value);
 
 /** The first agent a `plan_waiting` email speaks of, picked from what a person's own AI proposed (ADR 0264). */
 export interface PlanWaitingPick {
@@ -1405,13 +1404,23 @@ export function renderEmail(
 }
 
 /**
- * Recipients grouped by language, one email per group. The pt-BR group keeps
- * `key` as is (jobs queued before locales existed dedupe the same); others add ":en".
+ * Keep the original locale groups and their outbox/provider keys across a locale retirement.
+ * Resolve the locale only for the rendered template.
  */
-export function emailsByLocale(recipients: { email: string; locale: EmailLocale }[], key: string) {
-  const groups = new Map<EmailLocale, string[]>();
-  for (const r of recipients) groups.set(r.locale, [...(groups.get(r.locale) ?? []), r.email]);
-  return [...groups].map(([locale, to]) => ({ locale, to, key: locale === "pt-BR" ? key : `${key}:${locale}` }));
+export function emailsByLocale(recipients: { email: string; locale?: string | null }[], key: string) {
+  const groups = new Map<string, { key: string; legacyKey?: string; to: string[]; locale: EmailLocale }>();
+  for (const { email, locale } of recipients) {
+    const legacy = (locale && registryLocale(locale)) || "en";
+    const rendered = emailLocale(locale);
+    const legacyKey = legacy === "pt-BR" ? key : `${key}:${legacy}`;
+    // Missing preferences used to share the English job. Give Spanish its own job and check the old recipients.
+    const splitDefault = legacy === "en" && rendered !== "en";
+    const groupKey = splitDefault ? `${key}:default` : legacyKey;
+    const group = groups.get(groupKey);
+    if (group) group.to.push(email);
+    else groups.set(groupKey, { key: groupKey, ...(splitDefault ? { legacyKey } : {}), to: [email], locale: rendered });
+  }
+  return [...groups.values()];
 }
 
 /** What an account waiting for its deletion still gets: what it asked for, and what it must be told. */
@@ -1450,6 +1459,7 @@ export async function queueEmail(
   input: {
     orgId: string | null;
     key: string;
+    legacyKey?: string;
     to: string[];
     template: EmailTemplate;
     maxAttempts?: number;
@@ -1458,7 +1468,31 @@ export async function queueEmail(
     unsuppress?: boolean;
   },
 ) {
-  const to = ABOUT_THE_ACCOUNT.has(input.template.kind) ? input.to : await inUse(tx, input.to);
+  let recipients = input.to;
+  if (input.legacyKey) {
+    const dedupeKey = `email:${input.legacyKey}`;
+    const [old] = await tx
+      .select({ payload: schema.outbox.payload })
+      .from(schema.outbox)
+      .where(eq(schema.outbox.dedupeKey, dedupeKey));
+    const previous = old?.payload.to;
+    if (Array.isArray(previous)) {
+      const queued = new Set(
+        previous
+          .filter((address): address is string => typeof address === "string")
+          .map((address) => address.toLowerCase()),
+      );
+      recipients = recipients.filter((address) => !queued.has(address.toLowerCase()));
+    } else {
+      // Pruned jobs retain the key but lose their recipient list, so a retry must keep suppressing the old group.
+      const [held] = await tx
+        .select({ dedupeKey: schema.outboxDedupe.dedupeKey })
+        .from(schema.outboxDedupe)
+        .where(eq(schema.outboxDedupe.dedupeKey, dedupeKey));
+      if (old || held) return;
+    }
+  }
+  const to = ABOUT_THE_ACCOUNT.has(input.template.kind) ? recipients : await inUse(tx, recipients);
   if (to.length === 0) return;
   await enqueue(tx, {
     orgId: input.orgId,
@@ -1558,15 +1592,13 @@ export async function sendPlanWaitingEmail(db: Database, publicUrl: string, orgI
     pickedFirstAgent(db, orgId),
   ]);
   const mode = await modeStamp(db, orgId);
-  const groups = emailsByLocale(
-    people.map((p) => ({ email: p.email, locale: emailLocale(p.locale) })),
-    `plan-waiting:${orgId}:${String(step)}`,
-  );
+  const groups = emailsByLocale(people, `plan-waiting:${orgId}:${String(step)}`);
   const later = Number(step) > 0;
   for (const group of groups) {
     await queueEmail(db, {
       orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "plan_waiting",
@@ -1725,14 +1757,12 @@ export async function queueBudgetEmail(
   const [look] = await db.select({ appearance: agents.appearance }).from(agents).where(eq(agents.id, e.agent.id));
   const month = new Date().toISOString().slice(0, 7);
   const mode = await modeStamp(db, e.agent.orgId);
-  const groups = emailsByLocale(
-    recipients.map((r) => ({ email: r.email, locale: emailLocale(r.locale) })),
-    `budget:${e.agent.id}:${month}:${e.level}`,
-  );
+  const groups = emailsByLocale(recipients, `budget:${e.agent.id}:${month}:${e.level}`);
   for (const group of groups) {
     await queueEmail(db, {
       orgId: e.agent.orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "budget",

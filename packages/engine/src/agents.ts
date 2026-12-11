@@ -1176,6 +1176,9 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
       role: agents.role,
       appearance: agents.appearance,
       deletedAt: agents.deletedAt,
+      handle: agents.handle,
+      previousHandles: agents.previousHandles,
+      cededHandles: agents.cededHandles,
       ...REACH_COLUMNS,
     })
     .from(agents)
@@ -1190,7 +1193,61 @@ export async function listFormerAgents(db: Database, actorId: string, orgId: str
       role: a.role,
       appearance: (a.appearance ?? null) as AgentAppearance | null,
       deleted: a.deletedAt !== null,
-      ...(a.deletedAt === null ? { canManage: managesAgent(a, actorId, membership) } : {}),
+      // An archived one: the @ its old messages wrote, so they still name it after another agent took that handle
+      // (ADR 0283 §3), and whose personal agent it was (its owner and the admins see it here). A deleted one's handle
+      // is a tombstone and its owner gone: neither is sent.
+      ...(a.deletedAt === null
+        ? {
+            handle: a.handle,
+            previousHandles: a.previousHandles,
+            cededHandles: a.cededHandles,
+            scope: a.scope,
+            ownerUserId: a.ownerUserId,
+            canManage: managesAgent(a, actorId, membership),
+          }
+        : {}),
+    }));
+}
+
+/**
+ * Someone else's archived personal agent as a member saw it while it was active (the directory's `listed: false`
+ * entry, ADR 0283 §4): its name, look and handle history, so the old @s that stored its id still name it. Nothing of
+ * its configuration, owner or usage; nothing to open. Its owner and the admins get it in full (`listFormerAgents`).
+ */
+export async function formerPersonalStubs(db: Database, actorId: string, orgId: string) {
+  const membership = await requirePermission(db, actorId, orgId, "read");
+  const rows = await db
+    .select({
+      id: agents.id,
+      name: agents.name,
+      appearance: agents.appearance,
+      handle: agents.handle,
+      previousHandles: agents.previousHandles,
+      cededHandles: agents.cededHandles,
+      ...REACH_COLUMNS,
+    })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        eq(agents.scope, "personal"),
+        isNotNull(agents.archivedAt),
+        isNull(agents.deletedAt),
+      ),
+    )
+    .orderBy(asc(agents.createdAt));
+  return rows
+    .filter((a) => !seesPersonalAgentInFull(a, actorId, membership))
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      role: "",
+      appearance: (a.appearance ?? null) as AgentAppearance | null,
+      deleted: false,
+      handle: a.handle,
+      previousHandles: a.previousHandles,
+      cededHandles: a.cededHandles,
+      listed: false,
     }));
 }
 

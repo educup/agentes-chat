@@ -65,6 +65,7 @@ import { relayedRefusal, routineCreatorOf } from "../requester";
 import { isRightHand, RIGHT_HAND_NOT_OFFERED } from "../right-hand";
 import { type RoutineBrief, routineBriefOf } from "../routine-brief";
 import { keysOfCall, RUN_CODE_TOOL, routineKeysAllowed, routineKeysKind } from "../routine-keys";
+import { recordToolMessageSources } from "../run-message-sources";
 import { addRunStep } from "../runs";
 import { describeWhen } from "../schedule";
 import { REQUEST_SECRET_TOOL } from "../secrets";
@@ -868,6 +869,7 @@ export function createToolGateway(deps: {
     const done = startInFlight(`tool ${tool.name}`, ctx.runId);
     try {
       const output = await tool.execute(input, ctx);
+      if (output.messageSourceIds?.length) await recordToolMessageSources(ctx.db, ctx, output.messageSourceIds);
       if (output.outcome) {
         await recordOutcome(ctx.db, {
           orgId: ctx.orgId,
@@ -1425,6 +1427,7 @@ export function createToolGateway(deps: {
     const step = {
       toolUseId,
       name: approval.tool,
+      ...(output.messageSourceIds?.length ? { messageSourceIds: output.messageSourceIds } : {}),
       approvalId: approval.id,
       isError: output.isError === true,
       content: shown(output.content),
@@ -1627,6 +1630,7 @@ export function createToolGateway(deps: {
         const result = {
           toolUseId: call.toolUseId,
           name: call.name,
+          ...(output.messageSourceIds?.length ? { messageSourceIds: output.messageSourceIds } : {}),
           isError: output.isError === true,
           content: shown(output.content),
           // `shown` drops the outside-content envelope; learning still needs to know the text came from outside.

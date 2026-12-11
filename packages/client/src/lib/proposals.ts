@@ -475,6 +475,8 @@ export function settingLineText(
         : (t as unknown as (key: string) => string)(
             `rightHand.field.${line.field === "delete" ? "archive" : line.field}`,
           );
+  // Someone else's own AI: only that it changed, never to what.
+  if (line.withheld) return { field, from: "", to: t("rightHand.value.withheld") };
   const to = value(line.to, "to");
   // A budget at or below the month's spend stops the agent the moment it is applied: the card says so.
   return {

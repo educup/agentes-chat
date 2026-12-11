@@ -2613,6 +2613,25 @@
     "ofOwner": "sahibi: {{owner}}",
     "personalOf": "{{name}} ({{owner}} adlı kişinin)"
   },
+  "personalAgents": {
+    "yours": "Ajanların",
+    "chip": "Kişisel",
+    "chipOf": "Kişisel ({{owner}} adlı kişinin)",
+    "held": "Bir yönetici duraklattı",
+    "heldBy": "{{name}} duraklattı",
+    "pause": "Duraklat",
+    "release": "Sürdür",
+    "paused": "Ajan duraklatıldı",
+    "released": "Ajan sürdürüldü",
+    "new": {
+      "forMe": "Yalnızca benim için",
+      "forMeHint": "Onunla yalnızca sen konuşursun. İzin verdiğin yerde, senin okuduklarını okur.",
+      "forTeam": "Çalışma alanı için",
+      "forTeamHint": "Ekibin ajanı, çalışma alanının kurallarıyla.",
+      "setupFailed": "{{name}} oluşturuldu ama yapay zekası ayarlanamadı: {{reason}}",
+      "unsupported": "Kişisel ajanlar burada henüz kullanılamıyor."
+    }
+  },
   "sidebarFavorites": {
     "title": "Favoriler",
     "add": "Favorilere ekle",
@@ -3032,6 +3051,9 @@
     "working_other": "{{count}} ajan çalışıyor"
   },
   "channel": {
+    "deleteMessage": "Mesajı sil",
+    "deleteMessageConfirm": "Bu mesaj ve paylaşılmamış ekleri herkes için silinsin mi? Sürümlü depolama, dosya, döküm ve kayıt kopyalarını 30 gün boyunca saklayabilir.",
+    "messageDeleted": "Mesaj silindi",
     "teamStalled": "Ekip durdu",
     "settingsNav": {
       "permissions": "İzinler",
@@ -3550,7 +3572,8 @@
       "withoutMention": "Kendiliğinden",
       "mentionOnly": "Yalnızca bahsedilince",
       "skillOn": "Açık",
-      "skillOff": "Kapalı"
+      "skillOff": "Kapalı",
+      "withheld": "Değiştirildi (yalnızca o kişi görür)"
     },
     "rules": {
       "spreadTitle": "Tüm ajanlar için bir kural",
@@ -3843,6 +3866,7 @@
   "routing": {
     "title": "Ajanları kim seçer",
     "reflectionOff": "Hafıza henüz biten konuşmalardan öğrenmiyor: bunun için yukarıda bir sağlayıcı anahtarı gerekir.",
+    "endpointUnavailable": "Arka plan görevleri duraklatıldı. Bir uç noktaya izin verin, ardından bir modeli kaydedip test edin.",
     "how": "Ajanlar nasıl seçilir",
     "by": {
       "jev": "Bahsetme olmayan her mesajı kimin yanıtlayacağını Jev seçer.",
@@ -11016,6 +11040,9 @@
     "picks": "{{provider}} · İyi seçenekler"
   },
   "endpoint": {
+    "backgroundTasks": "Arka plan görevlerinde bu uç noktayı kullan",
+    "backgroundTasksHelp": "Yönlendirme ve görevler sohbet geçmişini bu uç noktaya gönderebilir ve anahtarı üzerinden ücret doğurabilir.",
+    "testAgain": "Uç nokta değişti. Kaydedip yeniden test edin.",
     "option": "Başka bir sağlayıcı",
     "optionSub": "OpenAI veya Claude uyumlu: bir ağ geçidi, Ollama, vLLM, LM Studio, LiteLLM",
     "name": "Ad",
@@ -11037,6 +11064,7 @@
     "addModel": "Model ekle",
     "add": "Ekle",
     "modelPlaceholder": "Model kimliği, örneğin llama-4",
+    "systemModel": "Bu uç nokta modeli önce araç testini geçmelidir.",
     "modelInvalid": "Bu bir model kimliğine benzemiyor.",
     "priceIn": "{{model}}: giriş fiyatı",
     "priceOut": "{{model}}: çıkış fiyatı",

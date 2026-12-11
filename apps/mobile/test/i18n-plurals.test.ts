@@ -14,7 +14,7 @@ const shared = async (code: string): Promise<LocaleStrings> =>
 
 test("the plural forms come out as fillPluralGaps fills them, for every language and every set of strings", async () => {
   for (const { code } of LOCALES) {
-    for (const strings of [await shared(code), MOBILE[code], FEATURES[code]]) {
+    for (const strings of [await shared(code), MOBILE[code] ?? {}, FEATURES[code] ?? {}]) {
       expect({ code, strings: withPluralGaps(code, strings) }).toEqual({
         code,
         strings: fillPluralGaps(code, strings),

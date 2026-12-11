@@ -1,4 +1,4 @@
-import { type AgentMailbox, useAgentMail, useMailAccounts, useSetAgentMail } from "@agenteschat/client";
+import { type AgentMailbox, type useAgentProfileReads, useSetAgentMail } from "@agenteschat/client";
 import type { Level } from "@agenteschat/client/lib/access-levels";
 import { canTalk, managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -30,10 +30,15 @@ export interface MailboxLine {
  * The agent's access to each connected mailbox (ADR 0038), as rows for its profile's "Can use" (beside its apps,
  * so what it can use is one list). Only who connected a mailbox gives access to it: on their own a tap picks the
  * level; on anyone else's the row says who gives it, and admins and the agent's owner may remove it. Rules stay on
- * the web. None while the mailboxes load, and none asked for while `enabled` is off (who doesn't see the agent's
- * details).
+ * the web. None while the mailboxes load; asked for by the profile's reads (`useAgentProfileReads`), never for
+ * who doesn't see the agent's details or for someone else's personal agent.
  */
-export function useAgentMailboxes(agentId: string, enabled = true): MailboxLine[] {
+export function useAgentMailboxes(
+  agentId: string,
+  /** The profile's reads (`useAgentProfileReads`): the mailboxes and the agent's access to each come from there. */
+  reads: Pick<ReturnType<typeof useAgentProfileReads>, "mailAccounts" | "agentMail">,
+  enabled = true,
+): MailboxLine[] {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const meId = useMeId();
@@ -42,13 +47,12 @@ export function useAgentMailboxes(agentId: string, enabled = true): MailboxLine[
   const toast = useToast();
   const agent = dir.agentById.get(agentId);
   // Someone else's mailbox shows only while this agent holds it (who manages connectors gets those, named by label).
-  const accounts = useMailAccounts(orgId, enabled, { others: true });
-  const list = (accounts.data ?? []).filter(
+  const list = (reads.mailAccounts.data ?? []).filter(
     (a) =>
       a.status !== "pending" &&
       (!a.ownerUserId || a.ownerUserId === meId || a.agents.some((x) => x.agentId === agentId)),
   );
-  const mail = useAgentMail(orgId, agentId, enabled && list.length > 0);
+  const mail = reads.agentMail;
   const set = useSetAgentMail(orgId);
   if (!enabled || list.length === 0 || !mail.data) return [];
   // Who manages it (the server's `canManage`) or its owner (or one who holds its owner role, ADR 0085, addendum of

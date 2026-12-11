@@ -6,9 +6,10 @@
  * Choosing a server loads it in the main window and the layer steps aside once the site painted. A pair link asks to
  * connect this computer instead: its own sheet (the `pairLink` route).
  */
-import { CLOUD_SERVER, type ConnectLink, parseConnectLink } from "@agenteschat/client/lib/server";
+import { type ConnectLink, parseConnectLink } from "@agenteschat/client/lib/server";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHost } from "../../app";
+import { DEFAULT_SERVER } from "../../control/distribution";
 import { escapeAction, type FirstScreen, type LinkView, linkView, ownAddresses } from "../../control/first-run";
 import type { LocalServerStatus } from "../../control/local-server";
 import { parsePairLink } from "../../control/pair";
@@ -159,7 +160,7 @@ export function FirstRun({
     }
     void host
       .workspaces()
-      .then((list) => setCloudSignedIn(list.some((s) => s.server === CLOUD_SERVER && s.signedIn)))
+      .then((list) => setCloudSignedIn(list.some((s) => s.server === DEFAULT_SERVER && s.signedIn)))
       .catch(() => setCloudSignedIn(false));
     void host
       .servers()
@@ -319,7 +320,7 @@ export function FirstRun({
           canRunHere={canRunHere}
           found={discovery.found}
           ways={ways}
-          onCloud={(page) => void finish(CLOUD_SERVER, page)}
+          onCloud={(page) => void finish(DEFAULT_SERVER, page)}
           onHere={() => go("here")}
           onCompany={() => go("company")}
           onInstall={() => go("install")}

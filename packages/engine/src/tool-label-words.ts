@@ -110,7 +110,10 @@ export function createLlmToolLabelWriter(deps: {
 /** The writer of these deps: the configured one (tests pass a fake), else the workspace's cheap model. */
 const writerOf = (deps: ContextDeps) =>
   deps.toolLabels ??
-  createLlmToolLabelWriter({ gateway: deps.gateway, resolveModel: (orgId) => resolveSummaryModel(deps, orgId) });
+  createLlmToolLabelWriter({
+    gateway: deps.gateway,
+    resolveModel: (orgId) => resolveSummaryModel(deps, orgId, undefined),
+  });
 
 /**
  * The words for `keys` in `locale`: those kept, and the rest written now and kept. A failure to write leaves those

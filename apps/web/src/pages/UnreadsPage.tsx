@@ -178,7 +178,7 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
     : ({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: c.channelId } } as const);
   const nameOf = (m: Message) =>
     m.author.type === "agent"
-      ? (dir.anyAgent(m.author.id ?? "")?.name ?? "")
+      ? (dir.agentName(m.author.id ?? "") ?? "")
       : m.author.type === "person"
         ? (dir.memberById.get(m.author.id ?? "")?.name ?? "")
         : "";

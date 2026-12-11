@@ -2751,6 +2751,25 @@ export const ptBR = {
     ofOwner: "de {{owner}}",
     personalOf: "{{name}} (de {{owner}})",
   },
+  personalAgents: {
+    yours: "Seus agentes",
+    chip: "Pessoal",
+    chipOf: "Pessoal (de {{owner}})",
+    held: "Pausado por um admin",
+    heldBy: "Pausado por {{name}}",
+    pause: "Pausar",
+    release: "Liberar",
+    paused: "Agente pausado",
+    released: "Agente liberado",
+    new: {
+      forMe: "Para mim",
+      forMeHint: "Só você fala com ele. Ele lê o que você lê, onde você deixar.",
+      forTeam: "Para o workspace",
+      forTeamHint: "O agente da equipe, com as regras do workspace.",
+      setupFailed: "{{name}} foi criado, mas a IA não foi configurada: {{reason}}",
+      unsupported: "Os agentes pessoais ainda não estão disponíveis aqui.",
+    },
+  },
   /** Favoritos (ADR 0260): pessoas, agentes e canais que a pessoa deixa no topo da barra lateral, pelo nome. */
   sidebarFavorites: {
     title: "Favoritos",
@@ -3191,6 +3210,10 @@ export const ptBR = {
     working_other: "{{count}} agentes trabalhando",
   },
   channel: {
+    deleteMessage: "Apagar mensagem",
+    deleteMessageConfirm:
+      "Apagar esta mensagem e seus anexos não compartilhados para todos? O armazenamento com controle de versão pode manter cópias de arquivos, transcrições e gravações por 30 dias.",
+    messageDeleted: "Mensagem apagada",
     teamStalled: "Time parado",
     /** The channel settings' pages a row opens, for who manages it (ADR 0134): their titles and the rows' names. */
     settingsNav: {
@@ -3809,6 +3832,7 @@ export const ptBR = {
       mentionOnly: "Só quando mencionado",
       skillOn: "Ligada",
       skillOff: "Desligada",
+      withheld: "Alterado (só a pessoa vê)",
     },
     rules: {
       spreadTitle: "Uma regra para todos os agentes",
@@ -4134,6 +4158,7 @@ export const ptBR = {
     title: "Quem escolhe os agentes",
     reflectionOff:
       "A memória ainda não aprende com as conversas encerradas: para isso, adicione uma chave de provedor acima.",
+    endpointUnavailable: "As tarefas em segundo plano estão pausadas. Autorize um endpoint, salve e teste um modelo.",
     how: "Como os agentes são escolhidos",
     by: {
       jev: "O Jev escolhe quem responde cada mensagem sem menção.",
@@ -11779,6 +11804,10 @@ export const ptBR = {
     picks: "{{provider}} · Boas escolhas",
   },
   endpoint: {
+    backgroundTasks: "Usar este endpoint em tarefas em segundo plano",
+    backgroundTasksHelp:
+      "O roteamento e as tarefas em segundo plano podem enviar o histórico de conversas para este endpoint e gerar cobranças na chave.",
+    testAgain: "O endpoint mudou. Salve e teste novamente.",
     option: "Outro provedor",
     optionSub: "Compatível com OpenAI ou Claude: um gateway, Ollama, vLLM, LM Studio, LiteLLM",
     name: "Nome",
@@ -11800,6 +11829,7 @@ export const ptBR = {
     addModel: "Adicionar um modelo",
     add: "Adicionar",
     modelPlaceholder: "Id do modelo, como llama-4",
+    systemModel: "Esse modelo precisa passar no teste de ferramentas do endpoint.",
     modelInvalid: "Isso não parece um id de modelo.",
     priceIn: "{{model}}: preço de entrada",
     priceOut: "{{model}}: preço de saída",

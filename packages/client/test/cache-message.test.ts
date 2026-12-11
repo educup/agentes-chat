@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { ApiClient, Message, ThreadInfo } from "../src/index";
 import {
+  cacheDeletedMessage,
   cacheMessage,
   cacheReceipts,
   catchUpChannel,
@@ -26,6 +27,42 @@ const msg = (over: Partial<Message>): Message => ({
   meta: {},
   createdAt: "2026-10-16T04:24:00.000Z",
   ...over,
+});
+
+test("a deletion replaces cached copies and quotes while keeping thread replies", () => {
+  const qc = new QueryClient();
+  const root = msg({ id: "root", body: "removed words" });
+  const reply = msg({
+    id: "reply",
+    threadId: root.id,
+    body: "kept words",
+    meta: {
+      replyTo: { messageId: root.id, excerpt: root.body },
+      quotes: [{ text: root.body, source: { messageId: root.id } }],
+    },
+  });
+  const topKey = keys.messages("o1", "c1");
+  const threadKey = keys.thread("o1", "c1", root.id);
+  const olderKey = keys.olderPages("o1", "c1");
+  qc.setQueryData(topKey, [{ ...root, replies: { count: 1, lastAt: reply.createdAt, latest: [reply] } }]);
+  qc.setQueryData(threadKey, [root, reply]);
+  qc.setQueryData(olderKey, { pages: [root], done: true });
+
+  const gone = msg({
+    id: root.id,
+    deletedAt: "2026-10-16T04:25:00.000Z",
+    body: "",
+    author: { type: "person", id: null },
+  });
+  cacheDeletedMessage(qc, "o1", gone);
+  cacheMessage(qc, "o1", root);
+  expect(qc.getQueryData(olderKey)).toEqual({ pages: [gone], done: true });
+  expect(qc.getQueryData(threadKey)).toEqual([gone, { ...reply, meta: { quotes: [] } }]);
+  expect(qc.getQueryData<Message[]>(topKey)?.[0]).toMatchObject({
+    deletedAt: gone.deletedAt,
+    body: "",
+    replies: { count: 1, latest: [{ body: reply.body, meta: { quotes: [] } }] },
+  });
 });
 
 test("a reply that starts a thread replaces its 'sending…' copy (which waits in the channel list)", () => {

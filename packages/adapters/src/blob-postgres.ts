@@ -32,7 +32,8 @@ export function createPostgresBlobStore(db: Executor): BlobStore {
   };
   return {
     kind: "postgres",
-    async put(key, body, { contentType }) {
+    async put(key, body, { contentType, signal }) {
+      signal?.throwIfAborted();
       const row = {
         key,
         orgId: orgOf(key),

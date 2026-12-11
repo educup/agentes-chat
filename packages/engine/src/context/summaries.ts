@@ -1,16 +1,18 @@
 import type { ErrorReporter, PubSub, SearchIndexResolver } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
+import { parseCustomModel } from "@agenteschat/providers";
 import { isConfidential } from "../confidential";
 import { isPersonalDm } from "../dms";
+import { EndpointSourceError, type EndpointSources, endpointSourcesAllowed } from "../endpoint-sources";
 import { cutText, cutTextEnd } from "../format";
-import type { ModelGateway } from "../gateway";
+import type { ModelGateway, OrgCall } from "../gateway";
 import type { IntentWriter } from "../intent-line";
 import { createLlmJudge, type Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
 import { ownTyped } from "../message-origin";
 import type { Message } from "../messages";
 import { visibleMessageSql } from "../personal-agents/activity";
-import { cheapModelForOrg } from "../router";
+import { cheapModelForOrg, checkedEndpointModel, EndpointSystemModelError } from "../router";
 import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader";
 import type { ToolLabelWriter } from "../tool-label-words";
 import { neutralizeUntrusted } from "../untrusted";
@@ -60,7 +62,11 @@ export function memoryJudging(deps: ContextDeps, source?: MemoryJudging["source"
 /** The judge of these deps: the configured one (Jev with fallback), else the org's cheap model. */
 export function judgeOf(deps: ContextDeps): Judge {
   return (
-    deps.judge ?? createLlmJudge({ gateway: deps.gateway, resolveModel: (orgId) => resolveSummaryModel(deps, orgId) })
+    deps.judge ??
+    createLlmJudge({
+      gateway: deps.gateway,
+      resolveModel: (orgId, sources) => resolveSummaryModel(deps, orgId, sources),
+    })
   );
 }
 
@@ -68,21 +74,67 @@ export function judgeOf(deps: ContextDeps): Judge {
 export function schedulesOf(deps: ContextDeps): ScheduleReader {
   return (
     deps.schedules ??
-    createLlmScheduleReader({ gateway: deps.gateway, resolveModel: (orgId) => resolveSummaryModel(deps, orgId) })
+    createLlmScheduleReader({
+      gateway: deps.gateway,
+      resolveModel: (orgId) => resolveSummaryModel(deps, orgId, undefined),
+    })
   );
 }
 
 export async function resolveSummaryModel(
-  deps: Pick<ContextDeps, "db" | "summaryModel" | "cheapModels">,
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
   orgId: string,
+  sources: EndpointSources | undefined,
+) {
+  if (sources) {
+    const candidate = await selectSummaryModel(deps, orgId, true);
+    if (!parseCustomModel(candidate) || (await endpointSourcesAllowed(deps.db, orgId, sources))) return candidate;
+  }
+  return selectSummaryModel(deps, orgId, false);
+}
+
+async function selectSummaryModel(
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
+  orgId: string,
+  allowEndpoint: boolean,
 ) {
   const [row] = await deps.db
     .select({ model: organizationSettings.summaryModel })
     .from(organizationSettings)
     .where(eq(organizationSettings.orgId, orgId));
-  if (row?.model) return row.model;
-  return cheapModelForOrg(deps.db, orgId, { anthropic: deps.summaryModel, ...deps.cheapModels });
+  if (
+    row?.model &&
+    (!parseCustomModel(row.model) || (allowEndpoint && (await checkedEndpointModel(deps.db, orgId, row.model))))
+  )
+    return row.model;
+  const models = { anthropic: deps.summaryModel, ...deps.cheapModels };
+  try {
+    return await cheapModelForOrg(deps.db, orgId, models, allowEndpoint);
+  } catch (error) {
+    if (
+      error instanceof EndpointSystemModelError &&
+      (await deps.gateway.hasModelCredential({ orgId, model: models.anthropic, credentialId: null }))
+    )
+      return models.anthropic;
+    if (!allowEndpoint && error instanceof EndpointSystemModelError) throw new EndpointSourceError();
+    throw error;
+  }
 }
+
+/** A best-effort summary skips when the only model cannot receive its sources. */
+export async function resolveSummaryWithSources(deps: ContextDeps, orgId: string, sources: EndpointSources) {
+  try {
+    return await resolveSummaryModel(deps, orgId, sources);
+  } catch (error) {
+    if (error instanceof EndpointSourceError) return null;
+    throw error;
+  }
+}
+
+export const threadHistory = (body: string): NonNullable<OrgCall["history"]> => ({
+  text: cutTextEnd(body, 60_000),
+  wrap: (history: string) => `<thread>\n${history}\n</thread>`,
+});
 
 /**
  * Whether the workspace's summary model can be called now (its key, or the server's own): reflection and summaries
@@ -92,11 +144,22 @@ export async function summaryModelReady(
   deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
   orgId: string,
 ): Promise<boolean> {
+  return (await summaryModelStatus(deps, orgId)).reflection;
+}
+
+export async function summaryModelStatus(
+  deps: Pick<ContextDeps, "db" | "gateway" | "summaryModel" | "cheapModels">,
+  orgId: string,
+): Promise<{ reflection: boolean; reflectionReason?: "endpoint" }> {
   try {
-    const model = await resolveSummaryModel(deps, orgId);
-    return await deps.gateway.hasModelCredential({ orgId, model, credentialId: null });
-  } catch {
-    return false;
+    const model = await selectSummaryModel(deps, orgId, true);
+    const reflection = await deps.gateway.hasModelCredential({ orgId, model, credentialId: null });
+    return { reflection, ...(!reflection && parseCustomModel(model) ? { reflectionReason: "endpoint" } : {}) };
+  } catch (error) {
+    return {
+      reflection: false,
+      ...(error instanceof EndpointSystemModelError ? { reflectionReason: "endpoint" } : {}),
+    };
   }
 }
 
@@ -266,6 +329,9 @@ async function summarizeThread(
 
   let content = options.text;
   if (!content) {
+    const sources = { channelIds: [thread.root.channelId], messageIds: thread.messages.map((m) => m.id) };
+    const model = await resolveSummaryWithSources(deps, orgId, sources);
+    if (!model) return current;
     const body = thread.messages
       .map(
         (m) =>
@@ -277,9 +343,11 @@ async function summarizeThread(
       threadRootId,
       channelId: thread.root.channelId,
       kind: "summary",
-      model: await resolveSummaryModel(deps, orgId),
+      model,
+      sources,
       system: await summarySystem(deps.db, orgId),
-      messages: [{ role: "user", content: `<thread>\n${cutTextEnd(body, 60_000)}\n</thread>` }],
+      messages: [],
+      history: threadHistory(body),
       maxTokens: 4096,
       effort: "low",
     });
@@ -294,8 +362,9 @@ async function summarizeThread(
     subject: `thread ${threadRootId}`,
     title: thread.root.body.slice(0, 80),
     content,
-    // Its lineage whole (ADR 0283 §13, nineteenth round, R2): the messages, and what else it was made of.
-    sourceIds: [...new Set([...thread.messages.map((m) => m.id).slice(-200), ...(options.also?.sourceIds ?? [])])],
+    // Its lineage whole (ADR 0283 §13, nineteenth round, R2): every message (a deleted one redacts it), and what else
+    // it was made of.
+    sourceIds: [...new Set([...thread.messages.map((m) => m.id), ...(options.also?.sourceIds ?? [])])],
     channelIds: [...new Set([thread.root.channelId, ...(options.also?.channelIds ?? [])])],
     trust: thread.messages.every(isTrustedMessage) ? ("high" as const) : ("low" as const),
     coversUntil: last.createdAt,
@@ -350,23 +419,22 @@ export async function ensurePeriodSummary(
   const last = rows.at(-1);
   if (!last || rows.length < (options.minMessages ?? 30)) return existing ?? null;
   if (existing?.coversUntil && existing.coversUntil >= last.createdAt) return existing;
+  const sources = { channelIds: [channelId], messageIds: rows.map((m) => m.id) };
+  const model = await resolveSummaryWithSources(deps, orgId, sources);
+  if (!model) return existing ?? null;
   const result = await deps.gateway.complete({
     orgId,
     channelId,
     kind: "summary",
-    model: await resolveSummaryModel(deps, orgId),
+    model,
+    sources,
     system: await summarySystem(deps.db, orgId),
-    messages: [
-      {
-        role: "user",
-        content: `<thread>\n${cutTextEnd(
-          rows
-            .map((m) => `${isTrustedMessage(m) ? "" : "[untrusted] "}${neutralizeUntrusted(cutText(m.body, 500))}`)
-            .join("\n"),
-          60_000,
-        )}\n</thread>`,
-      },
-    ],
+    messages: [],
+    history: threadHistory(
+      rows
+        .map((m) => `${isTrustedMessage(m) ? "" : "[untrusted] "}${neutralizeUntrusted(cutText(m.body, 500))}`)
+        .join("\n"),
+    ),
     maxTokens: 4096,
     effort: "low",
   });
@@ -378,7 +446,7 @@ export async function ensurePeriodSummary(
     subject: `period ${channelId}`,
     title: `${period.from.toISOString().slice(0, 10)} → ${period.to.toISOString().slice(0, 10)}`,
     content: result.text.trim(),
-    sourceIds: rows.map((m) => m.id).slice(-200),
+    sourceIds: rows.map((m) => m.id),
     channelIds: [channelId],
     trust: rows.every(isTrustedMessage) ? ("high" as const) : ("low" as const),
     coversUntil: last.createdAt,

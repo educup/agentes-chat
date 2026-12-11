@@ -7,7 +7,7 @@ import { seesOthersOnAgent } from "../connectors/personal";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
 import { levelOf, MAIL_SCOPES, mailboxAddresses, mailGrants, mailOwnerOnlyError, orgMailAccounts } from "./accounts";
-import { isEmailAddress, matchesAddressRules, normalizeAddress, normalizeAddressRule } from "./text";
+import { inFolder, isEmailAddress, matchesAddressRules, normalizeAddress, normalizeAddressRule } from "./text";
 
 const { mailAccounts, mailAgentPolicies, agentScopes } = schema;
 
@@ -83,6 +83,8 @@ export async function agentMailPolicies(
 /** What a mailbox policy reads of a message: the folder it is in, its sender's address, its date. */
 export interface MailPolicyFacts {
   folder: string | null;
+  /** Every folder the message is reported in (`reportedFolders`: a moved one's source folder too). */
+  folders?: string[];
   address: string | null;
   date: string;
 }
@@ -97,7 +99,8 @@ export function mailPolicyRefusal(
   m: MailPolicyFacts,
   now: Date,
 ): "folder" | "sender" | "window" | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) return "folder";
+  const reported = [...new Set([...(m.folder ? [m.folder] : []), ...(m.folders ?? [])])];
+  if (policy.folders.length > 0 && !policy.folders.some((f) => inFolder(reported, f))) return "folder";
   if (policy.senders.length > 0 && (!m.address || !matchesAddressRules(policy.senders, m.address))) return "sender";
   if (policy.windowDays !== null) {
     const at = Date.parse(m.date);

@@ -1,5 +1,6 @@
 import type { EmailSender } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNotNull, schema } from "@agenteschat/db";
+import { resolveLocale } from "@agenteschat/i18n/locale";
 import { rethrowEmailError } from "./email";
 import { enqueue } from "./outbox";
 import { isAgentesCloud } from "./telemetry";
@@ -115,7 +116,7 @@ export async function saveAccountContact(
           properties: {
             account_created_at: row.createdAt.toISOString(),
             plan: paying.length > 0 ? "paid" : null,
-            ...(row.locale ? { locale: row.locale } : {}),
+            ...(row.locale ? { locale: resolveLocale(row.locale) } : {}),
           },
         };
   await email.saveContact(contact).catch(rethrowEmailError);

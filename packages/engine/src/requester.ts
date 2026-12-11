@@ -1,5 +1,5 @@
 import { and, type Executor, eq, schema } from "@agenteschat/db";
-import { appLocale } from "@agenteschat/i18n/locale";
+import { appLocale, DEFAULT_LOCALE } from "@agenteschat/i18n/locale";
 import {
   accountablePerson,
   fedByRoutine,
@@ -110,7 +110,7 @@ export async function askedInOwnWords(
 /** The person's language for the lines written for them (a template's text, the weekly check's name). */
 export async function personLocale(db: Executor, userId: string | null, preferred?: string | null) {
   const [row] = userId ? await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId)) : [];
-  return appLocale([preferred, row?.locale], true) ?? "en";
+  return appLocale([preferred, row?.locale], true) ?? DEFAULT_LOCALE;
 }
 
 /**

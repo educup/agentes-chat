@@ -1,5 +1,6 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import brand from "../../packages/i18n/src/brand.json";
+import shippedLocales from "../../packages/i18n/src/shipped-locales.json";
 import versions from "./versions.json";
 
 /**
@@ -13,6 +14,10 @@ import versions from "./versions.json";
  * - `ANDROID_VERSION_CODE`: the build's version code, set by the Android workflow (EAS numbers its own builds).
  * - `APPLE_TEAM_ID`: the Apple team that signs the iOS app and its share extension (a build setting, never in the
  *   repo).
+ * - `APP_ID`: the bundle id (iOS) and package (Android) the app is built under; defaults to `io.educup.chat`. Who
+ *   builds and signs the app under their own Apple team or Play account sets their own, since those ids belong to
+ *   one account each. The share extension, the widget and the app group follow it. The variant's suffix still
+ *   applies.
  * - `IOS_BUILD_NUMBER`: the build's number on iOS, set by the iOS workflow.
  * - `APP_PLATFORM`: "ios" | "android", set by each build workflow (EAS says it in `EAS_BUILD_PLATFORM`): which of the
  *   two versions in versions.json the build takes.
@@ -28,6 +33,7 @@ const variant = process.env.APP_VARIANT ?? "production";
 const platform = process.env.APP_PLATFORM ?? process.env.EAS_BUILD_PLATFORM;
 const version = platform === "android" ? versions.android : versions.ios;
 const suffix = variant === "production" ? "" : `.${variant}`;
+const appId = process.env.APP_ID || "io.educup.chat";
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.educup.io";
 // Links to this host open the app (universal links / App Links); the server publishes the matching /.well-known
 // files (apps/server/src/app-links.ts).
@@ -124,7 +130,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: `${ICONS}/peekNight/ios.png`,
   userInterfaceStyle: "automatic",
   ios: {
-    bundleIdentifier: `chat.agentes.app${suffix}`,
+    bundleIdentifier: `${appId}${suffix}`,
     ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}),
     ...(process.env.IOS_BUILD_NUMBER ? { buildNumber: process.env.IOS_BUILD_NUMBER } : {}),
     // Light, dark and tinted (iOS 18).
@@ -141,7 +147,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     config: { usesNonExemptEncryption: false },
   },
   android: {
-    package: `chat.agentes.app${suffix}`,
+    package: `${appId}${suffix}`,
     // Firebase's config comes from the build's environment, so the public repo carries none and a self-built app
     // brings its own Firebase project.
     ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
@@ -178,33 +184,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
   },
-  // Native permission texts (the OS shows them before the app's i18n runs). Only ready languages
+  // Native permission texts (the OS shows them before the app's i18n runs). Only shipped languages
   // (@agenteschat/i18n/locale), here and in `supportedLocales`: the stores list these as the app's languages.
-  locales: {
-    en: "./assets/locales/en.json",
-    "pt-BR": "./assets/locales/pt-BR.json",
-    es: "./assets/locales/es.json",
-    fr: "./assets/locales/fr.json",
-    de: "./assets/locales/de.json",
-    it: "./assets/locales/it.json",
-    nl: "./assets/locales/nl.json",
-    ja: "./assets/locales/ja.json",
-    ko: "./assets/locales/ko.json",
-    "zh-Hans": "./assets/locales/zh-Hans.json",
-    id: "./assets/locales/id.json",
-    tr: "./assets/locales/tr.json",
-    pl: "./assets/locales/pl.json",
-    ru: "./assets/locales/ru.json",
-  },
+  locales: Object.fromEntries(shippedLocales.map((code) => [code, `./assets/locales/${code}.json`])),
   plugins: [
+    // Mods run in reverse order. Set fallback permission copy after the SDK plugins write their defaults.
+    "./plugins/with-apple-locale",
     ["expo-router", { redirects: LEGACY_REDIRECTS }],
     ["expo-screen-orientation", { initialOrientation: "PORTRAIT_UP" }],
     "expo-secure-store",
-    // Every ready language, so Android 13+ and iOS offer it as the app's own language.
+    // Every shipped language, so Android 13+ and iOS offer it as the app's own language.
     [
       "expo-localization",
       {
-        supportedLocales: ["en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru"],
+        supportedLocales: shippedLocales,
       },
     ],
     "expo-web-browser",

@@ -123,7 +123,7 @@ export function MessageReactions({
   if (shown.length === 0) return null;
   const nameOf = (id: string) =>
     id === userId ? t("reactions.you") : (dir.memberById.get(id)?.name ?? t("reactions.someone"));
-  const agentName = (id: string) => dir.anyAgent(id)?.name ?? t("reactions.someone");
+  const agentName = (id: string) => dir.agentName(id) ?? t("reactions.someone");
   return (
     <Reactions label={t("channel.reactions")}>
       {shown.map((r) => {

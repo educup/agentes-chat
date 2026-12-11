@@ -254,7 +254,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     expect(await draftSkill(f.context, bia.id, f.org.id, hers, hub)).toMatchObject({ name: "weekly-refunds" });
   });
 
-  test("an agent chosen to know it, on the workspace's own endpoint: its model writes it, and a change too", async () => {
+  test("a requested skill edit uses the selected agent's endpoint without background permission", async () => {
     const draft = {
       name: "weekly-refunds",
       title: "Weekly refunds",
@@ -281,6 +281,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
       { net: { allowPrivate: true } },
     );
     const model = customModelId(key.id, "llama-4");
+    expect(key.endpoint?.backgroundTasks).toBeUndefined();
     await f.db.update(schema.agents).set({ model, credentialId: key.id }).where(eq(schema.agents.id, f.agent.id));
     const noPlans = {
       status: async () => null,

@@ -12,7 +12,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { appLocale, localeInfo } from "@agenteschat/i18n/locale";
+import { appLocale, DEFAULT_LOCALE, localeInfo } from "@agenteschat/i18n/locale";
 import { isAutoModel } from "@agenteschat/providers";
 import { hasApp, replaceableGrants, resolveApps } from "./access";
 import { getAgentCached } from "./agents";
@@ -119,7 +119,7 @@ const weekAgo = (now = new Date()) => new Date(now.getTime() - SKILL_WEEK_DAYS *
 async function languageOf(db: Executor, userId: string | null | undefined) {
   if (!userId) return localeInfo("en").english;
   const [u] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
-  return localeInfo(appLocale([u?.locale]) ?? "en").english;
+  return localeInfo(appLocale([u?.locale]) ?? DEFAULT_LOCALE).english;
 }
 
 /**
@@ -179,7 +179,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
   const hash = describedHashOf(s);
   if (s.describedHash === hash && s.summary) return false;
   // Without the workspace's summary model (no key for it), nothing is written: the apps show the skill's own name.
-  const model = await resolveSummaryModel(deps, orgId).catch(() => null);
+  const model = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
   if (!model || !(await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) return false;
   const language = await languageOf(deps.db, s.ownerUserId ?? s.createdByUserId);
   const result = await deps.gateway.complete({
@@ -598,7 +598,7 @@ export async function keyedModel(
 ): Promise<string | null> {
   const reachable = async (model: string | null) =>
     model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
-  const summary = await resolveSummaryModel(deps, orgId).catch(() => null);
+  const summary = await resolveSummaryModel(deps, orgId, undefined).catch(() => null);
   if (await reachable(summary)) return summary;
   const small = await smallModelFor(deps, orgId).catch(() => null);
   if (small) return small;
@@ -638,6 +638,7 @@ async function answerSkillAsk(
     const result = await deps.gateway.complete({
       orgId,
       agentId: who.agentId,
+      interactive: true,
       kind: "summary",
       model,
       system: ask.system,
@@ -1066,7 +1067,7 @@ export async function agentSkillSuggestions(
     .orderBy(desc(schema.agentRuns.createdAt))
     .limit(40);
   const items: { skillId: string; why: string }[] = [];
-  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId).catch(() => null) : null;
+  const model = asked.length > 0 ? await resolveSummaryModel(deps, orgId, undefined).catch(() => null) : null;
   if (model && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }))) {
     let text: string;
     try {

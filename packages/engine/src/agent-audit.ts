@@ -9,7 +9,8 @@ import { can, requirePermission } from "./organizations";
 import { fileHeldFromSql } from "./personal-agents/admit";
 import { personalAuditVisibleSql } from "./personal-agents/audit";
 import { MAKE_KEY_TOOL, REQUEST_SECRET_TOOL } from "./secrets";
-import { taskSeenSql } from "./task-access";
+import { type SettingLine, seesSettingValues, settingsSeenBy } from "./settings-proposals";
+import { channelReaderSql, taskSeenSql } from "./task-access";
 import { redactCredentials as masked } from "./tool-detail";
 import type { ToolOutput } from "./tools/types";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -329,10 +330,27 @@ const OTHERS_KEEP: readonly string[] = [
   ...["label", "connection", "from", "to", "level", "connector", "connectionId", "personal", "agentId"],
   ...["all", "connectors", "scopes", "allow", "deny"],
 ];
-const othersOwn = (details: Record<string, unknown>, actorId: string) =>
-  typeof details.personalOf === "string" && details.personalOf !== actorId
-    ? Object.fromEntries(Object.entries(details).filter(([k]) => OTHERS_KEEP.includes(k)))
-    : details;
+const othersOwn = (
+  row: { action: string; actorType: string; actorId: string | null; details: Record<string, unknown> },
+  actorId: string,
+) => {
+  const { details } = row;
+  if (typeof details.personalOf === "string" && details.personalOf !== actorId)
+    return Object.fromEntries(Object.entries(details).filter(([k]) => OTHERS_KEEP.includes(k)));
+  // A person's own AI for the right hand (ADR 0137 §11): which plan and model they think with is theirs alone.
+  if (
+    row.action === "agent.brain" &&
+    details.scope === "mine" &&
+    !(row.actorType === "person" && row.actorId === actorId)
+  )
+    return { scope: "mine", changed: true };
+  // A settings card's line on a person's own AI keeps its values, and the words about it, for that person alone.
+  if (Array.isArray(details.settings) && !seesSettingValues(details.settings as SettingLine[], actorId)) {
+    const { review: _review, ...rest } = details;
+    return { ...rest, settings: settingsSeenBy(details.settings as SettingLine[], actorId) };
+  }
+  return details;
+};
 
 /** Legacy bulk purges did not record which deleted pages had a restricted audience. */
 function wikiPurgeDetails(details: Record<string, unknown>) {
@@ -363,6 +381,8 @@ export async function listAudit(
         sql`not (${auditLog.targetType} = 'artifact'
           and ${auditLog.targetId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
           and ${fileHeldFromSql(sql`(${auditLog.targetId})::uuid`, [actorId])})`,
+        sql`(${auditLog.action} <> 'message.deleted' or ${auditLog.actorId} = ${actorId}
+          or ${channelReaderSql(sql`${auditLog.channelId}`, sql`${actorId}::text`)})`,
         filter.actorType ? eq(auditLog.actorType, filter.actorType) : undefined,
         filter.actorId ? eq(auditLog.actorId, filter.actorId) : undefined,
         filter.via
@@ -516,7 +536,7 @@ export async function listAudit(
               ? r.details
               : auditInput(
                   !CUSTOM_SERVER_ACTIONS.includes(r.action)
-                    ? othersOwn(r.details, actorId)
+                    ? othersOwn(r, actorId)
                     : r.details.personal === true && r.actorId !== actorId
                       ? // Someone else's own server: its address and account stay theirs, as on the lists.
                         {

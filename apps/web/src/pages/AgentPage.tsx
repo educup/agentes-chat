@@ -7,6 +7,7 @@ import {
   useAgentRepos,
   useAgentSkills,
   useCredentials,
+  useForgetAgentWork,
   useModels,
   useRuns,
   useSettings,
@@ -34,6 +35,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { overLimitText, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { edit, optimistic, without } from "@agenteschat/client/lib/optimistic";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isPersonalAgent, readsMemoryOf } from "@agenteschat/client/lib/personal-agents";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@agenteschat/client/lib/repos";
 import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
@@ -124,6 +126,8 @@ const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
 const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
 const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
+/** Someone else's personal agent, to an admin (ADR 0283 §2, §9): what it is set up to do, nothing of its work. */
+const ADMIN_PERSONAL_TABS: readonly AgentTab[] = ["settings", "instructions"];
 const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
   access: "plug",
   files: "file",
@@ -222,15 +226,22 @@ function AgentProfile({
   // The right hand's page (ADR 0137): its settings, its instructions as any agent's, what it may use and what it
   // keeps for the viewer. It is in no channel and on no computer, so the other tabs have nothing of its own.
   const rightHand = isRightHand(agent);
-  const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
+  // Someone else's personal agent (an admin's view, ADR 0283 §2): its configuration, never its memory.
+  const memoryOff = !readsMemoryOf(agent, me.user.id);
+  // An admin's view of someone else's personal agent (ADR 0283 §2, §9): its configuration only, never its runs,
+  // approvals, rules, usage or memory, which are its owner's.
+  const asked = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
+  const view = memoryOff && !ADMIN_PERSONAL_TABS.includes(asked) ? "settings" : asked;
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
-  const access = useAgentAccess(org.id, agent.id);
-  const repos = useAgentRepos(org.id, agent.id);
+  // Nothing of what it uses or knows is fetched for an admin's view of someone else's personal agent.
+  useForgetAgentWork(org.id, agent.id, memoryOff);
+  const access = useAgentAccess(org.id, agent.id, !memoryOff);
+  const repos = useAgentRepos(org.id, agent.id, !memoryOff);
   const groups = useAgentGroups(org.id);
-  const library = useAgentSkills(org.id, agent.id);
+  const library = useAgentSkills(org.id, agent.id, !memoryOff);
   const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
   const visible = useVisibleChannels();
   const items = useConnectedById();
@@ -488,8 +499,16 @@ function AgentProfile({
   const errors = {
     name: fields.has("name") && !draft.name.trim() ? t("newAgent.errors.nameRequired") : undefined,
     handle: fields.has("handle")
-      ? (handleProblemText(t, draft.handle, takenHandles([...dir.agentById.values()], dir.members, agent.id)) ??
-        undefined)
+      ? (handleProblemText(
+          t,
+          draft.handle,
+          takenHandles(
+            [...dir.agentById.values()],
+            dir.members,
+            agent.id,
+            isPersonalAgent(agent) ? agent.ownerUserId : undefined,
+          ),
+        ) ?? undefined)
       : undefined,
     budget: edits.budget !== undefined && readBudget(edits.budget).invalid ? t("agent.budgetInvalid") : undefined,
     audience:
@@ -799,7 +818,7 @@ function AgentProfile({
     revert,
     changes,
     changeOf: (key) => byKey.get(key),
-    can: (field) => canEdit(viewer, field),
+    can: (field) => canEdit(viewer, field, isPersonalAgent(agent)),
     errors,
     resources,
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
@@ -849,6 +868,7 @@ function AgentProfile({
         <div className={cx("page page--full agp", onClose && "agp--panel")} data-dirty={dirty || undefined}>
           <AgentHero
             onArchive={() => setArchiving(true)}
+            onDelete={() => setDeleting(true)}
             panel={Boolean(onClose)}
             onExpand={
               onClose &&
@@ -865,15 +885,17 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={(personal
-                ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
+              items={(memoryOff
+                ? ADMIN_PERSONAL_TABS
+                : personal
+                  ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
+                  : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
               ).map((id) => ({
                 value: id,
                 label: tabLabel(id),
               }))}
               after={
-                personal ? undefined : (
+                personal || memoryOff ? undefined : (
                   <Menu
                     align="end"
                     label={t("agentPage.tabs.more")}

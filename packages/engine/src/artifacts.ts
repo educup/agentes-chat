@@ -14,6 +14,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   not,
   or,
@@ -21,6 +22,7 @@ import {
   type SQL,
   schema,
   sql,
+  tryXactLock,
 } from "@agenteschat/db";
 import type { LiveMode } from "@agenteschat/live/protocol";
 import {
@@ -68,6 +70,7 @@ export { tableToCsv };
 
 import { assertStorageRoom } from "./limits";
 import { can, getMembership, requireActiveMembership } from "./organizations";
+import { enqueue } from "./outbox";
 import { runItselfReadOutside } from "./outside";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
@@ -717,15 +720,21 @@ export function fileContentType(name: string, given?: string | null): string {
   return plain ? g : "application/octet-stream";
 }
 
+/** The default extension for a known media type, ignoring MIME parameters. */
+export function fileExtensionForType(contentType?: string): string | undefined {
+  const type = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+  if (!type) return undefined;
+  return Object.entries(CONTENT_TYPES).find(([, mime]) => mime.split(";", 1)[0] === type)?.[0];
+}
+
 /** The original file name, cleaned: no folders, no control characters, at most 255 characters (extension kept). */
-export function cleanFileName(raw: string): string {
+export function cleanFileName(raw: string, max: number = ARTIFACT_LIMITS.fileNameChars): string {
   const base = (raw.split(/[\\/]/).at(-1) ?? "")
     // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
     .replace(/[\u0000-\u001f\u007f"]/g, "")
     .trim();
   if (!base || base === "." || base === "..")
     throw new ValidationError("the file needs a name", "artifact.file_name_required");
-  const max = ARTIFACT_LIMITS.fileNameChars;
   if (base.length <= max) return base;
   const ext = extensionOf(base);
   return ext && ext.length < 20 ? `${base.slice(0, max - ext.length - 1)}.${ext}` : base.slice(0, max);
@@ -1526,7 +1535,9 @@ async function writeBlob(
   version: number,
   stored: Stored,
   held = false,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   const location = await blobLocationFor(deps, orgId, held);
   const { body, contentType } = stored;
   // The workspace's own bucket counts against no limit of ours.
@@ -1534,17 +1545,37 @@ async function writeBlob(
   // A per-write suffix so two saves racing on the same version number never share a key: without it the
   // loser's put overwrites the winner's committed bytes, leaving the row's size and sha not matching disk.
   const key = `${location.prefix}artifacts/${artifactId}/v${version}-${Bun.randomUUIDv7()}`;
-  await location.store.put(key, body, { contentType });
+  signal?.throwIfAborted();
+  const { store } = location;
+  const bound = store.bound?.bind(store);
+  try {
+    if (signal && bound) {
+      await deps.db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = '15s'`);
+        await bound(tx).put(key, body, { contentType, signal });
+        signal.throwIfAborted();
+      });
+    } else {
+      await store.put(key, body, { contentType, signal });
+    }
+  } catch (error) {
+    // A cancelled remote or disk write may have reached storage before it stopped.
+    if (signal?.aborted && !store.bound) void store.delete(key).catch(() => {});
+    throw error;
+  }
   // A picture or a video keeps its size, so a conversation draws its box before it loads.
   const size = stored.fileName !== undefined && stored.fileName !== null ? (imageSize(body) ?? videoSize(body)) : null;
   return {
-    storageConfigId: location.storageConfigId,
-    key,
-    contentType,
-    size: body.byteLength,
-    sha: sha256Hex(body),
-    width: size?.width ?? null,
-    height: size?.height ?? null,
+    blob: {
+      storageConfigId: location.storageConfigId,
+      key,
+      contentType,
+      size: body.byteLength,
+      sha: sha256Hex(body),
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+    },
+    discard: () => store.delete(key),
   };
 }
 
@@ -1607,6 +1638,39 @@ async function placeFile(
 }
 
 /** Version 1 of a new artifact: blob, rows, index, audit and the channel event. */
+export const ARTIFACT_BLOB_CLEANUP_JOB = "artifact.blob.cleanup";
+const ARTIFACT_BLOB_CLEANUP_DELAY_MS = 10 * 60_000;
+const artifactCommitLock = (artifactId: string) => `artifact-commit:${artifactId}`;
+
+/** Check a uniquely named upload after the registration transaction has finished. */
+export async function cleanUnreferencedArtifactBlob(
+  deps: ArtifactDeps,
+  orgId: string,
+  input: { artifactId: string; key: string; storageConfigId: string | null },
+) {
+  const referenced = await deps.db.transaction(
+    async (tx) => {
+      // Ten minutes is a grace period, not proof that the original COMMIT has finished.
+      if (!(await tryXactLock(tx, artifactCommitLock(input.artifactId))))
+        throw new Error("The artifact registration is still in progress");
+      const [version] = await tx
+        .select({ artifactId: artifactVersions.artifactId })
+        .from(artifactVersions)
+        .where(
+          and(
+            eq(artifactVersions.orgId, orgId),
+            eq(artifactVersions.artifactId, input.artifactId),
+            eq(artifactVersions.blobKey, input.key),
+          ),
+        )
+        .limit(1);
+      return Boolean(version);
+    },
+    { isolationLevel: "read committed" },
+  );
+  if (!referenced) await (await deps.blobs.forConfig(orgId, input.storageConfigId)).delete(input.key);
+}
+
 async function insertArtifact(
   deps: ArtifactDeps,
   actor: ArtifactActor,
@@ -1622,6 +1686,7 @@ async function insertArtifact(
     inDrive?: boolean;
     excerpt: string;
     stored: Stored;
+    signal?: AbortSignal;
     note?: string | null;
     /** Whose file it is, when not the actor's (an imported agent's own files); the audit keeps the actor. */
     author?: ArtifactAuthor;
@@ -1661,85 +1726,104 @@ async function insertArtifact(
   if (carried.length > 0 && !isLiveArtifactKind(input.kind)) throw fileAudienceError();
   const carriedEarly = await carriedRefusal(db, orgId, carried, place);
   if (carriedEarly) throw carriedEarly;
-  const blob = await writeBlob(
+  const { blob, discard } = await writeBlob(
     deps,
     orgId,
     id,
     1,
     input.stored,
     carried.length > 0 || (await writesHeld(db, orgId, actor)),
+    input.signal,
   );
   const author = input.author ?? authorOf(actor);
-  const row = await db
-    .transaction(async (tx) => {
-      // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
-      if (actor.type === "agent") {
-        const refusal = await fileDeliveryRefusal(tx, actor, orgId, place);
-        if (refusal) throw refusal;
-      }
-      if (carried.length > 0) {
-        await lockAudience(tx, orgId);
-        const refusal = await carriedRefusal(tx, orgId, carried, place);
-        if (refusal) throw refusal;
-      }
-      const [a] = await tx
-        .insert(artifacts)
-        .values({
-          id,
-          orgId,
-          kind: input.kind,
-          title: input.title,
-          channelId: input.channelId,
-          threadId: input.threadId,
-          folderId: input.folderId ?? null,
-          untrusted: input.untrusted,
-          inDrive: input.inDrive ?? true,
-          excerpt: input.excerpt,
-          share: sharing.mode,
-          shareUserIds: sharing.userIds,
-          shareRoleIds: sharing.roleIds,
-          currentVersion: 1,
-          createdByType: author.type,
-          createdById: author.id,
-          updatedByType: author.type,
-          updatedById: author.id,
-        })
-        .returning();
-      if (!a) throw new Error("artifact insert returned nothing");
-      await tx.insert(artifactVersions).values({
+  let committing = false;
+  const inserting = db.transaction(async (tx) => {
+    const signal = input.signal;
+    signal?.throwIfAborted();
+    // A file is a delivery (ADR 0283 §5): its readers stay within the audience a held run kept. First statement.
+    if (actor.type === "agent") {
+      const refusal = await fileDeliveryRefusal(tx, actor, orgId, place);
+      if (refusal) throw refusal;
+    }
+    if (carried.length > 0) {
+      await lockAudience(tx, orgId);
+      const refusal = await carriedRefusal(tx, orgId, carried, place);
+      if (refusal) throw refusal;
+    }
+    if (signal) await tx.execute(sql`set local statement_timeout = '15s'`);
+    const [a] = await tx
+      .insert(artifacts)
+      .values({
+        id,
         orgId,
-        artifactId: id,
-        version: 1,
-        storageConfigId: blob.storageConfigId,
-        blobKey: blob.key,
-        contentType: blob.contentType,
-        size: blob.size,
-        sha256: blob.sha,
-        fileName: input.stored.fileName ?? null,
-        width: blob.width,
-        height: blob.height,
-        note: input.note?.trim().slice(0, 500) || null,
-        authorType: author.type,
-        authorId: author.id,
-        runId: actor.type === "agent" ? (actor.runId ?? null) : null,
-      });
-      await input.inTx?.(tx, a);
-      await carryProducers(tx, id, carried);
-      if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
-      await recordAudit(tx, {
-        orgId,
-        actor: authorOf(actor),
-        action: "artifact.created",
-        target: { type: "artifact", id },
-        details: { kind: input.kind, version: 1, size: blob.size },
-      });
-      return a;
-    })
-    .catch(async (error: unknown) => {
-      // Nothing was saved: its bytes go too.
-      await dropBlob(deps, orgId, blob).catch(() => {});
-      throw error;
+        kind: input.kind,
+        title: input.title,
+        channelId: input.channelId,
+        threadId: input.threadId,
+        folderId: input.folderId ?? null,
+        untrusted: input.untrusted,
+        inDrive: input.inDrive ?? true,
+        excerpt: input.excerpt,
+        share: sharing.mode,
+        shareUserIds: sharing.userIds,
+        shareRoleIds: sharing.roleIds,
+        currentVersion: 1,
+        createdByType: author.type,
+        createdById: author.id,
+        updatedByType: author.type,
+        updatedById: author.id,
+      })
+      .returning();
+    if (!a) throw new Error("artifact insert returned nothing");
+    await tx.insert(artifactVersions).values({
+      orgId,
+      artifactId: id,
+      version: 1,
+      storageConfigId: blob.storageConfigId,
+      blobKey: blob.key,
+      contentType: blob.contentType,
+      size: blob.size,
+      sha256: blob.sha,
+      fileName: input.stored.fileName ?? null,
+      width: blob.width,
+      height: blob.height,
+      note: input.note?.trim().slice(0, 500) || null,
+      authorType: author.type,
+      authorId: author.id,
+      runId: actor.type === "agent" ? (actor.runId ?? null) : null,
     });
+    await input.inTx?.(tx, a);
+    await carryProducers(tx, id, carried);
+    if (input.inDrive !== false) await enqueueIndex(tx, { orgId, kind: "file", sourceId: id });
+    await recordAudit(tx, {
+      orgId,
+      actor: authorOf(actor),
+      action: "artifact.created",
+      target: { type: "artifact", id },
+      details: { kind: input.kind, version: 1, size: blob.size },
+    });
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${artifactCommitLock(id)}))`);
+    signal?.throwIfAborted();
+    committing = true;
+    return a;
+  });
+  const row = await inserting.catch(async (error: unknown) => {
+    if (committing) {
+      // A lost COMMIT acknowledgement leaves the transaction's outcome unknown. Let the delayed job
+      // check behind the same lock before it decides whether the object is safe to delete.
+      await enqueue(db, {
+        orgId,
+        kind: ARTIFACT_BLOB_CLEANUP_JOB,
+        payload: { artifactId: id, key: blob.key, storageConfigId: blob.storageConfigId },
+        dedupeKey: `${ARTIFACT_BLOB_CLEANUP_JOB}:${id}:${blob.key}`,
+        runAt: new Date(Date.now() + ARTIFACT_BLOB_CLEANUP_DELAY_MS),
+      }).catch(() => {});
+    } else {
+      // Nothing was saved: its bytes go too.
+      await discard().catch(() => {});
+    }
+    throw error;
+  });
   const artifact = view(row, editableKind(row.kind));
   if (row.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "artifact.created", channelId: row.channelId, artifact });
@@ -1771,7 +1855,7 @@ export async function insertVersion(
     const early = await fileDeliveryRefusal(db, actor, orgId, { channelId: current.channelId, ...sharingOf(current) });
     if (early) throw early;
   }
-  const blob = await writeBlob(
+  const { blob } = await writeBlob(
     deps,
     orgId,
     artifactId,
@@ -2039,10 +2123,12 @@ export async function createFileArtifact(
     folderId?: string | null;
     note?: string | null;
     author?: ArtifactAuthor;
+    signal?: AbortSignal;
     /** What a tool brought back for the agent to work on, not saved for anyone: it stays in the run's conversation. */
     byProduct?: boolean;
   },
 ): Promise<ArtifactDetailView> {
+  input.signal?.throwIfAborted();
   const place = await (input.byProduct ? placeNew : placeFile)(deps.db, actor, orgId, input);
   const file = fileInput(input);
   const { artifact, blob } = await insertArtifact(deps, actor, orgId, {
@@ -2053,6 +2139,7 @@ export async function createFileArtifact(
     stored: file.stored,
     note: input.note,
     author: input.author,
+    signal: input.signal,
   });
   return detail(artifact, 1, storedFileContent(file.name, blob, input.bytes));
 }
@@ -3786,7 +3873,11 @@ export async function restoreArtifact(deps: ArtifactDeps, userId: string, orgId:
 }
 
 /** Removes these versions' blobs and rows (the artifact row stays as a tombstone). */
-async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; orgId: string }[]) {
+async function dropVersions(
+  deps: Pick<ArtifactDeps, "db" | "blobs">,
+  list: { version: VersionRow; orgId: string }[],
+  retry = false,
+) {
   // A file a reached personal run wrote into keeps its versions' rows as stubs, its bytes gone (seventeenth round,
   // H5): they name its producers, so its tombstone stays held to their audience (titles in messages, task activity and
   // audit rows that name it keep being withheld).
@@ -3795,18 +3886,38 @@ async function dropVersions(deps: ArtifactDeps, list: { version: VersionRow; org
     list.map((l) => l.version.artifactId),
     null,
   );
+  let dropped = 0;
   for (const { version: v, orgId } of list) {
-    const store = await deps.blobs.forConfig(orgId, v.storageConfigId).catch(() => null);
-    await store?.delete(v.blobKey).catch(() => undefined);
-    await store?.delete(transcriptKey(v.blobKey)).catch(() => undefined);
-    if (held.has(v.artifactId)) {
-      await deps.db
-        .update(artifactVersions)
-        .set({ blobKey: TOMBSTONE_BLOB, size: 0, sha256: "", fileName: null, note: null, wave: null })
-        .where(eq(artifactVersions.id, v.id));
-    } else await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
+    try {
+      if (v.blobKey !== TOMBSTONE_BLOB) {
+        const store = await deps.blobs.forConfig(orgId, v.storageConfigId);
+        await store.delete(v.blobKey);
+        await store.delete(transcriptKey(v.blobKey));
+      }
+      if (held.has(v.artifactId)) {
+        await deps.db
+          .update(artifactVersions)
+          .set({ blobKey: TOMBSTONE_BLOB, size: 0, sha256: "", fileName: null, note: null, wave: null })
+          .where(eq(artifactVersions.id, v.id));
+      } else await deps.db.delete(artifactVersions).where(eq(artifactVersions.id, v.id));
+      dropped++;
+    } catch (error) {
+      // Keep the key for the next sweep, or let the message cleanup job retry sooner.
+      if (retry) throw error;
+    }
   }
-  return list.length;
+  return dropped;
+}
+
+/** Only files already removed by message deletion. Each version stays recorded until storage confirms removal. */
+export async function purgeMessageArtifacts(deps: Pick<ArtifactDeps, "db" | "blobs">, orgId: string, ids: string[]) {
+  if (!ids.length) return;
+  const versions = await deps.db
+    .select({ version: artifactVersions, orgId: artifacts.orgId })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.id, ids), isNotNull(artifacts.deletedAt)));
+  await dropVersions(deps, versions, true);
 }
 
 /** A version stub's key: its bytes are gone, the row stays to name its producer (`dropVersions`). */

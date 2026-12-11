@@ -145,6 +145,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: bun install --frozen-lockfile
+      - name: Read the Android package from Expo config
+        id: app_config
+        run: |
+          package=$(bun scripts/android-package.ts)
+          echo "package_name=$package" >> "$GITHUB_OUTPUT"
       # Production stops here without the base: the run number alone repeats version codes the Play Store already
       # has, and it would refuse the bundle only after the whole build.
       - name: Version code
@@ -160,13 +165,12 @@ jobs:
       # The key and Firebase's file go to the runner's temp folder, outside the checkout, and are deleted at the end.
       - name: Signing key and Firebase config
         env:
+          ANDROID_PACKAGE: ${{ steps.app_config.outputs.package_name }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
-          package=chat.agentes.app
-          if [ "$APP_VARIANT" != production ]; then package="$package.$APP_VARIANT"; fi
           if [ -z "$GOOGLE_SERVICES_BASE64" ] || [ "$GOOGLE_SERVICES_BASE64" = PLACEHOLDER ]; then
             echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not set: this build gets no push on Android."
             exit 0
@@ -174,11 +178,11 @@ jobs:
           printf '%s' "$GOOGLE_SERVICES_BASE64" | base64 -d > "$RUNNER_TEMP/google-services.json"
           # Gradle refuses a google-services.json without the app's package, so a file made for another
           # variant is left out instead of failing the build.
-          if jq -e --arg p "$package" 'any(.client[]?; .client_info.android_client_info.package_name == $p)' \
+          if jq -e --arg p "$ANDROID_PACKAGE" 'any(.client[]?; .client_info.android_client_info.package_name == $p)' \
             "$RUNNER_TEMP/google-services.json" > /dev/null; then
             echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
           else
-            echo "::warning::google-services.json has no app $package in Firebase: this build gets no push on Android."
+            echo "::warning::google-services.json has no app $ANDROID_PACKAGE in Firebase: this build gets no push on Android."
           fi
       - name: Native project
         working-directory: apps/mobile
@@ -232,7 +236,7 @@ jobs:
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: chat.agentes.app
+          packageName: ${{ steps.app_config.outputs.package_name }}
           releaseFiles: apps/mobile/android/app/build/outputs/bundle/release/*.aab
           mappingFile: apps/mobile/android/app/build/outputs/mapping/release/mapping.txt
           track: internal
@@ -323,6 +327,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: bun install --frozen-lockfile
+      - name: Read the preview package from Expo config
+        id: app_config
+        run: |
+          package=$(bun scripts/android-package.ts)
+          echo "package_name=$package" >> "$GITHUB_OUTPUT"
       - name: The emulator app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -356,6 +365,7 @@ jobs:
       - name: Pictures
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
+          ANDROID_PACKAGE: ${{ steps.app_config.outputs.package_name }}
           TOURS: ${{ inputs.tours }}
         with:
           api-level: ${{ inputs.api }}
@@ -366,7 +376,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash .github/scripts/android-screens.sh "$APK" "$RUNNER_TEMP/screens" chat.agentes.app.preview
+          script: bash .github/scripts/android-screens.sh "$APK" "$RUNNER_TEMP/screens" "$ANDROID_PACKAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

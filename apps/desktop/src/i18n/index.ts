@@ -4,57 +4,30 @@ import { brandLocale } from "@agenteschat/i18n/brand-locale";
 import { loadStrings } from "@agenteschat/i18n/load";
 import {
   type AppLocale,
+  activeLocaleCodes,
   appLocale,
   DEFAULT_LOCALE,
+  FALLBACK_LOCALE,
   isAppLocale,
-  LOCALE_CODES,
+  localeEntry,
   readyLocales,
+  resolveLocale,
 } from "@agenteschat/i18n/locale";
-import type { LocaleStrings } from "@agenteschat/i18n/plurals";
 import { deepMerge } from "@agenteschat/i18n/tree";
 import i18next, { type i18n as I18n, type InitOptions } from "i18next";
 import { initReactI18next } from "react-i18next";
 import type { Platform } from "../control/platform";
 import { type DesktopTranslations, desktopEn } from "./keys.en";
-import { desktopPtBR } from "./keys.pt-BR";
-import de from "./locales/de.json";
-import es from "./locales/es.json";
-import fr from "./locales/fr.json";
-import id from "./locales/id.json";
-import it from "./locales/it.json";
-import ja from "./locales/ja.json";
-import ko from "./locales/ko.json";
-import nl from "./locales/nl.json";
-import pl from "./locales/pl.json";
-import ru from "./locales/ru.json";
-import tr from "./locales/tr.json";
-import zhHans from "./locales/zh-Hans.json";
+import { DESKTOP_STRINGS } from "./strings";
+
+export { DESKTOP_STRINGS } from "./strings";
 
 export type { AppLocale };
 export { DEFAULT_LOCALE };
 
-// ponytail: the desktop's own strings (about 25 KB a language) are all in the bundle, for the cover page to read
-// synchronously; the shared ones (about 500 KB a language) load one language at a time (`loadDesktopI18n`).
-export const DESKTOP_STRINGS: Record<AppLocale, LocaleStrings> = {
-  en: desktopEn,
-  "pt-BR": desktopPtBR,
-  es,
-  fr,
-  de,
-  it,
-  nl,
-  ja,
-  ko,
-  "zh-Hans": zhHans,
-  id,
-  tr,
-  pl,
-  ru,
-};
-
 /** A language's desktop strings with English under every key it lacks (the cover page reads them without i18next). */
 export const desktopStrings = (lng: AppLocale): DesktopTranslations =>
-  brandStrings(deepMerge(desktopEn, DESKTOP_STRINGS[lng]));
+  brandStrings(deepMerge(desktopEn, localeEntry(DESKTOP_STRINGS, resolveLocale(lng))));
 
 /**
  * The shared resources (locale → namespace → strings) with the app's own strings under `desktop`
@@ -63,7 +36,9 @@ export const desktopStrings = (lng: AppLocale): DesktopTranslations =>
 export function withDesktopKeys(resources: Record<string, Record<string, object>>) {
   const out: Record<string, Record<string, Record<string, unknown>>> = {};
   for (const [locale, namespaces] of Object.entries(resources)) {
-    const desktop = isAppLocale(locale) ? brandLocale(locale, DESKTOP_STRINGS[locale]) : {};
+    const desktop = isAppLocale(locale)
+      ? brandLocale(resolveLocale(locale), localeEntry(DESKTOP_STRINGS, resolveLocale(locale)))
+      : {};
     const merged: Record<string, Record<string, unknown>> = {};
     for (const [ns, strings] of Object.entries(namespaces)) merged[ns] = { ...(strings as object), desktop };
     out[locale] = merged;
@@ -77,7 +52,7 @@ export const LOCALE_PREF = "locale";
 /** The languages people can pick, each by its own name. */
 export const locales = readyLocales().map((l) => ({ code: l.code, label: l.native }));
 
-/** The system's languages (most preferred first) mapped to ours: "pt-PT" → pt-BR, "en-GB" → en, else English. */
+/** The system's first supported language, or the fork default. */
 export function pickLocale(tags: readonly (string | null | undefined)[]): AppLocale {
   return appLocale(tags) ?? DEFAULT_LOCALE;
 }
@@ -92,7 +67,7 @@ export function systemLocale(): AppLocale {
   try {
     const raw = localStorage.getItem(`agentes.desktop.${LOCALE_PREF}`);
     const choice = raw ? JSON.parse(raw) : null;
-    if (isAppLocale(choice)) return choice;
+    if (typeof choice === "string" && choice !== "auto") return resolveLocale(choice);
   } catch {
     // No storage: the system's language.
   }
@@ -105,8 +80,8 @@ export const deviceName = (lng: AppLocale, platform: Platform) => desktopStrings
 /** `{{device}}` is filled in for every string, so callers never pass it. */
 const options = (lng: AppLocale, platform: Platform): InitOptions => ({
   lng,
-  fallbackLng: DEFAULT_LOCALE,
-  supportedLngs: LOCALE_CODES,
+  fallbackLng: FALLBACK_LOCALE,
+  supportedLngs: activeLocaleCodes,
   load: "currentOnly",
   interpolation: { escapeValue: false, defaultVariables: { device: deviceName(lng, platform) } },
   initAsync: false,
@@ -115,19 +90,23 @@ const options = (lng: AppLocale, platform: Platform): InitOptions => ({
 
 /** One language's shared strings, downloaded, with the desktop's own under `desktop`. */
 const bundleFor = (lng: AppLocale) =>
-  loadStrings[lng]().then((strings) => ({ ...strings, desktop: brandLocale(lng, DESKTOP_STRINGS[lng]) }));
+  localeEntry(loadStrings, lng)().then((strings) => ({
+    ...strings,
+    desktop: brandLocale(lng, localeEntry(DESKTOP_STRINGS, resolveLocale(lng))),
+  }));
 
 /** The app's instance with only `lng` and English (every key's fallback) loaded; English if `lng` can't load. */
 export async function loadDesktopI18n(lng: AppLocale, platform: Platform): Promise<I18n> {
+  lng = resolveLocale(lng);
   const [en, own] = await Promise.all([
-    bundleFor(DEFAULT_LOCALE),
-    lng === DEFAULT_LOCALE ? null : bundleFor(lng).catch(() => null),
+    bundleFor(FALLBACK_LOCALE),
+    lng === FALLBACK_LOCALE ? null : bundleFor(lng).catch(() => null),
   ]);
-  const use = own ? lng : DEFAULT_LOCALE;
+  const use = own ? lng : FALLBACK_LOCALE;
   const instance = i18next.createInstance();
   void instance.use(initReactI18next).init({
     ...options(use, platform),
-    resources: { [DEFAULT_LOCALE]: { translation: en }, ...(own ? { [lng]: { translation: own } } : {}) },
+    resources: { [FALLBACK_LOCALE]: { translation: en }, ...(own ? { [lng]: { translation: own } } : {}) },
   });
   return instance;
 }
@@ -144,6 +123,7 @@ let wanted: AppLocale | null = null;
 
 /** Shows `instance` in `lng`, with `{{device}}` in that language's words. */
 export function switchDesktopLocale(instance: I18n, lng: AppLocale, platform: Platform) {
+  lng = resolveLocale(lng);
   wanted = lng;
   const apply = () => {
     if (wanted !== lng) return;

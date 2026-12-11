@@ -17,7 +17,6 @@ import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { APP_RESULT_WITHHELD, admitAppResult } from "../personal-agents/app-result";
-import { quietAgent } from "../personal-agents/computer";
 import { runReachedLocked } from "../personal-agents/files";
 import { ownerAloneHolds, ownerDmAlone } from "../personal-agents/owner-send";
 import { heldReached, isPersonalAgentId, lockAudience } from "../personal-agents/reach";
@@ -48,6 +47,7 @@ import {
   matchesAddressRules,
   normalizeAddress,
   oneLine,
+  reportedFolders,
   wrapUntrusted,
 } from "./text";
 
@@ -115,10 +115,11 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  // The one mailbox policy check (thirty-fifth round, H1), worded for the agent.
+  // The one mailbox policy check (thirty-fifth round, H1), worded for the agent: every folder the message is reported
+  // in counts (a moved one's source folder too).
   const why = mailPolicyRefusal(
     policy,
-    { folder: m.folder ?? null, address: m.from?.address ?? null, date: m.date },
+    { folder: m.folder ?? null, folders: reportedFolders(m), address: m.from?.address ?? null, date: m.date },
     now,
   );
   if (why === "folder") return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
@@ -1193,6 +1194,8 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
         },
       );
 
+    // A message is moved, archived or trashed only from where the agent may read it now (its id may be from before
+    // the policy narrowed): else it could pull mail out of a folder it may no longer read into one it may.
     const move = organize(
       "move",
       "Move a message to another folder.",
@@ -1200,7 +1203,10 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       ["folder"],
       (p, input) => p.move(str(input.message_id), str(input.folder)),
       (input) => `Moved to ${str(input.folder)}.`,
-      async (input) => folderAllowed(str(input.folder)),
+      async (input, ctx) => {
+        const destination = folderAllowed(str(input.folder));
+        return destination.ok ? checkMessage(ctx, str(input.message_id)) : destination;
+      },
     );
     const mark = organize(
       "mark",
@@ -1221,6 +1227,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       [],
       (p, input) => p.archive(str(input.message_id)),
       () => "Archived.",
+      (input, ctx) => checkMessage(ctx, str(input.message_id)),
     );
     const trash = organize(
       "trash",
@@ -1229,19 +1236,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       [],
       (p, input) => p.trash(str(input.message_id)),
       () => "Moved to the trash.",
-      async (input, ctx) => {
-        // Read it first: the approval card says which message goes. Only one the agent's read policy lets through is
-        // taken in and named on the card (twenty-fourth round); any other is named by its id alone. A personal agent's
-        // card names it by its id alone, taking nothing in (twenty-fifth round): a preview is no reason to hold its run.
-        if (await quietAgent(ctx.db, ctx.orgId, ctx.agentId)) return { ok: true };
-        try {
-          await read(ctx, account, str(input.message_id), (m) => messageRefusal(policy, m, now()));
-          return { ok: true };
-        } catch (error) {
-          if (error instanceof MailRefused) return { ok: true };
-          return checkFailure(ctx.db, account, error);
-        }
-      },
+      // Read it first (`checkMessage`): the approval card says which message goes, and only one the agent's read
+      // policy lets through is trashed (a personal agent's run takes it in, as any read of it does).
+      (input, ctx) => checkMessage(ctx, str(input.message_id)),
     );
 
     // Actions an admin turned off for this mailbox never become tools.

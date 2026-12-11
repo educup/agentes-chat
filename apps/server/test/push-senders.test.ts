@@ -31,7 +31,9 @@ describe("phone push without the Apple key (ADR 0178)", () => {
 
   test("a set PUSH_SENDER is what was asked, whatever the credentials", () => {
     for (const mode of ["direct", "relay", "off"] as const) {
-      expect(phonePushMode(config({ PUSH_SENDER: mode }), null)).toBe(mode);
+      expect(phonePushMode(config({ PUSH_SENDER: mode, PUSH_RELAY_URL: "https://relay.example.com" }), null)).toBe(
+        mode,
+      );
     }
   });
 });

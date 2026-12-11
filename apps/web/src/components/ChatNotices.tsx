@@ -191,7 +191,7 @@ function JoinLine({ message }: { message: Message }) {
   const [fresh] = useState(() => Date.now() - Date.parse(message.createdAt) < JUST_JOINED_MS);
   if (!join) return null;
   const nameOf = (m: { type: "person" | "agent"; id: string }) =>
-    m.type === "agent" ? (dir.anyAgent(m.id)?.name ?? null) : (dir.memberById.get(m.id)?.name ?? null);
+    m.type === "agent" ? (dir.agentName(m.id) ?? null) : (dir.memberById.get(m.id)?.name ?? null);
   const view = noticeView(message, {
     author: dir.authorName(message.author, message.meta),
     agentByHandle: () => null,
@@ -306,7 +306,7 @@ export function StopPill({
   const reason = notice?.reason ?? sent;
   const sentence =
     stopLine(t, agent, stopper, {
-      agent: (id) => notice?.byAgentName || dir.anyAgent(id)?.name,
+      agent: (id) => notice?.byAgentName || dir.agentName(id),
       person: (id) => notice?.byName || dir.memberById.get(id)?.name,
     }) ?? (byUserId || !fallback ? t("run.stopped") : fallback);
   // The person it was stopped for says why, also when the right hand did it at their word.

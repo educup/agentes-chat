@@ -87,3 +87,16 @@ export const GatewaySetup: StoryObj = screen(PATH, {
     await body().findByRole("combobox", { name: "Decision model" });
   },
 });
+
+export const EndpointUnavailable: StoryObj = screen(`/org/${ORG_ID}/settings/usage#sec-routing`, {
+  state: (s: FakeState) => {
+    s.aiStatus = { any: true, apiKey: true, agents: [], reflection: false, reflectionReason: "endpoint" };
+    return s;
+  },
+  play: async () => {
+    const routing = await body().findByRole("region", { name: "Who picks the agents" });
+    await within(routing).findByText(
+      "Background tasks are paused. Allow an endpoint to run them, then save and test a model.",
+    );
+  },
+});

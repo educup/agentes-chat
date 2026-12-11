@@ -66,6 +66,7 @@ import {
   wikiActorOfCall,
 } from "../requester";
 import { isRightHandId, readsAlone, rightHandReader } from "../right-hand";
+import { messageBodySources, overflowHasDeletedMessage, runHasDeletedMessage } from "../run-message-sources";
 import {
   agentSearchChannels,
   agentVisibleChannels,
@@ -506,7 +507,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
           // that relay nothing from outside and the wiki read as the team's.
           const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
-          return { text, inside };
+          return { text, inside, id: h.sourceId, sources: m ? messageBodySources(m) : (item?.sourceIds ?? []) };
         });
         if (shown.length === 0 && steps.length === 0) return { content: "No results." };
         // What it returns beyond the doors above (ADR 0283 §13, fifteenth round, R1): a page, a task or an action, each
@@ -527,10 +528,13 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         );
         const own = shown.filter((l) => !l.inside).map((l) => neutralizeUntrusted(l.text));
         const outside = [...shown.filter((l) => l.inside).map((l) => l.text), ...steps];
+        const content = [
+          ...own,
+          ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : []),
+        ].join("\n");
         return {
-          content: [...own, ...(outside.length ? [untrustedBlock("workspace search", outside.join("\n"))] : [])].join(
-            "\n",
-          ),
+          content,
+          messageSourceIds: shown.filter((line) => content.includes(`id=${line.id} `)).flatMap((line) => line.sources),
           data: { hits: hits.length + steps.length },
         };
       },
@@ -650,7 +654,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           return { content: "Thread not found.", isError: true };
         }
         return summary
-          ? { content: `${from}${itemLabel(summary)} ${summary.content}` }
+          ? { content: `${from}${itemLabel(summary)} ${summary.content}`, messageSourceIds: summary.sourceIds }
           : { content: "Nothing to summarize yet." };
       },
     },
@@ -680,11 +684,15 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .where(
               and(
                 eq(agentRuns.orgId, ctx.orgId),
+                isNull(agentRuns.contextRedactedAt),
+                sql`not ${runHasDeletedMessage}`,
                 or(
                   eq(agentRuns.id, ctx.runId),
                   and(eq(agentRuns.agentId, ctx.agentId), eq(agentRuns.brainSessionId, sql`(${session})`)),
                 ),
                 sql`${agentRuns.transcript} -> 'messages' @> ${JSON.stringify([{ content: [{ type: "tool_use", id }] }])}::jsonb`,
+                sql`not exists (select 1 from ${messages} deleted where deleted.org_id = ${agentRuns.orgId}
+                  and deleted.id in (${agentRuns.triggerMessageId}, ${agentRuns.replyMessageId}) and deleted.deleted_at is not null)`,
               ),
             )
             .orderBy(desc(agentRuns.createdAt))
@@ -694,7 +702,28 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const fits =
             !run ||
             (await admitHeld(ctx.db, ctx.orgId, ctx.runId, [{ id: run.id, producerRunId: run.id }])).has(run.id);
-          if (text !== null && fits) return { content: text };
+          if (run && text !== null && fits) {
+            const steps = schema.agentRunSteps;
+            const [step] = await ctx.db
+              .select({ data: steps.data })
+              .from(steps)
+              .where(
+                and(
+                  eq(steps.orgId, ctx.orgId),
+                  eq(steps.runId, run.id),
+                  eq(steps.kind, "tool_result"),
+                  sql`${steps.data}->>'toolUseId' = ${id}`,
+                ),
+              )
+              .limit(1);
+            const sources = step?.data.messageSourceIds;
+            return {
+              content: text,
+              messageSourceIds: Array.isArray(sources)
+                ? sources.filter((source): source is string => typeof source === "string")
+                : [],
+            };
+          }
         }
         const { channels: allowed, asker, personal } = await recallScope(ctx);
         if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
@@ -722,6 +751,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (whole) Object.assign(message, { body: whole.body, meta: whole.meta });
           return {
             content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
+            messageSourceIds: messageBodySources({ id, meta: message.meta }),
           };
         }
         const person = await personRequester(ctx);
@@ -786,7 +816,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             ),
           ...srcOutcomes.map((o) => `source outcome ${o.id}: ${o.polarity} ${o.kind} ${o.subject} ${o.summary}`),
         ];
-        return { content: lines.join("\n") };
+        return { content: lines.join("\n"), messageSourceIds: item.sourceIds };
       },
     },
     {
@@ -827,7 +857,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             // A personal agent reads its reach and nothing past it (ADR 0283 §5).
             const readable = personal ? false : await originReadable(ctx, m);
             if (!readable) return notFound;
-            if (readable === "message") return { content: conversationText([m], m.id) };
+            if (readable === "message") return conversationText([m], m.id);
           }
           place = { channelId: m.channelId, threadId: m.threadId };
           pivot = m.createdAt;
@@ -920,7 +950,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));
         }
-        return rows.length ? { content: conversationText(rows, focus) } : { content: "No messages there." };
+        return rows.length ? conversationText(rows, focus) : { content: "No messages there." };
       },
     },
     {
@@ -1449,7 +1479,8 @@ function conversationText(rows: DescribedMessage[], focus: string | null) {
     const at = `${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
     return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
   });
-  return untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  const content = untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  return { content, messageSourceIds: rows.filter((row) => content.includes(row.link)).flatMap(messageBodySources) };
 }
 
 /**
@@ -2555,6 +2586,11 @@ async function ownPastSteps(
         and r.created_at > now() - make_interval(days => ${STEP_DAYS})
         -- What a run of a confidential thread called may repeat what it read there (ADR 0190).
         and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}
+        and r.context_redacted_at is null
+        and not run_context_has_deleted_message(r.org_id, r.context_message_ids)
+        and not ${overflowHasDeletedMessage(sql`r.org_id`, sql`r.context_overflow_channels`, sql`r.created_at`, sql`r.finished_at`)}
+        and not exists (select 1 from ${messages} deleted where deleted.org_id = r.org_id
+          and deleted.id in (r.trigger_message_id, r.reply_message_id) and deleted.deleted_at is not null)
         and ((s.kind = 'tool_call'
           -- A call in a person's own connection, input and all, is theirs alone: never another run's to read.
           and coalesce(s.data->>'personal', '') <> 'true'

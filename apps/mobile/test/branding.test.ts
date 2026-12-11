@@ -16,8 +16,8 @@ const fallback = merged.en?.translation?.mobile as { me: { addWorkspaceCreateSub
 test.each(LOCALE_CODES)("%s mobile UI names the service that the add-workspace action opens", (locale) => {
   const mobile = merged[locale]?.translation?.mobile as typeof fallback;
   const policy = BRAND_POLICIES.mobile;
-  expect(rawBrandSignature(MOBILE[locale], policy)).toBe(legacy.mobile[locale]);
-  expect(rawBrandSignature(FEATURES[locale], policy)).toBe(legacy.mobileFeatures[locale]);
+  expect(rawBrandSignature(MOBILE[locale] ?? {}, policy)).toBe(legacy.mobile[locale]);
+  expect(rawBrandSignature(FEATURES[locale] ?? {}, policy)).toBe(legacy.mobileFeatures[locale]);
   expect(upstreamBrandLeaks(mobile, policy)).toEqual([]);
   expect(mobile.me?.addWorkspaceCreateSub ?? fallback.me.addWorkspaceCreateSub).toContain(brand.upstreamCloudName);
 });

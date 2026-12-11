@@ -654,3 +654,63 @@ export function changeBubbleWords(
     rows: rows.map((p, i) => said[i] ?? (states[i] === "made" ? proposalOutcome(t, p, meId).words : null)),
   };
 }
+
+/**
+ * What an agent's profile shows of its workings to this reader (ADR 0283 §2): someone else's personal agent, to an
+ * admin too, shows its configuration and when it was last active, never its memory, its run calendar, the actions
+ * approved for good for it, its usage, its runs or its computer (they come from its owner's work). Until the agent
+ * and the reader are known nothing private shows or is fetched (`work` false); `forget` (drop what the cache holds of
+ * its work) only once it is known to be someone else's. A personal agent has no "Responsável" row (its "Pessoal" rows
+ * say whose it is) and no budget of its own (§1).
+ */
+export function personalProfileParts(
+  agent: { scope?: string | null; ownerUserId?: string | null } | null | undefined,
+  readerId: string | null | undefined,
+) {
+  const personal = agent?.scope === "personal";
+  const known = !!agent && (!personal || !!readerId);
+  const others = known && personal && agent?.ownerUserId !== readerId;
+  const mine = known && !others;
+  // An admin reads its configuration and when it was last active (ADR 0283 §9): no run, usage, failure or pending
+  // counters, nor its computer.
+  return {
+    memory: mine,
+    runCalendar: mine,
+    alwaysApproved: mine,
+    work: mine,
+    forget: others,
+    responsible: known && !personal,
+    budget: known && !personal,
+  };
+}
+
+/**
+ * What an agent's profile asks the server for (ADR 0283 §2, §9), from `personalProfileParts` and whether the reader
+ * sees its details: its access, browser and mailboxes with its details, what it did for and knows of the reader with
+ * its work; nothing private for someone else's personal agent or before the agent and the reader are known. `forget`:
+ * drop what the cache held of its work.
+ */
+export const profileReads = (
+  parts: ReturnType<typeof personalProfileParts>,
+  details: boolean,
+  who: {
+    /** Its owner or who manages it: its computer, its week, and others' personal connections on it. */
+    decides?: boolean;
+    /** Who manages connectors: others' personal connections on it too. */
+    managesConnectors?: boolean;
+  } = {},
+) => ({
+  access: details && parts.work,
+  othersAccess: details && parts.work && Boolean(who.decides || who.managesConnectors),
+  browser: details && parts.work,
+  mailboxes: details && parts.work,
+  forYou: parts.work,
+  aboutMe: parts.memory,
+  computer: details && parts.work && Boolean(who.decides),
+  performance: parts.work && Boolean(who.decides),
+  forget: parts.forget,
+});
+
+/** An agent's usage screen (reached by its address too): its owner's alone for a personal agent (ADR 0283 §9). */
+export const usageScreenOf = (parts: ReturnType<typeof personalProfileParts>) =>
+  parts.forget ? ("ownerOnly" as const) : parts.work ? ("usage" as const) : ("waiting" as const);

@@ -544,15 +544,13 @@ async function queueReadyEmail(
 ) {
   const waited = readyAt.getTime() - (row.requestedAt ?? draft.org.createdAt).getTime();
   if (!row.emailWhenReady && waited <= READY_EMAIL_AFTER_MS) return;
-  const groups = emailsByLocale(
-    draft.owners.map((o) => ({ email: o.email, locale: emailLocale(o.locale) })),
-    `computer_ready:${machineId}:${readyAt.getTime()}`,
-  );
+  const groups = emailsByLocale(draft.owners, `computer_ready:${machineId}:${readyAt.getTime()}`);
   const mode = await modeStamp(tx, row.orgId);
   for (const group of groups) {
     await queueEmail(tx, {
       orgId: row.orgId,
       key: group.key,
+      legacyKey: group.legacyKey,
       to: group.to,
       template: {
         kind: "computer_ready",

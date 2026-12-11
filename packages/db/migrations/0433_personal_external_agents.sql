@@ -20,7 +20,7 @@ ALTER TABLE "personal_agent_parked_credentials" ADD CONSTRAINT "personal_agent_p
 -- deploy-safe: the same constraint is added back at once, wider; the running version writes only rows it allows
 ALTER TABLE "external_agent_wakes" DROP CONSTRAINT "external_agent_wakes_reason";--> statement-breakpoint
 ALTER TABLE "external_agent_wakes" ADD CONSTRAINT "external_agent_wakes_reason" CHECK ("external_agent_wakes"."reason" in ('mention', 'dm', 'thread', 'consultation', 'note')) NOT VALID;--> statement-breakpoint
--- ADR 0283 §13: `origins`, a run's provenance's second property (0428's functions, extended: no path changes). The
+-- ADR 0283 §13: `origins`, a run's provenance's second property (0432's functions, extended: no path changes). The
 -- conversations, and the message each chain started from, that a run's words may come from: `{channelId, messageId}`,
 -- or `{unknown: true}` for a hand-over that recorded none (no external agent reads it). Kept: ∪.
 CREATE OR REPLACE FUNCTION run_origins_union(a jsonb, b jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
@@ -42,7 +42,7 @@ CREATE OR REPLACE FUNCTION run_origins_of_run(r agent_runs) RETURNS jsonb LANGUA
     else jsonb_build_array(jsonb_build_object('channelId', r.channel_id, 'messageId', to_jsonb(r.trigger_message_id)))
     end)
 $$;--> statement-breakpoint
--- Phase 2's provenance (0427, 0428: the audience, only a personal agent's run held, and `reached`) is kept whole under
+-- Phase 2's provenance (0431, 0432: the audience, only a personal agent's run held, and `reached`) is kept whole under
 -- other names (`…_core`); each wrapper asks it and adds the sources, kept for every run, a workspace agent's included:
 -- they decide which external agent a run may consult, whoever it works for. Every caller (the taint trigger,
 -- `run_absorb_messages`, `run_absorb_runs`) calls them by name, so it reaches the wrappers.
