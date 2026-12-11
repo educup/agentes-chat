@@ -23,7 +23,7 @@ import { visibleMessageSql } from "../personal-agents/activity";
 import { heldMessageSql } from "../personal-agents/admit";
 import { replyThreadOf, transitionRun } from "../runs";
 import { consultationMessageReadableSql, externalReadsSql } from "./reach";
-import { T3_JOB } from "./t3";
+import { T3_JOB } from "./t3-job";
 
 /** The agent `agentId` is a personal one (ADR 0283). */
 const personalAgentSql = (agentId: SQL) =>

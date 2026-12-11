@@ -14,7 +14,8 @@ export type T3Deps = ExternalDeps & {
   publicUrl: string;
   fetch?: typeof fetch;
 };
-export const T3_JOB = "external_agent.t3";
+export { T3_JOB } from "./t3-job";
+
 const id = z.string().min(1).max(256);
 export const t3Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("status") }),
