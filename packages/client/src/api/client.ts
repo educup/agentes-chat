@@ -323,6 +323,8 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalAgentsOverview,
+  PersonalAgentsSettings,
   PersonalReachSettings,
   PersonalTokenInput,
   PersonLimits,
@@ -2845,6 +2847,15 @@ export interface ApiClient {
     revokeToken(orgId: string, appId: string): Promise<IntegrationApp>;
     newWebhookSecret(orgId: string, appId: string): Promise<IntegrationAppSecrets>;
     remove(orgId: string, appId: string): Promise<void>;
+  };
+  /**
+   * Settings › Personal agents (ADR 0283 §9), for `administrator` and `manage_agents`: every member's personal agents
+   * with what admins may know of each, the workspace's switches and this month's workspace-paid usage per person.
+   * Pausing and deleting one are `agents.setAdminHold` and `agents.purge`.
+   */
+  personalAgents: {
+    overview(orgId: string): Promise<PersonalAgentsOverview>;
+    updateSettings(orgId: string, patch: Partial<PersonalAgentsSettings>): Promise<PersonalAgentsSettings>;
   };
   /**
    * External agents (ADR 0281), for who manages agents: agents whose brain lives outside, connected through `/mcp`.

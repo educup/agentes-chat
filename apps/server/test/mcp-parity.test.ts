@@ -420,6 +420,7 @@ const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 
 /** Write routes that stay in the app, with why. The `GAP_` ones are owed: the next tool actions to add. */
 const APP_ONLY: Record<string, string> = {
+  "PATCH /personal-agents/settings": "Workspace administrators manage personal agent settings in the app.",
   "POST /personal-keys": "The owner enters their personal API key in the app.",
   "PUT /personal-keys/:credentialId": "The owner enters the replacement key in the app.",
   "POST /personal-keys/:credentialId/check": "The owner explicitly tests their private key in the app.",

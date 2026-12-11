@@ -26,6 +26,7 @@ export type SettingsSection =
   | "connectors"
   | "integrations"
   | "external"
+  | "personal_agents"
   | "skills"
   | "storage"
   | "devices"
@@ -83,6 +84,9 @@ export const SETTINGS_SECTIONS: {
   // Every member keeps their own logins, keys and contacts there; team items show to who they're shared with (ADR 0144).
   { id: "vault", icon: "lock", allowed: () => true },
   { id: "access", icon: "agent", allowed: (o) => can(o, "manage_agents") },
+  // Personal agents (ADR 0283 §9): every member's own agents, their pause and the workspace's switches, for
+  // administrators and who manages agents (a tab of Workspace for who configures it, else under Advanced).
+  { id: "personal_agents", icon: "lock", allowed: (o) => can(o, "administrator") || can(o, "manage_agents") },
   // Every member sees the devices and can connect one (ADR 0025): computers and the phones they reach.
   { id: "devices", icon: "computer", allowed: (o) => can(o, "read") },
   { id: "storage", icon: "drive", allowed: (o) => can(o, "configure") },

@@ -1205,6 +1205,7 @@ export const featureKeysPtBR = {
       access: "permissões, acesso dos agentes",
       apps: "apps de IA, MCP",
       external: "agentes externos, ChatGPT, Grok, webhook",
+      personal_agents: "agentes pessoais, pausar, chave do workspace, orçamento",
       computers: "dispositivos, máquinas, computador, celular",
       storage: "arquivos, S3, armazenamento",
       import: "exportar, importar, migrar",

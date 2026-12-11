@@ -18,6 +18,7 @@ import { usePersonalView } from "./hooks";
 import { ImportScreen } from "./ImportScreen";
 import { IntegrationsScreen } from "./IntegrationsScreen";
 import { MediaSettingsScreen } from "./MediaSettingsScreen";
+import { PersonalAgentsScreen } from "./PersonalAgentsScreen";
 import { SkillsScreen } from "./SkillsScreen";
 import { StorageScreen } from "./StorageScreen";
 import { settingsFallback, settingsSplit } from "./split";
@@ -30,6 +31,7 @@ import { WorkspaceScreen } from "./WorkspaceScreen";
 const SETTINGS_PAGE_VIEWS = {
   "/settings/general": () => <GeneralScreen />,
   "/settings/media": () => <MediaSettingsScreen />,
+  "/settings/personal-agents": () => <PersonalAgentsScreen />,
   "/me/members": () => <MembersPage />,
   "/settings/invites": () => <InvitesScreen />,
   "/settings/roles": () => <RolesScreen />,

@@ -229,6 +229,7 @@ import type {
   OrgSummary,
   PendingReturn,
   Person,
+  PersonalAgentsSettings,
   PersonalTokenInput,
   PersonLimits,
   ProblemReportPreviewInput,
@@ -10564,6 +10565,44 @@ export function useIntegrationAppActions(orgId: string) {
       ...silent,
     }),
     remove: useMutation({ mutationFn: (appId: string) => api.integrationApps.remove(orgId, appId), ...silent }),
+  };
+}
+
+/**
+ * Settings › Personal agents (ADR 0283 §9): every member's personal agents, the workspace's switches and the month's
+ * workspace-paid usage per person, for `administrator` and `manage_agents` (`enabled` false for anyone else).
+ */
+export const usePersonalAgentsOverview = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.personalAgentsAdmin(orgId),
+    queryFn: () => api.personalAgents.overview(orgId),
+    enabled,
+  });
+};
+
+/**
+ * What an admin does in Settings › Personal agents: change a switch, pause or resume one, delete one. The list and the
+ * agents (whose `adminHold` the pages read) refresh.
+ */
+export function usePersonalAgentsAdminActions(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: keys.personalAgentsAdmin(orgId) });
+    void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+  };
+  const silent = { meta: { silent: true }, onSuccess: done };
+  return {
+    settings: useMutation({
+      mutationFn: (patch: Partial<PersonalAgentsSettings>) => api.personalAgents.updateSettings(orgId, patch),
+      ...silent,
+    }),
+    hold: useMutation({
+      mutationFn: (v: { agentId: string; held: boolean }) => api.agents.setAdminHold(orgId, v.agentId, v.held),
+      ...silent,
+    }),
+    remove: useMutation({ mutationFn: (agentId: string) => api.agents.purge(orgId, agentId), ...silent }),
   };
 }
 

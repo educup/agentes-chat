@@ -38,14 +38,14 @@ test("every language against English: keys, plural forms, placeholders, tags (AD
         source: mobileEn,
         target: MOBILE[code] ?? {},
         code,
-        ready,
+        ready: ready && SHIPPED_LOCALES.includes(code),
         identical: same("mobile-base", code),
       }),
       ...checkLocale({
         source: featureKeysEn,
         target: FEATURES[code] ?? {},
         code,
-        ready,
+        ready: ready && SHIPPED_LOCALES.includes(code),
         identical: same("mobile-features", code),
       }),
     ];

@@ -2789,6 +2789,9 @@
   "settingsSearch.words.external": {
     "value": "external agents, ChatGPT, Grok, webhook"
   },
+  "settingsSearch.words.personal_agents": {
+    "value": "personal agents, pause, workspace key, budget"
+  },
   "settingsSearch.words.computers": {
     "value": "devices, machines, computer, phone"
   },

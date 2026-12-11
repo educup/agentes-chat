@@ -119,6 +119,11 @@ A member manages their own API keys under Your keys on web and phone. The person
 - **Delete**: as ADR 0082 (tombstone), audited, its owner told.
 - **Workspace switches** (in that section): "Pessoas podem criar agentes pessoais" (`enabled`, on: off holds every personal agent until it is on again, computed at read, nothing written per agent), "Agentes pessoais podem usar a chave do workspace" with the monthly budget per person (`workspaceKey`, off), and the limit per person.
 
+#### Phase 6 as built
+
+The web and phone Settings section reads the same workspace-scoped overview. An administrator or a member with `manage_agents` can search by owner, read the allowed agent details, pause or permanently delete a personal agent, and edit the workspace switches. The overview aggregates workspace-funded usage per owner for the UTC month and hides cost from readers without `view_usage`. The enable switch evaluates each agent's effective hold at read time and invalidates the cached standing when it changes.
+
+
 ### 10. Identity and MCP: Connect as me or as my personal agent
 
 - **Consent.** The consent page's "Connect as" (ADR 0281 §4) lists, for the picked workspace: me; my personal external agents; the workspace's external agents I manage (as today). `connectableAgent` and `managedExternalAgents` accept a personal agent for its owner (`scope = 'personal' and owner_user_id = me`) beside `managesAgent` for workspace ones. "+ Novo agente pessoal" on the page creates a personal external agent named after the client and connects as it in one step.

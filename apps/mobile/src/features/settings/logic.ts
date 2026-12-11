@@ -43,6 +43,7 @@ export type SettingsSection =
   | "roles"
   | "audit"
   | "media"
+  | "personal_agents"
   | "access"
   | "connectors"
   | "skills"
@@ -97,6 +98,14 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
   { id: "general", group: "org", icon: "home", href: "/settings/general", allowed: (o) => can(o, "configure") },
   // GIFs and stickers in chat (ADR 0091): who configures the workspace.
   { id: "media", group: "org", icon: "sticker", href: "/settings/media", allowed: (o) => can(o, "configure") },
+  // Personal agents (ADR 0283 §9): every member's own agents, their pause and the switches, as on the web.
+  {
+    id: "personal_agents",
+    group: "org",
+    icon: "agent",
+    href: "/settings/personal-agents",
+    allowed: (o) => can(o, "administrator") || can(o, "manage_agents"),
+  },
   // Everyone, as on the web: who invites finds the requests there, a member who may not suggests someone (ADR 0090).
   { id: "members", group: "people", icon: "members", href: "/me/members", allowed: (o) => can(o, "read") },
   // Convites (ADR 0184): who waits on an answer, the links and the invitations sent, for whoever invites.

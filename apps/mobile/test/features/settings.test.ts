@@ -98,6 +98,7 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     expect(SETTINGS_SECTIONS.map((s) => `${s.group}:${s.id}`)).toEqual([
       "org:general",
       "org:media",
+      "org:personal_agents",
       "people:members",
       "people:invites",
       "people:roles",
@@ -159,6 +160,7 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "computers",
     ]);
     expect(ids(["read", "manage_agents"])).toEqual([
+      "personal_agents",
       "members",
       "usage",
       "connectors",
@@ -210,6 +212,7 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     expect(ids(main)).toEqual(["general", "usage", "connectors", "vault", "computers"]);
     expect(ids(advanced)).toEqual([
       "media",
+      "personal_agents",
       "members",
       "invites",
       "roles",

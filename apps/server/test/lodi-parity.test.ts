@@ -79,6 +79,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/invitations/:token/request-new": NOT_MEMBER,
   "POST /api/app/invitations/:token/requests": NOT_MEMBER,
   "POST /api/app/invitations/:token/requests/claim": NOT_MEMBER,
+  "PATCH /personal-agents/settings": OWNER_PRIVATE,
   "POST /personal-keys": SECRET,
   "PUT /personal-keys/:credentialId": SECRET,
   "POST /personal-keys/:credentialId/check": "the owner explicitly tests their own key in the app",

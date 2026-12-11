@@ -6559,6 +6559,114 @@
   "personalAgents.new.unsupported": {
     "value": "Personal agents aren't available here yet."
   },
+  "personalAgents.admin.switches": {
+    "value": "For the whole workspace"
+  },
+  "personalAgents.admin.enabled": {
+    "value": "People can create personal agents"
+  },
+  "personalAgents.admin.enabledHelp": {
+    "value": "Off pauses every personal agent until it's on again. Nothing is deleted."
+  },
+  "personalAgents.admin.workspaceKey": {
+    "value": "Personal agents can use the workspace's key"
+  },
+  "personalAgents.admin.workspaceKeyHelp": {
+    "value": "Off, they think only on their owner's own plan or key."
+  },
+  "personalAgents.admin.budget": {
+    "value": "Monthly budget per person"
+  },
+  "personalAgents.admin.budgetHelp": {
+    "value": "What each person may spend a month on the workspace's key for their personal agents."
+  },
+  "personalAgents.admin.noBudget": {
+    "value": "No limit of its own"
+  },
+  "personalAgents.admin.perPerson": {
+    "value": "Personal agents per person"
+  },
+  "personalAgents.admin.perPersonHelp": {
+    "value": "Lowering it deletes nothing. It only stops new ones."
+  },
+  "personalAgents.admin.emptyTitle": {
+    "value": "No personal agents yet"
+  },
+  "personalAgents.admin.empty": {
+    "value": "When people create agents of their own, they show here."
+  },
+  "personalAgents.admin.search": {
+    "value": "Search by person or agent"
+  },
+  "personalAgents.admin.noMatch": {
+    "value": "Nobody matches {{query}}"
+  },
+  "personalAgents.admin.usage": {
+    "value": "{{tokens}} tokens this month"
+  },
+  "personalAgents.admin.usageCost": {
+    "value": "{{tokens}} tokens, {{cost}} this month"
+  },
+  "personalAgents.admin.usageBudget": {
+    "value": "{{tokens}} tokens, {{cost}} of {{budget}} this month"
+  },
+  "personalAgents.admin.usageNote": {
+    "value": "Usage since {{date}} (UTC), paid by the workspace. People's own keys and plans aren't counted."
+  },
+  "personalAgents.admin.noneLive": {
+    "value": "No personal agents now"
+  },
+  "personalAgents.admin.brain.external": {
+    "value": "External"
+  },
+  "personalAgents.admin.brain.workspaceKey": {
+    "value": "API, the workspace's key"
+  },
+  "personalAgents.admin.brain.ownKey": {
+    "value": "API, their own key"
+  },
+  "personalAgents.admin.reach": {
+    "value": "Reads {{channels}} and {{dms}}"
+  },
+  "personalAgents.admin.reachChannels.mentioned": {
+    "value": "channels only where it's called"
+  },
+  "personalAgents.admin.reachChannels.all": {
+    "value": "all their channels"
+  },
+  "personalAgents.admin.reachChannels.some": {
+    "value": "some of their channels"
+  },
+  "personalAgents.admin.reachDms.mentioned": {
+    "value": "direct messages only where it's called"
+  },
+  "personalAgents.admin.reachDms.all": {
+    "value": "all their direct messages"
+  },
+  "personalAgents.admin.reachDms.some": {
+    "value": "some of their direct messages"
+  },
+  "personalAgents.admin.lastActive": {
+    "value": "Active on {{date}}"
+  },
+  "personalAgents.admin.neverActive": {
+    "value": "Never active"
+  },
+  "personalAgents.admin.off": {
+    "value": "Paused for the whole workspace"
+  },
+  "personalAgents.admin.actions": {
+    "value": "Actions for {{name}}"
+  },
+  "personalAgents.admin.deleteTitle": {
+    "value": "Delete {{name}}?"
+  },
+  "personalAgents.admin.deleteText": {
+    "value": "It's deleted for good, and {{owner}} is told."
+  },
+  "personalAgents.admin.deleted": {
+    "value": "Agent deleted"
+  },
   "sidebarFavorites.title": {
     "value": "Favorites"
   },
@@ -15494,6 +15602,9 @@
   },
   "notifications.personalAgent.deleted": {
     "value": "An admin deleted your {{name}}"
+  },
+  "notifications.personalAgent.workspaceKeyOff": {
+    "value": "Personal agents can no longer use the workspace's key: give your {{name}} another AI"
   },
   "notifications.what.mention": {
     "value": "<b>{{name}}</b> mentioned you"
@@ -44312,6 +44423,12 @@
   "errors.personalAgent.disabled": {
     "value": "Personal agents are off in this workspace. Ask an admin to turn them on."
   },
+  "errors.personalAgent.budgetInvalid": {
+    "value": "Enter a monthly budget from $0 to $1,000,000."
+  },
+  "errors.personalAgent.capInvalid": {
+    "value": "Enter a limit from 1 to {{max}} personal agents per person."
+  },
   "errors.personalAgent.limit": {
     "value": "You already have {{limit}} personal agents. Archive one to make another."
   },
@@ -48748,6 +48865,9 @@
   "audit.change.accentChanged": {
     "value": "Changed the workspace's accent color"
   },
+  "audit.change.personalAgentsChanged": {
+    "value": "Changed the settings of personal agents"
+  },
   "audit.change.pattern": {
     "value": "{{verb}} {{area}}"
   },
@@ -49258,6 +49378,9 @@
   "settings.section.external": {
     "value": "External agents"
   },
+  "settings.section.personal_agents": {
+    "value": "Personal agents"
+  },
   "settings.section.apps": {
     "value": "AI apps"
   },
@@ -49344,6 +49467,9 @@
   },
   "settings.sectionText.external": {
     "value": "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot."
+  },
+  "settings.sectionText.personal_agents": {
+    "value": "Each person's own agents, and what the workspace allows them."
   },
   "settings.sectionText.apps": {
     "value": "Ask the agents for tasks from Claude, Cursor and other apps."

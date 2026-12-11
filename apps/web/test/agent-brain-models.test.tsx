@@ -279,6 +279,9 @@ describe("Quem pensa: a coding plan's models", () => {
       ["Conta deste MacBook", "openai", false],
       ["Claude da Acme", "claude", false],
     ]);
+    const ownSignIns = screen().getAllByRole("option", { name: "Conta deste MacBook" });
+    expect(ownSignIns).toHaveLength(2);
+    for (const option of ownSignIns) expect(option.querySelector(".ac-menu__leading .ac-brand--xs")).toBeTruthy();
     expect(d.textContent).not.toContain("Só João troca");
   });
 });

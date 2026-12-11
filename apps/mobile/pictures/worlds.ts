@@ -230,6 +230,7 @@ const views = (title: string): World => ({
 });
 
 export const WORLDS: Record<string, World> = {
+  "personal-agents-admin": { signedIn: true, state: withPersonalAgents },
   "personal-keys": { signedIn: true, prepare: withExamplePersonalKeys },
   team: { signedIn: true, state: team, prepare: teamApi },
   offers: { signedIn: true, state: offers, prepare: teamApi },

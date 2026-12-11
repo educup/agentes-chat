@@ -106,6 +106,7 @@ import { MediaSettingsSection } from "@/components/MediaSettings";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { UsageTabs } from "@/components/PeopleUsage";
+import { PersonalAgentsAdminSection } from "@/components/PersonalAgentsAdmin";
 import { ApiCard } from "@/components/PlanUsage";
 import { MyFace, OrgLogoDialog, OrgMark } from "@/components/ProfilePhoto";
 import { KeyMismatch, KeyRefused, KeySite, ProviderKeySelect } from "@/components/ProviderKey";
@@ -278,6 +279,7 @@ function Settings({
       {current === "access" && <AccessMatrixSection />}
       {current === "integrations" && <IntegrationAppsSection />}
       {current === "external" && <ExternalAgentsSection />}
+      {current === "personal_agents" && <PersonalAgentsAdminSection />}
       {current === "connectors" && (
         <ConnectorsSection
           connected={connected}

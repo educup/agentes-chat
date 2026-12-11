@@ -77,6 +77,8 @@ const KNOWN = {
   "agent.owner_role_unknown": "errors.agent.ownerRoleUnknown",
   // Personal agents (ADR 0283): the workspace's switch, a person's limits, what only its owner is.
   "personal_agent.disabled": "errors.personalAgent.disabled",
+  "personal_agent.budget_invalid": "errors.personalAgent.budgetInvalid",
+  "personal_agent.cap_invalid": "errors.personalAgent.capInvalid",
   "personal_agent.limit": "errors.personalAgent.limit",
   "personal_agent.daily_limit": "errors.personalAgent.dailyLimit",
   "personal_agent.routine_target": "errors.personalAgent.routineTarget",

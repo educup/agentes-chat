@@ -2725,6 +2725,50 @@
       "forTeamHint": "El agente del equipo, con las reglas del workspace.",
       "setupFailed": "{{name}} se creó, pero no se configuró su IA: {{reason}}",
       "unsupported": "Los agentes personales aún no están disponibles aquí."
+    },
+    "admin": {
+      "switches": "Para todo el espacio de trabajo",
+      "enabled": "Las personas pueden crear agentes personales",
+      "enabledHelp": "Al desactivarlo, se pausan todos los agentes personales hasta que lo vuelvas a activar.",
+      "workspaceKey": "Los agentes personales pueden usar la clave del espacio de trabajo",
+      "workspaceKeyHelp": "Al desactivarlo, cada agente usa el plan o la clave de su propietario.",
+      "budget": "Presupuesto mensual por persona",
+      "budgetHelp": "Cuánto puede gastar al mes cada persona en sus agentes personales con la clave del espacio de trabajo.",
+      "noBudget": "Sin límite específico",
+      "perPerson": "Agentes personales por persona",
+      "perPersonHelp": "Al bajar el límite, se conservan los agentes existentes y se restringe la creación de nuevos.",
+      "emptyTitle": "Aún no hay agentes personales",
+      "empty": "Los agentes personales aparecerán aquí cuando alguien los cree.",
+      "search": "Busca por persona o agente",
+      "noMatch": "No hay resultados para {{query}}",
+      "usage": "{{tokens}} tokens este mes",
+      "usageCost": "{{tokens}} tokens, {{cost}} este mes",
+      "usageBudget": "{{tokens}} tokens, {{cost}} de {{budget}} este mes",
+      "usageNote": "Uso desde el {{date}} (UTC), pagado por el espacio de trabajo. Se excluyen los planes y las claves personales.",
+      "noneLive": "Actualmente sin agentes personales",
+      "brain": {
+        "external": "Externo",
+        "workspaceKey": "API con la clave del espacio de trabajo",
+        "ownKey": "API con clave propia"
+      },
+      "reach": "Lee {{channels}} y {{dms}}",
+      "reachChannels": {
+        "mentioned": "los canales donde se le menciona",
+        "all": "todos sus canales",
+        "some": "algunos de sus canales"
+      },
+      "reachDms": {
+        "mentioned": "los mensajes directos donde se le menciona",
+        "all": "todos sus mensajes directos",
+        "some": "algunos de sus mensajes directos"
+      },
+      "lastActive": "Actividad el {{date}}",
+      "neverActive": "Sin actividad",
+      "off": "En pausa en todo el espacio de trabajo",
+      "actions": "Acciones para {{name}}",
+      "deleteTitle": "¿Eliminar a {{name}}?",
+      "deleteText": "Se eliminará de forma permanente y se avisará a {{owner}}.",
+      "deleted": "Agente eliminado"
     }
   },
   "sidebarFavorites": {
@@ -6520,7 +6564,8 @@
       "handleCeded": "Tu {{name}} ahora es @{{handle}}: el workspace tiene un @{{old}}",
       "held": "Un admin pausó tu {{name}}",
       "released": "Un admin volvió a activar tu {{name}}",
-      "deleted": "Un admin eliminó tu {{name}}"
+      "deleted": "Un admin eliminó tu {{name}}",
+      "workspaceKeyOff": "Los agentes personales ya no pueden usar la clave del espacio de trabajo. Configura otra IA para {{name}}."
     },
     "what": {
       "mention": "<b>{{name}}</b> te mencionó",
@@ -18576,6 +18621,8 @@
     },
     "personalAgent": {
       "disabled": "Los agentes personales están desactivados en este workspace. Pide a un admin que los active.",
+      "budgetInvalid": "Ingresa un presupuesto mensual de 0 a 1 000 000 USD.",
+      "capInvalid": "Ingresa un límite de 1 a {{max}} agentes personales por persona.",
       "limit": "Ya tienes {{limit}} agentes personales. Archiva uno para crear otro.",
       "dailyLimit": "Creaste {{limit}} agentes personales hoy. Inténtalo de nuevo mañana.",
       "routineTarget": "Elige tu conversación directa con el agente o un canal donde puedas publicar.",
@@ -20360,6 +20407,7 @@
     "change": {
       "mergedWithoutAsking": "Hizo merge en {{repo}} sin preguntar",
       "accentChanged": "Cambió el color de acento del espacio de trabajo",
+      "personalAgentsChanged": "Cambió la configuración de los agentes personales",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Aprobó una solicitud",
@@ -20563,6 +20611,7 @@
       "voice": "Voz",
       "integrations": "Integraciones",
       "external": "Agentes externos",
+      "personal_agents": "Agentes personales",
       "apps": "Apps de IA",
       "approvals": "Aprobaciones",
       "about": "Acerca de agentes.chat",
@@ -20596,6 +20645,7 @@
       "voice": "Mensajes de voz en las conversaciones, y quién convierte la voz en texto.",
       "integrations": "Apps que publican en los canales como sí mismas, como un bot de atención.",
       "external": "Agentes cuyo cerebro vive en otro lugar, como un dot de ChatGPT o un Grok Bot.",
+      "personal_agents": "Los agentes de cada persona y lo que permite el espacio de trabajo.",
       "apps": "Pide tareas a los agentes desde Claude, Cursor y otras apps.",
       "approvals": "Quién decide por ti cuando un agente pide tu aprobación.",
       "about": "Quién lo hace, su licencia y dónde está su código fuente.",
