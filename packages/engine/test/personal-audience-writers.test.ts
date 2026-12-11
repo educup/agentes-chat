@@ -22,7 +22,7 @@ const NO_RUN: Record<string, string> = {
   "artifacts.ts:restoreArtifact": "a person's act (`userId`), never a run's",
   "artifacts.ts:purgeArtifactNow": "a person's act (`userId`), never a run's; purging narrows",
   "channel-deletion.ts:purgeChannel": "deletes with its conversation: narrows",
-  "confidential-prune.ts:pruneConfidential": "deletes a confidential thread's files: narrows",
+  "confidential-prune.ts:pruneThread": "deletes a confidential thread's files: narrows",
 };
 
 /** The columns that decide who reads a file. */
