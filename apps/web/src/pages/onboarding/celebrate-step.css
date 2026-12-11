@@ -36,6 +36,17 @@
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
+/* Let long plan names wrap under the step marker on phones. */
+@media (max-width: 640px) {
+  .onb-next__row:not(.onb-next__delivery) {
+    display: block;
+  }
+  .onb-next__row:not(.onb-next__delivery) .onb-next__n {
+    display: inline-grid;
+    vertical-align: middle;
+    margin-inline-end: 12px;
+  }
+}
 .onb-next__row[data-done] {
   color: var(--muted);
 }

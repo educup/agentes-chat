@@ -1900,6 +1900,14 @@
           const lh = parseFloat(style(box).lineHeight);
           return lh > 0 ? Math.max(0, Math.round(box.getBoundingClientRect().height / lh) - 1) * lh : 0;
         };
+        // A select with descriptions reserves their line on every option, except in lists with faces.
+        const uniformLists = new Set(
+          [...menu.querySelectorAll(".ac-menu__desc")].map((desc) => desc.closest(".ac-menu--select, .ac-tz__list")),
+        );
+        for (const list of uniformLists) {
+          if (!list || list.querySelector(".ac-menu__leading > :is(.ac-avatar, .ac-rolemark)"))
+            uniformLists.delete(list);
+        }
         for (const [i, el] of items.entries()) {
           const desc = [...el.querySelectorAll(".ac-menu__desc")].some(seen);
           // A value at the end of a one-line row wraps beside the name (`.ac-menu__hint`): the taller sets the row. The
@@ -1914,7 +1922,9 @@
           // A glyph-led action among faces lays its description under its name, as a menu without faces does.
           const label = desc && el.querySelector(".ac-menu__label");
           const option = faces && !(label && style(label).flexDirection === "column");
-          const want = (option ? (roomy ? 44 : 36) : desc ? (roomy ? 58 : 50) : roomy ? 40 : 32) + extra;
+          const natural = (option ? (roomy ? 44 : 36) : desc ? (roomy ? 58 : 50) : roomy ? 40 : 32) + extra;
+          const uniform = uniformLists.size && uniformLists.has(el.closest(".ac-menu--select, .ac-tz__list"));
+          const want = uniform ? Math.max(natural, roomy ? 58 : 50) : natural;
           const r = el.getBoundingClientRect();
           const base = { rule: "menuitem", node: el, el: sig(el), box: sig(menu) };
           if (Math.abs(r.height - want) > 0.5) out.push({ ...base, side: "height", px: +r.height.toFixed(1), want });
