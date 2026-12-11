@@ -15,6 +15,7 @@ import type { LiveEditorProps } from "@/components/live/editor";
  */
 
 function EditorStub(props: LiveEditorProps) {
+  // Its padding is the room its buttons' focus rings keep inside the page, which clips at its edges.
   return (
     <div
       data-testid="editor"
@@ -22,6 +23,7 @@ function EditorStub(props: LiveEditorProps) {
       data-readonly={String(props.readOnly)}
       data-locale={props.locale}
       data-following={props.following ? props.following.user.id : ""}
+      style={{ padding: 4 }}
     >
       <button type="button" onClick={() => props.onSelection({ label: "Planilha 1!B2:C3", range: "B2:C3" })}>
         select cells

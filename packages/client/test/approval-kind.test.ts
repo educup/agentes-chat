@@ -9,6 +9,7 @@ import {
   aheadPhase,
   approvalEndedAt,
   approvalRisk,
+  approvalTraits,
   approveAlwaysOffered,
   emailTitleWords,
 } from "../src/lib/approval-kind";
@@ -292,6 +293,44 @@ describe("an approval's title", () => {
     expect(title({ name: "get_report", key: "OLD_KEY" })).toBe("Apagar OLD_KEY");
     expect(title({ id: "0192f0a0" })).toBe("Apagar dados");
     expect(title({ path: "docs/\n  old.md" })).toBe("Apagar docs/ old.md");
+  });
+
+  test("a move to the Drive's trash says what goes, by count or folder, can be undone and needs no hold", () => {
+    const ids = ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"];
+    const trash = (params: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+      tool: "delete_files",
+      scope: "drive:write",
+      title: "Move 2 files to the Drive's trash",
+      detail: "Plano Q1, Logo antigo",
+      params,
+      email: null,
+      connector: null,
+      ...over,
+    });
+    expect(approvalTitle(pt, trash({ artifact_ids: ids }))).toBe("Mover 2 arquivos para a lixeira do Drive");
+    expect(approvalTitle(en, trash({ artifact_ids: ids.slice(0, 1) }))).toBe("Move 1 file to the Drive's trash");
+    expect(approvalTitle(pt, trash({ folders: ["Rascunhos"] }))).toBe(
+      "Mover a pasta Rascunhos para a lixeira do Drive",
+    );
+    expect(approvalTitle(pt, trash({ artifact_ids: ids, folders: ["Rascunhos"] }))).toBe(
+      "Mover 3 itens para a lixeira do Drive",
+    );
+    expect(approvalTitle(pt, trash({ artifact_ids: ids }, { tool: "restore_files" }))).toBe(
+      "Restaurar 2 arquivos da lixeira do Drive",
+    );
+    // A file in the trash comes back for 30 days: no "can't be undone", one click to approve.
+    expect(approvalRisk(trash({ artifact_ids: ids }))).toBe("normal");
+    expect(approvalTraits(trash({ artifact_ids: ids }))).toEqual(["reversible"]);
+    expect(approvalTraits(trash({ artifact_ids: ids }, { tool: "restore_files" }))).toEqual([]);
+    // The files by their titles, never their ids; the folders as the call names them.
+    expect(approvalValues(trash({ artifact_ids: ids, folders: ["Rascunhos"] }), { long: true })).toEqual([
+      ["Files", "Plano Q1, Logo antigo"],
+      ["Folders", "Rascunhos"],
+    ]);
+    // A connected server's own tool of the same name deletes for good.
+    const theirs = trash({ artifact_ids: ids }, { connector: "custom", scope: "custom:abc:write" });
+    expect(approvalRisk(theirs)).toBe("high");
+    expect(approvalTraits(theirs)).toEqual(["irreversible"]);
   });
 
   test("the server words a title as the apps do, in every language (a push, a line on an outside chat)", () => {

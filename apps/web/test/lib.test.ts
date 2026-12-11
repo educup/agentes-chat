@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type Me } from "@agenteschat/client";
+import { areaLevelText } from "@agenteschat/client/lib/access-levels";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
   clockAt,
@@ -272,6 +273,10 @@ describe("grammar", () => {
     expect(te("access.areaText.browser.write", theo)).toBe(
       "Browses websites in his own browser, on his computer. Logins are kept per agent.",
     );
+    // The same words behind the area's ⓘ on the web and on the phone, deleting included; none where a level has none.
+    expect(areaLevelText(te, "drive", "write", ada)).toBe("Reads, creates, edits, organizes and deletes Drive files.");
+    expect(areaLevelText(te, "context", "write", ada)).toBe("Searches the context and keeps her own notes.");
+    expect(areaLevelText(te, "skills", "write", ada)).toBe("");
     // Settings › Computers names each agent's own folder as her page does.
     expect(te("agentPage.computer.foldersOwn", ada)).toBe("Only uses her own folder.");
     expect(te("machines.page.agentOwnFolder", ada)).toBe("Only her own folder");

@@ -3,11 +3,14 @@ import { useChannels, useDms } from "@agenteschat/client";
 import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { keeperKey } from "@agenteschat/client/lib/personal-view";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Chip, Icon } from "@agenteschat/ui";
+import { Button, Chip, EmptyState, Icon } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { useOverflows } from "@/hooks/useOverflows";
 import { useKeeperName } from "@/hooks/usePersonalView";
 import type { Field } from "@/lib/agent-edit";
 import { useAgentEdit } from "./context";
@@ -116,4 +119,47 @@ export function useVisibleChannels() {
     list: (channels.data ?? []).filter((c) => !dmIds.has(c.id)),
     ready: channels.isSuccess && !dms.isPending,
   };
+}
+
+/** An agent that isn't there (or that this person may not open), on its page and its memory's: what happened, and Team. */
+export function AgentNotFound() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  return (
+    <EmptyState
+      icon="agent"
+      actions={
+        <Button asChild>
+          <Link to="/org/$orgId/team" params={{ orgId: org.id }}>
+            {t("agent.notFoundTeam")}
+          </Link>
+        </Button>
+      }
+    >
+      {t("agent.notFound")}
+    </EmptyState>
+  );
+}
+
+/**
+ * The @handle and role under an agent's name: two lines at most (a long role took a phone's first screen), with
+ * "Ver mais" when that cuts it, which shows it whole in place.
+ */
+export function HandleLine({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const box = useRef<HTMLSpanElement>(null);
+  const [whole, setWhole] = useState(false);
+  const cut = useOverflows(box, !whole) && !whole;
+  return (
+    <>
+      <span ref={box} className="agp-handle" data-whole={whole || undefined}>
+        {children}
+      </span>
+      {cut && (
+        <Button variant="link" className="agp-handle__more" onClick={() => setWhole(true)}>
+          {t("channel.long.more")}
+        </Button>
+      )}
+    </>
+  );
 }

@@ -35,6 +35,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The room of a state's mark, for the states that have none. */
+.code-st__slot {
+  flex: none;
+  width: 14px;
+}
 .code-st--wait {
   color: var(--warn);
   font-weight: 600;

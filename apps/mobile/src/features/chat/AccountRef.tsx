@@ -1,5 +1,11 @@
 import { type RunAccount, type RunAccountSwitch, useAccountOrder } from "@agenteschat/client";
-import { accountCardFacts, accountInOrder, accountMark, runAccountName } from "@agenteschat/client/lib/ai-accounts";
+import {
+  accountCardFacts,
+  accountInOrder,
+  accountMark,
+  ownSignInRun,
+  runAccountName,
+} from "@agenteschat/client/lib/ai-accounts";
 import { Trans, useTranslation } from "react-i18next";
 import { Text as RNText, StyleSheet } from "react-native";
 import { ProviderLogo, Text } from "@/ui";
@@ -20,12 +26,18 @@ export function AccountRefText({ account }: { account: RunAccount }) {
   const found = accountInOrder(order.data?.groups, account.id);
   const name = runAccountName(t, account, found);
   const open = () => sheet?.open(<AccountCardSheet account={account} />);
+  // A computer's own sign-in has no account to show: its name alone.
+  const card = sheet !== null && !ownSignInRun(account);
   return (
     <RNText
-      accessibilityRole="button"
-      accessibilityLabel={t("accountRef.label", { name })}
-      accessibilityHint={t("accountRef.card", { name })}
-      {...(sheet ? { onPress: open } : {})}
+      {...(card
+        ? {
+            accessibilityRole: "button" as const,
+            accessibilityLabel: t("accountRef.label", { name }),
+            accessibilityHint: t("accountRef.card", { name }),
+            onPress: open,
+          }
+        : {})}
       style={[styles.ref, { color: c.ink }]}
     >
       {name}

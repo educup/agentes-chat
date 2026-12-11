@@ -92,7 +92,7 @@ export function TeamPage() {
     </>
   );
   return (
-    <div className="page team">
+    <div className="page team ac-bulkbar-room">
       <PageHeader
         title={t("team.title")}
         count={

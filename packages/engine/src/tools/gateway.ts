@@ -60,7 +60,7 @@ import { recordRead } from "../outbound";
 import { computerBound, computerSourced, computerToolRefusal } from "../personal-agents/computer";
 import { ownerAloneHolds } from "../personal-agents/owner-send";
 import { absorb } from "../personal-agents/provenance";
-import { heldReached, markReached, storedAudience } from "../personal-agents/reach";
+import { heldReached, markReached } from "../personal-agents/reach";
 import { BOUNDED_TOOL_REFUSAL, boundedPolicyOf, heldReadersFit } from "../personal-agents/tool-policy";
 import { ownerOnlyPerson, personalLostNote } from "../personal-use";
 import { localizePlaces, namesPlace, place } from "../places";
@@ -186,13 +186,20 @@ const MAIL_QUIET = new Set(["mail:draft", "mail:read", "mail:organize"]);
 const RISKY_WORDS =
   /deploy|rollback|workflow|actions\.run|delete|remove|destroy|drop|purge|send|email|mail\b|sms|share|publish/i;
 /**
+ * The Drive's own trash (`artifact-tools.ts`): a file there comes back for 30 days, with Undo. Mirrors the client's
+ * `DRIVE_TRASH` (`approval-kind.ts`).
+ */
+const DRIVE_TRASH = new Set(["delete_files", "restore_files"]);
+/**
  * Merge, deploy, rollback, sends, deletes and whatever else `alwaysAsks` names: a person covering someone decides
  * these only when that person turned it on (`approval_covers.risky`). Not the app's own message to a person of the
- * workspace, which leaves nothing: a connected app's tool carries a prefix and a scope, so it is never taken for it.
+ * workspace, which leaves nothing, nor a move to the Drive's trash or out of it: a connected app's tool carries a
+ * prefix and a scope, so it is never taken for them.
  */
 export const highRisk = (tool: string, scope: string) =>
   !MAIL_QUIET.has(scope) &&
   !(tool === SEND_DM_TOOL && scope === "") &&
+  !(DRIVE_TRASH.has(tool) && scope === "drive:write") &&
   (alwaysAsks(tool) || ALWAYS_SENSITIVE.test(scope) || RISKY_WORDS.test(`${tool} ${scope}`));
 
 /**
@@ -2107,8 +2114,12 @@ export function createToolGateway(deps: {
         };
         // A card that can't show exactly what would go (thirty-first round): none is made.
         if (described.refused) return finish({ content: described.refused, isError: true }, "refused");
+        // A card that can't name what it takes still asks: the detail is only words.
+        const detail = tool.cardDetail
+          ? await tool.cardDetail(call.input, ctx).catch(() => described.detail ?? "")
+          : (described.detail ?? "");
         // Never cut (R8, twenty-seventh round): one too long to show whole is refused before any card.
-        if (tool.fullDetail && (described.detail ?? "").length > FULL_DETAIL_CHARS)
+        if (tool.fullDetail && detail.length > FULL_DETAIL_CHARS)
           return finish(
             { content: TOO_LONG_FOR_A_CARD, isError: true, data: { code: "approval.too_long" } },
             "refused",
@@ -2130,7 +2141,7 @@ export function createToolGateway(deps: {
             params: call.input,
             actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: call.input }),
             title: cutMarked(onCard(described.title), 300),
-            detail: cutMarked(onCard(described.detail ?? ""), detailCap(tool)),
+            detail: cutMarked(onCard(detail), detailCap(tool)),
             why,
             origin: authority ? approvalOrigin(authority) : null,
             ownerUserId: owner.ownerUserId,

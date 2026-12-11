@@ -335,7 +335,7 @@ test("a story that looks different on every load seems changed, a slowed second 
     const ids = ["fixture-phase--now", "fixture-part--small"];
     const base = await capture({ site: SITE, out: baseOut, ids, browsers: 2 });
     const head = await capture({ site: SITE, out: headOut, ids, browsers: 2 });
-    const first = compare(head, base, null, true);
+    const first = compare(head, base);
     expect(new Set(first.changed.map((x) => x.story))).toEqual(new Set(["fixture-phase--now"]));
     expect(first.unstable).toEqual([]);
 
@@ -363,7 +363,7 @@ test("a story that looks different on every load seems changed, a slowed second 
       kept++;
     }
     expect(kept).toBeGreaterThan(0);
-    const d = compare(head, base, null, true, again);
+    const d = compare(head, base, again);
     expect(d.changed).toEqual([]);
     expect(d.unstable).toEqual(first.changed.map(({ story, mode }) => ({ story, mode })));
     expect(d.state).toBe("none");
@@ -386,7 +386,7 @@ test("a story that looks different on every load seems changed, a slowed second 
       expect(readFileSync(one)).toEqual(readFileSync(join(headOut, "pictures", `${before.hash}.png`)));
       expect(existsSync(two)).toBe(true);
     }
-    const r = compare(head, base, null, true, retaken);
+    const r = compare(head, base, retaken);
     expect(r.changed).toEqual([]);
     expect(r.unstable).toEqual(d.unstable);
   } finally {

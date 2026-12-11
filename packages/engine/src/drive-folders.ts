@@ -1,5 +1,12 @@
 import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
-import { type ArtifactActor, type ArtifactAuthor, type ArtifactDeps, deleteArtifact } from "./artifacts";
+import {
+  type ArtifactActor,
+  type ArtifactAuthor,
+  type ArtifactDeps,
+  actorFrom,
+  auditRunOf,
+  deleteArtifact,
+} from "./artifacts";
 import { recordAudit } from "./audit";
 import { UUID } from "./authority";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -88,6 +95,7 @@ export async function createFolder(
     throw new ValidationError(`The Drive holds at most ${FOLDER_LIMITS.perOrg} folders`);
   }
   const author = authorOf(actor);
+  const run = await auditRunOf(db, actor, orgId);
   const row = await db.transaction(async (tx) => {
     // A folder's name is the workspace's to read (ADR 0283 §13, seventeenth round): a run that reached something
     // private names none, and uses the folders there are. Decided under its row's lock, with the insert (R6).
@@ -108,6 +116,7 @@ export async function createFolder(
       action: "drive.folder_created",
       target: { type: "drive_folder", id: f.id },
       details: { name, parentId },
+      ...run,
     });
     return f;
   });
@@ -129,13 +138,13 @@ async function subtree(db: Database, orgId: string, id: string) {
 /** Rename a folder, or move it into another one (or to the top, `parentId: null`), never into itself. */
 export async function updateFolder(
   deps: ArtifactDeps,
-  userId: string,
+  by: string | ArtifactActor,
   orgId: string,
   id: string,
   input: { name?: string; parentId?: string | null },
 ): Promise<FolderView> {
   const { db } = deps;
-  const actor: ArtifactActor = { type: "person", userId };
+  const actor = actorFrom(by);
   await requireArranger(db, actor, orgId);
   const current = await loadFolder(db, orgId, id);
   const patch: Partial<FolderRow> = { updatedAt: new Date() };
@@ -147,6 +156,7 @@ export async function updateFolder(
     }
     patch.parentId = parentId;
   }
+  const run = await auditRunOf(db, actor, orgId);
   const row = await db.transaction(async (tx) => {
     const [f] = await tx.update(driveFolders).set(patch).where(eq(driveFolders.id, current.id)).returning();
     if (!f) throw new NotFoundError("Folder not found");
@@ -156,6 +166,7 @@ export async function updateFolder(
       action: "drive.folder_changed",
       target: { type: "drive_folder", id },
       details: { from: { name: current.name, parentId: current.parentId }, name: f.name, parentId: f.parentId },
+      ...run,
     });
     return f;
   });
@@ -164,30 +175,31 @@ export async function updateFolder(
 }
 
 /**
- * Deletes a folder with what is inside: its folders go, the files this person may delete go to the trash (restored,
- * they come back at the Drive's top level), and the files they may not delete, or don't see, move up to where the
- * folder was, so nobody loses a file to someone else's delete.
+ * Deletes a folder with what is inside: its folders go, the files this person (or agent) may delete go to the trash
+ * (restored, they come back at the Drive's top level), and the files they may not delete, or don't see, move up to
+ * where the folder was, so nobody loses a file to someone else's delete. `files`: the ones now in the trash.
  */
-export async function deleteFolder(deps: ArtifactDeps, userId: string, orgId: string, id: string) {
+export async function deleteFolder(deps: ArtifactDeps, by: string | ArtifactActor, orgId: string, id: string) {
   const { db } = deps;
-  await requireArranger(db, { type: "person", userId }, orgId);
+  const actor = actorFrom(by);
+  await requireArranger(db, actor, orgId);
   const folder = await loadFolder(db, orgId, id);
   const ids = await subtree(db, orgId, id);
   const inside = await db
     .select({ id: artifacts.id })
     .from(artifacts)
     .where(and(eq(artifacts.orgId, orgId), inArray(artifacts.folderId, ids), isNull(artifacts.deletedAt)));
-  let trashed = 0;
+  const files: { id: string; title: string }[] = [];
   const kept: string[] = [];
   for (const file of inside) {
     try {
-      await deleteArtifact(deps, userId, orgId, file.id);
-      trashed++;
+      files.push(await deleteArtifact(deps, actor, orgId, file.id));
     } catch (error) {
       if (!(error instanceof ForbiddenError || error instanceof NotFoundError)) throw error;
       kept.push(file.id);
     }
   }
+  const run = await auditRunOf(db, actor, orgId);
   await db.transaction(async (tx) => {
     if (kept.length > 0) {
       await tx.update(artifacts).set({ folderId: folder.parentId }).where(inArray(artifacts.id, kept));
@@ -195,15 +207,27 @@ export async function deleteFolder(deps: ArtifactDeps, userId: string, orgId: st
     await tx.delete(driveFolders).where(eq(driveFolders.id, folder.id));
     await recordAudit(tx, {
       orgId,
-      actor: { type: "person", id: userId },
+      actor: authorOf(actor),
       action: "drive.folder_deleted",
       target: { type: "drive_folder", id },
-      details: { name: folder.name, folders: ids.length, trashed, keptOut: kept.length },
+      details: { name: folder.name, folders: ids.length, trashed: files.length, keptOut: kept.length },
+      ...run,
     });
   });
   await publishListChanged(deps.pubsub, orgId, "artifacts");
-  return { trashed, kept: kept.length };
+  return { trashed: files.length, kept: kept.length, folders: ids.length, files };
 }
+
+/** The names of an agent's folder path ("Reports / 2026" → Reports, 2026), as `folderByPath` reads them. */
+const pathParts = (path: string) =>
+  path
+    .split("/")
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+/** Whether the path `path` names `folder` itself or a folder inside it, both read as `folderByPath` reads them. */
+export const pathWithin = (path: string, folder: string) =>
+  `${pathParts(path).join("/").toLowerCase()}/`.startsWith(`${pathParts(folder).join("/").toLowerCase()}/`);
 
 /**
  * An agent's folder by its path ("Reports/2026"): each part found by name (any case) under the one before, made when
@@ -229,10 +253,7 @@ export async function folderByPath(
   path: string,
   options: { create: boolean } = { create: true },
 ): Promise<string | null> {
-  const parts = path
-    .split("/")
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+  const parts = pathParts(path);
   if (parts.length === 0) throw new ValidationError("folder: give a folder name or a path such as Reports/2026");
   if (parts.length > FOLDER_LIMITS.pathDepth) {
     throw new ValidationError(`folder: at most ${FOLDER_LIMITS.pathDepth} levels`);

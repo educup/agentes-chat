@@ -72,6 +72,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { takesConnectorReturn } from "@/lib/desktop";
 import { navigateAway } from "@/lib/navigate";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -148,7 +149,8 @@ export function MailConnectFlow({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={<FlowTitle tile={<MailIcon choice={choice} size="lg" />}>{title}</FlowTitle>}
+      // A mailbox's address in the title breaks after its "@" and dots, never inside a word.
+      title={<FlowTitle tile={<MailIcon choice={choice} size="lg" />}>{softBreaks(title, "@.")}</FlowTitle>}
       closeLabel={t("common.close")}
       className="cflow"
     >
@@ -771,7 +773,7 @@ function WhoStep({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.mail(org.id) });
       toast.show(t("connectFlow.saved", { count: granted.length, name: account.address }));
-      if (offerTaken(offer)) startRoutine(offer, account.address);
+      if (offerTaken(offer)) void startRoutine(offer, account.address);
       // The rules are only for who connected the mailbox to set (anyone else's are ignored).
       if (granted.length > 0 && account.ownerUserId === me.user.id) onRules(granted.map((a) => a.id));
       else onClose();

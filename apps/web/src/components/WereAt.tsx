@@ -14,13 +14,16 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { goToTarget } from "@/components/NotificationOpen";
 import { useOrg } from "@/components/org-context";
+import { landedByStart, landStart } from "@/lib/start";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 
 /**
- * "Você estava em…" (ADR 0108 §4): the app opened on a page other than Início and not where the person was last, on any
- * device. One toast with Abrir, never twice for a visit on this browser, and none once they moved on before the list
- * came. Once per app open (the shell's mount), never on a move inside it; the list is no longer followed after.
+ * "Você estava em…" (ADR 0108 §4): the workspace's start (the person's choice) opened it on a page other than Início
+ * and not where the person was last, on any device. One toast with Abrir, never twice for a visit on this browser, and
+ * none once they moved on before the list came. Once per app open (the shell's mount), never on a move inside it, and
+ * never over a page reached any other way (`landedByStart`): a link, a return from a sign-in or a connected app, a
+ * reload. The list is no longer followed after.
  */
 export function WereAt() {
   const { t } = useTranslation();
@@ -29,7 +32,11 @@ export function WereAt() {
   const toast = useToast();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const openedOn = useRef(path);
-  const [asked, setAsked] = useState(false);
+  const started = useRef<boolean | null>(null);
+  if (started.current === null) started.current = landedByStart(path);
+  const [asked, setAsked] = useState(!started.current);
+  // One landing, one look: a later mount on the same page (a workspace switched back to) is no opening.
+  useEffect(() => landStart(null), []);
   const places = useRecents(org.id, !asked).data;
   useEffect(() => {
     if (asked || !places) return;

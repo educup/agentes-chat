@@ -6,7 +6,17 @@ setupDom();
 import type { Connection, GitHubAppInstallation, GitHubAppSetup } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
-import { backToList, connectedNames, connectionLine, openConnection, openStore, pick, rowMenu } from "./catalog";
+import {
+  backToList,
+  connectedNames,
+  connectionLine,
+  openConnection,
+  openMenu,
+  openService,
+  openStore,
+  pick,
+  rowMenu,
+} from "./catalog";
 import { createFakeApi, type FakeState, meAsAdmin, meWithRole, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -128,30 +138,32 @@ describe("Conectores › GitHub with the EducUp Chat app", () => {
     expect(left[0]).toStartWith("https://github.com/apps/agentes-chat/installations/new");
   });
 
-  test("GitHub through the app alone: its accounts on the row, no Reconectar, an account connects from the panel", async () => {
+  test("GitHub through the app alone: its accounts in its dialog, no Reconectar, an account connects from the panel", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
     const state = seedState({
       connections: [appOnly("acme, octo-labs")],
       githubApp: { installable: true, installations: [ACME, OCTO] },
     });
     await go(state);
-    // Its page: the accounts the app is on take the Account line, which has no Reconnect (nothing to sign in again).
-    const page = await openConnection("GitHub");
-    expect(page.textContent).toContain("Pelo app EducUp Chat em acme e octo-labs");
-    expect(page.textContent).not.toContain("Conectado como");
-    expect(within(page).queryByRole("button", { name: "Reconectar GitHub" })).toBeNull();
-    await backToList();
-    const menu = await rowMenu("GitHub");
+    // Its dialog: the accounts the app is on stand under its name, with no Reconnect (nothing to sign in again).
+    const dialog = await openConnection("GitHub");
+    expect(dialog.querySelector(".ac-dialog__desc")?.textContent).toBe("Pelo app EducUp Chat em acme e octo-labs");
+    expect(dialog.textContent).not.toContain("Conectado como");
+    expect(dialog.querySelector(".ac-dialog__foot")).toBeNull();
+    const menu = await openMenu("Mais ações de GitHub");
     expect(within(menu).queryByRole("menuitem", { name: "Reconectar" })).toBeNull();
     await act(async () => fireEvent.keyDown(menu, { key: "Escape" }));
     await settle(2);
     await backToList();
     await click(within(panel()).getByRole("button", { name: "Conectar uma conta do GitHub" }));
-    await settle(2);
-    const flow = screen().getByRole("dialog", { name: "Conectar GitHub" });
-    // Asked for an account: no app choice, GitHub's sign-in straight away, replacing the app's row.
-    expect(within(flow).queryByRole("radiogroup", { name: "Como os agentes entram no GitHub" })).toBeNull();
-    expect(within(flow).getByRole("button", { name: "Continuar no GitHub" })).toBeTruthy();
-    expect(flow.textContent).toContain("Substitui o login atual. Quem usa continua igual.");
+    await settle(4);
+    // Asked for an account: no app choice, nothing to ask, GitHub's sign-in straight away.
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
+    expect(state.calls.find((c) => c.method === "githubApp.install")).toBeUndefined();
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
+    expect(toasts()).toEqual(["Abrindo a página do GitHub…"]);
   });
 
   test("the last account of the app alone: removing it says agents lose GitHub", async () => {
@@ -163,16 +175,16 @@ describe("Conectores › GitHub with the EducUp Chat app", () => {
   });
 
   test("Desconectar says what happens to the app: the app alone is uninstalled, an account goes and the app stays", async () => {
+    const disconnect = async () => {
+      await click(within(await rowMenu("GitHub")).getByRole("menuitem", { name: "Desconectar" }));
+      await settle(2);
+      return screen().getByRole("dialog", { name: "Desconectar GitHub?" });
+    };
     await go(seedState({ connections: [appOnly("acme")], githubApp: { installable: true, installations: [ACME] } }));
-    // Disconnect is the last link of the connection's page.
-    await click(within(await openConnection("GitHub")).getByRole("button", { name: "Desconectar GitHub" }));
-    expect(screen().getByRole("dialog", { name: "Desconectar GitHub?" }).textContent).toContain(
-      "O app EducUp Chat também é desinstalado de acme no GitHub.",
-    );
+    expect((await disconnect()).textContent).toContain("O app EducUp Chat também é desinstalado de acme no GitHub.");
     cleanup();
     const { state } = await go(seedState({ githubApp: { installable: true, installations: [ACME, OCTO] } }));
-    await click(within(await openConnection("GitHub")).getByRole("button", { name: "Desconectar GitHub" }));
-    const ask = screen().getByRole("dialog", { name: "Desconectar GitHub?" });
+    const ask = await disconnect();
     expect(ask.textContent).toContain("Os agentes continuam no GitHub pelo app EducUp Chat em acme e octo-labs.");
     await click(within(ask).getByRole("button", { name: "Desconectar" }));
     await settle(4);
@@ -289,20 +301,37 @@ describe("linking when the app lacks this server's callback URL (the server's ad
 });
 
 describe("Conectar GitHub: the EducUp Chat app first", () => {
-  /** Browse connectors, then GitHub's own Connect in the store. */
-  const connect = async (state: FakeState) => {
+  const STORE = `/org/${ORG_ID}/connectors`;
+  /** Browse connectors, then GitHub's line in the store: its dialog. */
+  const service = async (state: FakeState) => {
     const r = await go(state);
-    await pick(await openStore(), "GitHub");
-    await settle(4);
-    return { ...r, flow: screen().getByRole("dialog", { name: "Conectar GitHub" }) };
+    return { ...r, dialog: await openService(await openStore(), "GitHub") };
   };
 
-  test("the app is the recommended way, installed on GitHub's page; an account is the other, with its key", async () => {
+  test("the store's Connect installs the app on GitHub's page straight away: nothing to ask", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
-    const { state, flow } = await connect(
+    const { state, dialog } = await service(
       seedState({ connections: [], githubApp: { installable: true, installations: [] } }),
     );
+    await click(within(dialog).getByRole("button", { name: "Conectar GitHub" }));
+    await settle(4);
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
+    expect(state.calls.find((c) => c.method === "githubApp.install")?.args).toEqual([ORG_ID, STORE]);
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")).toBeUndefined();
+    expect(left[0]).toStartWith("https://github.com/apps/agentes-chat/installations/new");
+    expect(toasts()).toEqual(["Abrindo a página do GitHub…"]);
+  });
+
+  test("its advanced settings: the app is the recommended way, installed on GitHub's page; an account is the other, with its key", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
+    const { state, dialog } = await service(
+      seedState({ connections: [], githubApp: { installable: true, installations: [] } }),
+    );
+    await click(within(dialog).getByRole("button", { name: "Configurações avançadas" }));
+    await settle(4);
+    const flow = screen().getByRole("dialog", { name: "Conectar GitHub" });
     const how = within(flow).getByRole("radiogroup", { name: "Como os agentes entram no GitHub" });
     const [app, account] = within(how).getAllByRole("radio");
     expect(app?.textContent).toBe(
@@ -313,26 +342,40 @@ describe("Conectar GitHub: the EducUp Chat app first", () => {
       "Uma conta do GitHubOs agentes aparecem como essa conta. O GitHub Projects de uma conta pessoal precisa de uma.",
     );
     expect(flow.textContent).toContain("Você escolhe as contas e os repositórios no GitHub e volta para cá.");
-    // The account's key is the account's other way in: not offered for the app.
-    expect(within(flow).queryByText("Conectar com uma chave de API")).toBeNull();
+    // The account's key is the account's other way in: not offered for the app, nor anything else to set.
+    expect(within(flow).queryByRole("button", { name: "Configurações avançadas" })).toBeNull();
+    expect(within(flow).queryByRole("radiogroup", { name: "Como entrar" })).toBeNull();
     await click(within(flow).getByRole("button", { name: "Instalar o app EducUp Chat" }));
     await settle(4);
-    expect(state.calls.find((c) => c.method === "githubApp.install")?.args).toEqual([ORG_ID, CONNECTORS]);
+    expect(state.calls.find((c) => c.method === "githubApp.install")?.args).toEqual([ORG_ID, STORE]);
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")).toBeUndefined();
     expect(left[0]).toStartWith("https://github.com/apps/agentes-chat/installations/new");
+    // Sent from the form: no notice that a page is opening.
+    expect(toasts()).toEqual([]);
 
     await click(account as HTMLElement);
-    expect(within(flow).getByText("Conectar com uma chave de API")).toBeTruthy();
     expect(within(flow).queryByRole("button", { name: "Instalar o app EducUp Chat" })).toBeNull();
+    // Opened from "Configurações avançadas", the account's own settings are in sight at once.
+    expect(within(flow).getByRole("button", { name: "Ocultar configurações avançadas" })).toBeTruthy();
+    expect(
+      within(within(flow).getByRole("radiogroup", { name: "Como entrar" }))
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["Automático", "Chave de API"]);
     await click(within(flow).getByRole("button", { name: "Continuar no GitHub" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
   });
 
-  test("a server without the app: GitHub's sign-in as before", async () => {
-    const { flow } = await connect(seedState({ connections: [] }));
-    expect(within(flow).queryByRole("radiogroup", { name: "Como os agentes entram no GitHub" })).toBeNull();
-    expect(within(flow).getByRole("button", { name: "Continuar no GitHub" })).toBeTruthy();
+  test("a server without the app: GitHub's sign-in straight away, as before", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
+    const { state } = await go(seedState({ connections: [] }));
+    await pick(await openStore(), "GitHub");
+    await settle(4);
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
   });
 });
 

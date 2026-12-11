@@ -393,7 +393,7 @@ if (import.meta.main) {
       const base = existsSync(baseFile) ? read(baseFile) : null;
       const seen = [...new Bun.Glob("seen/*/manifest.json").scanSync(baseDir)].map((f) => read(join(baseDir, f)));
       const head: Manifest = { version: 1, commit: "", environment: env, modes, stories };
-      const changed = compare(head, base, null, false, undefined, seen).changed;
+      const changed = compare(head, base, undefined, seen).changed;
       const again = new Map<string, Record<string, Shot>>();
       if (changed.length > AGAIN_MAX) {
         later.push(

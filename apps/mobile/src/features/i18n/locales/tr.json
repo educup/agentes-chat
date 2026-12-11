@@ -2250,7 +2250,6 @@
     "mcps": "MCP'ler",
     "mcpsNone": "Adresiyle bağladığınız MCP sunucuları burada görünür.",
     "addMcp": "MCP ekle",
-    "connectedState": "Bağlı",
     "connected": "Bağlı",
     "seeAll": "Tümünü gör",
     "noResults": "Bu adla bir hizmet yok. Adresini deneyin.",
@@ -2258,18 +2257,12 @@
     "loadFailed": "Bağlayıcılar yüklenemedi.",
     "adminsOnly": "Hizmetleri yalnızca {{org}} yöneticileri bağlayabilir. Birinden isteyin.",
     "adminsOnlyPersonal": "Uygulamaları yalnızca bu çalışma alanını yöneten kişi bağlayabilir. Ondan isteyin.",
-    "canTitle": "Ajanlar şunları yapabilecek",
     "asks": "{{text}} · onayınızı ister",
     "connect": "Bağlan",
-    "signIn": "{{name}} ile giriş yap",
-    "useKey": "Anahtar kullan",
-    "useSignIn": "Tarayıcıda giriş yap",
     "keyLabel": "{{name}} anahtarı",
     "keyHelp": "Şifrelenmiş olarak saklanır. Ne siz ne de ajanlar onu bir daha görür.",
     "keyShort": "Anahtar çok kısa görünüyor.",
     "paste": "Yapıştır",
-    "addressTitle": "Adresle bağlan",
-    "addressHelp": "Hizmetin MCP sunucu adresi (https:// ile başlar).",
     "addressLabel": "Adres",
     "addressInvalid": "https:// ile başlayan bir adres kullanın.",
     "needsKey": "Bu sunucu bir anahtar istiyor.",
@@ -2281,10 +2274,8 @@
     "levelFailed": "{{name}} erişimi değiştirilemedi. Tekrar deneyin.",
     "everyoneFailed": "Herkesin erişimi değiştirilemedi. Tekrar deneyin.",
     "disconnectFailed": "{{name}} bağlantısı kesilemedi. Tekrar deneyin.",
-    "needsReconnect": "{{name}} hesabı çalışmayı bıraktı. Biri yeniden bağlayana kadar ajanlar onu kullanamaz.",
     "noTools": "{{name}} araçları okunamadı. Yeniden okunana kadar ajanlar bunları kullanamaz.",
     "readAgain": "Yeniden oku",
-    "accountTitle": "Hesap",
     "renameFailed": "Yeniden adlandırılamadı. Tekrar deneyin.",
     "whoTitle": "Kim kullanıyor",
     "level": {
@@ -2295,7 +2286,6 @@
     },
     "safe": "Silme ve yayınlama her zaman önce onayınızı ister.",
     "done": "Tamam",
-    "step": "Adım {{n}} / {{total}}: {{label}}",
     "disconnect": "Bağlantıyı kes",
     "disconnected": "{{name}} bağlantısı kesildi.",
     "usedBy_one": "{{names}} kullanıyor",
@@ -2328,12 +2318,9 @@
     },
     "fromAgent": "Bir hizmet bağla",
     "githubApp": {
-      "useApp": "agentes.chat uygulamasını kullan",
-      "useAccount": "Bir GitHub hesabı kullan",
       "createInBrowser": "Tarayıcıda oluştur"
     },
     "review": {
-      "stepAbout": "Neler yapabilir",
       "saveFailed": "{{name}} araçları kaydedilemedi. Tekrar deneyin.",
       "refreshing": "Aranıyor…",
       "refreshFailed": "Araçlar yeniden aranamadı. Tekrar deneyin.",
@@ -2373,8 +2360,7 @@
       "skip": "Atla",
       "sharedBy": "{{name}} bu bağlantıyı paylaştı",
       "waitLead": "Bir yönetici onaylar onaylamaz katılırsınız. Uygulamayı kapatabilirsiniz: size e-postayla haber veririz.",
-      "waitLeadOpen": "Uygulama açıksa, onaylandığı anda kendiliğinden katılırsınız. Kapalıysa e-postayla haber veririz.",
-      "passwordLead": "Şifrenizi girin, hemen katılın."
+      "waitLeadOpen": "Uygulama açıksa, onaylandığı anda kendiliğinden katılırsınız. Kapalıysa e-postayla haber veririz."
     }
   },
   "joinRequests": {

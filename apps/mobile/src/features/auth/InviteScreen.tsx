@@ -162,10 +162,8 @@ function Invitation({ token, mail, onAsked }: { token: string; mail?: string; on
     <AuthScaffold title={title} subtitle={t("mobile.invite.joinAs", { role })}>
       <AgentsThere agents={invitation.agents ?? []} more={invitation.moreAgents ?? 0} />
       <View style={[styles.locked, { backgroundColor: c.sunken }]}>
-        <InfoHint name={t("common.about", { label: t("auth.email") })} text={t("invite.emailHelp")}>
-          <Text variant="body" numberOfLines={1}>
-            {invitation.email}
-          </Text>
+        <InfoHint name={t("common.about", { label: t("auth.email") })} text={t("invite.emailHelp")} variant="body">
+          <Text variant="body">{invitation.email}</Text>
         </InfoHint>
       </View>
       {error ? (

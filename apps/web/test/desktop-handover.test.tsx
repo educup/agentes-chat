@@ -55,8 +55,8 @@ describe("/desktop/handover", () => {
       window.history.replaceState(null, "", `/desktop/handover#token=${TOKEN}`);
       await renderApp(`/desktop/handover#token=${TOKEN}`, { api: createFakeApi(seedState({ me: null })), auth });
       await settle(6);
-      expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
-      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Continuar" })));
+      expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Entrar" })));
       expect(assign.urls).toEqual(["/login"]);
     } finally {
       assign.restore();
@@ -78,8 +78,8 @@ describe("/desktop/handover", () => {
       window.history.replaceState(null, "", url);
       await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
       await settle(6);
-      expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
-      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Continuar" })));
+      expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Entrar" })));
       expect(assign.urls).toEqual([`/login?${new URLSearchParams({ redirect: to })}`]);
     } finally {
       assign.restore();
@@ -213,7 +213,7 @@ describe("/desktop/handover", () => {
     await renderApp("/desktop/handover#token=<script>", { api: createFakeApi(seedState({ me: null })), auth });
     await settle(6);
     expect(calls.some((c) => c.method === "signInOneTime")).toBe(false);
-    expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
+    expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
   });
 });
 

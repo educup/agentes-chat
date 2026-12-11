@@ -500,8 +500,10 @@
 
 /* ── Who is here ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/* A face ringed in its person's color, around the surface's own ring: the header's stack. */
+/* A face ringed in its person's color, around the surface's own ring: the header's stack. Its ring is twice the
+   stack's, so each face overlaps the one before by less (`--stack-overlap`): every face keeps three quarters showing. */
 .ac-avatar.lf-face--ring {
+  --stack-overlap: 2px;
   box-shadow:
     0 0 0 2px var(--pane),
     0 0 0 4px var(--peer, var(--line-strong));

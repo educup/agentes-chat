@@ -24,12 +24,14 @@
     "flow": {
       "email": "你的邮箱是什么？",
       "emailLead": "用于登录或创建账号。",
+      "emailUp": "创建你的账号",
+      "emailUpLead": "先填写你的邮箱。",
       "signUp": "很高兴认识你。团队怎么称呼你？"
     },
     "cover": {
-      "title": "登录你的工作区",
+      "title": "与智能体一起工作",
       "lead": "人与 AI 智能体，一起工作。",
-      "email": "通过邮箱继续"
+      "email": "使用邮箱登录"
     },
     "server": {
       "line": "服务器：{{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "正在登录 agentes.chat Cloud",
       "footOn": "登录到 {{host}}",
       "footSwitch": "更改",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "你的工作区在哪里？",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "我的服务器",

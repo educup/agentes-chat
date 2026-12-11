@@ -9,7 +9,7 @@ const meta = {
   args: { title: "Today" },
   decorators: [
     (Story) => (
-      <div style={{ width: 420 }}>
+      <div style={{ maxWidth: 420 }}>
         <Story />
       </div>
     ),

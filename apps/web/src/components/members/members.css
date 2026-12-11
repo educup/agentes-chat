@@ -49,11 +49,6 @@
 .members-side__head .ac-grouphead__count {
   font-weight: 400;
 }
-/* Its mark leads the words, on their capitals' middle, as the kit's heading places an icon. */
-.members-side__head .ac-grouphead__title > .ac-rolemark:first-child {
-  flex: none;
-  translate: 0 calc(10px - var(--cap-mid) - 50%);
-}
 /* Last in the list, for who manages the channel: the channel details' add flow, a row as a member's, its plus tile
    where a face is (the dialogs' tile, ringed by a hairline here, no dashes). */
 .members-side__add {
@@ -61,8 +56,8 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 44px;
-  padding: var(--space-1) var(--space-2);
+  min-height: calc(var(--name-face) + 2 * var(--space-2));
+  padding: var(--space-2);
   box-sizing: border-box;
   border: 0;
   border-radius: var(--control-r-md);
@@ -103,8 +98,9 @@ html:not([data-pointer]) .members-side__add:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 44px;
-  padding: var(--space-1) var(--space-2);
+  /* The face 8 from the plate's top and bottom, the name's capitals on its top: the same room above and below. */
+  min-height: calc(var(--name-face) + 2 * var(--space-2));
+  padding: var(--space-2);
   box-sizing: border-box;
   border-radius: inherit;
   overflow: hidden;
@@ -173,12 +169,10 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 .members-side__line.status-line {
   display: flex;
 }
-/* With an icon it is an `.ac-iconline`, which places the icon on the line itself (one line here, so its middle). */
+/* With an icon (a limit's pause) it is an `.ac-iconline`, which centres the icon on the words' capitals; an emoji
+   centres on the line. */
 .members-side__line.status-line:not(.ac-iconline) {
   align-items: center;
-}
-.members-side__line.status-line > :first-child {
-  translate: none;
 }
 /* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge. */
 .members-side__group[data-off] .members-side__inner {

@@ -34,6 +34,7 @@ import {
 } from "../artifacts";
 import { TtlCache } from "../cache";
 import { NotFoundError, ValidationError } from "../errors";
+import { plural } from "../format";
 import { admitLiveHead } from "../personal-agents/admit";
 import { lineLocale } from "../requester";
 import { providerFailureOf, replyThreadOf } from "../runs";
@@ -195,7 +196,6 @@ type Json = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const isJson = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Text from the file on one line, safe inside a result (a title, a sheet's name). */
 const named = (text: string, max = 120) => neutralizeUntrusted(text.replace(/\s+/g, " ").trim()).slice(0, max);
 

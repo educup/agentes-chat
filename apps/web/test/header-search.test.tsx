@@ -158,6 +158,14 @@ describe("the header search (Discord's)", () => {
     expect(within(menu).queryByRole("option", { name: /Antes de uma data/ })).toBeNull();
     await act(async () => fireEvent.click(within(menu).getByRole("option", { name: /Mais filtros/ })));
     expect(screen().getByRole("option", { name: /Antes de uma data/ })).toBeTruthy();
+    // Each filter leads with its own mark, the kit's icon itself (which the kit sets on the first line's capitals),
+    // never a stand-in glyph.
+    const leads = [...document.querySelectorAll(".search-menu__filter > .ac-menu__leading")];
+    expect(leads.length).toBe(9);
+    for (const lead of leads) {
+      expect(lead.firstElementChild?.matches("svg.ac-icon")).toBe(true);
+      expect(lead.textContent).toBe("");
+    }
 
     await typeIn("de:");
     const headings = [...document.querySelectorAll(".search-menu .ac-menu__heading")].map((h) => h.textContent);

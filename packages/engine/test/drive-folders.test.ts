@@ -95,7 +95,12 @@ describe("Drive folders", () => {
     const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secret", visibility: "private" });
     const theirs = await doc("Owner's", secret.id, sub.id);
 
-    expect(await deleteFolder(f.artifactDeps, bob.id, f.org.id, folder.id)).toEqual({ trashed: 1, kept: 1 });
+    expect(await deleteFolder(f.artifactDeps, bob.id, f.org.id, folder.id)).toEqual({
+      trashed: 1,
+      kept: 1,
+      folders: 2,
+      files: [{ id: mine.id, title: "Bob's" }],
+    });
     expect((await listFolders(f.db, me(), f.org.id)).map((x) => x.name)).toEqual(["Outer"]);
     expect((await getArtifact(f.artifactDeps, me(), f.org.id, theirs.id)).folderId).toBe(outer.id);
     await expect(getArtifact(f.artifactDeps, bobActor, f.org.id, mine.id)).rejects.toBeInstanceOf(NotFoundError);

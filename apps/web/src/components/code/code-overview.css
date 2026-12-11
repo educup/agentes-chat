@@ -220,6 +220,9 @@ html:not([data-pointer]) .code-sec__toggle:focus-visible > .code-sec__grip {
 .code-sec__sum > [data-tone="warn"] {
   color: var(--warn);
 }
+.code-sec__sum > [data-tone="bad"] {
+  color: var(--danger);
+}
 .code-sec__sum > [data-tone="faint"] {
   color: var(--faint);
 }

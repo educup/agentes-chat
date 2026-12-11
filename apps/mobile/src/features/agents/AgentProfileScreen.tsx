@@ -22,7 +22,7 @@ import {
   useTakeConnectionOffAgent,
   useUsage,
 } from "@agenteschat/client";
-import { levelWord } from "@agenteschat/client/lib/access-levels";
+import { areaLevelText, levelWord } from "@agenteschat/client/lib/access-levels";
 import { hidesAgentPage, seesFactsOnly } from "@agenteschat/client/lib/agent-facts";
 import { approvalRuleServer, approvalRuleWords, approvalTitle } from "@agenteschat/client/lib/approval-words";
 import {
@@ -176,6 +176,7 @@ import {
   profileReads,
   spendOf,
   statusCardShown,
+  type UseLine,
   usesOf,
 } from "./logic";
 import { MergeReposSection } from "./MergeReposSection";
@@ -367,10 +368,17 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const pc = privateReads.computer;
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
   const ownMcpMachine = pc.data?.target.kind === "machine" ? pc.data.target.name : "";
-  // Its CLI's own shell and files go with "Run code", its files alone with "Files only", as the web's row says.
-  const shellSub = (area: string, level: string) => {
+  const areaName = (area: string) => t(`mobile.intentAgents.uses.area.${area}`, { defaultValue: area });
+  // A built-in area's line: what its CLI's own shell and files do with "Run code" or "Files only", a browser with no
+  // Chrome on its computer, else what its level gives behind an ⓘ, as the web's row says them.
+  const areaHelp = (area: string, level: UseLine["level"]) => {
     const note = runCodeNote(t, area, agent?.brain?.kind, level);
-    return note ? { sub: note, subLines: 3 } : {};
+    if (note) return { sub: note, subLines: 3 };
+    if (area === "browser" && noChromeOn) {
+      return { sub: t("browser.chrome.notFound", { computer: noChromeOn }), subLines: 2 };
+    }
+    const text = level === "some" ? "" : areaLevelText(t, area, level, agentGrammar(name));
+    return text ? { hint: { name: t("common.about", { label: areaName(area) }), text } } : {};
   };
   const connected = useConnectedById();
   const theirs = othersPersonalOf(privateReads.othersAccess.data, meId);
@@ -752,11 +760,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 <GroupedRow
                   key={u.key}
                   icon={AREA_ICON[u.label.area] ?? "doc"}
-                  label={t(`mobile.intentAgents.uses.area.${u.label.area}`, { defaultValue: u.label.area })}
-                  {...shellSub(u.label.area, u.level)}
-                  {...(u.label.area === "browser" && noChromeOn
-                    ? { sub: t("browser.chrome.notFound", { computer: noChromeOn }), subLines: 2 }
-                    : {})}
+                  label={areaName(u.label.area)}
+                  {...areaHelp(u.label.area, u.level)}
                   value={
                     u.level === "read" && levelWord(u.label.area, "read") === "files"
                       ? t("access.level.files")

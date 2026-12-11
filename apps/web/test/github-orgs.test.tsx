@@ -6,7 +6,7 @@ setupDom();
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
-import { openConnection } from "./catalog";
+import { rowMenu } from "./catalog";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { hintOf, shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
@@ -34,11 +34,14 @@ const open = async (state = seedState(), search = "") => {
   await settle(10);
   return state;
 };
-/** Reconnect from GitHub's page in Settings › Connectors (its line opened): the Account line's Reconnect. */
-const openReconnect = async (state: ReturnType<typeof seedState>) => {
-  await open(state);
-  const page = await openConnection("GitHub");
-  await click(within(page).getByRole("button", { name: "Reconectar GitHub" }));
+/**
+ * Back from signing in on GitHub again (who manages connectors): the dialog opens on the organizations it reaches.
+ * Reconnecting itself goes straight to GitHub's page, with nothing to ask first.
+ */
+const openReconnect = (state: ReturnType<typeof seedState>) => open(state, "?connected=github&outcome=reconnected");
+/** Reconectar in GitHub's dialog ⋯ (its line opened first). */
+const reconnectFromMenu = async () => {
+  await click(within(await rowMenu("GitHub")).getByRole("menuitem", { name: "Reconectar" }));
   await settle(4);
 };
 
@@ -116,28 +119,33 @@ describe("Reconectar GitHub", () => {
     expect(reconnectDialog().textContent).toContain("acme");
   });
 
-  test("on an API key there's no app page: it lists the organizations and offers no words about one", async () => {
+  test("on an API key there's no app page: Reconectar asks for a key, lists the organizations and offers no words about one", async () => {
     const state = seedState();
+    const github = state.connections[0];
+    if (github) github.authType = "api_key";
     state.githubAccess = { orgs: ["acme"], manageUrl: null };
-    await openReconnect(state);
+    await open(state);
+    await reconnectFromMenu();
     const dialog = reconnectDialog();
+    expect(within(dialog).getByLabelText("Chave de API")).toBeTruthy();
     expect(dialog.textContent).toContain("acme");
     expect(dialog.textContent).not.toContain("O GitHub só pergunta");
   });
 
-  test("the sign-in comes straight back: the dialog opens again and says nothing changed, never a silent refresh", async () => {
+  test("Reconectar goes straight to GitHub, keeping what it reaches; back, the dialog opens again and says nothing changed, never a silent refresh", async () => {
     const state = seedState();
     state.githubAccess = { orgs: ["acme"], manageUrl: PAGE };
-    await openReconnect(state);
+    await open(state);
     const went: string[] = [];
     setNavigateAway((to) => went.push(to));
-    await click(within(reconnectDialog()).getByRole("button", { name: "Continuar no GitHub" }));
-    await settle(3);
+    await reconnectFromMenu();
+    expect(screen().queryByRole("dialog", { name: "Reconectar GitHub" })).toBeNull();
     expect(went).toHaveLength(1);
+    expect(went[0]).toStartWith("https://github.com/login/oauth/authorize");
     expect(sessionStorage.getItem(KEY)).toBe('["acme"]');
     cleanup();
 
-    await open(state, "?connected=github&outcome=reconnected");
+    await openReconnect(state);
     await settle(4);
     expect(reconnectDialog().textContent).toContain("Nada mudou nas organizações.");
     expect(sessionStorage.getItem(KEY)).toBeNull();

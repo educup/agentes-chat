@@ -7,9 +7,9 @@
 - Code: client `packages/client/src/lib/connect-routines.ts` (`CONNECT_ROUTINES`, `connectRoutineOf`,
   `connectRoutineAgents`, `suggestedAgent`, `connectRoutineRules`, `connectRoutineInput`, `connectRoutineMade`),
   `lib/routine-templates.ts` (templates `inbox` and `openPrs`, `mailbox`); web `components/ConnectRoutine.tsx`
-  (`useRoutineOffer`, `RoutineOfferRow`, `useStartRoutine`), `ConnectFlow.tsx` (`DoneStep`), `MailConnect.tsx`
-  (`WhoStep`), `layout.css` (`.cflow-routine`); phone `features/connectors/RoutineOffer.tsx`, `ConnectSheet.tsx`
-  (`DoneStep`); engine `context.ts` (a routine's first run asked for now speaks); i18n `connectFlow.routine`
+  (`useRoutineOffer`, `RoutineOfferRow`, `useStartRoutine`), `ConnectFlow.tsx` (`Connected`), `ConnectorDialog.tsx`
+  (`RoutineRow`), `MailConnect.tsx` (`WhoStep`), `layout.css` (`.cflow-routine`); phone `features/connectors/connect.tsx`
+  (`useStartConnectRoutine`), `RoutineRow.tsx`; engine `context.ts` (a routine's first run asked for now speaks); i18n `connectFlow.routine`
 
 ## Context
 

@@ -14,7 +14,7 @@
   `machine-protocol.ts` (protocol 79, `isGitRepoPath`, `AgentScope.author`); runner `git.ts`, `co-authors.ts`
   (`commitAuthorEnv`); server `routes/app/connectors.ts` (`serverUrl`), `routes/github-app.ts` (`elsewhere`); client
   `lib/repos.ts`, `code/place.ts`, `lib/approval-words.ts`; web `ConnectFlow.tsx`, `code/CodeHome.tsx`; phone
-  `ConnectSheet.tsx`, `coding/CodingWhereScreen.tsx`
+  `ConnectForm.tsx`, `connect.tsx`, `coding/CodingWhereScreen.tsx`
 
 ## Context
 

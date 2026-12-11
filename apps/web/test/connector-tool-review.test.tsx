@@ -261,6 +261,7 @@ describe("the agent page: one line, never a paragraph of tool names", () => {
       def: null,
       account: "ads.example.com",
       viaComposio: false,
+      withKey: false,
       needsReconnect: false,
       reconnectAdds: [],
       toolsError: null,

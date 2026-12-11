@@ -48,6 +48,7 @@ import {
   randomAppearance,
   setGaze,
   spriteTone,
+  useAutoGrow,
   useScrollEdges,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -85,6 +86,7 @@ import {
   cardLevelFor,
   freeHandle,
   handleForName,
+  NAMED_CREATE,
   PERSONAL_STARTERS,
   type PersonalStarter,
   presetChannels,
@@ -187,8 +189,6 @@ const SKILL_SUGGESTIONS: Partial<Record<Pick, readonly string[]>> = {
 export const NEW_AGENT_STEPS_QUERY = "(max-width: 959px)";
 /** The old form's helpers for instructions, reused on the card (`newAgent.tips.{tip}`). */
 const TIPS = ["do", "avoid", "help"] as const;
-/** About eight lines of instructions before they scroll. */
-const HOW_MAX_HEIGHT = 184;
 /** The apps a proposal says its agent needs and the workspace hasn't connected, for its chat's checklist (read). */
 const laterApps = (draft: { later?: string[] }): Record<string, CardLevel> =>
   Object.fromEntries((draft.later ?? []).map((id) => [id, "read" as const]));
@@ -304,7 +304,7 @@ export function NewAgentDialog({
   const hero = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLTextAreaElement>(null);
   const whatInput = useRef<HTMLTextAreaElement>(null);
   const howInput = useRef<HTMLTextAreaElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -473,14 +473,9 @@ export function NewAgentDialog({
     const s = starterOf(pick);
     return s ? s.name : pick === "zero" ? "" : tt(`newAgent.roles.${pick}.agent`);
   };
-  // How it works: its instructions grow with what's written, up to about eight lines, then scroll.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of the text or of the card
-  useLayoutEffect(() => {
-    const ta = howInput.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, HOW_MAX_HEIGHT)}px`;
-  }, [draft.instructions, sel, lookOpen]);
+  // How it works: its instructions grow with what's written, up to about eight lines (its CSS), then scroll. The box
+  // is there only on the card with its look closed: measured again each time it comes back.
+  useAutoGrow(howInput, draft.instructions, onCard && !lookOpen);
   /** One of the old form's helpers ("O que fazer"…): its line at the end, the cursor after it. */
   const addTip = (tip: (typeof TIPS)[number]) => {
     const line = t(`newAgent.tips.${tip}.text`, { name: me.user.name.split(/\s+/)[0] ?? me.user.name });
@@ -901,7 +896,7 @@ export function NewAgentDialog({
   const createLabel =
     reviewing && task.trim()
       ? t("rightHand.card.createTest")
-      : name
+      : name && name.length <= NAMED_CREATE
         ? t("newAgentCard.create", { name })
         : t("newAgentCard.createBlank");
 
@@ -1057,23 +1052,25 @@ export function NewAgentDialog({
                               ? t("newAgentCard.hi", agentGrammar(tryName))
                               : t("newAgentCard.hiBlank")}
                         </span>
-                        <input
+                        {/* A field that wraps: a long name goes on over a second line instead of scrolling out of
+                            sight. Enter creates (the form's keys), so it never holds a line break. */}
+                        <textarea
                           ref={nameInput}
                           className="nac__name"
+                          rows={1}
                           value={draft.name}
                           maxLength={40}
                           placeholder={tryName ?? (sel === "zero" ? "…" : t("newAgentCard.namePlaceholder"))}
                           aria-label={t("newAgentCard.name")}
                           autoComplete="off"
                           spellCheck={false}
-                          onChange={(e) => update({ name: e.target.value })}
+                          onChange={(e) => update({ name: e.target.value.replace(/\s*\n\s*/g, " ") })}
                           onFocus={() => gazeAt(bubble.current)}
                           onBlur={() => {
                             setGaze(null);
                             if (name) react();
                           }}
                         />
-                        <span aria-hidden="true">.</span>
                       </p>
                       {ideas.length > 0 && (
                         <span className="nac__names">

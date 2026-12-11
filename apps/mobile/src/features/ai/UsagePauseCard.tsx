@@ -1,6 +1,7 @@
 import { type CatchUpClosed, keys, type Message, useApi, useUsageQueue } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { clockAt } from "@agenteschat/client/lib/format";
+import { planOfKind } from "@agenteschat/client/lib/no-ai";
 import {
   answerAnywayOpen,
   mayAnswerAnyway,
@@ -26,6 +27,7 @@ import { confirmAction } from "../settings/parts";
 import { useDirectory, useMeId, useNow } from "../shared/hooks";
 import { useSheetIfAny } from "../shared/SheetHost";
 import { openAgentAi } from "./AgentAiScreen";
+import { openConnectAi } from "./NoAiCard";
 
 /**
  * "Don't run it" on what waits for a plan's or budget's limit (the web's): cancels the run, so nothing runs when the
@@ -160,6 +162,14 @@ export function UsageWaitCancel({ message: m }: { message: Message }) {
       ? "usageCard.dontRunForbidden"
       : null;
   const fix = !skipped && m.author.id ? usageWaitFix(m.meta, { admin, owner: owner === meId }) : null;
+  // At a plan's limit, one more account of its AI for it, on that plan's page when it is Claude's or ChatGPT's.
+  const brain = author?.brain;
+  const plan = !brain?.provider && (brain?.kind === "claude_code" || brain?.kind === "codex") ? brain.kind : null;
+  const openFix = () => {
+    const agentId = m.author.id ?? "";
+    if (fix === "addAccount") openConnectAi({ agentId, ...(plan ? { plan: planOfKind(plan) } : {}) });
+    else (fix === "raiseBudget" ? openAgentEdit : openAgentAi)(agentId);
+  };
   return (
     <View style={styles.acts}>
       {checked ? (
@@ -168,14 +178,7 @@ export function UsageWaitCancel({ message: m }: { message: Message }) {
         </Text>
       ) : null}
       <View style={styles.textActs}>
-        {fix ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            label={t(`usageCard.${fix}`)}
-            onPress={() => (fix === "raiseBudget" ? openAgentEdit : openAgentAi)(m.author.id ?? "")}
-          />
-        ) : null}
+        {fix ? <Button variant="secondary" size="sm" label={t(`usageCard.${fix}`)} onPress={openFix} /> : null}
         {skipped ? (
           <AnswerAnywayButton runId={wait.runId} agentId={m.author.id ?? null} closed={skipped} />
         ) : (

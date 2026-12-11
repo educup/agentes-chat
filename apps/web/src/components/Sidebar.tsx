@@ -1972,8 +1972,9 @@ function AgentRow({
     : noInternet
       ? noInternetTip(t, noInternet)
       : null;
-  // Why it is out and what it waits for also go in its title (the compact list has no line for them).
-  const rowTitle = [title, out, waitTip].filter(Boolean).join("\n");
+  // Why it is out and what it waits for also go in its title (the compact list has no line for them): why it is out once,
+  // already there after its name unless what it does took that line.
+  const rowTitle = [title, doingTitle && out, waitTip].filter(Boolean).join("\n");
   const list = listStyleOf(org.chatPrefs);
   const lastLine = useLastLine(last);
   // Its tag in quiet words after its name; "IA" only for one with no role.

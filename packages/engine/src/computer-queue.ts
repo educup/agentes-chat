@@ -13,6 +13,7 @@ import {
   sql,
   tryXactLock,
 } from "@agenteschat/db";
+import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { managesAgentSql, ownsAgentSql } from "./audience";
 import type { BrainPlan } from "./brains/select";
 import { TtlCache } from "./cache";
@@ -109,11 +110,11 @@ export interface SignInSlot {
  */
 export function signInSlotOf(plan: Pick<BrainPlan, "kind" | "account">, cap: number): SignInSlot | undefined {
   if (plan.kind !== "claude_code" || plan.account?.provider || cap <= 0) return undefined;
-  return { key: plan.account?.id ?? "own", cap };
+  return { key: plan.account?.id ?? OWN_SIGN_IN, cap };
 }
 
 /** A computer's own sign-in is that computer's; an account is the workspace's, whichever computer its runs think on. */
-const ownSignIn = (key: string) => key === "own";
+const ownSignIn = (key: string) => key === OWN_SIGN_IN;
 
 /**
  * The sign-in a run in line waits to think with (`signInWait`), whatever held it (its cap, the line, the spacing):
@@ -136,7 +137,7 @@ export async function fullSignIns(db: Executor, orgId: string, cap: number): Pro
   const rows = await db
     .select({ key })
     .from(agentRuns)
-    .where(and(holdsSlot(orgId, Date.now()), sql`${key} is not null`, sql`${key} <> 'own'`))
+    .where(and(holdsSlot(orgId, Date.now()), sql`${key} is not null`, sql`${key} <> ${OWN_SIGN_IN}`))
     .groupBy(key)
     .having(sql`count(*) >= ${cap}`);
   return new Set(rows.map((r) => r.key));

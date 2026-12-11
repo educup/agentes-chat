@@ -221,7 +221,7 @@ function AboutYouStep({ typed }: { typed: string | null }) {
 
 /**
  * The first run's row 4, as the web's dialog: the apps the team just made would use, plug-and-play ones only, each
- * opening the same connect sheet as Apps (whose last step says which agents use it), and the whole list under them.
+ * connecting as Apps does (straight to its sign-in page, its notice saying who uses it), and the whole list under them.
  */
 function FirstRunAppsStep() {
   const { t } = useTranslation();

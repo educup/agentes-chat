@@ -23,6 +23,7 @@ const meta = {
         "components/NoAi.tsx",
         "components/VoiceSetupDialog.tsx",
         "components/UsageQueue.tsx",
+        "components/UsagePauseCard.tsx",
       ],
     },
   },
@@ -282,6 +283,16 @@ const withQueue = edited((s) => {
       closed: [],
     },
   };
+});
+
+/** An agent at its plan's limit with no other account: its note, and one more account as the way out. */
+export const PlanLimitNote: StoryObj = screen(ENG, {
+  state: edited((s) => {
+    s.messages.push(waitingNote);
+  }),
+  play: async () => {
+    await expect(await page().findByRole("button", { name: "Add another account" }, { timeout: 5000 })).toBeVisible();
+  },
 });
 
 /** An agent at its plan's limit: what it picks up when the plan is back, in order. */

@@ -2,6 +2,7 @@ import type { AccessTool, Agent } from "@agenteschat/client";
 import { keys, useAgents, useCatalog, useConnections, useCustomServers } from "@agenteschat/client";
 import {
   type AccessResource,
+  areaLevelText,
   asksAt,
   type Level,
   type LevelState,
@@ -132,11 +133,7 @@ export function levelText(t: TFunction, r: AccessResource, level: LevelState, g:
   if (level === "none") return null;
   if (level === "custom") return t("access.customText");
   if (r.kind === "builtin") {
-    const text = (t as unknown as TT)(`access.areaText.${r.area}.${level}`, {
-      name: g.name,
-      context: g.context ?? "",
-      defaultValue: "",
-    });
+    const text = areaLevelText(t, r.area ?? "", level, g);
     if (text) return text;
   }
   const names = toolsAt(r, level)

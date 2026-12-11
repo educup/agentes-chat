@@ -655,9 +655,7 @@ describe("New widget (ADR 0135 §3)", () => {
     expect(button(dialog, "Criar widget")).toBeTruthy();
     await click(agentRow(await openAgents(dialog, "Ada"), "Atlas"));
     await settle(3);
-    expect(card(dialog).querySelector(".nwc__stale")?.textContent).toContain(
-      "Mudou desde o teste. Teste de novo para ver como fica.",
-    );
+    expect(card(dialog).querySelector(".nwc__stale")?.textContent).toBe("Mudou desde o teste.");
     expect(button(dialog, "Criar widget")).toBeNull();
     await click(agentRow(await openAgents(dialog, "Atlas"), "Ada"));
     await settle(3);

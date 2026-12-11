@@ -192,7 +192,7 @@ export function SheetToolbar(props: ToolbarProps) {
   return (
     <div
       ref={bar}
-      className="sheet-tools"
+      className="sheet-tools ac-rings-inside"
       data-sides={sides}
       role="toolbar"
       aria-label={t("live.sheet.toolbar")}
@@ -213,7 +213,6 @@ export function SheetToolbar(props: ToolbarProps) {
           <MenuItem
             key={p}
             icon={preset === p ? "check" : undefined}
-            leading={preset === p ? undefined : <span className="sheet-tools__blank" />}
             hint={formatValue(SAMPLES[p], NUMBER_FORMATS[p](locale), locale).text}
             onSelect={() => props.onNumberFormat(p)}
           >

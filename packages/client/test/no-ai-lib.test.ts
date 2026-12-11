@@ -420,6 +420,22 @@ describe("planGateWithoutAgent: a plan connected before its owner has any agent"
     expect(at({ computers: [{ ...MAC, canAdd: false }, SERVER] }).computer).toBe(SERVER);
   });
 
+  test("one more account for an agent signs in on that agent's computer only, never another one that fits", () => {
+    expect(at({ computers: [MAC, SERVER], machineId: SERVER.machineId }).computer).toBe(SERVER);
+    // That computer can't take it now: said for it, not signed in elsewhere.
+    const away = { ...SERVER, online: false };
+    expect(at({ computers: [MAC, away], machineId: SERVER.machineId })).toEqual({
+      gate: { state: "offline" },
+      computer: away,
+    });
+    const locked = { ...SERVER, canAdd: false };
+    const theirs = { id: "m2", pairedBy: { id: "u-ana", name: "Ana" }, execAllowed: true };
+    expect(at({ computers: [MAC, locked], machines: [theirs], machineId: SERVER.machineId })).toEqual({
+      gate: { state: "locked", who: "computer" },
+      computer: locked,
+    });
+  });
+
   test("the Cloud's computer on its way waits in place; loading until the computers and the edition are known", () => {
     const view = setup();
     expect(at({ edition: "cloud", setup: view, computers: undefined })).toEqual({ gate: { state: "preparing", view } });

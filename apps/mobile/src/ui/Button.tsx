@@ -165,8 +165,9 @@ export function primaryLook(theme: Pick<Theme, "colors">) {
 }
 
 /**
- * A disabled button on Android, the web kit's: the faint words on a plate, whatever its variant, so its shape and its
- * words still read (Material's ink at 38% on 10% came to about 2:1). iOS dims the whole button instead.
+ * A disabled button on Android, the web kit's: the faint words on a plate, so its shape and its words still read
+ * (Material's ink at 38% on 10% came to about 2:1). A primary keeps its own face at half strength, as the web's does,
+ * so it still reads as the main action. iOS dims every button so.
  */
 export function disabledLook(colors: Pick<AppColors, "faint" | "plate">) {
   return { fill: colors.plate, text: colors.faint };
@@ -189,8 +190,7 @@ const TEXT_PAD = 12;
  * haptic. Primary is the ink, solid (or a color of its own, `tint`, under white words); secondary a tonal fill
  * (`tonal`); ghost and text the ink's words (or the muted color's, `muted`) with no fill. A request's decision in the
  * conversation is its own size (`ask`): a capsule. On Android it is Material 3's (`BUTTON_SIZES`): it keeps its size
- * and ripples in its words' color, with no haptic, and disabled it takes the web's colors (`disabledLook`) rather than
- * fading.
+ * and ripples in its words' color, with no haptic, and disabled it takes the web's look (`disabledLook`).
  */
 export function Button({
   variant,
@@ -212,7 +212,8 @@ export function Button({
   const s = BUTTON_SIZES[size];
   const primary = variant === "primary";
   const look = primaryLook(theme);
-  const off = ANDROID && disabled ? disabledLook(colors) : null;
+  const fades = disabled && (primary || !ANDROID);
+  const off = disabled && !fades ? disabledLook(colors) : null;
   const textColor = off
     ? off.text
     : primary
@@ -245,7 +246,7 @@ export function Button({
         {
           borderRadius: s.radius,
           alignSelf: wide ? "stretch" : "flex-start",
-          opacity: disabled && !ANDROID ? 0.5 : 1,
+          opacity: fades ? 0.5 : 1,
         },
         pullBack ? { marginHorizontal: -TEXT_PAD } : null,
       ]}

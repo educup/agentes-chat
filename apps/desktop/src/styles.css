@@ -1245,9 +1245,6 @@ body[data-window="popover"] {
   gap: var(--space-4);
 }
 .dk-ip__qr svg {
-  display: block;
-  width: 100%;
-  height: auto;
   border-radius: var(--radius-sm);
 }
 .dk-ip__qr p {

@@ -7,9 +7,10 @@ import {
   useCustomServers,
   useMailAction,
 } from "@agenteschat/client";
+import { levelOfUse, type ToolUse, toolGroups, toolUseOf, usesOf } from "@agenteschat/client/lib/connector-use";
 import { instructionsView } from "@agenteschat/client/lib/custom-tools";
 import { mailActionsChanged, mailActionsFrom, mailReviewTools } from "@agenteschat/client/lib/mail";
-import { type ReviewTool, reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
+import { matchTool, type ReviewTool, reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -18,6 +19,7 @@ import {
   Filters,
   GROUPED_ROW,
   GroupedFooter,
+  GroupedHeader,
   GroupedList,
   GroupedRow,
   type IconName,
@@ -27,6 +29,7 @@ import {
   SearchField,
   Segmented,
   Text,
+  useToast,
 } from "@/ui";
 import { FoldedBody } from "../chat/FoldedBody";
 import { RowBones } from "../roles/parts";
@@ -71,21 +74,24 @@ const COUNTS_FIT = 3;
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * A connection's tools (ADR 0016 addendum of 2026-12-09): what each may do on its own. A server's are changed in
- * place, each pick saved as it is made; our catalog services' are shown as they are (by scope: sensitive ones always
- * ask). `onInstructions`: a server's own instructions are a row that opens their screen (Ferramentas); without it
- * they show here, under the tools (the connect sheet).
+ * A connection's tools (ADR 0016 addendum of 2026-12-10): grouped by how they work, what asks a person first on top
+ * and what is off last, each group saying how many. A server's tool opens its three uses ("Usa sozinho", "Pede
+ * aprovação", "Desligada"; a sensitive one only the last two) and the pick saves at once. Our catalog services' are
+ * shown as their scopes class them, and so is a server's to who can't change it. `onInstructions`: a server's own
+ * instructions are a row that opens their screen.
  */
 export function ConnectionTools({
   connectionId,
   def,
   name,
+  editable,
   onInstructions,
 }: {
   connectionId: string;
   def: ConnectorDef | null;
   name: string;
-  onInstructions?: () => void;
+  editable: boolean;
+  onInstructions: () => void;
 }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
@@ -102,7 +108,8 @@ export function ConnectionTools({
         key={target.server.id}
         server={target.server}
         name={name}
-        {...(onInstructions ? { onInstructions } : {})}
+        editable={editable}
+        onInstructions={onInstructions}
       />
     );
   }
@@ -120,7 +127,7 @@ export function ConnectionTools({
       {tools.length === 0 ? (
         <GroupedFooter>{t("toolReview.noTools")}</GroupedFooter>
       ) : (
-        <ToolList tools={tools} levelOf={(x) => x.level} />
+        <ToolGroups tools={tools} levelOf={(x) => x.level} />
       )}
       {target.kind === "catalog" ? <GroupedFooter>{t("toolReview.catalogLead", { name })}</GroupedFooter> : null}
     </>
@@ -128,42 +135,20 @@ export function ConnectionTools({
 }
 
 /**
- * "O que faz", between connecting and who uses it (the web's second step): the connection's tools as Ferramentas
- * shows them, a server's saved as each is picked, so Continuar only goes on.
- */
-export function ReviewStep({
-  connectionId,
-  def,
-  name,
-  onNext,
-}: {
-  connectionId: string;
-  def: ConnectorDef | null;
-  name: string;
-  onNext: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <ConnectionTools connectionId={connectionId} def={def} name={name} />
-      <Button variant="primary" wide label={t("connectFlow.next")} onPress={onNext} />
-    </>
-  );
-}
-
-/**
- * A server's tools, each level saved as it is picked: the row shows the new level at once, and goes back with the
+ * A server's tools, each use saved as it is picked: the tool moves to its new group at once, and goes back with the
  * failure said under the list if the save fails. A pick is a person's decision, so a "Nova" tool settles with it
  * (`confirmed`), its own level included. Under the tools: the server's instructions and asking it for new tools.
  */
 function ServerTools({
   server,
   name,
+  editable,
   onInstructions,
 }: {
   server: CustomServer;
   name: string;
-  onInstructions?: () => void;
+  editable: boolean;
+  onInstructions: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -216,37 +201,65 @@ function ServerTools({
         )
       ) : (
         <Locked when={refresh.isPending}>
-          <ToolList tools={tools} levelOf={levelOf} onPick={(x, level) => void setLevel(x, level)} touched={touched} />
+          <ToolGroups
+            tools={tools}
+            levelOf={levelOf}
+            {...(editable ? { onPick: (x: ReviewTool, level: ToolDecision) => void setLevel(x, level) } : {})}
+            touched={touched}
+          />
         </Locked>
       )}
       {failed ? <Problem key={failed} text={failed} /> : null}
-      {onInstructions ? null : <ServerInstructions server={server} name={name} />}
       {/* What else the server has: its instructions (a screen of their own) and asking it again for its tools. */}
-      <GroupedList>
-        {onInstructions && instructions.kind === "shown" ? (
+      {editable ? (
+        <GroupedList>
+          {instructions.kind === "shown" ? (
+            <GroupedRow
+              label={instructions.title}
+              value={t(
+                instructionsOn ? "mobile.connectors.review.instructionsOn" : "mobile.connectors.review.instructionsOff",
+              )}
+              chevron
+              onPress={onInstructions}
+            />
+          ) : null}
           <GroupedRow
-            label={instructions.title}
-            value={t(
-              instructionsOn ? "mobile.connectors.review.instructionsOn" : "mobile.connectors.review.instructionsOff",
-            )}
-            chevron
-            onPress={onInstructions}
+            label={
+              refresh.isPending
+                ? t("mobile.connectors.review.refreshing")
+                : server.toolsError
+                  ? t("common.retry")
+                  : t("toolReview.refresh")
+            }
+            accent
+            disabled={refresh.isPending}
+            onPress={lookAgain}
           />
-        ) : null}
-        <GroupedRow
-          label={
-            refresh.isPending
-              ? t("mobile.connectors.review.refreshing")
-              : server.toolsError
-                ? t("common.retry")
-                : t("toolReview.refresh")
-          }
-          accent
-          disabled={refresh.isPending}
-          onPress={lookAgain}
-        />
-      </GroupedList>
+        </GroupedList>
+      ) : null}
     </>
+  );
+}
+
+/** "Ler de novo" alone, where a server's tools couldn't be read (its connection's screen): asks it again. */
+export function RefreshToolsRow({ server }: { server: CustomServer }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { refresh } = useCustomServerAction(useOrgId());
+  return (
+    <GroupedRow
+      label={refresh.isPending ? t("mobile.connectors.review.refreshing") : t("mobile.connectors.readAgain")}
+      accent
+      disabled={refresh.isPending}
+      onPress={() =>
+        refresh.mutate(server.id, {
+          onError: () => {
+            errorHaptic();
+            toast({ title: t("mobile.connectors.review.refreshFailed"), icon: "x" });
+          },
+        })
+      }
+    />
   );
 }
 
@@ -382,6 +395,105 @@ export function MailReview({
   );
 }
 
+/** Each use's mark in the choice of uses. */
+const USE_ICON: Record<ToolUse, IconName> = { auto: "bolt", ask: "shield", off: "eyeoff" };
+
+/**
+ * The tools by how they work (`toolGroups`): "Pedem sua aprovação", "Mudam coisas sem perguntar", "Só consultam",
+ * "Desligadas", each header with how many, a search over a long list. A tool no person decided yet says "Nova" under
+ * its name, in amber; an off one is faint. A tap opens its uses in the app's choice, the one it has checked, and the
+ * pick moves it to its group. Read-only (no `onPick`): the same groups without the choice.
+ */
+function ToolGroups({
+  tools,
+  levelOf,
+  onPick,
+  touched = NONE,
+}: {
+  tools: ReviewTool[];
+  levelOf: (tool: ReviewTool) => ToolDecision;
+  /** Absent: read-only. */
+  onPick?: (tool: ReviewTool, level: ToolDecision) => void;
+  /** Tools picked here whose save is on its way: no longer "Nova". */
+  touched?: ReadonlySet<string>;
+}) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState("");
+  const query = useDeferredValue(q).trim();
+  const found = tools
+    .map((tool) => ({ tool, match: matchTool(tool, query), level: levelOf(tool) }))
+    .filter((x) => !query || x.match.ok);
+  const groups = toolGroups(found);
+  const anyNew = tools.some((x) => isNew(x, touched));
+  const pick = (tool: ReviewTool) => {
+    if (!onPick) return;
+    const now = levelOf(tool);
+    const uses = usesOf(tool);
+    void pickOne({
+      title: tool.label,
+      note: tool.sensitive ? t("toolReview.sensitive") : undefined,
+      value: toolUseOf(now),
+      options: uses.map((use) => ({
+        key: use,
+        label: t(`connectorUse.use.${use}`),
+        leading: { kind: "icon" as const, name: USE_ICON[use] },
+      })),
+    }).then((key) => {
+      const use = uses.find((u) => u === key);
+      if (!use) return;
+      const level = levelOfUse({ level: now, suggested: tool.suggested }, use);
+      // The level it has changes nothing, unless the tool is new: then it is the decision that settles it.
+      if (level === now && !isNew(tool, touched)) return;
+      onPick(tool, level);
+    });
+  };
+  return (
+    <View>
+      {tools.length > SEARCH_ABOVE ? (
+        <View style={styles.search}>
+          <SearchField
+            value={q}
+            onChangeText={setQ}
+            placeholder={t("toolReview.search")}
+            accessibilityLabel={t("toolReview.search")}
+          />
+        </View>
+      ) : null}
+      {groups.map((g) => (
+        <View key={g.level}>
+          <GroupedHeader>{`${t(`connectorUse.group.${g.level}`)} · ${g.tools.length}`}</GroupedHeader>
+          <GroupedList>
+            {g.tools.map(({ tool, match }) => (
+              <GroupedRow
+                key={tool.name}
+                label={tool.label}
+                labelLines={2}
+                faint={g.level === "off"}
+                // "Nova" first; a tool found by its technical name shows that name under it.
+                {...(isNew(tool, touched)
+                  ? {
+                      sub: t("toolReview.new"),
+                      subTone: "amber" as const,
+                      ...(match.tech ? { belowText: tool.name } : {}),
+                    }
+                  : match.tech
+                    ? { sub: tool.name }
+                    : {})}
+                {...(onPick ? { menu: true, onPress: () => pick(tool) } : {})}
+              />
+            ))}
+          </GroupedList>
+        </View>
+      ))}
+      {groups.length === 0 && query ? (
+        <GroupedFooter>{t("toolReview.noMatch", { q: query })}</GroupedFooter>
+      ) : anyNew ? (
+        <GroupedFooter>{t("mobile.connectors.review.newHelp")}</GroupedFooter>
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * The tools as one list: a search over a long one, the levels they are at as a filter (Todas, then each level some
  * tool is at, with how many while they fit), then a row per tool, a subject's tools together. Each row says its level
@@ -512,6 +624,7 @@ function ToolList({
 const styles = StyleSheet.create({
   // A sheet's rhythm between what stacks here (search, filter, list; a card and what went wrong with it).
   stack: { gap: 12 },
+  search: { paddingTop: 16 },
   // The well sits a row's side room inside the card, its corners the card's less that room.
   notesRoom: { padding: GROUPED_ROW.padX },
   notes: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: RADIUS.md, borderCurve: "continuous" },

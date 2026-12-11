@@ -634,14 +634,16 @@ export function planGate({
  * `planGate` for a person who owns no agent yet: a plan signs in on a computer they may add accounts to, and the
  * account then thinks for the agents they create there. Read off the computers' `/ai-accounts` rows (no agent, no
  * brain view) and `machines` (who connected each, its switches); `computer`: where it signs in, or the computer the
- * gate is about.
+ * gate is about. `machineId`: that computer only (an agent's, whose order of use the account joins), never another
+ * one that fits.
  */
 export function planGateWithoutAgent({
   choice,
   edition,
   setup,
-  computers,
+  computers: all,
   machines,
+  machineId,
   standing,
   now = Date.now(),
 }: {
@@ -650,13 +652,15 @@ export function planGateWithoutAgent({
   setup: SetupView | null;
   computers: readonly AiComputer[] | undefined;
   machines?: readonly Pick<Machine, "id" | "pairedBy">[] | undefined;
+  machineId?: string;
   standing?: Pick<OrgStanding, "state" | "reason"> | null;
   now?: number;
 }): { gate: PlanGate; computer?: AiComputer } {
   const hold = planHoldOf(edition, standing);
   if (hold) return { gate: { state: "billing", hold } };
   if (edition === "cloud" && setupPending(setup)) return { gate: { state: "preparing", view: setup } };
-  if (!computers || !edition) return { gate: { state: "loading" } };
+  if (!all || !edition) return { gate: { state: "loading" } };
+  const computers = machineId ? all.filter((c) => c.machineId === machineId) : all;
   const kind = kindOf(choice);
   const machineOf = (c: AiComputer) => machines?.find((m) => m.id === c.machineId);
   const fits = (c: AiComputer) => c.online && c.brains[kind] === true && (!isPlanId(choice) || c.keys);

@@ -61,7 +61,7 @@ describe("pickers are the app's sheet, never the system's alert list", () => {
     ]) {
       expect({ file, picks: src(file).includes("pickOne({") }).toEqual({ file, picks: true });
     }
-    for (const file of ["features/connectors/Access.tsx", "features/connectors/MailboxSheet.tsx"]) {
+    for (const file of ["features/connectors/MailboxSheet.tsx"]) {
       expect({ file, picks: src(file).includes("pickLevel(t,") }).toEqual({ file, picks: true });
     }
   });

@@ -299,3 +299,10 @@ export const skillsToGive = <T extends Pick<Skill, "ownerUserId">>(skills: reado
 
 /** Whether Skills shows "Equipe | Pessoal": a workspace of one person keeps one library, unless personal ones exist. */
 export const skillsSplit = ownerTabsShown;
+
+/** A skill's text to read under its name: a first heading that only says the name again (`# PR review`) is left out. */
+export function skillBodyToRead(body: string, name: string) {
+  const first = /^\s*#{1,2}[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(body);
+  if (!first || first[1]?.trim().toLowerCase() !== name.trim().toLowerCase()) return body;
+  return body.slice(first[0].length).replace(/^\s*\n/, "");
+}

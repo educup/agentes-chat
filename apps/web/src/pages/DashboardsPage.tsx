@@ -1,17 +1,15 @@
 import type { DashboardSummary } from "@agenteschat/client";
 import { dashboardGroups, useDashboards, useMembers } from "@agenteschat/client";
-import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, EmptyState, GroupHeading, Icon, PageHeader } from "@agenteschat/ui";
+import { Button, EmptyState, FactLine, GroupHeading, Icon, PageHeader } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { DashboardThumb } from "@/components/dashboards/DashboardThumb";
 import { NewDashboardDialog } from "@/components/dashboards/NewDashboardDialog";
-import { OwnerLine, roleNames, useCustomRoles } from "@/components/dashboards/parts";
+import { BoardFacts, roleNames, useCustomRoles } from "@/components/dashboards/parts";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { useNow } from "@/hooks/useNow";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import "./dashboards.css";
 
@@ -41,9 +39,15 @@ export function DashboardsPage() {
           <Icon name="home" size={16} tone="muted" />
           {t("dashboards.home")}
         </span>
-        <span className="db-card__meta">
-          <span>{t("dashboards.meta.widgets", { count: list.data.home?.widgetCount ?? 0 })}</span>
-        </span>
+        <FactLine
+          facts={[
+            {
+              key: "widgets",
+              icon: "grid",
+              text: t("dashboards.meta.widgets", { count: list.data.home?.widgetCount ?? 0 }),
+            },
+          ]}
+        />
       </span>
     </>
   );
@@ -102,7 +106,7 @@ export function DashboardsPage() {
           )}
           <BoardGroup
             title={t("dashboards.groups.workspace")}
-            hint={t("dashboards.groups.workspaceHint")}
+            hint={null}
             boards={groups.workspace}
             homeId={list.data.homeDashboardId}
           />
@@ -114,7 +118,7 @@ export function DashboardsPage() {
           />
           <BoardGroup
             title={t("dashboards.groups.mine")}
-            hint={t("dashboards.groups.mineHint")}
+            hint={null}
             boards={groups.mine}
             homeId={list.data.homeDashboardId}
           />
@@ -152,9 +156,8 @@ function BoardGroup({
 
 /** A board on the list: its thumbnail, its title (a lock when not the whole workspace's), who made it, its size. */
 function BoardCard({ board: b, onHome = false }: { board: DashboardSummary; onHome?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
-  const now = useNow(60_000);
   return (
     <Link
       to="/org/$orgId/dashboards/$dashboardId"
@@ -174,15 +177,7 @@ function BoardCard({ board: b, onHome = false }: { board: DashboardSummary; onHo
             {t("dashboards.onHome")}
           </span>
         )}
-        <span className="db-card__meta">
-          <OwnerLine owner={b.owner} mine={b.mine} />
-          <span>
-            {[
-              t("dashboards.meta.widgets", { count: b.widgetCount }),
-              t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, b.updatedAt, new Date(now)) }),
-            ].join(" · ")}
-          </span>
-        </span>
+        <BoardFacts owner={b.owner} mine={b.mine} widgets={b.widgetCount} updatedAt={b.updatedAt} />
       </span>
     </Link>
   );

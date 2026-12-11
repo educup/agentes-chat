@@ -61,7 +61,7 @@ export function FileFontsDialog({
         </Field>
       </DialogBody>
       <DialogFooter>
-        <Button variant="ghost" icon="drive" onClick={onBring}>
+        <Button icon="drive" onClick={onBring}>
           {t("live.type.bringButton")}
         </Button>
         <Button variant="primary" onClick={() => onOpenChange(false)}>

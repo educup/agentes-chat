@@ -135,7 +135,14 @@ html:not([data-pointer]) .onb-start:focus-visible {
 .onb-area__apps {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
+}
+/* A phone's title with the marks after it, on its line while they fit. */
+.onb-area__title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
 }
 /* The bare marks, as small as a line's icons. */
 .onb-area__apps .connector-icon {

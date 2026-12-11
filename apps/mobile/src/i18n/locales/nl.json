@@ -24,12 +24,14 @@
     "flow": {
       "email": "Wat is je e-mail?",
       "emailLead": "Om in te loggen of je account aan te maken.",
+      "emailUp": "Maak je account aan",
+      "emailUpLead": "Begin met je e-mail.",
       "signUp": "Leuk je te ontmoeten. Hoe noemt het team je?"
     },
     "cover": {
-      "title": "Log in bij je werkruimte",
+      "title": "Werk met agents",
       "lead": "Mensen en AI-agents, samen aan het werk.",
-      "email": "Doorgaan met e-mail"
+      "email": "Inloggen met e-mail"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "Inloggen bij agentes.chat Cloud",
       "footOn": "Inloggen op {{host}}",
       "footSwitch": "Wijzigen",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "Waar staat je werkruimte?",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "Mijn server",

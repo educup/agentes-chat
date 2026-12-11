@@ -2144,7 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "Server MCP yang kamu hubungkan lewat alamatnya muncul di sini.",
     "addMcp": "Tambah MCP",
-    "connectedState": "Terhubung",
     "connected": "Terhubung",
     "seeAll": "Lihat semua",
     "noResults": "Tidak ada layanan dengan nama itu. Coba alamatnya.",
@@ -2152,18 +2151,12 @@
     "loadFailed": "Tidak bisa memuat konektor.",
     "adminsOnly": "Hanya admin {{org}} yang bisa menghubungkan layanan. Minta ke salah satunya.",
     "adminsOnlyPersonal": "Hanya yang mengelola ruang kerja ini yang bisa menghubungkan aplikasi. Minta ke orang itu.",
-    "canTitle": "Agen akan bisa",
     "asks": "{{text}} · meminta persetujuanmu",
     "connect": "Hubungkan",
-    "signIn": "Masuk ke {{name}}",
-    "useKey": "Pakai kunci",
-    "useSignIn": "Masuk lewat browser",
     "keyLabel": "Kunci {{name}}",
     "keyHelp": "Disimpan terenkripsi. Kamu maupun agen tidak akan melihatnya lagi.",
     "keyShort": "Kuncinya tampak terlalu pendek.",
     "paste": "Tempel",
-    "addressTitle": "Hubungkan lewat alamat",
-    "addressHelp": "Alamat server MCP layanan itu (diawali https://).",
     "addressLabel": "Alamat",
     "addressInvalid": "Pakai alamat https://.",
     "needsKey": "Server ini meminta kunci.",
@@ -2175,10 +2168,8 @@
     "levelFailed": "Tidak bisa mengubah akses {{name}}. Coba lagi.",
     "everyoneFailed": "Tidak bisa mengubah akses semua orang. Coba lagi.",
     "disconnectFailed": "Tidak bisa memutus {{name}}. Coba lagi.",
-    "needsReconnect": "Akun {{name}} berhenti berfungsi. Agen tidak bisa memakainya sampai ada yang menghubungkannya lagi.",
     "noTools": "Alat dari {{name}} tidak bisa dibaca. Agen tidak bisa memakainya sampai dibaca lagi.",
     "readAgain": "Baca lagi",
-    "accountTitle": "Akun",
     "renameFailed": "Tidak bisa mengganti nama. Coba lagi.",
     "whoTitle": "Siapa yang memakainya",
     "level": {
@@ -2189,7 +2180,6 @@
     },
     "safe": "Menghapus dan memublikasikan selalu meminta izinmu dulu.",
     "done": "Selesai",
-    "step": "Langkah {{n}} dari {{total}}: {{label}}",
     "disconnect": "Putuskan",
     "disconnected": "{{name}} diputus.",
     "usedBy_other": "{{names}} memakainya",
@@ -2220,12 +2210,9 @@
     },
     "fromAgent": "Hubungkan layanan",
     "githubApp": {
-      "useApp": "Pakai aplikasi agentes.chat",
-      "useAccount": "Pakai akun GitHub",
       "createInBrowser": "Buat di browser"
     },
     "review": {
-      "stepAbout": "Yang bisa dilakukannya",
       "saveFailed": "Tidak bisa menyimpan alat {{name}}. Coba lagi.",
       "refreshing": "Mencari…",
       "refreshFailed": "Tidak bisa mencari alat lagi. Coba lagi.",
@@ -2265,8 +2252,7 @@
       "skip": "Lewati",
       "sharedBy": "{{name}} membagikan tautan ini",
       "waitLead": "Kamu masuk begitu admin menyetujui. Kamu boleh menutup aplikasi: kami akan mengabari lewat email.",
-      "waitLeadOpen": "Kalau aplikasi terbuka, kamu langsung masuk sendiri begitu disetujui. Kalau tertutup, kami kabari lewat email.",
-      "passwordLead": "Kata sandimu, dan kamu langsung masuk."
+      "waitLeadOpen": "Kalau aplikasi terbuka, kamu langsung masuk sendiri begitu disetujui. Kalau tertutup, kami kabari lewat email."
     }
   },
   "joinRequests": {

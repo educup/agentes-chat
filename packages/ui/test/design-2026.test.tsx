@@ -199,7 +199,7 @@ describe("segmented control", () => {
 });
 
 describe("the count chip", () => {
-  test("Segmented counts use the shared CountChip (sm in a small control); the CSS centers it on its box", async () => {
+  test("a Segmented count is a quiet number, never a chip; the CountChip's CSS centers it on its box", async () => {
     render(
       <>
         <Segmented
@@ -218,13 +218,24 @@ describe("the count chip", () => {
           onValueChange={() => {}}
           options={[{ value: "a", label: "Um", count: 12 }]}
         />
+        <Segmented
+          label="Filtro"
+          value="all"
+          onValueChange={() => {}}
+          options={[{ value: "all", label: "Tudo", hint: 0 }]}
+        />
         <CountChip strong>6</CountChip>
       </>,
     );
     const tab = body().getByRole("radio", { name: /^Missões/ });
-    expect(tab.querySelector(".ac-countchip")?.textContent).toBe("1");
+    expect(tab.querySelector(".ac-countchip")).toBeNull();
+    expect(tab.querySelector(".ac-seg__count")?.textContent).toBe("1");
+    // The small control's count is the same number, in the control's own size.
     const small = body().getByRole("radio", { name: /^Um/ });
-    expect(small.querySelector(".ac-countchip")?.className).toBe("ac-countchip ac-countchip--sm");
+    expect(small.querySelector(".ac-countchip")).toBeNull();
+    expect(small.querySelector(".ac-seg__count")?.className).toBe("ac-seg__count ac-num");
+    // A hint is the same number, shown as given (0 too).
+    expect(body().getByRole("radio", { name: /^Tudo/ }).querySelector(".ac-seg__count")?.textContent).toBe("0");
     expect(body().getByText("6").className).toBe("ac-countchip ac-countchip--strong");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = /\.ac-countchip \{(\s*--count-h[^}]*)\}/.exec(css)?.[1] ?? "";
@@ -397,11 +408,24 @@ describe("the presence badge (ADR 0084)", () => {
     expect(tones(away)).toContain("ac-presence__mark");
     expect(tones(online)).not.toContain("ac-presence__mark");
     expect(tones(online)).toContain("ac-presence__light");
-    expect(tones(offline)).not.toContain("ac-presence__mark");
-    expect(tones(offline)).toContain("ac-presence__ring");
+    // An outline is one tone, its base: dithered, its light pixels fell under 3:1 on white.
+    expect(tones(offline)).toEqual(["ac-presence__ring", "ac-presence__base"]);
     // Without its ring, 9 pixels of 1 px; the dotted outline leaves its holes empty (no ring to fill them).
     expect(hidden?.getAttribute("viewBox")).toBe("0 0 9 9");
-    expect(tones(hidden)).toEqual(["ac-presence__base", "ac-presence__light"]);
+    expect(tones(hidden)).toEqual(["ac-presence__base"]);
+  });
+
+  test("a count given as words or a number wears the count badge, in the presence badge's place", () => {
+    const { container } = render(
+      <>
+        <Avatar name="Walter" presence="online" badge="12" />
+        <Avatar name="Walter" badge={3} />
+      </>,
+    );
+    const [words, number] = Array.from(container.querySelectorAll(".ac-avatar"));
+    expect(words?.querySelector(".ac-avatar__badge--count > .ac-count")?.textContent).toBe("12");
+    expect(words?.querySelector(".ac-presence")).toBeNull();
+    expect(number?.querySelector(".ac-avatar__badge--count > .ac-count")?.textContent).toBe("3");
   });
 });
 
@@ -511,10 +535,30 @@ test("a place's time ends the row, after ↵ on the active one, so every row's t
   );
   const rows = within(body().getByRole("listbox", { name: "Lugares" })).getAllByRole("option");
   expect(rows.map((r) => [...r.children].map((c) => c.className.split(" ").at(-1)))).toEqual([
-    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__enter", "ac-palette__trail"],
-    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__trail"],
+    ["ac-palette__mark", "ac-palette__text", "ac-palette__enter", "ac-palette__trail"],
+    ["ac-palette__mark", "ac-palette__text", "ac-palette__trail"],
+  ]);
+  // The name, then the place after it in one run of words: the place gives way first.
+  expect([...(rows[0]?.querySelector(".ac-palette__text")?.children ?? [])].map((c) => c.className)).toEqual([
+    "ac-palette__label",
+    "ac-palette__sub",
   ]);
   expect(rows[1]?.textContent).toContain("Ontem");
+});
+
+test("the palette says nothing matches only for a typed query", () => {
+  render(
+    <CommandPalette
+      open
+      onOpenChange={() => {}}
+      items={[]}
+      label="Ir para"
+      placeholder="…"
+      listLabel="Lugares"
+      emptyText={(q) => `Nada com “${q}”.`}
+    />,
+  );
+  expect(body().getByRole("listbox", { name: "Lugares" }).textContent).toBe("");
 });
 
 describe("composer", () => {

@@ -211,8 +211,11 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
 
 export type PlanGates = ReturnType<typeof usePlanGates>;
 
-/** `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on. */
-export function useGatesWithoutAgent(orgId: string, on: boolean) {
+/**
+ * `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on (`machineId`
+ * only, when given).
+ */
+export function useGatesWithoutAgent(orgId: string, on: boolean, machineId?: string) {
   const { org } = useAiOrg();
   const ai = useAiAccounts(orgId, on);
   const machines = useMachines(orgId, on);
@@ -226,6 +229,7 @@ export function useGatesWithoutAgent(orgId: string, on: boolean) {
       setup,
       computers: ai.data?.computers,
       machines: machines.data,
+      ...(machineId ? { machineId } : {}),
       standing: org?.standing,
     });
   return { at, edition, accounts: ai.data?.accounts };
@@ -270,6 +274,8 @@ export interface ConnectAiFlowProps {
   bare?: boolean;
   /** With `bare`: one more account ("Add another"), a new sign-in even where one of that plan is already there. */
   more?: boolean;
+  /** With `more`: the computer it signs in on, an agent's (`ConnectAiAsk.machine`). */
+  machine?: string;
   onAccount?: () => void;
   /** Someone else's agent the flow is for, to an admin: its owner's accounts shown locked, and the workspace's keys. */
   theirs?: { id: string; name: string };
@@ -321,7 +327,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
   const forAgent = agents.find((a) => a.id === agentId) ?? theirs;
   const [polls, setPolls] = useState(false);
   const gates = usePlanGates(orgId, forAgent?.id, polls ? PLAN_POLL_MS : false);
-  const bareGates = useGatesWithoutAgent(orgId, props.bare === true);
+  const bareGates = useGatesWithoutAgent(orgId, props.bare === true, props.machine);
   const machines = useMachines(orgId);
   const gateAt = (choice: PlanChoice) => (agentId !== undefined ? gates.gateOf(choice) : bareGates.at(choice).gate);
   const machineAt = (choice: PlanChoice) => {

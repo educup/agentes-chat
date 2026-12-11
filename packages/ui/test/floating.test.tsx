@@ -15,6 +15,7 @@ import {
   normalizeTime,
   Popover,
   Select,
+  TimeSelect,
   Token,
   timeOptions,
   useSideWithRoom,
@@ -371,6 +372,49 @@ describe("TimeSelect", () => {
     expect(normalizeTime("25:00")).toBeNull();
     expect(normalizeTime("abc")).toBeNull();
     expect(timeOptions(15)).toHaveLength(96);
+  });
+
+  test("opens on its value, marked and in the list's middle; typing moves both, the keys scroll, the pointer never", async () => {
+    // A list that scrolls (happy-dom lays nothing out): every scroll asked of a row, by which row and how.
+    const proto = HTMLElement.prototype;
+    const was = {
+      scrollHeight: Object.getOwnPropertyDescriptor(proto, "scrollHeight"),
+      clientHeight: Object.getOwnPropertyDescriptor(proto, "clientHeight"),
+      scrollIntoView: proto.scrollIntoView,
+    };
+    const scrolled: [string | null, ScrollLogicalPosition | undefined][] = [];
+    Object.defineProperty(proto, "scrollHeight", { configurable: true, get: () => 3000 });
+    Object.defineProperty(proto, "clientHeight", { configurable: true, get: () => 240 });
+    proto.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
+      scrolled.push([this.textContent, typeof arg === "object" ? arg.block : undefined]);
+    };
+    try {
+      render(<TimeSelect value="09:30" onChange={() => {}} aria-label="Horário" />);
+      const box = body().getByRole("combobox", { name: "Horário" });
+      await click(box);
+      const marked = () => document.querySelectorAll('[role="option"][data-active]');
+      expect([...marked()].map((o) => o.textContent)).toEqual(["09:30"]);
+      expect(scrolled.at(-1)).toEqual(["09:30", "center"]);
+      await act(async () => fireEvent.change(box, { target: { value: "14" } }));
+      expect([...marked()].map((o) => o.textContent)).toEqual(["14:00"]);
+      expect(scrolled.at(-1)).toEqual(["14:00", "center"]);
+      // A row half in view under the pointer takes the plate and leaves the list where it is.
+      const asked = scrolled.length;
+      const row = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === "14:15");
+      await act(async () => fireEvent.pointerMove(row as Element));
+      expect([...marked()].map((o) => o.textContent)).toEqual(["14:15"]);
+      expect(scrolled).toHaveLength(asked);
+      await act(async () => fireEvent.keyDown(box, { key: "ArrowDown" }));
+      expect([...marked()].map((o) => o.textContent)).toEqual(["14:30"]);
+      expect(scrolled.at(-1)).toEqual(["14:30", "nearest"]);
+    } finally {
+      for (const k of ["scrollHeight", "clientHeight"] as const) {
+        const d = was[k];
+        if (d) Object.defineProperty(proto, k, d);
+        else delete (proto as unknown as Record<string, unknown>)[k];
+      }
+      proto.scrollIntoView = was.scrollIntoView;
+    }
   });
 });
 

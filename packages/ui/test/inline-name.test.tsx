@@ -29,6 +29,8 @@ test("opens on the name, selected and focused; Enter saves it trimmed, once, and
   expect(input.value).toBe("Claude 2");
   expect(document.activeElement).toBe(input);
   expect([input.selectionStart, input.selectionEnd]).toEqual([0, 8]);
+  // The caret at the start: a long name shows from its first letter.
+  expect(input.selectionDirection).toBe("backward");
   fireEvent.change(input, { target: { value: "  Work account " } });
   await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
   await act(async () => fireEvent.blur(input));

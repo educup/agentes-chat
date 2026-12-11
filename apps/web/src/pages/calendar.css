@@ -18,12 +18,6 @@
   gap: 8px 12px;
   min-width: 0;
 }
-.cal-page__new .ac-kbd {
-  margin-left: 6px;
-  background: color-mix(in srgb, currentColor 16%, transparent);
-  color: inherit;
-  box-shadow: none;
-}
 /* Compact buttons on a track: corners stay concentric (button radius + the 2px inset). */
 .cal-nav {
   display: inline-flex;
@@ -96,9 +90,10 @@
   font: inherit;
   cursor: pointer;
 }
+/* The last day's header stands on the week's edge, which clips: its ring goes inside. */
 html:not([data-pointer]) .cal-week__daybtn:focus-visible {
   outline: none;
-  box-shadow: var(--field-ring);
+  box-shadow: var(--focus-ring-inset);
 }
 .cal-week__dow {
   font-size: 11.5px;
@@ -269,9 +264,10 @@ html:not([data-pointer]) .cal-week__daybtn:focus-visible {
 .cal-chip[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1.5px var(--cal-ink);
 }
+/* An event fills its day's column to the grid's edge, inside its scroll: its ring goes inside. */
 html:not([data-pointer]) .cal-chip:focus-visible {
   outline: none;
-  box-shadow: var(--field-ring);
+  box-shadow: var(--focus-ring-inset);
 }
 .cal-chip__title {
   font-weight: 600;
@@ -739,13 +735,15 @@ html:not([data-pointer]) .cal-chip:focus-visible {
 }
 
 /* Side panel */
+/* It scrolls, so it clips: its controls' rings keep their room inside, its margins giving it back. */
 .cal-side {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 2px 12px;
+  margin: calc(2px - var(--ring-room)) calc(2px - var(--ring-room)) 0;
+  padding: var(--ring-room) var(--ring-room) var(--space-3);
 }
 .cal-side__section {
   display: flex;
@@ -927,6 +925,7 @@ html:not([data-pointer]) .cal-mini__day:focus-visible {
      and the filters' strip runs out over the page's room to the screen's edges. */
   .cal-page[data-panel] .cal-side {
     overflow: visible;
+    margin-inline: 0;
     padding-inline: 0;
   }
 }

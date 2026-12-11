@@ -87,12 +87,22 @@ export const BuildingNoStep: Story = {
 };
 export const Updating: Story = { args: { status: "updating", step: "reading the Acme billing export" } };
 export const Failed: Story = {
-  args: { status: "failed", footer: <span>Ada couldn't read GitHub. The token has expired.</span> },
+  args: {
+    status: "failed",
+    failure: {
+      line: "I couldn't update this",
+      detail: "GitHub refused the token: it expired.",
+      action: <Button size="sm">Connect</Button>,
+    },
+  },
 };
 export const Clickable: Story = { args: { onOpen: fn() } };
 export const WithActions: Story = {
   name: "With actions",
-  args: { onOpen: fn(), actions: <Button icon="refresh" iconOnly size="sm" aria-label="Update now" /> },
+  args: {
+    onOpen: fn(),
+    actions: <Button variant="ghost" icon="refresh" iconOnly size="sm" aria-label="Update now" />,
+  },
 };
 export const Organize: Story = {
   args: {

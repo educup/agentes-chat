@@ -286,7 +286,8 @@ export function EditorsChoice({
           everyRole
         />
       )}
-      <span className="small muted">{t("editors.note", g)}</span>
+      {/* What editing covers: a dialog says it under the choice; the Settings card has it behind its title's ⓘ. */}
+      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
     </div>
   );
 }

@@ -233,7 +233,8 @@ export function createWorkToolSource(deps: { pubsub?: PubSub }): ToolSource {
       if (every) out.push(move, update);
       else if (run.workId) out.push(update);
       else if (await workEligible(ctx.db, run)) out.push(move, update);
-      if (!run.workId && (await liveWorksHere(ctx.db, run)).length > 0) out.push(steer, stop);
+      if (!run.workId && (await liveWorksHere(ctx.db, run, (await runAuthority(ctx.db, run)).personId)).length > 0)
+        out.push(steer, stop);
       return out;
     },
   };

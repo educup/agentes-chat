@@ -8,22 +8,26 @@ import {
   addChannelMember,
   addRunStep,
   agentProposalOf,
+  agentStatuses,
   answerQuestion,
   type CardDelegate,
   cancelRun,
   checkInWork,
+  comesBackHere,
   continueRun,
   createAgent,
   createAgentRuns,
   createChannel,
   createIssue,
   createJobHandlers,
+  createOrganization,
   createPassToolSource,
   createSetupToolSource,
   createToolGateway,
   drainOutbox,
   endWork,
   enqueue,
+  FOLLOW_UP_TOOL,
   followUpWork,
   insertMessage,
   invokeToolForRun,
@@ -36,6 +40,7 @@ import {
   notifyMessage,
   openDm,
   POST_UPDATE_TOOL,
+  pendingReturns,
   postPersonMessage,
   postWorkUpdate,
   reconcileWorks,
@@ -1996,4 +2001,143 @@ test("an answer that comes after the work reported is read and answered home, no
   const said = (await messages()).find((m) => m.agentRunId === woken?.id);
   expect(said?.body).toBe("Chegou: aqui está o resultado.");
   expect(said?.threadId).toBeNull();
+});
+
+/** Calls a tool in `runId`'s turn, as the gateway does. */
+const callIn = (runId: string, name: string, input: Record<string, unknown>) =>
+  invokeToolForRun(
+    { ...deps(), tools: f.tools ?? null },
+    { orgId: f.org.id, agentId: f.agent.id, runId, machineId: "" },
+    { id: `${name}-${runId}`, name, input },
+  );
+/** A return set 20 minutes ahead in `runId`'s turn; its line's id. */
+async function returnIn(runId: string) {
+  const set = await callIn(runId, FOLLOW_UP_TOOL, {
+    minutes: 20,
+    note: "Mandar o resultado aqui.",
+    about: "resultado",
+  });
+  const id = /Follow-up (\S+) set/.exec(set.result.content)?.[1];
+  if (!id) throw new Error(set.result.content);
+  return id;
+}
+const returnState = async (id: string) =>
+  ((await messages()).find((m) => m.id === id)?.meta.notice as { refs?: { state?: string } } | undefined)?.refs?.state;
+/** The owner's work, and a turn of `userId`'s in the main timeline (not the work's thread) that passes its ask on. */
+async function steeredFromElsewhere(userId = f.owner.id) {
+  const run = await working("@dev roda a migração da cobrança");
+  const { work } = await moved(run, { title: "Migração da cobrança" });
+  const turn = await workingAs(userId, "@dev quando a migração acabar, manda o resultado aqui");
+  expect(await comesBackHere(f.db, turn)).toBe(false);
+  expect((await callIn(turn.id, STEER_WORK_TOOL, { work_id: work.id })).result.isError).toBeFalsy();
+  return { run, work, turn };
+}
+
+test("a return set after passing an ask on to a work is kept by the work's follow-up: one wake at its end", async () => {
+  f = await setup({ workTools: true, followUps: true });
+  const { run, turn } = await steeredFromElsewhere();
+  // The work reports in its own thread; the promise rests on it all the same.
+  expect(await comesBackHere(f.db, turn)).toBe(true);
+  const line = await returnIn(turn.id);
+  await finishRun(turn.id);
+  expect((await pendingReturns(f.db, f.owner.id, f.org.id)).map((r) => r.messageId)).toEqual([line]);
+
+  // As in production: the work's run is done before its end is written.
+  const before = (await runs()).length;
+  await endWork(deps(), await finishRun(run.id), "done");
+  expect(await returnState(line)).toBe("done");
+  await drainOutbox(f.db, f.handlers);
+  expect((await runs()).length - before).toBe(1);
+  expect((await followUpNotices()).map((m) => m.meta.notice)).toHaveLength(1);
+  expect((await messages()).filter((m) => (m.meta.notice as { refs?: { wake?: string } })?.refs?.wake)).toEqual([]);
+  expect(await pendingReturns(f.db, f.owner.id, f.org.id)).toEqual([]);
+  const status = (await agentStatuses(f.db, f.owner.id, f.org.id)).find((s) => s.agentId === f.agent.id);
+  expect(status?.work?.state).not.toBe("later");
+});
+
+test("an end Continuar can go on from settles the return of a held ask, which its follow-up carries", async () => {
+  f = await setup({ workTools: true, followUps: true });
+  const bia = await member("bia");
+  // Bia's ask waits for the work's end, which follows it up even when Continuar can go on.
+  const { run, turn } = await steeredFromElsewhere(bia.id);
+  const line = await returnIn(turn.id);
+  await finishRun(turn.id);
+  const failed = await finishRun(run.id, {
+    status: "failed",
+    error: "provider_error: down@Claude: overloaded",
+    transcript: TRANSCRIPT,
+  });
+  await endWork(deps(), failed, "failed");
+  expect(await followUpJobs()).toHaveLength(1);
+  expect(await returnState(line)).toBe("done");
+});
+
+test("an end Continuar can go on from leaves the asker's own return set, since Continuar carries that ask", async () => {
+  f = await setup({ workTools: true, followUps: true });
+  const { run, turn } = await steeredFromElsewhere();
+  const line = await returnIn(turn.id);
+  await finishRun(turn.id);
+  const failed = await finishRun(run.id, {
+    status: "failed",
+    error: "provider_error: down@Claude: overloaded",
+    transcript: TRANSCRIPT,
+  });
+  await endWork(deps(), failed, "failed");
+  expect(await followUpJobs()).toHaveLength(0);
+  expect(await returnState(line)).toBe("pending");
+});
+
+test("a work's end settles only the returns of the runs that passed an ask on to it, of its agent and workspace", async () => {
+  f = await setup({ workTools: true, followUps: true });
+  const { run, turn } = await steeredFromElsewhere();
+  const steered = await returnIn(turn.id);
+  await finishRun(turn.id);
+  const other = await workingAs(f.owner.id, "@dev amanhã me lembra da reunião");
+  const unrelated = await returnIn(other.id);
+  await finishRun(other.id);
+  // The same line, as another agent's and in another workspace.
+  const ops = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+    { model: "claude-sonnet-5-5" },
+  );
+  const elsewhere = await createOrganization(f.db, f.owner.id, { name: "Outra" });
+  const original = (await messages()).find((m) => m.id === steered);
+  if (!original) throw new Error("no line");
+  const { id: _, ...copy } = original;
+  const [ofOps, ofOtherOrg] = await f.db
+    .insert(schema.messages)
+    .values([
+      { ...copy, authorAgentId: ops.id },
+      { ...copy, orgId: elsewhere.organization.id, channelId: elsewhere.general.id },
+    ])
+    .returning({ id: schema.messages.id });
+
+  await endWork(deps(), await finishRun(run.id), "done");
+  expect(await returnState(steered)).toBe("done");
+  for (const id of [unrelated, ofOps?.id ?? "", ofOtherOrg?.id ?? ""]) expect(await returnState(id)).toBe("pending");
+});
+
+test("a refused steer_work makes no promise and settles nothing", async () => {
+  f = await setup({ workTools: true, followUps: true });
+  const bia = await member("bia");
+  const run = await working("@dev roda a migração da cobrança");
+  const { work } = await moved(run, { title: "Migração da cobrança" });
+  // Bia's ask is kept for its end, so the end has a follow-up.
+  const theirs = await workingAs(bia.id, "@dev no fim avisa o time");
+  expect((await callIn(theirs.id, STEER_WORK_TOOL, { work_id: work.id })).result.isError).toBeFalsy();
+  await finishRun(theirs.id);
+  // Its run is done and its end not yet written: the owner's ask can't join it.
+  await finishRun(run.id);
+  const turn = await workingAs(f.owner.id, "@dev quando a migração acabar, manda o resultado aqui");
+  expect((await callIn(turn.id, STEER_WORK_TOOL, { work_id: work.id })).result.isError).toBe(true);
+  expect(await comesBackHere(f.db, turn)).toBe(false);
+  const line = await returnIn(turn.id);
+  await finishRun(turn.id);
+
+  await endWork(deps(), (await runById(run.id)) as AgentRun, "done");
+  expect(await followUpJobs()).toHaveLength(1);
+  expect(await returnState(line)).toBe("pending");
 });

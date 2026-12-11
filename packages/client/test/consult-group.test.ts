@@ -62,6 +62,11 @@ describe("consultLineState", () => {
     expect(consultLineState(q({ waiting: "outage" }), now)).toBe("offline");
     expect(consultLineKey("offline", q({ waiting: "outage" }))).toBe("chat.consultGroup.waitingProvider");
   });
+  test("open, parked at its plan's or budget's limit: says so, never that it waits on an answer", () => {
+    expect(consultLineState(q({ waiting: "plan" }), now)).toBe("offline");
+    expect(consultLineKey("offline", q({ waiting: "plan" }))).toBe("chat.consultGroup.waitingPlan");
+    expect(consultLineKey("offline", q({ waiting: "budget" }))).toBe("chat.consultGroup.waitingBudget");
+  });
   test("open past its deadline reads as expired before the worker closes it", () => {
     expect(consultLineState(q(), T0 + 901_000)).toBe("expired");
   });
@@ -394,6 +399,8 @@ describe("consultPair (the row before the reply)", () => {
     expect(consultPair([q({ waiting: "input" })], now)?.word?.key).toBe("chat.consultPair.waitingInput");
     expect(consultPair([q({ waiting: "computer" })], now)?.word?.key).toBe("chat.consultPair.waitingComputer");
     expect(consultPair([q({ waiting: "outage" })], now)?.word?.key).toBe("chat.consultPair.waitingProvider");
+    expect(consultPair([q({ waiting: "plan" })], now)?.word?.key).toBe("chat.consultPair.waitingPlan");
+    expect(consultPair([q({ waiting: "budget" })], now)?.word?.key).toBe("chat.consultPair.waitingBudget");
     expect(consultPair([q({ waiting: "agents" })], now)?.word?.key).toBe("chat.consultPair.handedOn");
   });
   test("a note delivered with nothing to answer: 'entregue', its face lit, never 'não terminou'", () => {

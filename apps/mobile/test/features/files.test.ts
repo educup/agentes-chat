@@ -341,7 +341,7 @@ describe("viewer", () => {
   test("several pictures: 2 de 4 in the head, ‹ › on the sides (gone while zoomed) slide the pager as a swipe", () => {
     const viewer = src("features/files/ImageViewer.tsx");
     expect(viewer).toContain('count > 1 ? t("mobile.files.place", { index: index + 1, count }) : ""');
-    expect(viewer).toContain("[place, author, savedWhen(savedAt(detail))].filter(Boolean)");
+    expect(viewer).toContain("[place, who, author, savedWhen(savedAt(detail))].filter(Boolean)");
     expect(viewer).toContain(
       '<Round icon="left" label={t("mobile.files.previous")} plate={SCRIM} onPress={() => onTurn(prev)} />',
     );
@@ -798,7 +798,10 @@ describe("a document's head", () => {
     const viewer = src("features/files/DocumentViewer.tsx");
     expect(viewer).toContain("<PushedHeader");
     expect(viewer).toContain('title={info?.name ?? ""}');
-    expect(viewer).toContain("subtitle={info && detail ? line(info, [dir.nameOf(detail.createdBy)]) : undefined}");
+    // Who sees a private one first, where a narrow bar's ellipsis can't take it, then what it is and who sent it.
+    expect(viewer).toContain(
+      '[keepWhole(whoSees(t, detail, dir.nameOf, meId) ?? ""), line(info, [dir.nameOf(detail.createdBy)])]',
+    );
     expect(viewer).toContain("actions={bar}");
     // The system's share sheet says what it does; the ⋯ is the system's menu on iOS and the app's list on Android.
     expect(viewer).toContain('label: t("mobile.files.sendCopy")');
@@ -913,7 +916,12 @@ describe("a document's head", () => {
       /\]\s*\.map\(keepWhole\)\s*\.join\(" · "\)/,
     );
     const image = readFileSync(join(import.meta.dir, "../../src/features/files/ImageViewer.tsx"), "utf8");
-    expect(image).toContain('[place, author, savedWhen(savedAt(detail))].filter(Boolean).map(keepWhole).join(" · ")');
+    expect(image).toContain(
+      '[place, who, author, savedWhen(savedAt(detail))].filter(Boolean).map(keepWhole).join(" · ")',
+    );
+    // Who sees a private file comes early on the one line, before what an ellipsis may cut (the document viewer's: its
+    // head's test).
+    expect(image).toContain('const who = (detail && whoSees(t, detail, dir.nameOf, meId)) ?? "";');
   });
 
   test("a chart opened whole: × alone on the bar, its title on a row of its own under it, never cut", () => {

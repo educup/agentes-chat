@@ -278,7 +278,6 @@ function ComputerFlow({
             </span>
           </li>
         </ol>
-        <p className="small muted">{t("devices.computer.shows")}</p>
         {found ? (
           <p className="setup-progress setup-progress--line ac-iconline" role="status">
             <Icon name="check" size={14} />

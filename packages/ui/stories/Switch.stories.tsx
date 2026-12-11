@@ -15,3 +15,4 @@ type Story = StoryObj<typeof meta>;
 export const On: Story = {};
 export const Off: Story = { args: { checked: false } };
 export const Disabled: Story = { args: { disabled: true } };
+export const OffDisabled: Story = { name: "Off, disabled", args: { checked: false, disabled: true } };

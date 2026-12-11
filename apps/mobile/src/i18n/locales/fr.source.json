@@ -50,17 +50,23 @@
   "auth.flow.emailLead": {
     "value": "To sign in or create your account."
   },
+  "auth.flow.emailUp": {
+    "value": "Create your account"
+  },
+  "auth.flow.emailUpLead": {
+    "value": "Start with your email."
+  },
   "auth.flow.signUp": {
     "value": "Nice to meet you. What does the team call you?"
   },
   "auth.cover.title": {
-    "value": "Sign in to your workspace"
+    "value": "Work with agents"
   },
   "auth.cover.lead": {
     "value": "People and AI agents, working together."
   },
   "auth.cover.email": {
-    "value": "Continue with e-mail"
+    "value": "Sign in with email"
   },
   "auth.server.line": {
     "value": "Server: {{host}} ·"
@@ -114,7 +120,7 @@
     "value": "Change"
   },
   "auth.server.menuCloud": {
-    "value": "Cloud"
+    "value": "agentes.chat"
   },
   "auth.server.menuTitle": {
     "value": "Where is your workspace?"

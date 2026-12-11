@@ -202,3 +202,49 @@ export const StopEverythingConfirm: StoryObj = screen(`${path}?agent=${ADA_ID}`,
     await expect(await page.findByRole("dialog", {}, { timeout: 5000 })).toBeVisible();
   },
 });
+
+/** Atlas's task held by its plan's limit: its state is the way to what holds it (the usage page), underlined on hover. */
+export const WaitLeadsToWhatHoldsIt: StoryObj = {
+  ...screen(`${path}?agent=${ATLAS_ID}`, {
+    state: {
+      taskManager: {
+        ...busy(),
+        tasks: [
+          ...busy().tasks,
+          task({
+            runId: "r-notes",
+            agentId: ATLAS_ID,
+            status: "waiting_input",
+            held: "plan",
+            label: "Draft the release notes",
+            brain: "claude_code",
+            startedAt: ago(30),
+            createdAt: ago(30),
+            wait: {
+              code: "plan_limit",
+              key: "plan:m1:claude_code:a1",
+              plan: "Claude",
+              model: null,
+              scope: null,
+              percent: null,
+              window: null,
+              resetsAt: new Date(NOW.getTime() + 3 * 3600_000).toISOString(),
+              canContinue: false,
+            },
+          }),
+        ],
+      },
+    },
+  }),
+  parameters: { pseudo: { hover: [".tm-lead"] } },
+};
+
+/** Ada's one task waits on you: her row's count opens it, underlined on hover, as the task's own wait does. */
+export const OneWaitOnYouLeadsToIt: StoryObj = {
+  ...screen(path, {
+    state: {
+      taskManager: { ...busy(), tasks: busy().tasks.filter((x) => x.agentId !== ADA_ID || x.runId === "r-pr") },
+    },
+  }),
+  parameters: { pseudo: { hover: [".tm-row--agent .tm-lead"] } },
+};

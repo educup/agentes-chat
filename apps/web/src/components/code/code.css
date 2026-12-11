@@ -63,11 +63,14 @@
   font-weight: 650;
   letter-spacing: -0.01em;
 }
+/* It scrolls, so it clips: its first row's ring keeps its room over it, the margin giving it back (the head's foot is
+   empty there). */
 .code-list__scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 8px 12px;
+  margin-top: calc(-1 * var(--ring-room));
+  padding: var(--ring-room) 8px 12px;
 }
 .code-list__empty {
   margin: 12px 10px;
@@ -82,7 +85,7 @@
 }
 .code-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   padding: 8px 10px;
@@ -122,13 +125,22 @@
   gap: 2px;
 }
 .code-row__title {
-  overflow: hidden;
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   color: var(--ink);
+}
+/* The state's words, and the change's size at the line's end: the title keeps the row's whole width. */
+.code-row__sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.code-row__sub > .code-n {
+  padding-top: 0;
 }
 .code-row.is-waiting .code-row__title {
   font-weight: 650;
@@ -464,14 +476,14 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   padding-top: 8px;
 }
-/* Whole beside the pickers, or on a line of its own under them (a phone): never cut while it fits a line. */
+/* Whole beside the pickers, or on a line of its own under them (a phone), on their left edge: never cut while it fits
+   a line. */
 .code-start__hint {
   flex: 1 0 auto;
-  max-width: calc(100% - 8px);
-  margin-left: 8px;
+  max-width: 100%;
   overflow: hidden;
   color: var(--faint);
   font-size: 12.5px;
@@ -489,30 +501,34 @@
   align-items: center;
   justify-content: center;
 }
-/* The conversation card's top row: as tall as the panel's tabs, on a hairline like theirs. */
+/* The conversation card's top row: as tall as the panel's tabs, on a hairline like theirs. A long title wraps beside
+   who is in it. */
 .code-head {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 56px;
+  gap: var(--space-1) 12px;
+  /* Two lines of a long title still fit the 56 of the overview's top row beside it. */
+  min-height: 56px;
   /* On the conversation's column: its messages and its composer start and end 24 in. */
-  padding: 0 24px;
+  padding: var(--space-1h) 24px;
   border-bottom: 1px solid var(--line);
 }
 .code-head__t {
+  flex: 1 1 12rem;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: 17px;
   font-weight: 650;
-  line-height: 22px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /* Two lines and the padding fit the 56 with its hairline. */
+  line-height: 21px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .code-head__r {
   flex: none;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1270,14 +1286,21 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   .code-list {
     display: none;
   }
+  /* Stacked, the 8 of the gutter they lose stays between them. */
   .code-panes {
     flex-direction: column;
+    gap: var(--space-2);
   }
   .code-pane--talk {
     flex: 1 1 auto;
   }
   .code-gutter {
     display: none;
+  }
+  /* Stacked, no tabs beside it to line up with: under about 12rem of room (a phone) who is in it goes under the title,
+     which then has the row's whole width instead of a column a few words wide. */
+  .code-head {
+    flex-wrap: wrap;
   }
 }
 .code-group__where {
@@ -1297,7 +1320,7 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
 .code-repopop__list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-height: 0;
   margin-top: 6px;
   overflow-y: auto;
@@ -1306,10 +1329,10 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 36px;
+  min-height: var(--menu-item-h);
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink2);
   font: inherit;
@@ -1326,6 +1349,11 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   color: var(--ink);
   font-weight: 600;
 }
+/* The list scrolls with its rows at its edges: the ring goes inside, where the list can't clip it. */
+html:not([data-pointer]) .code-repopop__row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
 .code-repopop__row .ac-icon {
   flex: none;
   color: var(--faint);
@@ -1337,18 +1365,13 @@ html:not([data-pointer]) .code-tabs :is(.code-tabs__tab, .code-tabs__open):focus
   white-space: nowrap;
 }
 .code-repopop__where {
+  flex: none;
   margin-left: auto;
+  white-space: nowrap;
   color: var(--faint);
   font-size: 12px;
   font-weight: 500;
 }
-.code-repopop__note {
-  margin: 6px 10px 2px;
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 /* ── the panel's Git and Files tabs (ADR 0215): one row of head, rows like the list's, a diff or a file in place ── */
 .code-vcs,
 .code-tree {

@@ -213,6 +213,10 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-foot {
   margin: 0;
 }
+/* The last link keeps its full stop: never a "." alone on a line. */
+.sk-foot__end {
+  white-space: nowrap;
+}
 @media (max-width: 760px) {
   .sk-list,
   .sk-list:has(.sk-row[data-for]) {
@@ -737,16 +741,20 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   align-items: flex-start;
   padding-block-start: 0;
 }
+/* A long name wraps (never cut with "…"), who made it after its last word or under it. */
 .sk-arow__name {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 var(--space-1);
   min-width: 0;
   max-width: 100%;
 }
 .sk-arow .sk-row__link {
   font-size: 14px;
   line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sk-arow > .ac-mediarow__end {
   height: auto;
@@ -758,8 +766,25 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
 .sk-arow:has(.sk-row__link):hover {
   background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
+/* Narrow: how often it used a skill, or Teach, goes under what the skill is for, in the words' column (not under the
+   face, nor a button the row's width), and its "…" stays at the name's end: the name keeps the line's width. */
+@container (max-width: 479px) {
+  .sk-arow > .ac-mediarow__end {
+    display: contents;
+  }
+  .sk-arow > .ac-mediarow__end > :is(.sk-state, .sk-arow__teach) {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+  .sk-arow > .ac-mediarow__end > :not(.sk-state, .sk-arow__teach) {
+    grid-area: 1 / 3;
+    align-self: center;
+  }
+}
+/* A list heading 8 above its list: the card's 12 between its parts, less 4. */
 .sk-agent__group {
   margin-top: 6px;
+  margin-bottom: calc(-1 * var(--space-1));
 }
 .sk-agent__self {
   display: grid;
@@ -785,4 +810,20 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   font-size: 14px;
   line-height: 20px;
   color: var(--ink-muted);
+}
+
+/* A phone: a smaller tile beside the title alone (its capitals at the tile's top); when to use it goes under both, at
+   the page's width (a tile never owns a column of three lines). */
+@media (max-width: 640px) {
+  .sk-one__head > .sk-mark--xl {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-btn);
+  }
+  .sk-one__titles {
+    display: contents;
+  }
+  .sk-one__lines {
+    grid-column: 1 / -1;
+  }
 }

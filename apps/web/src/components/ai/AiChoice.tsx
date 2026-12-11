@@ -173,8 +173,9 @@ function AccountOption({ row, chosen, again }: { row: AiChoiceRow; chosen: boole
       </span>
       <span className="aa-row__end">
         {again ? (
-          // The whole row signs in again (an option holds no button of its own): drawn as the button it acts as.
-          <span className="ac-btn ac-btn--sm aa-row__again">{t("aiAccounts.page.signInAgain")}</span>
+          // The whole row signs in again (an option holds no button of its own): its words in the link's look, so the
+          // row stays one line tall like every other option.
+          <span className="ac-link aa-row__again">{t("aiAccounts.page.signInAgain")}</span>
         ) : (
           <RowEnd row={row} />
         )}

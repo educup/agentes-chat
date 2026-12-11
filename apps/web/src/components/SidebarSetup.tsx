@@ -248,7 +248,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
               <h3 className="sidebar-setup__heading">{t("shell.sidebarSetup.order")}</h3>
               <button
                 type="button"
-                className="ac-link ac-link--muted small"
+                className="ac-link ac-link--muted"
                 disabled={sameOrder(sections.order, sidebarSections(personal))}
                 onClick={() => sections.put([...sidebarSections(personal)])}
               >

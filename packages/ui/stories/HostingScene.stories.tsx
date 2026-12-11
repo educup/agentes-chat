@@ -13,8 +13,9 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 // The scene is as tall as its parent (`height: 100%`) and has no height of its own: in a parent without one it is
-// 0 px tall and draws nothing. The app gives the band a hero 148 px tall in a small dialog (440 px wide).
-const band = { width: 440, height: 148 } as const;
+// 0 px tall and draws nothing. The app gives the band a hero 148 px tall in a small dialog (440 px wide), a phone's
+// width on a phone. By the window, not `100%`: the centered layout shrinks the story's root to the band itself.
+const band = { width: "min(440px, 100vw - 32px)", height: 148 } as const;
 const tall = { width: 220, height: 300 } as const;
 
 export const CloudBand: Story = {
@@ -38,7 +39,7 @@ export const CloudTall: Story = {
 export const OwnServerTall: Story = { ...CloudTall, name: "Own server, tall", args: { hosting: "own", shape: "tall" } };
 export const Places: Story = {
   render: () => (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, auto)", gap: 12 }}>
       {(
         [
           { place: "cloud" },

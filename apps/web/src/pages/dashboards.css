@@ -95,19 +95,6 @@ html:not([data-pointer]) .db-card:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.db-card__meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.db-card__meta > span:last-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* ── A board's page ─────────────────────────────────────────────────────── */
 .db-head {
@@ -136,9 +123,6 @@ html:not([data-pointer]) .db-card:focus-visible {
   font-size: 13px;
   color: var(--muted);
 }
-.db-dot {
-  color: var(--faint);
-}
 .db-vis {
   display: inline-flex;
   align-items: center;
@@ -156,12 +140,6 @@ html:not([data-pointer]) .db-card:focus-visible {
 }
 .db-vis__role + .db-vis__role {
   margin-left: 4px;
-}
-.db-by {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
 }
 
 /* An agent's request to publish the board (ADR 0135 §11): a line in its tone above the grid. */
@@ -924,6 +902,18 @@ html:not([data-pointer]) :is(.nw-sug, .nw-pick, .nw-alert__sugs button):focus-vi
 }
 .nw-pick + .nw-pick {
   border-top: 1px solid var(--line);
+}
+/* The list clips at its rounded edge, where its rows' sides are: a row's ring goes inside, in its corners at its ends. */
+.nw-pick:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.nw-pick:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+html:not([data-pointer]) .nw-picks > .nw-pick:focus-visible {
+  box-shadow: var(--focus-ring-inset);
 }
 .nw-pick:hover {
   background: color-mix(in srgb, var(--sunken) 45%, transparent);

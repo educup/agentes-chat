@@ -11,7 +11,7 @@
  * then the earlier ones, or `none`. `--cache` keeps every manifest it brings in <cache>/<run id> and takes it from there
  * next time: a finished run's never changes. It keeps those of main's newest runs, which the next targets need.
  *
- * A target main has moved on from (a pull request pictured hours or days ago, whose description was edited since) is
+ * A target main has moved on from (a pull request's run started again hours or days after it was pictured) is
  * compared with main's runs as they were then, found in a few calls whatever its age: one call a run would use up the
  * hourly limit this repository's workflows share.
  *

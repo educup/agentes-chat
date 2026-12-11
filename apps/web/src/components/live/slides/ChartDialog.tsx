@@ -227,6 +227,7 @@ export function ChartDialog({
                         <Input
                           value={s.name}
                           maxLength={40}
+                          className="sl-chartdlg__cell"
                           aria-label={t("live.slides.chart.seriesName", { n: col + 1 })}
                           onChange={(e) =>
                             setDraft((d) => ({
@@ -255,6 +256,7 @@ export function ChartDialog({
                       <Input
                         value={label}
                         maxLength={60}
+                        className="sl-chartdlg__cell"
                         aria-label={t("live.slides.chart.labelN", { n: row + 1 })}
                         onChange={(e) => set({ labels: draft.labels.map((l, i) => (i === row ? e.target.value : l)) })}
                       />
@@ -267,7 +269,7 @@ export function ChartDialog({
                           <Input
                             value={value}
                             inputMode="decimal"
-                            className="tabular"
+                            className="sl-chartdlg__cell tabular"
                             invalid={bad(value)}
                             aria-label={t("live.slides.chart.cell", { label, series: s.name })}
                             onChange={(e) => setCell(row, col, e.target.value)}

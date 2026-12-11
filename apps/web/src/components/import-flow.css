@@ -103,7 +103,6 @@
   font-variant-ligatures: none;
   font-size: 12px;
   line-height: 1.5;
-  resize: vertical;
 }
 .imp-other__copy {
   display: flex;
@@ -318,13 +317,10 @@ label.imp-row__text {
   font-size: 14px;
   font-weight: 600;
 }
+/* No line clamp: why a row stays behind runs to three lines on a phone, and cut short it loses its point. */
 .imp-row__line {
   color: var(--muted);
   font-size: 13px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 /* The explanation for an unavailable choice must fit in the row in full. */
 .imp-row__line--reason {

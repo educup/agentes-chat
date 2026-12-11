@@ -17,6 +17,7 @@ import {
   changedByText,
   changesSinceLink,
   SKILL_UPDATE_TOAST,
+  skillBodyToRead,
   skillChangedMeanwhile,
   skillPendingViews,
   skillRefusalText,
@@ -634,7 +635,7 @@ export function SkillPage({ id }: { id: string }) {
             />
           ) : (
             <div className="sk-one__body">
-              <Markdown source={s.body} />
+              <Markdown source={skillBodyToRead(s.body, title)} />
             </div>
           )}
           {mode === "read" && files.length > 0 && (

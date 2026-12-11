@@ -49,8 +49,12 @@ describe("a form that is sending turns its controls off", () => {
   });
 
   test("signing in locks the field while the answer is on its way", () => {
-    const flow = read("features/auth/AuthFlow.tsx");
-    expect(flow).toContain("<Locked when={pending}");
-    expect(flow).toContain("loading={pending}");
+    // The e-mail's lookup, then the password's sign-in and the name's sign-up.
+    const screen = read("features/auth/SignInScreen.tsx");
+    expect(screen).toContain("<Locked when={looking}");
+    expect(screen).toContain("loading={looking}");
+    const stages = read("features/auth/SignInStages.tsx");
+    expect(stages.match(/<Locked when=\{pending\}/g)?.length).toBe(3);
+    expect(stages.match(/loading=\{pending\}/g)?.length).toBe(2);
   });
 });

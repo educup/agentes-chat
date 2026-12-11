@@ -1,6 +1,6 @@
-import { AuthFlow } from "@/features/auth/AuthFlow";
+import { SignInScreen } from "@/features/auth/SignInScreen";
 
-/** The e-mail's step, pushed over the first screen as "Continue with e-mail" pushes it. */
+/** The e-mail, as a screen of its own over the first screen (on the app's first screen it comes in place). */
 export default function PreviewSignInEmail() {
-  return <AuthFlow start="in" pushed />;
+  return <SignInScreen start="in" />;
 }

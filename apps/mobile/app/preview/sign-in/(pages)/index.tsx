@@ -1,4 +1,4 @@
-import { SignInCover } from "@/features/auth/SignInCover";
+import { SignInScreen } from "@/features/auth/SignInScreen";
 import { usePreviewLocale } from "@/features/preview/locale";
 import { type TourStep, useTour } from "@/features/preview/tour";
 import { router } from "@/ui/navigation";
@@ -6,8 +6,8 @@ import { router } from "@/ui/navigation";
 const base = "/preview/sign-in";
 
 /**
- * The walk: the first screen, the e-mail's step pushed over it, back, then the server menu's sheet over the first
- * screen: "Where is your workspace?", and on having one's own (`get`).
+ * The walk: the first screen, the e-mail (here a screen of its own over it, as an invitation's sign-in opens it), back,
+ * then the server menu's sheet over the first screen: "Where is your workspace?", and on having one's own (`get`).
  */
 const STEPS: TourStep[] = [
   { name: "cover", ms: 3000 },
@@ -23,5 +23,5 @@ const STEPS: TourStep[] = [
 export default function PreviewSignInCover() {
   usePreviewLocale();
   useTour(STEPS);
-  return <SignInCover />;
+  return <SignInScreen />;
 }

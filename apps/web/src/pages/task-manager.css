@@ -35,9 +35,11 @@
 }
 
 /* The agents as filter chips in a row that slides: face, name, how many tasks. */
+/* The kit's room for the chips' rings at the ends, the margin giving back what it takes past the 2 they stood in. */
 .tm-cards .ac-carousel__track {
   gap: var(--space-2);
-  padding: var(--space-1) 2px;
+  margin: 0 calc(2px - var(--ring-room));
+  padding: var(--space-1) var(--ring-room);
 }
 .tm-chip {
   flex: none;
@@ -314,6 +316,7 @@ html:not([data-pointer]) .tm-more:focus-visible {
     display: none;
   }
   .tm-cards .ac-carousel__track {
+    --carousel-room: 0px;
     margin-inline: calc(-1 * var(--page-x));
     padding-inline: var(--page-x);
     scroll-padding-inline: var(--page-x);

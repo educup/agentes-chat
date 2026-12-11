@@ -20,6 +20,7 @@ import {
   taskWaitWords,
   taskWhere,
   waitCauses,
+  waitLeadOf,
   waitsOnYou,
 } from "../src/lib/task-manager";
 
@@ -317,4 +318,28 @@ test("a task in another agent's conversation is called by what it was asked, ahe
   expect(taskTitle(t, { ...asked, subject: null })).toBe("Release 8");
   expect(taskTitle(t, { ...asked, subject: undefined, delegation: null })).toBe("chat.consultPanel.whereDm");
   expect(taskPlace(t, { ...asked, subject: null, delegation: null })).toBeNull();
+});
+
+test("a wait leads to what it waits on: the card, the usage page, the computer's line or page, or the task's own place", () => {
+  const work = { state: "you" as const, since: "2026-11-05T09:00:00.000Z", card: "m1" };
+  const mine = { background: false, routine: null, machine: { id: "c1", name: "Mac" } };
+  expect(waitLeadOf(task(null, null, { status: "waiting_approval", work, ...mine }))).toEqual({
+    to: "card",
+    messageId: "m1",
+  });
+  expect(waitLeadOf(task("plan", wait(), mine))).toEqual({ to: "usage" });
+  expect(waitLeadOf(task("budget", wait({ code: "budget" }), mine))).toEqual({ to: "usage" });
+  expect(waitLeadOf(task("computer_offline", wait({ code: "machine_offline" }), mine))).toEqual({
+    to: "computer",
+    machineId: "c1",
+  });
+  // In line for its computer: that computer's line, as "Ver fila" opens it.
+  expect(waitLeadOf(task("computer_busy", wait({ code: "busy" }), mine))).toEqual({ to: "queue", machineId: "c1" });
+  // Behind its own long work, and a routine's run: the task's own place.
+  expect(waitLeadOf(task("computer_offline", wait({ code: "work_queue" }), mine))).toEqual({ to: "task" });
+  const routine = { background: true, routine: { id: "rt1", name: "Backups" }, machine: null };
+  expect(waitLeadOf(task(null, null, { status: "waiting_input", ...routine }))).toEqual({ to: "task" });
+  // Work between agents the reader can't open, waiting on an answer with no card here: nowhere to go.
+  expect(waitLeadOf(task(null, null, { status: "waiting_input", background: false, betweenAgents: true }))).toBeNull();
+  expect(waitLeadOf(task(null, null, { status: "running", ...mine }))).toBeNull();
 });

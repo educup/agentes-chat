@@ -166,10 +166,14 @@ function useScreenOptions() {
       // The wiki's graph: its night fills the screen behind the bar.
       "wiki-map": cover,
       "connectors/[id]": cover,
+      // A connection's "Who uses it": the connection's own art under a clear bar, as on its screen.
+      "connectors/who": cover,
       // A service's own page: its sky under a clear bar, the system's back over it.
       "connectors/service/[id]": cover,
       // A plugin's page in the store (ADR 0280): its sky under a clear bar, as a service's.
       "connectors/plugin/[id]": cover,
+      // Connecting by an address: a plug's art under a clear bar, as a service's page.
+      "connectors/address": cover,
       // Você: a pushed page with a clear bar over its sky; its screens pushed over it on the grouped gray.
       "me/index": cover,
       // On the sign-in's ruler, its own sky (the scanner: the camera): a clear bar, the system's back over it.

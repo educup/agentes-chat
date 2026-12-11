@@ -66,13 +66,13 @@ const phone = (statusOf: PhoneDevice["status"]): PhoneDevice => ({
 });
 
 describe("Changes", () => {
-  test("the worktree being made, or that failed, says so (the failure as a warning)", () => {
+  test("the worktree being made, or that failed, says so (the failure in the list's red)", () => {
     expect(
       changesSummary(t, { worktree: { ...ready, state: "preparing" }, stat: stat(0, 0, 0, null), pr: null }),
     ).toEqual({ text: "preparing the worktree", parts: [{ text: "preparing the worktree" }] });
     expect(
       changesSummary(t, { worktree: { ...ready, state: "failed" }, stat: stat(0, 0, 0, null), pr: null })?.parts,
-    ).toEqual([{ text: "couldn't prepare", tone: "warn" }]);
+    ).toEqual([{ text: "couldn't prepare", tone: "bad" }]);
   });
 
   test("never read: nothing; read with no files: says nothing changed yet", () => {

@@ -217,10 +217,10 @@
 }
 
 /* ---------- Connect an AI, with the team on its stage ---------- */
+/* As tall as its column of choices: the stage beside it takes that height. */
 .ac-dialog.arrival-connect {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  min-height: 548px;
 }
 .arrival-stage {
   position: relative;
@@ -886,7 +886,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   .ac-dialog.arrival-connect {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 150px minmax(0, 1fr);
-    min-height: 0;
   }
   .arrival-stage__cap {
     display: none;
@@ -951,7 +950,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-feedback__text {
   min-height: 112px;
-  resize: vertical;
 }
 
 /* What the feedback is about: its name, then its words behind a rule, as a quote. No box inside the dialog. */

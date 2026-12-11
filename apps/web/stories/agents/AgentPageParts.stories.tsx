@@ -193,6 +193,17 @@ const switched: Run = {
   },
 };
 
+/** A run that left its computer's own sign-in at its limit: that sign-in reads as the computer's account. */
+export const AccountSwitchFromOwnSignIn: StoryObj = screen(page("?tab=activity"), {
+  state: (s) => {
+    s.runs.push({
+      ...switched,
+      accountSwitch: { ...switched.accountSwitch, from: { id: "own", name: "MacBook" } },
+    } as Run);
+    return s;
+  },
+});
+
 /** A run that went on with another account at a limit: the account's pill, pressed, says whose it is and its use. */
 export const AccountCard: StoryObj = screen(page("?tab=activity"), {
   state: (s) => {

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ReactElement } from "react";
+import type { ReactNode } from "react";
+import { useDarkTheme } from "../src/hooks/useDarkTheme";
 import type { WidgetSpec } from "../src/widgets/spec";
+import { widgetTileVars } from "../src/widgets/tiles";
 import { BuildingDither, WidgetBody, type WidgetBodyProps, type WidgetWords } from "../src/widgets/WidgetBody";
 
 const words: WidgetWords = { went: (pct) => `${pct} went on`, fewer: "fewer", more: "more" };
@@ -104,11 +106,15 @@ const specs = {
   },
 } satisfies Record<string, WidgetSpec>;
 
-const frame = (w: number) => (Story: () => ReactElement) => (
-  <div style={{ width: w, padding: 16, border: "1px solid var(--line, #8884)", borderRadius: 12 }}>
-    <Story />
-  </div>
-);
+/** The card a body sits in, as the app gives it: its agent's tones (`widgetTileVars`), at the width a story asks. */
+function Frame({ width, children }: { width: number; children: ReactNode }) {
+  const tones = widgetTileVars(base.color, useDarkTheme());
+  return (
+    <div style={{ width, padding: 16, border: "1px solid var(--line, #8884)", borderRadius: 12, ...tones }}>
+      {children}
+    </div>
+  );
+}
 
 const meta = {
   title: "Kit/Widgets/WidgetBody",
@@ -116,7 +122,13 @@ const meta = {
   subcomponents: { BuildingDither },
   parameters: { layout: "centered" },
   args: { ...base, spec: specs.kpi },
-  decorators: [frame(360)],
+  decorators: [
+    (Story, ctx) => (
+      <Frame width={(ctx.parameters.frame as number | undefined) ?? 360}>
+        <Story />
+      </Frame>
+    ),
+  ],
 } satisfies Meta<typeof WidgetBody>;
 
 export default meta;
@@ -134,7 +146,7 @@ export const Days: Story = { args: { spec: specs.days } };
 export const Status: Story = { args: { spec: specs.status } };
 export const Funnel: Story = { args: { spec: specs.funnel } };
 export const Share: Story = { args: { spec: specs.share } };
-export const SmallNumber: Story = { name: "Small card", args: { size: { w: 2, h: 2 } }, decorators: [frame(170)] };
+export const SmallNumber: Story = { name: "Small card", args: { size: { w: 2, h: 2 } }, parameters: { frame: 170 } };
 export const SparkApart: Story = { name: "Number, trend apart", args: { sparkApart: true } };
 export const NoNote: Story = { name: "Number, no note", args: { withNote: false } };
 export const Euro: Story = {
@@ -148,7 +160,7 @@ export const BuildingStill: Story = {
 };
 export const Worst: Story = {
   name: "Long text",
-  decorators: [frame(240)],
+  parameters: { frame: 240 },
   args: {
     spec: {
       kind: "rank",

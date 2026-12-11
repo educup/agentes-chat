@@ -58,6 +58,12 @@ export const formatBudgetUsd = (locale: string, n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 
+/** "$" or "US$": the dollar's sign as the language writes it, for an amount field's prefix beside amounts in it. */
+export const usdSign = (locale: string) =>
+  numberFormat(locale, { style: "currency", currency: "USD" })
+    .formatToParts(0)
+    .find((p) => p.type === "currency")?.value ?? "US$";
+
 /** Budget use: "37,5%", "12%", "<1%" (members never see money, only this). */
 export function formatPercent(locale: string, value: number) {
   const fmt = (v: number, digits: number) =>
@@ -269,6 +275,12 @@ export function ordinalForm(locale: string, n: number): Intl.LDMLPluralRule {
   if (code === "fr") return n === 1 ? "one" : "other";
   if (code !== "en" || (n % 100 >= 11 && n % 100 <= 13)) return "other";
   return (["other", "one", "two", "few"] as const)[n % 10] ?? "other";
+}
+
+/** "1st", "4º", "4." from a key holding the language's ordinal forms (`one`, `two`, `few`, `other`). */
+export function ordinalText(t: TFunction, locale: string, key: "queue.nth" | "recurrence.nth", n: number) {
+  const form = ordinalForm(locale, n);
+  return t(`${key}.${form === "one" || form === "two" || form === "few" ? form : "other"}`, { n });
 }
 
 /** "terça-feira, 14 de outubro de 2026 às 21:10" (tooltip on a message's time). */

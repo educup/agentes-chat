@@ -53,6 +53,8 @@ export function Token({
       data-state={state}
       data-fixed={fixed || undefined}
       data-fresh={fresh || undefined}
+      // Its own tip says more on hover: the product's tip doesn't also say a cut label.
+      data-no-tip={tip ? "" : undefined}
     >
       {leading}
       <span className="ac-token__label">{children}</span>

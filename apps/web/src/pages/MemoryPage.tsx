@@ -39,6 +39,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useLandOn } from "@/lib/land-on";
 import { lookOf } from "@/lib/look";
+import { AgentNotFound } from "./agent/pieces";
 import "./memory.css";
 
 export type MemoryTab = "known" | "lessons" | "archived";
@@ -120,7 +121,6 @@ export function usageLabel(t: TFunction, m: Memory, now = new Date()) {
 
 /** An agent's memory: "O que a Ada sabe". `item`: the memory a link opened it at. */
 export function MemoryPage({ agentId, item }: { agentId: string; item?: string }) {
-  const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const listed = dir.agentById.get(agentId);
@@ -136,7 +136,7 @@ export function MemoryPage({ agentId, item }: { agentId: string; item?: string }
   if (!agent) {
     return (
       <div className="page page--mid">
-        <EmptyState icon="agent">{t("agent.notFound")}</EmptyState>
+        <AgentNotFound />
       </div>
     );
   }
@@ -227,18 +227,21 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
         >
           {null}
         </Tabs>
-        <Toolbar
-          search={
-            <SearchField
-              aria-label={t("memory.search")}
-              placeholder={t("memory.searchPlaceholder", g)}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onClear={() => setQ("")}
-              clearLabel={t("filters.clearSearch")}
-            />
-          }
-        />
+        {/* Nothing remembered yet: nothing to search (while it loads the field stays, so nothing jumps in). */}
+        {!(memory.isSuccess && all.length === 0) && (
+          <Toolbar
+            search={
+              <SearchField
+                aria-label={t("memory.search")}
+                placeholder={t("memory.searchPlaceholder", g)}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onClear={() => setQ("")}
+                clearLabel={t("filters.clearSearch")}
+              />
+            }
+          />
+        )}
       </div>
 
       <List role="tabpanel" aria-label={t(`memory.tabs.${tab}`)}>
@@ -249,13 +252,12 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
             data-item-id={m.id}
             aria-label={`${t(`memory.kinds.${m.kind}`)}: ${memoryLine(t, m)}`}
           >
-            {/* One pill, its kind; the states quiet marks beside it, how it is used at their end; the ⋯ last. */}
+            {/* One pill, its kind; the states quiet marks beside it; the ⋯ last. How it is used is its foot's. */}
             <div className="memory-item__top">
-              <div className="row ac-tailrow">
+              <div className="row memory-item__marks">
                 <Chip icon={KIND_ICON[m.kind]}>{t(`memory.kinds.${m.kind}`)}</Chip>
                 <MemoryTrust m={m} />
                 {m.pinned && <MemoryState icon="pin">{t("memory.pinned")}</MemoryState>}
-                <span className="memory-item__used ac-tail">{usageLabel(t, m)}</span>
               </div>
               <MoreMenu label={t(`memory.actions.${m.kind}`)}>
                 <MenuItem icon="edit" onSelect={() => setEditing(m)}>
@@ -284,6 +286,7 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
                   ? t("memory.editedByYou", { when: relativeTime(t, i18n.language, m.updatedAt) })
                   : memorySource(t, i18n.language, m)}
               </span>
+              <span className="memory-item__used">{usageLabel(t, m)}</span>
             </div>
           </article>
         ))}

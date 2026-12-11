@@ -47,7 +47,8 @@ import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
 import { type HeaderAction, useHeaderActionOptions } from "@/ui/headerActions";
 import { goBack, router } from "@/ui/navigation";
 import { confirmationSentTo, forgetConfirmationSent } from "../auth/confirmation";
-import { ConnectSheet } from "../connectors/ConnectSheet";
+import { type ConnectFormParams, ConnectFormScreen } from "../connectors/ConnectForm";
+import { useConnectNow } from "../connectors/connect";
 import { ConnectHereContext } from "../connectors/connect-here";
 import { isStill, STILL_PARAM, stillHref } from "../links/landing";
 import { chatHref } from "../links/logic";
@@ -57,7 +58,7 @@ import { PHOTO_MAX_BASE64, photoContentType } from "../me/logic";
 import { chooseAction } from "../settings/parts";
 import { successHaptic } from "../shared/parts";
 import { usePersonPhoto } from "../shared/photo";
-import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { SheetHostProvider } from "../shared/SheetHost";
 import { AskMarks, useAskSheet } from "./AskSheet";
 import { type AgentApp, useAgentApps, useAppsState, useConnectMailbox } from "./agent-apps";
 import { ConfirmEmailScreen, sendConfirmationLink } from "./ConfirmEmail";
@@ -160,7 +161,16 @@ function FirstRun({ pushed, root }: { pushed: PushedStep | undefined; root: bool
   const orgId = draft?.created?.orgId ?? me?.organizations.find(settingUp)?.id ?? null;
   const delivery = useFirstDeliveryRow(orgId ?? "", orgId !== null);
   const agentId = delivery.data?.agentId;
-  const here = useMemo(() => ({ ...(agentId ? { agentId } : {}), firstRunLater: true }), [agentId]);
+  const here = useMemo(
+    () => ({
+      ...(agentId ? { agentId } : {}),
+      firstRunLater: true,
+      // A key or a server's question: the first run's own screen, over its step, in the workspace being set up.
+      openForm: (params: Record<string, string | undefined>) =>
+        router.push(firstRunFormHref({ ...params, org: orgId ?? undefined, agent: agentId }) as never),
+    }),
+    [agentId, orgId],
+  );
   if (me?.user.emailConfirmation === "required" && !me.user.workspaceCreationBlocked)
     return <ConfirmEmailScreen email={me.user.email} />;
   return (
@@ -168,6 +178,34 @@ function FirstRun({ pushed, root }: { pushed: PushedStep | undefined; root: bool
       <ConnectHereContext.Provider value={here}>
         <SheetHostProvider>
           <FirstRunStep pushed={pushed} root={root} />
+        </SheetHostProvider>
+      </ConnectHereContext.Provider>
+    </SettingUpOrg>
+  );
+}
+
+/** The first run's connect form: its address, with the workspace being set up and the agent it connects for. */
+const firstRunFormHref = (params: Record<string, string | undefined>) => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  return `/onboarding/connect?${query.toString()}`;
+};
+
+/**
+ * What connecting an app in the first run can't assume (a key, a server's question), pushed over its step: the
+ * connectors' form, in the workspace being set up, the routine the app brings made for the first agent with its first
+ * run left for the first delivery (`ConnectHere`). Done, it goes back to the step.
+ */
+export function FirstRunConnectForm({ params }: { params: ConnectFormParams & { org?: string; agent?: string } }) {
+  const here = useMemo(
+    () => ({ ...(params.agent ? { agentId: params.agent } : {}), firstRunLater: true }),
+    [params.agent],
+  );
+  return (
+    <SettingUpOrg orgId={params.org ?? null}>
+      <ConnectHereContext.Provider value={here}>
+        <SheetHostProvider>
+          <ConnectFormScreen params={params} />
         </SheetHostProvider>
       </ConnectHereContext.Provider>
     </SettingUpOrg>
@@ -818,7 +856,7 @@ const stepAgentOf = (a: Pick<Agent, "id" | "name" | "appearance">): StepAgent =>
 
 /**
  * Meeting the first agent (ADR 0264's addendum): its portrait on its own sky, what it does, and the apps it works in,
- * each with Connect (the app's own connect sheet; Gmail's sign-in in one tap). "Other" (`agent` null) asks its name
+ * each with Connect (straight to the app's sign-in, a key on a screen of the first run; Gmail's sign-in in one tap). "Other" (`agent` null) asks its name
  * and what it does first, and makes it on its first Connect or on Continue. Continue never waits for an app.
  */
 function AgentStep({
@@ -856,7 +894,7 @@ function AgentStep({
   onDone: (agentId: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const sheet = useSheet();
+  const connectNow = useConnectNow();
   const start = useStartFirstAgent(orgId);
   const connectMailbox = useConnectMailbox(orgId, zone);
   const [customName, setCustomName] = useState("");
@@ -910,7 +948,7 @@ function AgentStep({
       if (!agentId) return;
       analytics.track("onboarding_app_connect", { app: app.mailbox ? "gmail" : app.id });
       if (!app.mailbox) {
-        if (app.catalog) sheet.open(<ConnectSheet def={app.catalog} fromPage />);
+        if (app.catalog) await connectNow.run({ def: app.catalog });
         return;
       }
       setConnecting(app.id);

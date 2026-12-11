@@ -30,14 +30,17 @@ export const mobileEn = {
       /** The first question, alone: the keyboard is open under it from the start. */
       email: "What's your email?",
       emailLead: "To sign in or create your account.",
+      /** Criar conta: the same question, for a new account. */
+      emailUp: "Create your account",
+      emailUpLead: "Start with your email.",
       /** New here: the name and the password on one screen. */
       signUp: "Nice to meet you. What does the team call you?",
     },
-    /** The first screen before signing in: the team on the sky, the ways in under it. */
+    /** The first screen before signing in: the team on the sky, the ways in under it (create an account, or sign in). */
     cover: {
-      title: "Sign in to your workspace",
+      title: "Work with agents",
       lead: "People and AI agents, working together.",
-      email: "Continue with e-mail",
+      email: "Sign in with email",
     },
     server: {
       line: "Server: {{host}} ·",
@@ -60,8 +63,8 @@ export const mobileEn = {
       footCloud: "Signing in to agentes.chat Cloud",
       footOn: "Signing in on {{host}}",
       footSwitch: "Change",
-      /** The first screen's bar button: where the sign-in goes (the Cloud, or a server's address), its menu the other places. */
-      menuCloud: "Cloud",
+      /** The first screen's bar button: where the sign-in goes (agentes.chat, or a server's address), its menu the others. */
+      menuCloud: "agentes.chat",
       menuTitle: "Where is your workspace?",
       menuCloudRow: "agentes.chat Cloud",
       menuOwn: "My server",

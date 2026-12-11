@@ -484,7 +484,12 @@ const Run = z
       .openapi({ description: "GitHub repository it was refused (not in the agent's repositories)." }),
     accountSwitch: z
       .object({
-        from: z.object({ id: z.uuid(), name: z.string() }),
+        from: z.object({
+          id: z
+            .string()
+            .openapi({ description: "The account's id, or `own`: the computer's own sign-in, named by its computer." }),
+          name: z.string(),
+        }),
         to: z.object({ id: z.uuid(), name: z.string() }),
         cause: z.enum(["limit", "line", "extra", "busy", "signed_out"]),
       })

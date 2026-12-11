@@ -2348,7 +2348,6 @@ export const featureKeysPtBR = {
     mcps: "MCPs",
     mcpsNone: "Os servidores MCP que você conectar pelo endereço aparecem aqui.",
     addMcp: "Adicionar MCP",
-    connectedState: "Conectada",
     connected: "Conectados",
     seeAll: "Ver todos",
     noResults: "Nenhum serviço com esse nome. Tente pelo endereço.",
@@ -2356,18 +2355,12 @@ export const featureKeysPtBR = {
     loadFailed: "Não deu para carregar os conectores.",
     adminsOnly: "Só um admin da {{org}} conecta serviços. Peça para um deles.",
     adminsOnlyPersonal: "Só quem cuida deste workspace conecta apps. Peça para essa pessoa.",
-    canTitle: "Os agentes vão poder",
     asks: "{{text}} · pede sua aprovação",
     connect: "Conectar",
-    signIn: "Entrar no {{name}}",
-    useKey: "Usar uma chave",
-    useSignIn: "Entrar pelo navegador",
     keyLabel: "Chave do {{name}}",
     keyHelp: "Fica guardada cifrada. Nem você nem os agentes a veem de novo.",
     keyShort: "A chave parece curta demais.",
     paste: "Colar",
-    addressTitle: "Conectar pelo endereço",
-    addressHelp: "O endereço do servidor MCP do serviço (começa com https://).",
     addressLabel: "Endereço",
     addressInvalid: "Use um endereço https://.",
     needsKey: "Esse servidor pede uma chave.",
@@ -2379,10 +2372,8 @@ export const featureKeysPtBR = {
     levelFailed: "Não deu para mudar o acesso de {{name}}. Tente de novo.",
     everyoneFailed: "Não deu para mudar o acesso de todos. Tente de novo.",
     disconnectFailed: "Não deu para desconectar o {{name}}. Tente de novo.",
-    needsReconnect: "A conta do {{name}} parou de funcionar. Os agentes não usam até alguém reconectar.",
     noTools: "Não deu para ler as ferramentas do {{name}}. Os agentes ficam sem elas até serem lidas de novo.",
     readAgain: "Ler de novo",
-    accountTitle: "Conta",
     renameFailed: "Não deu para renomear. Tente de novo.",
     whoTitle: "Quem usa",
     level: {
@@ -2393,7 +2384,6 @@ export const featureKeysPtBR = {
     },
     safe: "Apagar e publicar sempre pedem você antes.",
     done: "Pronto",
-    step: "Passo {{n}} de {{total}}: {{label}}",
     disconnect: "Desconectar",
     disconnected: "{{name}} desconectado.",
     usedBy_zero: "Nenhum agente usa",
@@ -2428,13 +2418,10 @@ export const featureKeysPtBR = {
     fromAgent: "Conectar um serviço",
     /** O GitHub com o app agentes.chat (ADR 0156): o app primeiro, uma conta como o outro jeito. */
     githubApp: {
-      useApp: "Usar o app agentes.chat",
-      useAccount: "Usar uma conta do GitHub",
       /** O dono do servidor cria o app na web (o fluxo de manifesto do GitHub precisa da sessão do navegador). */
       createInBrowser: "Criar no navegador",
     },
     review: {
-      stepAbout: "O que dá para fazer",
       saveFailed: "Não deu para salvar as ferramentas do {{name}}. Tente de novo.",
       refreshing: "Buscando…",
       refreshFailed: "Não deu para buscar as ferramentas de novo. Tente de novo.",
@@ -2478,7 +2465,6 @@ export const featureKeysPtBR = {
       waitLead: "Você entra assim que um admin aprovar. Pode fechar o app: avisamos no seu e-mail.",
       /** A espera, dita como acontece: aberto, o app deixa você entrar sozinho; fechado, o e-mail avisa. */
       waitLeadOpen: "Com o app aberto, você entra sozinho quando aprovarem. Fechado, avisamos no seu e-mail.",
-      passwordLead: "Sua senha, e você já entra.",
     },
   },
   joinRequests: {

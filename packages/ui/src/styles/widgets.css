@@ -504,6 +504,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 
 /* ── Kinds ──────────────────────────────────────────────────────────────── */
 .wk-num {
+  container-type: inline-size;
   font-family: var(--font-sans);
   font-size: 40px;
   font-weight: 700;
@@ -512,9 +513,12 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   color: var(--ink);
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum", "lnum";
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+/* Its digits shrink to the room they have (`--wk-fit`, from the number's length): a figure is never cut. */
+.wk-num > span {
+  font-size: min(1em, var(--wk-fit, 1em));
+  white-space: nowrap;
 }
 .wk-num small {
   font-family: var(--font-sans);
@@ -524,6 +528,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   line-height: 1;
   letter-spacing: 0;
   color: var(--ink2);
+  white-space: nowrap;
 }
 .wk-num__pre {
   margin-right: 6px;
@@ -761,7 +766,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-list li {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   min-width: 0;
   padding: 7px 0;
@@ -772,16 +777,23 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   padding-top: 2px;
   border-top: 0;
 }
+/* On the title's first line, however many it wraps to (`.ac-iconline`'s rise; without the lh unit, the page's 22px
+   line). */
 .wk-list .ac-icon {
   flex: none;
+  align-self: flex-start;
+  translate: 0 calc(11px - var(--cap-mid) - 50%);
   color: var(--ink2);
+}
+@supports (top: 1lh) {
+  .wk-list .ac-icon {
+    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
+  }
 }
 .wk-list__t {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .wk-list__s {
   flex: none;
@@ -906,6 +918,9 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 
 /* A ranking: name, bar, move and number in fixed columns, so every bar starts and ends at the same x. */
+.wk-rank {
+  container: wk-rank / inline-size;
+}
 .wk-rank__unit {
   margin-bottom: 6px;
   font-size: 12px;
@@ -913,39 +928,44 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   color: var(--faint);
   text-align: right;
 }
+/* One grid for every row (`subgrid`): the change and the value columns are as wide as their widest figure, whole. */
 .wk-rank ol {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  row-gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .wk-rank li {
   display: grid;
-  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 3.2em 3.6em;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  column-gap: 12px;
   font-size: 14px;
   line-height: 18px;
 }
-.wg[data-w="2"] .wk-rank li {
-  grid-template-columns: minmax(0, 1fr) 3.2em;
-  row-gap: 4px;
-}
-.wg[data-w="2"] .wk-rank__bar {
-  grid-row: 2;
-  grid-column: 1 / -1;
-}
-.wg[data-w="2"] .wk-rank__d {
-  display: none;
+/* Narrow (a small card, a whole-width one on a 320 phone): the name takes the whole line, its bar and figure go under
+   it and the move goes, so wide figures never squeeze the name to a few letters a line nor the bar to nothing. */
+@container wk-rank (max-width: 300px) {
+  .wk-rank ol {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wk-rank li {
+    row-gap: 4px;
+  }
+  .wk-rank__l {
+    grid-column: 1 / -1;
+  }
+  .wk-rank__d {
+    display: none;
+  }
 }
 .wk-rank__l {
   min-width: 0;
-  overflow: hidden;
   color: var(--ink2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .wk-rank__bar {
   height: 10px;

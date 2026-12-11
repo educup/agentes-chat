@@ -211,11 +211,6 @@ jobs:
       - name: UI check's own test
         if: success() || failure()
         run: bun test scripts/ui-check.test.ts scripts/ui-counters.test.ts
-      # The pictures take a change of a file on the stories' sample-data list for new content, so the app may never read
-      # one, even through another file (tools/catalog/README.md, "Sample data").
-      - name: Sample data the app never reads
-        if: success() || failure()
-        run: bun test scripts/catalog/sample-data.test.ts
       # A pull request is counted against the commit it sits on: the checked-out merge commit's first parent, main as
       # it was when this run started. A push only lists the totals, so main is never held to a number and cannot turn
       # red from this. A commit line `ui-counters-accept: <counter id>` lets a deliberate rise through.

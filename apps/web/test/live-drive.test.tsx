@@ -98,9 +98,9 @@ describe("live files in the Drive", () => {
     const { api, methods } = setup();
     const app = await renderApp(`/org/${ORG_ID}/drive`, { api });
     const menu = await openMenu(screen().getByRole("button", { name: "Novo" }));
-    // Each kind with a quiet line on what it is for.
-    expect(menu.getByRole("menuitem", { name: /Apresentação/ }).textContent).toContain("Slides para mostrar");
-    expect(menu.getByRole("menuitem", { name: /Quadro/ }).textContent).toContain("Imagens, notas e ideias soltas");
+    // Each kind by its name alone: no line under it that only says the name again.
+    expect(menu.getByRole("menuitem", { name: /Apresentação/ }).textContent).toBe("Apresentação");
+    expect(menu.getByRole("menuitem", { name: /Quadro/ }).textContent).toBe("Quadro");
     await click(menu.getByRole("menuitem", { name: /Planilha/ }));
     await settle(8);
     expect(methods()).toContain("live.create");

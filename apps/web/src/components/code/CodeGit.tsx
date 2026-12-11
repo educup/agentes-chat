@@ -61,6 +61,16 @@ function splitPath(path: string) {
   return cut < 0 ? { name: path, dir: "" } : { name: path.slice(cut + 1), dir: path.slice(0, cut) };
 }
 
+/** A pane before its worktree is ready: still being made, or the banner's own words when making it failed. */
+export function NotReady({ session }: { session: Pick<CodeSession, "worktree"> }) {
+  const { t } = useTranslation();
+  return (
+    <p className="code-empty">
+      {t(session.worktree.state === "failed" ? "codeSessions.view.failed" : "codeSessions.panel.notReady")}
+    </p>
+  );
+}
+
 /**
  * The session panel's Git tab (ADR 0215): the branch and its base, the whole change since the base, what isn't
  * committed (as `git status` lists it) and the branch's commits, read in the worktree as its agent and again while it
@@ -81,7 +91,7 @@ export function GitPane({
   const { org } = useOrg();
   const ready = session.worktree.state === "ready";
   const log = useCodeGitLog(org.id, session.id, ready, session.work === "working");
-  if (!ready) return <p className="code-empty">{t("codeSessions.panel.notReady")}</p>;
+  if (!ready) return <NotReady session={session} />;
   const base = session.baseBranch ?? "main";
   const data = log.data;
   const ahead = data?.commits.length ?? 0;

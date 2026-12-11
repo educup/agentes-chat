@@ -5,11 +5,12 @@ import {
   type LivePresent,
   useArtifact,
 } from "@agenteschat/client";
+import { whoSees } from "@agenteschat/client/lib/drive";
 import { Image } from "expo-image";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Platform, Text as RNText, StyleSheet, useWindowDimensions, View } from "react-native";
-import { CHROME_MAX_SCALE, Icon, type IconName, PressScale, systemText, Text, useTheme, weights } from "@/ui";
+import { CHROME_MAX_SCALE, Icon, type IconName, LineIcon, PressScale, systemText, Text, useTheme, weights } from "@/ui";
 import { cropLine } from "@/ui/crop";
 import { useRowDirectory } from "../chat/row-data";
 import { type FileRef, makesSmall, pdfPreviewable } from "../files/logic";
@@ -19,7 +20,7 @@ import { useTilePicture } from "../files/source";
 import { PresentFaces } from "../live-files/shared/HereFaces";
 import { LiveCover } from "../live-files/shared/LiveCover";
 import { Face } from "../shared/Face";
-import { useOrgId, useWhen } from "../shared/hooks";
+import { useMeId, useOrgId, useWhen } from "../shared/hooks";
 import { MONO, useSurface } from "../shared/parts";
 import { type CardPreview, cardPreview, cardShape, kindKey } from "./logic";
 
@@ -47,8 +48,9 @@ export const driveRef = (a: Pick<Artifact, "id" | "kind" | "title" | "version">)
 /**
  * A Drive card: the real preview at the item's version (a document's first lines under its title, a table's first
  * rows, a diff's first changed lines, the picture itself, a PDF's first page, a file's type tile, a live file's grid,
- * first slide or canvas map) with the kind on a small chip, then the name and who made it, when, and the faces of who
- * is in a live file now (`present`, asked for the whole grid at once). A tap opens it as every file opens
+ * first slide or canvas map) with the kind on a small chip, then the name, who made it, when, and the faces of who is
+ * in a live file now (`present`, asked for the whole grid at once); a private one, who sees it after a lock, on lines of
+ * its own so it stays whole, as the web card's. A tap opens it as every file opens
  * (`openFile`): a picture or a video in the picture viewer, among the grid's (`siblings`, in the grid's order), a
  * live file on its own screen.
  */
@@ -73,6 +75,7 @@ export const DriveCard = memo(function DriveCard({
   const when = useWhen();
   const kind = kindKey(a);
   const author = dir.nameOf(a.createdBy);
+  const who = whoSees(t, a, dir.nameOf, useMeId() ?? "");
   const open = useOpenFile();
   return (
     // Opening it is navigation, as every file's: the card gives under the finger, no tap.
@@ -83,7 +86,7 @@ export const DriveCard = memo(function DriveCard({
       onPress={() => void open(driveRef(a), siblings)}
       {...(onLongPress ? { onLongPress: () => onLongPress(a, () => void open(driveRef(a), siblings)) } : {})}
       accessibilityRole="button"
-      accessibilityLabel={[a.title, t(`mobile.drive.kind.${kind}`), author, when.short(a.updatedAt)]
+      accessibilityLabel={[a.title, t(`mobile.drive.kind.${kind}`), author, who, when.short(a.updatedAt)]
         .filter(Boolean)
         .join(", ")}
       style={styles.card}
@@ -110,6 +113,16 @@ export const DriveCard = memo(function DriveCard({
         </Text>
         <PresentFaces present={present} ring={c.bg} />
       </View>
+      {who ? (
+        <View style={styles.who}>
+          <View style={styles.lock}>
+            <LineIcon name="lock" size={12} color={c.faint} variant="footnote" />
+          </View>
+          <Text variant="footnote" tone="faint" style={styles.grow}>
+            {who}
+          </Text>
+        </View>
+      ) : null}
     </PressScale>
   );
 });
@@ -353,6 +366,9 @@ const styles = StyleSheet.create({
   kindText: { fontSize: 11, fontWeight: "700" },
   name: { fontWeight: "600", marginTop: 8 },
   by: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  // The lock in the face's column, its words under the maker's: 14 + 8 = the face's 16 + 6.
+  who: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginTop: 4 },
+  lock: { width: 14, alignItems: "center" },
   grow: { flex: 1, minWidth: 0 },
   waiting: { alignItems: "center", justifyContent: "center" },
   sending: { marginTop: 4 },

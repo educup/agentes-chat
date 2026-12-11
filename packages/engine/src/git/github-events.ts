@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, gte, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, gte, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { getAgent } from "../agents";
 import { audienceError, canTalkTo, speakerOf } from "../audience";
 import { UUID } from "../authority";
@@ -18,7 +18,7 @@ import type { Notice } from "../notices";
 import { getMembership } from "../organizations";
 import { enqueue } from "../outbox";
 import { RIGHT_HAND } from "../right-hand";
-import { forPeople } from "../run-resume";
+import { deliverNoticeToRun, forPeople } from "../run-resume";
 import { replyThreadOf } from "../runs";
 import { closedRefusal, orgStanding } from "../standing";
 import type { ToolContext } from "../tools/types";
@@ -572,21 +572,43 @@ export async function handleGitHubAppEvent(
       ...(item ? {} : { unowned: "1" }),
     },
   };
+  const wakes = Boolean(behind) || closing;
+  // GitHub text is outside content, a member's too (ADR 0117): the runs that read it post and learn as such.
+  const readOutside = Boolean(e.body.trim());
+  // The agent's long work that opened the item is still at it: what happened reaches that work at its next step, not a
+  // second run beside it acting on the same item while the work goes on as if nothing had.
+  const [working] =
+    wakes && item?.runId
+      ? await db
+          .select()
+          .from(agentRuns)
+          .where(
+            and(
+              eq(agentRuns.orgId, orgId),
+              eq(agentRuns.id, item.runId),
+              eq(agentRuns.agentId, agent.id),
+              eq(agentRuns.channelId, target.channelId),
+              isNotNull(agentRuns.workId),
+              inArray(agentRuns.status, ["queued", "running", "waiting_approval", "waiting_input"]),
+            ),
+          )
+      : [];
   const delivered = await db.transaction((tx) =>
-    deliverNotice(tx, {
-      orgId,
-      agentId: agent.id,
-      channelId: target.channelId,
-      threadId: target.threadId,
-      hop: 0,
-      stretchId: null,
-      notice,
-      body: forPeople(notice),
-      wake: Boolean(behind) || closing,
-      trigger: channel.kind === "dm" ? "dm" : "mention",
-      // GitHub text is outside content, a member's too (ADR 0117): the runs that read it post and learn as such.
-      readOutside: Boolean(e.body.trim()),
-    }),
+    working
+      ? deliverNoticeToRun(tx, working, notice, { readOutside })
+      : deliverNotice(tx, {
+          orgId,
+          agentId: agent.id,
+          channelId: target.channelId,
+          threadId: target.threadId,
+          hop: 0,
+          stretchId: null,
+          notice,
+          body: forPeople(notice),
+          wake: wakes,
+          trigger: channel.kind === "dm" ? "dm" : "mention",
+          readOutside,
+        }),
   );
   await publishDelivery(deps.pubsub, delivered);
   return "delivered";

@@ -25,14 +25,11 @@ test("a card's head keeps a lone switch or quiet link at its end, the words wrap
 test("on a phone a lone button takes the width of what holds it, at its own height", () => {
   const phone = css.split("@media (max-width: 640px) {\n  .ac-card > .ac-acts > .ac-btn:only-child")[1] ?? "";
   expect(phone.split("}")[0]).toContain(":not(.ac-btn--ghost) {\n    flex: 1 1 auto;");
-  // A dialog's foot or an empty state with one button: it takes a line of its own, under the foot's note.
-  expect(rule(":is(.ac-dialog__foot, .ac-empty__actions):not(:has(> .ac-btn ~ .ac-btn)) > .ac-btn")).toContain(
-    "flex: 1 1 100%",
-  );
-  // Beside a note the one button is the footer's group of buttons: the group takes the line, the button the group.
+  // A dialog's foot or an empty state with one button: it takes a line of its own, under the foot's note. Beside a note
+  // the buttons are the footer's group: in a dialog the group takes the line, the one button the group.
   expect(
     rule(
-      ".ac-dialog__foot-acts:not(:has(> .ac-btn ~ .ac-btn)),\n  .ac-dialog__foot-acts:not(:has(> .ac-btn ~ .ac-btn)) > .ac-btn",
+      ":is(.ac-dialog__foot, .ac-dialog__foot-acts, .ac-details__foot, .ac-empty__actions):not(:has(> .ac-btn ~ .ac-btn))\n    > .ac-btn,\n  .ac-dialog__foot-acts:not(:has(> .ac-btn ~ .ac-btn)),\n  :is(.ac-dialog, .ac-details) :is(.ac-dialog__foot-acts, .ac-discard__acts)",
     ),
   ).toContain("flex: 1 1 100%");
   // A MediaRow's end that went under its row: the end takes the row, its one plated button too.
@@ -55,4 +52,14 @@ test("a dialog's foot never holds a button wider than the dialog: its words end 
   expect(rule(endGhost)).toContain("margin-inline-end: calc(-1 * var(--ghost-plate))");
   expect(rule(endGhost)).toContain("max-width: calc(100% + var(--ghost-plate))");
   expect(rule(".ac-dialog__foot-acts")).toContain("flex: none");
+});
+
+test("a quiet link that wraps a name stays within its line's width, breaking by words, not past the edge", () => {
+  const wrap = rule(".ac-link--action.ac-link--wrap");
+  for (const d of ["white-space: normal", "overflow-wrap: anywhere", "max-width: 100%", "min-width: 0"])
+    expect(wrap).toContain(d);
+  // Among words, after a link earlier in the line: no extra step before it.
+  expect(rule(":not(.ac-acts) > .ac-link--action + .ac-link--action:not(.ac-link--wrap)")).toContain(
+    "margin-inline-start: var(--space-2)",
+  );
 });

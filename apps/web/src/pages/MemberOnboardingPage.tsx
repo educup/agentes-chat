@@ -246,12 +246,8 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
               computer={false}
             />
           }
-          title={
-            first
-              ? t(modeKey(org, "onboarding.member.title"), { org: org.name, first })
-              : t(modeKey(org, "onboarding.member.titleNoName"), { org: org.name })
-          }
-          lead={t("onboarding.member.intro")}
+          title={first ? t("onboarding.member.title", { first }) : t("onboarding.member.titleNoName")}
+          lead={t(modeKey(org, "onboarding.member.intro"), { org: org.name })}
           note={<BoxNote icon="lock">{t("onboarding.member.noPermission")}</BoxNote>}
           acts={
             <Button
@@ -262,7 +258,7 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
               disabled={leaving}
               onClick={toWorkspace}
             >
-              {t(modeKey(org, "onboarding.member.enter"), { org: org.name })}
+              {t("onboarding.member.enter")}
             </Button>
           }
         >
@@ -361,7 +357,6 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
         cover={<Pass day={1} awake cast={face ? [face] : []} computer={false} />}
         title={t("onboarding.flow.ai.title")}
         lead={t("onboarding.flow.ai.lead", who)}
-        note={<BoxNote>{t("arrival.connect.without")}</BoxNote>}
         acts={
           thinks ? (
             <Button

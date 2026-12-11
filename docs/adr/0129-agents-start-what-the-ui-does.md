@@ -3,7 +3,7 @@
 - Status: Accepted (built)
 - Date: 2026-11-03
 - Extends: ADR 0061 (action cards, `setup:write`), 0081 (proposed agents), 0090 (invitations), 0107 (Composio)
-- Code: engine `setup-tools.ts` (`offer_connect_app`, `offer_invites`, `catalogConnector`, `catalogNear`, `mcpAddress`), `agent-proposals.ts` (`deciderCanOpen` takes a permission), `tools/directory.ts` (the setup group's label, the find-tools hint); client `lib/action-cards.ts` (`ConnectAppCard`, `InviteCard`, `connectAppDone`, `inviteDone`), `lib/connected.ts` (`isMcpItem`); web `Connectors.tsx` (two cards), `ConnectFlow.tsx` (`url` filled in), `ActionCard.tsx`; phone `ConnectorsScreen.tsx` (MCPs strip, `?connect=` / `?mcp=`), `ConnectSheet.tsx` (`AddressSheet url`), `InvitePeople.tsx` (`?emails=`), `ai/OfferCard.tsx`
+- Code: engine `setup-tools.ts` (`offer_connect_app`, `offer_invites`, `catalogConnector`, `catalogNear`, `mcpAddress`), `agent-proposals.ts` (`deciderCanOpen` takes a permission), `tools/directory.ts` (the setup group's label, the find-tools hint); client `lib/action-cards.ts` (`ConnectAppCard`, `InviteCard`, `connectAppDone`, `inviteDone`), `lib/connected.ts` (`isMcpItem`); web `Connectors.tsx` (two cards), `ConnectFlow.tsx` (`url` filled in), `ActionCard.tsx`; phone `ConnectorsScreen.tsx` (MCPs strip, `?connect=` / `?mcp=`), `ConnectForm.tsx`, `connect.tsx` (`AddressSheet url`), `InvitePeople.tsx` (`?emails=`), `ai/OfferCard.tsx`
 
 ## Context
 

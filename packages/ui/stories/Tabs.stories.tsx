@@ -1,11 +1,21 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { TabPanel, Tabs } from "../src/components/Tabs";
+
+/** The column a page or a dialog holds its tabs in: the panel stands the column's gap under the strip. */
+const column =
+  (width?: number, minHeight?: number): Decorator =>
+  (Story) => (
+    <div style={{ display: "grid", gap: 16, width, minHeight, alignContent: "start" }}>
+      <Story />
+    </div>
+  );
 
 const meta = {
   title: "Kit/Navigation/Tabs",
   component: Tabs,
   subcomponents: { TabPanel },
+  decorators: [column()],
   args: {
     label: "Agent settings",
     value: "profile",
@@ -33,15 +43,7 @@ type Story = StoryObj<typeof meta>;
 export const Line: Story = {};
 export const Segmented: Story = { args: { variant: "segmented" } };
 export const OtherChosen: Story = { name: "Other tab chosen", args: { value: "tools" } };
-export const Narrow: Story = {
-  decorators: [
-    (Story) => (
-      <div style={{ width: 240 }}>
-        <Story />
-      </div>
-    ),
-  ],
-};
+export const Narrow: Story = { decorators: [column(240)] };
 export const SegmentedOther: Story = {
   name: "Segmented, other tab chosen",
   args: { variant: "segmented", value: "memory" },
@@ -60,13 +62,7 @@ export const ManyTabs: Story = {
       { value: "audit", label: "An audit log with a very long name" },
     ],
   },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 360 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [column(360)],
 };
 /** A strip with More never slides: what doesn't fit goes in the menu, the chosen tab (one of the menu's) stays whole. */
 export const WithMore: Story = {
@@ -81,13 +77,7 @@ export const WithMore: Story = {
       ],
     },
   },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 280, minHeight: 240 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [column(280, 240)],
 };
 export const WithMoreOpen: Story = {
   ...WithMore,

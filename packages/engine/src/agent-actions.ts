@@ -72,6 +72,8 @@ export const UNDOABLE_TOOLS = new Set([
   "save_how_to",
   "update_skill",
   "create_skill",
+  "delete_files",
+  "restore_files",
 ]);
 
 export type AgentActionTargetType =
@@ -136,6 +138,26 @@ export interface ActionRecord {
   /** Nothing undoes it: its receipt is plain history from the start. */
   final?: boolean;
 }
+
+/** The receipt of every catalog action (`workspace-actions.ts`, `params.action` says which): Undo runs the entry's own inverse. */
+export const WORKSPACE_ACTION_KIND = "workspace.changed";
+
+/**
+ * A catalog action's receipt, with its words for the sentence (`agentActions.workspace.changed_{action}`). An agent's
+ * own tool that makes the same change records it alike, so the conversation says it the same way and Undo is the
+ * entry's.
+ */
+export const catalogReceipt = (
+  action: string,
+  done: Pick<ActionRecord, "target" | "before" | "after" | "final"> & { words: Record<string, string> },
+): ActionRecord => ({
+  kind: WORKSPACE_ACTION_KIND,
+  target: done.target,
+  params: { action, ...done.words },
+  before: done.before ?? null,
+  after: done.after ?? null,
+  ...(done.final ? { final: true } : {}),
+});
 
 type Row = typeof agentActions.$inferSelect;
 

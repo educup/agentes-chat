@@ -14,6 +14,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { Avatar, Button, EmptyState } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -79,7 +80,14 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
           {agent && errorCode(dm.error) === "audience.no_dm" ? (
             <NoDmNote agent={agent} />
           ) : isGone(dm.error) ? (
-            <EmptyState icon={toAgent ? "agent" : "person"}>
+            <EmptyState
+              icon={toAgent ? "agent" : "person"}
+              actions={
+                <Button asChild>
+                  <Link to="/">{t("empty.goHome")}</Link>
+                </Button>
+              }
+            >
               {toAgent ? t("agent.notFound") : t("errors.said.notInWorkspace")}
             </EmptyState>
           ) : (

@@ -48,6 +48,7 @@ import {
   SKILL_UPDATE_TOAST,
   type SkillText,
   searchRepos,
+  skillBodyToRead,
   skillChangedMeanwhile,
   skillPendingViews,
   skillPickOf,
@@ -91,12 +92,12 @@ import { SocialMark } from "@/ui/auth/SocialMarks";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
 import { MessageText } from "../chat/MessageText";
-import { ConnectSheet } from "../connectors/ConnectSheet";
+import { useConnectNow } from "../connectors/connect";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useErrorToast } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
-import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { SheetHostProvider } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { useStepText } from "./hooks";
 import { installFor } from "./install-from-card";
@@ -150,7 +151,6 @@ export function SkillsScreen() {
     action.isPending && action.variables?.type === "settings" ? action.variables.settings : undefined;
   const improves = pendingSettings?.agentsImprove ?? settings.data?.agentsImprove ?? true;
   const failed = useErrorToast();
-  const toast = useToast();
   const dir = useDirectory();
   const [q, setQ] = useState("");
   const unavailable = skills.isError && (skills.error as { status?: number }).status === 404;
@@ -547,7 +547,7 @@ export function SkillScreen({ id }: { id: string }) {
               {manages ? <Gap /> : null}
               <GroupedList>
                 <View style={styles.page}>
-                  <MessageText body={s.body} />
+                  <MessageText body={skillBodyToRead(s.body, s.name)} />
                 </View>
               </GroupedList>
             </>
@@ -1113,7 +1113,7 @@ const REPOS_SHOWN = 30;
  * them under the field, each checked to install, and "Instalar" installs those. Those it holds that can't be installed
  * follow, with why. With GitHub connected, its repositories follow the field ("Do GitHub conectado"): one tapped is
  * read to pick its skills. A private repository is read through the workspace's GitHub, and the screen says which
- * connection read it; when none can, "Conectar o GitHub" opens the connect sheet over it (or it says whom to ask),
+ * connection read it; when none can, "Conectar o GitHub" goes straight to GitHub's page (or it says whom to ask),
  * and the link is read again once GitHub is connected.
  */
 export function InstallSkillScreen({
@@ -1155,7 +1155,7 @@ function InstallSkill({
   const c = useColors();
   const toast = useToast();
   const qc = useQueryClient();
-  const sheet = useSheet();
+  const connectNow = useConnectNow();
   const { orgId, org } = useOrg();
   const action = useSkillAction(orgId);
   const admin = can(org, "manage_agents");
@@ -1289,13 +1289,11 @@ function InstallSkill({
   const connect = () => {
     if (!github) return;
     const link = url.trim();
-    // Opens on connecting, even over a connection GitHub refuses (a connected service opens on who uses it).
-    sheet.open(<ConnectSheet def={github} start="connect" />, {
-      // Closed with GitHub connected: the link again, to pick.
-      onClose: () => {
-        const now = qc.getQueryData<Connection[]>(keys.connections(orgId)) ?? [];
-        if (now.some((x) => x.connector === "github" && !x.revokedAt)) read(link, true);
-      },
+    // Straight to GitHub's page (or the agentes.chat app), even over a connection GitHub refuses; back with GitHub
+    // connected, the link again, to pick.
+    void connectNow.run({ def: github }).then(() => {
+      const now = qc.getQueryData<Connection[]>(keys.connections(orgId)) ?? [];
+      if (now.some((x) => x.connector === "github" && !x.revokedAt)) read(link, true);
     });
   };
   const found = searchRepos(repos.data, q).flatMap((a) => a.repositories);

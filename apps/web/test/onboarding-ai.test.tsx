@@ -127,9 +127,8 @@ describe("Connect an AI, after the first agent", () => {
     expect(document.querySelector(".onbx .arrival-opts.ac-optlinks--flat")).not.toBeNull();
     for (const name of ["Claude", "ChatGPT", "Outro plano", "Chave de API", "Começar grátis"])
       expect(within(body()).getByRole("button", { name: new RegExp(`^${name}`) })).toBeTruthy();
-    expect(document.querySelector(".onbx .ac-dialog__foot-note")?.textContent).toBe(
-      "Sem uma IA, os agentes não respondem.",
-    );
+    // What waits without an AI is Connect later's question to say, not a note under the choices too.
+    expect(document.querySelector(".onbx .ac-dialog__foot-note")?.textContent ?? "").toBe("");
     // Nothing is finished while the step waits.
     expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
   });

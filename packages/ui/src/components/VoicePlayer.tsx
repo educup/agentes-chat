@@ -69,7 +69,7 @@ export const stopVoicePlayback = stopPlayback;
 
 /**
  * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. The words stay closed on
- * every load and open only from the small button at its end. An expired one shows its wave dimmed, and doesn't play.
+ * every load, their first line with a chevron that opens the rest. An expired one shows its wave dimmed, and doesn't play.
  */
 export function VoicePlayer({
   src,
@@ -314,7 +314,12 @@ export function VoicePlayer({
           (open ? (
             <div className="ac-voice__words" id={wordsId}>
               <p>{words}</p>
-              <button type="button" className="ac-voice__words-close" aria-expanded onClick={() => setOpen(false)}>
+              <button
+                type="button"
+                className="ac-link ac-link--muted ac-voice__words-close"
+                aria-expanded
+                onClick={() => setOpen(false)}
+              >
                 {labels.hideText}
               </button>
             </div>
@@ -327,7 +332,8 @@ export function VoicePlayer({
               title={labels.showText}
               onClick={() => setOpen(true)}
             >
-              {words}
+              <span>{words}</span>
+              <Icon name="chevronDown" size={14} />
             </button>
           ))}
       </div>

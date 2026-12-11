@@ -4,15 +4,13 @@ name: Phone pictures
 # switched in by EXPO_PUBLIC_PICTURES when the JavaScript is bundled), compared with main's by hash. Advisory, like the
 # catalog: a changed picture never fails it. The native app is built only when its fingerprint or its images change; each
 # run puts this commit's JavaScript into it. A pull request's run needs no secret, so a fork's runs the same. Pictures
-# leave the runner only sealed (scripts/catalog/pictures-public.pem), or, from main's own runs, to the review site when
-# the variable PICTURES_URL is set. It fails when a shot is broken that main pictures whole, and when GitHub does not
-# say which of main's runs to compare with: a run never says that nothing changed without comparing.
+# leave the runner only sealed (scripts/catalog/pictures-public.pem), or, from main's own runs, to the picture site when
+# the variable PICTURES_URL is set. Nothing here writes to a pull request: what changed is in the run's summary. It
+# fails when a shot is broken that main pictures whole, and when GitHub does not say which of main's runs to compare
+# with: a run never says that nothing changed without comparing. No branch rule requires it.
 # That a store build holds none of the made-up workspace is checked in ci.yml, whose result is required.
 on:
   pull_request:
-    # `edited`: a `Pictures:` line added to the description after the run is read without a new push. Other edits
-    # build nothing: the job "What the edit changed" tells them apart.
-    types: [opened, synchronize, reopened, edited]
     paths: &paths
       - "apps/mobile/**"
       - "packages/adapters/**"
@@ -45,9 +43,9 @@ on:
 permissions:
   contents: read
 
-# An edit runs in a group of its own, so that an edit which changes nothing never cancels a run.
+# A newer push supersedes a pull request's running build; every commit on main keeps its own.
 concurrency:
-  group: phone-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || github.event.action == 'edited' && github.run_id || 'latest' }}
+  group: phone-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -63,32 +61,8 @@ defaults:
     shell: bash
 
 jobs:
-  edit:
-    name: What the edit changed
-    if: github.event.action == 'edited'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      matters: ${{ steps.matters.outputs.matters }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: scripts/catalog
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - name: The base or the Pictures line changed
-        id: matters
-        run: echo "matters=$(bun scripts/catalog/intent.ts)" | tee -a "$GITHUB_OUTPUT"
-
   pictures:
-    # Not "Phone pictures": that is the commit status's name, which this job's own check must never stand for.
     name: Phone pictures (Android)
-    needs: edit
-    # Every event but an edit, and an edit that matters (or that could not be read).
-    if: ${{ !cancelled() && (needs.edit.result != 'success' || needs.edit.outputs.matters == 'true') }}
     runs-on: ubuntu-latest
     # A pull request may wait for main's run still picturing (20 minutes at most), and any run for GitHub's limit (10).
     timeout-minutes: 75
@@ -101,8 +75,6 @@ jobs:
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PICTURES_URL != '' && 'catalog-main' || '' }}
       deployment: false
-    outputs:
-      compared: ${{ steps.compare.outputs.compared }}
     steps:
       - name: KVM for the emulator
         run: |
@@ -261,8 +233,6 @@ jobs:
 
       - name: Compare with main
         id: compare
-        env:
-          BODY: ${{ github.event.pull_request.body }}
         run: |
           args=(--suite phone --head phone-out/head/manifest.json --out phone-out/result)
           if [ -f phone-out/base/manifest.json ]; then args+=(--base phone-out/base/manifest.json); fi
@@ -271,7 +241,7 @@ jobs:
           done
           # The pictures that differed from main's, taken again from a cold start: changed only when they repeat.
           if [ -f phone-out/head/again/manifest.json ]; then args+=(--again phone-out/head/again/manifest.json); fi
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then printf '%s' "$BODY" > phone-out/body.txt; args+=(--body phone-out/body.txt --kit false); fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then args+=(--pr); fi
           bun scripts/catalog/compare.ts "${args[@]}"
           { echo; echo "### The device"; echo; cat phone-out/head/notes.md; } >> phone-out/result/summary.md
           cat phone-out/result/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -307,9 +277,9 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 90 }}
 
-      # Main's pictures and manifest, under the suite's name. Pull requests' phone runs are not reported yet. A site
-      # that is down or refuses leaves the run as it is, with a note.
-      - name: Report main's run to the review site
+      # Main's pictures and manifest, under the suite's name. A site that is down or refuses leaves the run as it is,
+      # with a note.
+      - name: Report main's run to the picture site
         id: send
         continue-on-error: true
         if: >-
@@ -324,11 +294,11 @@ jobs:
           bun scripts/catalog/report.ts --suite phone --part blobs --manifest phone-out/result/manifest.json \
             --pictures phone-out/head/pictures
           bun scripts/catalog/report.ts --suite phone --part run --manifest phone-out/result/manifest.json
-      - name: The pictures did not reach the review site
+      - name: The pictures did not reach the picture site
         if: steps.send.outcome == 'failure'
         run: |
-          echo "::warning::Main's phone pictures did not reach the review site."
-          { echo; echo "Main's phone pictures did not reach the review site."; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Main's phone pictures did not reach the picture site."
+          { echo; echo "Main's phone pictures did not reach the picture site."; } >> "$GITHUB_STEP_SUMMARY"
 
       # An app that no longer starts breaks every shot and changes no picture. Other broken shots are listed in the
       # summary and fail nothing.
@@ -349,36 +319,3 @@ jobs:
             echo "::error file=$file::$message"
           done < phone-out/broken-whole.txt
           test ! -s phone-out/broken-whole.txt
-
-  # The status and the comment, from the text the pictures job uploaded. The only job that may write.
-  comment:
-    name: Phone pictures comment
-    needs: pictures
-    if: >-
-      !cancelled() && needs.pictures.outputs.compared == 'true' &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (vars.PICTURES_COMMENTS == 'on' || contains(github.event.pull_request.body, 'Pictures:'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      statuses: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: scripts/catalog
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: phone-picture-manifest
-          path: phone-out
-      # No review site here: pull requests' phone runs are not reported to it yet.
-      - name: Status and comment
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PICTURES_COMMENTS: ${{ vars.PICTURES_COMMENTS }}
-        run: bun scripts/catalog/report.ts --suite phone --manifest phone-out/manifest.json --diff phone-out/diff.json --kit false

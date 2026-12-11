@@ -24,11 +24,17 @@ export const Combination: Story = {
     </span>
   ),
 };
+/** A button's keys come by its `kbd`. On a phone there are no keys to press: the hints are not drawn there. */
 export const BesideALabel: Story = {
   name: "Beside a label",
+  render: () => <Button kbd={["↵"]}>Send</Button>,
+};
+/** On the dark main action the key takes its tone from the words beside it. */
+export const OnTheMainAction: Story = {
+  name: "On the main action",
   render: () => (
-    <Button>
-      Send <Kbd>↵</Kbd>
+    <Button variant="primary" kbd={["⌘", "↵"]}>
+      Send
     </Button>
   ),
 };

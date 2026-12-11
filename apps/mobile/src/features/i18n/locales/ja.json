@@ -2144,7 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "アドレスで接続したMCPサーバーがここに表示されます。",
     "addMcp": "MCPを追加",
-    "connectedState": "接続済み",
     "connected": "接続済み",
     "seeAll": "すべて表示",
     "noResults": "その名前のサービスはありません。アドレスで試してください。",
@@ -2152,18 +2151,12 @@
     "loadFailed": "コネクタを読み込めませんでした。",
     "adminsOnly": "サービスを接続できるのは{{org}}の管理者だけです。管理者に頼んでください。",
     "adminsOnlyPersonal": "アプリを接続できるのは、このワークスペースを管理している人だけです。その人に頼んでください。",
-    "canTitle": "エージェントができるようになること",
     "asks": "{{text}} · あなたの承認が必要",
     "connect": "接続",
-    "signIn": "{{name}}にログイン",
-    "useKey": "キーを使う",
-    "useSignIn": "ブラウザでログイン",
     "keyLabel": "{{name}}のキー",
     "keyHelp": "暗号化して保存されます。あなたもエージェントも、二度と見ることはできません。",
     "keyShort": "キーが短すぎるようです。",
     "paste": "貼り付け",
-    "addressTitle": "アドレスで接続",
-    "addressHelp": "サービスのMCPサーバーのアドレス（https://で始まります）。",
     "addressLabel": "アドレス",
     "addressInvalid": "https://のアドレスを使ってください。",
     "needsKey": "このサーバーはキーを求めています。",
@@ -2175,10 +2168,8 @@
     "levelFailed": "{{name}}のアクセスを変更できませんでした。もう一度お試しください。",
     "everyoneFailed": "全員のアクセスを変更できませんでした。もう一度お試しください。",
     "disconnectFailed": "{{name}}の接続を解除できませんでした。もう一度お試しください。",
-    "needsReconnect": "{{name}}のアカウントが使えなくなりました。誰かが再接続するまで、エージェントは使えません。",
     "noTools": "{{name}}のツールを読み込めませんでした。読み込み直すまで、エージェントは使えません。",
     "readAgain": "もう一度読み込む",
-    "accountTitle": "アカウント",
     "renameFailed": "名前を変更できませんでした。もう一度お試しください。",
     "whoTitle": "誰が使うか",
     "level": {
@@ -2189,7 +2180,6 @@
     },
     "safe": "削除と公開は、必ず事前にあなたの承認を求めます。",
     "done": "完了",
-    "step": "ステップ {{n}}/{{total}}: {{label}}",
     "disconnect": "接続を解除",
     "disconnected": "{{name}}の接続を解除しました。",
     "usedBy_other": "{{names}}が使用中",
@@ -2220,12 +2210,9 @@
     },
     "fromAgent": "サービスを接続",
     "githubApp": {
-      "useApp": "agentes.chat アプリを使う",
-      "useAccount": "GitHubアカウントを使う",
       "createInBrowser": "ブラウザで作成"
     },
     "review": {
-      "stepAbout": "できること",
       "saveFailed": "{{name}}のツールを保存できませんでした。もう一度お試しください。",
       "refreshing": "確認中…",
       "refreshFailed": "ツールをもう一度確認できませんでした。もう一度お試しください。",
@@ -2265,8 +2252,7 @@
       "skip": "スキップ",
       "sharedBy": "{{name}}さんがこのリンクを共有しました",
       "waitLead": "管理者が承認するとすぐに参加できます。アプリは閉じてかまいません。メールでお知らせします。",
-      "waitLeadOpen": "アプリを開いていれば、承認されると自動で参加できます。閉じている場合は、メールでお知らせします。",
-      "passwordLead": "パスワードを入力すれば参加できます。"
+      "waitLeadOpen": "アプリを開いていれば、承認されると自動で参加できます。閉じている場合は、メールでお知らせします。"
     }
   },
   "joinRequests": {

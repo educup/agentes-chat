@@ -24,12 +24,14 @@
     "flow": {
       "email": "Какая у вас почта?",
       "emailLead": "Чтобы войти или создать аккаунт.",
+      "emailUp": "Создайте аккаунт",
+      "emailUpLead": "Начните с почты.",
       "signUp": "Приятно познакомиться. Как вас зовут в команде?"
     },
     "cover": {
-      "title": "Войдите в своё рабочее пространство",
+      "title": "Работайте с агентами",
       "lead": "Люди и ИИ-агенты работают вместе.",
-      "email": "Продолжить по почте"
+      "email": "Войти по почте"
     },
     "server": {
       "line": "Сервер: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "Вход в agentes.chat Cloud",
       "footOn": "Вход на {{host}}",
       "footSwitch": "Сменить",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "Где ваше рабочее пространство?",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "Мой сервер",

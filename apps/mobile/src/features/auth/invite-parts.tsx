@@ -6,11 +6,11 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { Easing, FadeInUp } from "react-native-reanimated";
 import { agentLook } from "@/features/shared/logic";
 import { useSession } from "@/providers/session";
-import { AgentAvatar, type AgentMode, Button, Icon, LineIcon, Text, useTheme } from "@/ui";
+import { AgentAvatar, type AgentMode, Button, LineIcon, Text, useTheme } from "@/ui";
 import { CENTER } from "@/ui/auth/AuthScaffold";
 import { router } from "@/ui/navigation";
-import { Quiet, Terms } from "./AuthFlow";
 import { boldParts } from "./links";
+import { Quiet, Terms } from "./sign-in-parts";
 
 /** What an invitation's screens show of who works there. */
 export type InvitedAgents = NonNullable<InvitationPreview["agents"]>;
@@ -142,8 +142,8 @@ export function LockedEmail({ email }: { email: string }) {
   const { colors: c } = useTheme();
   return (
     <View style={[styles.locked, { backgroundColor: c.sunken }]} accessible accessibilityHint={t("invite.emailHelp")}>
-      <Icon name="lock" size={15} color={c.muted} />
-      <Text variant="subhead" tone="muted" numberOfLines={1} style={styles.grow}>
+      <LineIcon variant="subhead" name="lock" size={15} color={c.muted} />
+      <Text variant="subhead" tone="muted" style={styles.grow}>
         {email}
       </Text>
     </View>
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   org: { flexDirection: "row", alignItems: "center", gap: 10 },
   locked: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 12,

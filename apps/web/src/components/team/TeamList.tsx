@@ -118,7 +118,9 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
     </th>
   );
   const showSector = groupBy !== "sector" && groups.length > 0;
-  const columns = 6 + (showSector ? 1 : 0) + (manages ? 1 : 0) + (picks ? 1 : 0);
+  // Grouped by who answers for them, each heading names them: the column would repeat it on every row.
+  const showOwner = groupBy !== "owner";
+  const columns = 5 + (showSector ? 1 : 0) + (showOwner ? 1 : 0) + (manages ? 1 : 0) + (picks ? 1 : 0);
   const chosen = rows.filter((a) => pickedIds.has(a.id) && pickable(a));
   const shownPickable = rows.filter(pickable);
   const pick = (ids: readonly string[], on: boolean) =>
@@ -192,20 +194,22 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             )}
           </td>
         )}
-        <td>
-          {a.ownerRoleId ? (
-            <OwnerRoleWho role={look.dir.roleById.get(a.ownerRoleId)}>
-              {look.ownerName(null, a.ownerRoleId)}
-            </OwnerRoleWho>
-          ) : a.ownerUserId ? (
-            <span className="team-who">
-              <PersonAvatar id={a.ownerUserId} name={look.personName(a.ownerUserId)} size="xs" />
-              {look.personName(a.ownerUserId)}
-            </span>
-          ) : (
-            <span className="muted">{t("team.noOwner")}</span>
-          )}
-        </td>
+        {showOwner && (
+          <td>
+            {a.ownerRoleId ? (
+              <OwnerRoleWho role={look.dir.roleById.get(a.ownerRoleId)}>
+                {look.ownerName(null, a.ownerRoleId)}
+              </OwnerRoleWho>
+            ) : a.ownerUserId ? (
+              <span className="team-who">
+                <PersonAvatar id={a.ownerUserId} name={look.personName(a.ownerUserId)} size="xs" />
+                {look.personName(a.ownerUserId)}
+              </span>
+            ) : (
+              <span className="muted">{t("team.noOwner")}</span>
+            )}
+          </td>
+        )}
         <td>
           {channels.length === 0 ? (
             <span className="muted">{t("team.list.noChannel")}</span>
@@ -278,8 +282,8 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
           section(
             group.id,
             (count) => (
-              <span className="team-sector">
-                <span className="team-eyebrow">{t("agentGroups.group")}</span>
+              // "Group by: department" above already names what each heading is.
+              <span className="ac-iconline team-table__group">
                 <SectorMark group={group} size={14} />
                 <span>
                   <b>{group.name}</b>
@@ -339,8 +343,23 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
     }
     return rows.map(row);
   };
+  // A filter that would show nobody says nothing: it shows while it has someone, or while it is on.
+  const shownFilters = FILTERS.filter((f) => counts[f] > 0 || filter === f);
+  const grouping = (
+    <Select
+      size="sm"
+      aria-label={t("team.list.groupBy")}
+      value={groupBy}
+      onValueChange={setGroupBy}
+      options={(["sector", "owner", "none"] as const)
+        .filter((g) => g !== "sector" || groups.length > 0)
+        .map((g) => ({ value: g, label: t(`team.list.by.${g}`) }))}
+    />
+  );
   return (
     <>
+      {/* Group by ends the filters' row, so on a phone it scrolls with them instead of sitting alone on a row; with
+          no filter it is the toolbar's action, which takes that row whole. */}
       <Toolbar
         label={t("team.list.filterLabel")}
         search={
@@ -353,28 +372,23 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             aria-label={t("team.list.search")}
           />
         }
-        actions={
-          <Select
-            size="sm"
-            aria-label={t("team.list.groupBy")}
-            value={groupBy}
-            onValueChange={setGroupBy}
-            options={(["sector", "owner", "none"] as const)
-              .filter((g) => g !== "sector" || groups.length > 0)
-              .map((g) => ({ value: g, label: t(`team.list.by.${g}`) }))}
-          />
-        }
+        actions={shownFilters.length === 0 ? grouping : undefined}
       >
-        {FILTERS.map((f) => (
-          <FilterToggle
-            key={f}
-            pressed={filter === f}
-            onPressedChange={(on) => setFilter(on ? f : "all")}
-            count={counts[f]}
-          >
-            {t(`team.list.filter.${f}`)}
-          </FilterToggle>
-        ))}
+        {shownFilters.length > 0 && (
+          <>
+            {shownFilters.map((f) => (
+              <FilterToggle
+                key={f}
+                pressed={filter === f}
+                onPressedChange={(on) => setFilter(on ? f : "all")}
+                count={counts[f]}
+              >
+                {t(`team.list.filter.${f}`)}
+              </FilterToggle>
+            ))}
+            {grouping}
+          </>
+        )}
       </Toolbar>
       <Card className="pu-table-card team-table-card">
         <table className="pu-table team-table team-table--agents">
@@ -400,7 +414,7 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
               {head("name", t("team.list.col.agent"), "team-table__who")}
               {head("role", t("team.list.col.role"))}
               {showSector && head("sector", t("agentGroups.group"))}
-              {head("owner", t("team.list.col.owner"))}
+              {showOwner && head("owner", t("team.list.col.owner"))}
               <th>{t("team.list.col.channels")}</th>
               <th>{t("team.list.col.now")}</th>
               {manages && (

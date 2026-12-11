@@ -447,6 +447,53 @@ describe("what happens on GitHub wakes the agent it concerns (ADR 0156)", () => 
     expect((await runAuthorityById(f.db, f.org.id, run?.id ?? "")).kind).toBe("unattended");
   });
 
+  test("the PR a live work opened, merged meanwhile: the work reads it at its next step, no second run beside it", async () => {
+    const { ctx, root } = await world();
+    const [work] = await f.db
+      .insert(schema.agentWorks)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        anchorMessageId: root.id,
+        ownThread: false,
+        title: "Publish the screenshots",
+        status: "live",
+        how: "agent",
+        lastUpdateAt: new Date(),
+      })
+      .returning();
+    const [working] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: root.id,
+        triggerMessageId: root.id,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+        workId: work?.id,
+      })
+      .returning();
+    await recordGitHubItem({ ...ctx, runId: working?.id ?? "" }, { repo: "acme/app", number: 12, authored: true });
+    await deliver("pull_request", {
+      ...base(MEMBER_GH),
+      action: "closed",
+      pull_request: { number: 12, merged: true, html_url: "https://github.com/acme/app/pull/12" },
+    });
+    const [notice] = await githubNotices();
+    expect(refsOf(notice)).toMatchObject({ event: "merged" });
+    expect(await runsOn(notice?.id ?? "")).toEqual([]);
+    const [after] = await f.db
+      .select()
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.id, working?.id ?? ""));
+    expect(after?.pendingMessageIds).toEqual([notice?.id ?? ""]);
+    expect(await f.db.select().from(schema.agentRuns)).toHaveLength(1);
+  });
+
   test("the agent that opened an item keeps it; one only written on goes to the agent that wrote last", async () => {
     const { ctx, root } = await world({ rightHand: true });
     const hand = await rightHandOf();

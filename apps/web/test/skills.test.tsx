@@ -8,6 +8,7 @@ import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
+import { connectorDialog, toastAction, toasts } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { SEVERAL_SKILLS } from "./fakes/skills";
 import { proceed, startAs } from "./new-agent-flow";
@@ -341,7 +342,9 @@ describe("a skill's page", () => {
     const { router } = await page(`/${review.id}`, state, api);
     expect(one().querySelector("h1")?.textContent).toBe("Revisão de PR");
     const body = one().querySelector(".sk-one__body") as HTMLElement;
-    expect(within(body).getByRole("heading", { name: "Revisão de PR" })).toBeTruthy();
+    // Its text's first heading only said its name again, under the page's own title: it isn't shown twice.
+    expect(within(body).queryByRole("heading", { name: "Revisão de PR" })).toBeNull();
+    expect(body.textContent).toContain("Leia o diff inteiro.");
     expect(body.querySelector("pre.code-card__code code")?.textContent).toBe("bun test");
     // Its files, scripts too for who manages it; one an older import only listed isn't one it uses.
     const files = [...one().querySelectorAll(".sk-files__one")].map((f) => f.textContent);
@@ -810,24 +813,19 @@ describe("installing from GitHub: private repositories", () => {
     await settle(6);
   };
 
-  /** After connecting GitHub, as from Connectors: its confirmation, then under Adjust what it does and who uses it. */
+  /** After connecting GitHub, as from Connectors: one notice, and under its Adjust what it does and who uses it. */
   const finishConnecting = async () => {
-    await click(
-      within(screen().getByRole("dialog", { name: "GitHub conectado" })).getByRole("button", { name: "Ajustar" }),
-    );
+    expect(screen().queryByRole("dialog", { name: "GitHub conectado" })).toBeNull();
+    await toastAction("Ajustar");
+    const conn = connectorDialog() as HTMLElement;
+    expect(within(conn).getByRole("button", { name: /^O que podem fazer/ })).toBeTruthy();
+    expect(within(conn).getByRole("button", { name: /^Quem usa/ })).toBeTruthy();
+    await click(within(conn).getByRole("button", { name: "Fechar" }));
     await settle(4);
-    await click(
-      within(screen().getByRole("dialog", { name: "O que GitHub faz" })).getByRole("button", { name: "Continuar" }),
-    );
-    await settle(6);
-    await click(
-      within(screen().getByRole("dialog", { name: "Quem pode usar GitHub" })).getByRole("button", { name: "Liberar" }),
-    );
-    await settle(6);
-    expect(screen().queryByRole("dialog", { name: "Quem pode usar GitHub" })).toBeNull();
+    expect(connectorDialog()).toBeNull();
   };
 
-  test("none of the workspace's GitHub reads it: Conectar o GitHub, the link read again once connected, then what GitHub does and who uses it", async () => {
+  test("none of the workspace's GitHub reads it: Conectar o GitHub goes straight to GitHub's page and comes back to Skills with the link", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
     const state = seedState();
@@ -840,34 +838,14 @@ describe("installing from GitHub: private repositories", () => {
     // Said once, in the dialog: no toast repeating it in other words.
     expect(document.body.textContent).not.toContain("é privado ou não existe no GitHub");
     await click(within(dialog()).getByRole("button", { name: "Conectar o GitHub" }));
-    await settle(2);
-    const flow = () => screen().getByRole("dialog", { name: "Conectar GitHub" });
-    // Signing in on GitHub comes back to Skills with the link, not to Connectors.
-    await click(within(flow()).getByRole("button", { name: "Continuar no GitHub" }));
     await settle(4);
+    // Nothing to ask first: no form, and signing in on GitHub comes back to Skills with the link, not to Connectors.
+    expect(screen().queryByRole("dialog", { name: "Conectar GitHub" })).toBeNull();
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args[2]).toEqual({
       returnTo: `/org/${ORG_ID}/skills?install=${encodeURIComponent(CONTOSO)}`,
       serverUrl: undefined,
     });
     expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
-
-    // A token instead: connected in place and the link read again to pick, while the flow goes on to its tools and
-    // who uses them, as from Connectors.
-    state.githubRepos = repos;
-    await click(within(flow()).getByText("Conectar com uma chave de API"));
-    await type(within(flow()).getByLabelText("Chave de API"), "ghp_fake_token_for_tests");
-    await click(within(flow()).getByRole("button", { name: "Conectar com a chave" }));
-    await settle(8);
-    expect(calls(state, "skills.import").at(-1)?.[0]).toEqual({ url: CONTOSO, list: true });
-    await finishConnecting();
-    expect(dialog().textContent).toContain("Lido pela conexão do GitHub do workspace.");
-    expect(dialog().textContent).toContain("Este link tem 4 skills. Escolha quais instalar.");
-    // GitHub's own mark leads the line.
-    expect(dialog().querySelector(".skill-via .connector-icon__mark")).not.toBeNull();
-    // What the new connection reaches shows at once: another link offers to pick from it.
-    await type(within(dialog()).getByRole("textbox", { name: "Link do GitHub" }), "https://github.com/acme/skills");
-    await settle(4);
-    expect(within(dialog()).getByRole("button", { name: "Escolher do GitHub conectado" })).toBeTruthy();
   });
 
   test("someone who may install skills but not manage connectors is told whom to ask, GitHub connected or not", async () => {
@@ -904,12 +882,15 @@ describe("installing from GitHub: private repositories", () => {
     expect(dialog().textContent).toContain(
       "contoso/skills parece privado ou não existe. O GitHub recusou a conexão do workspace. Conecte o GitHub de novo.",
     );
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
     await click(within(dialog()).getByRole("button", { name: "Conectar o GitHub" }));
-    await settle(2);
-    // Connecting again keeps what the agents have.
-    expect(screen().getByRole("dialog", { name: "Conectar GitHub" }).textContent).toContain(
-      "Substitui o login atual. Quem usa continua igual.",
-    );
+    await settle(4);
+    // A new sign-in, straight on GitHub's page: who uses it stays as it is.
+    expect(screen().queryByRole("dialog", { name: "Conectar GitHub" })).toBeNull();
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
+    expect(state.calls.some((c) => c.method === "access.set")).toBe(false);
     cleanup();
 
     const { dialog: again } = await openInstall();
@@ -970,7 +951,8 @@ describe("installing from GitHub: private repositories", () => {
     });
     await settle(8);
     expect(calls(state, "skills.import").map((c) => c[0])).toEqual([{ url: folder, list: true }]);
-    // Signing in ends where connecting with a key does: GitHub's confirmation.
+    // Signing in ends as anywhere else: one notice, its Adjust there for what GitHub does and who uses it.
+    expect(toasts().some((t) => t.startsWith("GitHub conectado."))).toBe(true);
     await finishConnecting();
     const dialog = screen().getByRole("dialog", { name: "Trazer de um link do GitHub" });
     expect((within(dialog).getByRole("textbox", { name: "Link do GitHub" }) as HTMLInputElement).value).toBe(folder);
@@ -978,6 +960,8 @@ describe("installing from GitHub: private repositories", () => {
     expect(dialog.textContent).toContain("Lido pela conexão do GitHub do workspace.");
     expect(dialog.textContent).toContain("Este link tem 1 skill. Marque para instalar.");
     expect(state.calls.some((c) => c.method === "skills.importPicked")).toBe(false);
+    // GitHub's own mark leads the line.
+    expect(dialog.querySelector(".skill-via .connector-icon__mark")).not.toBeNull();
   });
 
   test("back with the agent whose card opened it: its box again, only when this tab opened that card", async () => {
@@ -1046,7 +1030,7 @@ describe("agent skills", () => {
   test("Skills for one agent: what it already knows, and Ensinar for the rest", async () => {
     const { state, api, weekly } = await seeded();
     await page(`?for=${ADA_ID}`, state, api);
-    expect(skillsPage().textContent).toContain("O que a Ada sabe, e o que o time pode ensinar a ela.");
+    expect(skillsPage().textContent).toContain("O que a Ada sabe.");
     expect(within(skillsPage()).getByRole("combobox", { name: "Para" }).textContent).toContain("Ada");
     expect(row("Revisão de PR").textContent).toContain("Já sabe");
     await click(within(row("Relatório semanal")).getByRole("button", { name: "Ensinar" }));

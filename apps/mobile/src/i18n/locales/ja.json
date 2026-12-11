@@ -24,12 +24,14 @@
     "flow": {
       "email": "メールアドレスは？",
       "emailLead": "ログインやアカウントの作成に使います。",
+      "emailUp": "アカウントを作成",
+      "emailUpLead": "まずはメールアドレスから。",
       "signUp": "はじめまして。チームではなんと呼ばれていますか？"
     },
     "cover": {
-      "title": "ワークスペースにログイン",
+      "title": "エージェントと働こう",
       "lead": "人とAIエージェントが、一緒に働く。",
-      "email": "メールで続ける"
+      "email": "メールでログイン"
     },
     "server": {
       "line": "サーバー: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "agentes.chat Cloud にログイン中",
       "footOn": "ログイン先: {{host}}",
       "footSwitch": "変更",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "ワークスペースはどこにありますか？",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "自分のサーバー",

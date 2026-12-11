@@ -26,9 +26,12 @@ describe("MediaRow", () => {
     expect(body(".ac-mediarow__body")).toContain("min-width: 0;");
   });
 
-  test("nothing puts the text in a column beside the face", () => {
+  test("nothing puts the text in a column beside the face, but a list's row that is made for it (`--beside`)", () => {
     const beside = rules.filter(
-      ([s, b]) => /\.ac-mediarow__body\b/.test(s) && /grid-(column|area)\s*:\s*(2|auto \/ 2)\b/.test(b),
+      ([s, b]) =>
+        /\.ac-mediarow__body\b/.test(s) &&
+        !/\.ac-mediarow--beside\b/.test(s) &&
+        /grid-(column|area)\s*:\s*(2|auto \/ 2)\b/.test(b),
     );
     expect(beside).toEqual([]);
   });

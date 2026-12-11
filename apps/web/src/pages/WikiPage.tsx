@@ -9,7 +9,6 @@ import {
   EmptyState,
   GroupHeading,
   Icon,
-  Kbd,
   MenuItem,
   MoreMenu,
   PageHeader,
@@ -616,9 +615,8 @@ function HomeHead({
               <Button icon="upload" onClick={onImport}>
                 {t("wiki.import.short")}
               </Button>
-              <Button variant="primary" icon="plus" onClick={onNew}>
+              <Button variant="primary" icon="plus" kbd={["N"]} onClick={onNew}>
                 {t("wiki.new")}
-                <Kbd>N</Kbd>
               </Button>
             </>
           )}

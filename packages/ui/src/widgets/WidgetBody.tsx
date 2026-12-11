@@ -179,15 +179,25 @@ function KpiBody({
   label?: string | undefined;
 }) {
   const shown = useCountUp(spec.value);
+  // A long number takes a smaller size, never an ellipsis: the room its prefix leaves, over its characters at about
+  // half an em each (`.wk-num > span`). A suffix with words goes under it when the line is full.
+  const chars = formatWidgetNumber(spec.value, locale, widgetDigits(spec.value)).length;
+  const prefix = spec.prefix ? spec.prefix.length * 10 + 6 : 0;
+  const fit = { "--wk-fit": `calc((100cqi - ${prefix}px) / ${chars * 0.56})` } as CSSProperties;
   return (
     <>
-      <div className="wk-num" data-value={spec.value}>
+      <div className="wk-num" data-value={spec.value} style={fit}>
         {spec.prefix && (
           <small className={isMarkUnit(spec.prefix) ? "wk-num__pre wk-num__mark" : "wk-num__pre"}>{spec.prefix}</small>
         )}
         <span>{formatWidgetNumber(shown, locale, widgetDigits(spec.value))}</span>
         {spec.suffix && (
-          <small className={isMarkUnit(spec.suffix) ? "wk-num__suf wk-num__mark" : "wk-num__suf"}>{spec.suffix}</small>
+          <>
+            <wbr />
+            <small className={isMarkUnit(spec.suffix) ? "wk-num__suf wk-num__mark" : "wk-num__suf"}>
+              {spec.suffix}
+            </small>
+          </>
         )}
       </div>
       {spec.delta && (

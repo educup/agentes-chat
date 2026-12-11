@@ -35,7 +35,7 @@ type Story = StoryObj<typeof meta>;
 export const Line: Story = {};
 export const Shapes: Story = {
   render: () => (
-    <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
       <Skeleton shape="circle" width={36} height={36} />
       <Skeleton shape="square" width={36} height={36} />
       <Skeleton shape="block" width={160} height={64} />

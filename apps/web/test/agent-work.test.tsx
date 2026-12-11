@@ -155,6 +155,9 @@ describe("a return it set (ADR 0037 addendum)", () => {
       `Retorno às ${formatTime("pt-BR", at)} · #general`,
     );
     expect(agentRow(ADA_ID).querySelector(".work-line")).toBeNull();
+    // Why she is out, once in her title: after her name and presence, never again on a line of its own.
+    const adaTitle = agentRow(ADA_ID).querySelector(".sidebar__item")?.getAttribute("title") ?? "";
+    expect(adaTitle.split("Sem limite no plano").length - 1).toBe(1);
   });
 });
 

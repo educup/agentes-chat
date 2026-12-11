@@ -22,6 +22,9 @@
  * (placeholders, then real sizes, measured on a phone-size DM: rows reported 24 px off, no frame showing them there) and
  * reports the unpainted first place.
  * A screen over `LIMIT` fails. Before the screens, the fixture's twins prove both measures (`shifts-fixture.html`).
+ * A page that never settles (`SETTLE_MAX_MS`), a step past its time (`STEP_MAX_MS`) or the whole check past its own
+ * (`TOTAL_MAX_MS`) fails at once with where it was and what the page was still doing (`stuck`): requests unanswered or
+ * coming, what kept changing, layout moving, ResizeObserver loops, endless animations. Each step's time is logged.
  *
  * Then a long channel is scrolled through, a wheel's worth a frame (`SCROLL`), up to its first message and back down:
  * what is on screen must move by the scroll alone, and older messages must be asked for early enough to be answered
@@ -29,6 +32,8 @@
  * with no scroll anchoring (Safari, the desktop app on macOS): no row may change height as it comes into view.
  * Then the list rests at its very top, and a little below it, while each older page lands (`REST`): what is on screen
  * must stay. The scroll leaves that case to chance, a page landing at the top only when the runner is slow.
+ * Last, a long message is typed in its composer, then in a DM's and a thread's (`typing`): the list pinned to its end
+ * keeps its end in view, and off its end keeps what is on screen, while the box grows and loses text.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,6 +50,16 @@ export const LIMIT = 0.002;
 /** How long nothing may change (DOM, requests) before a screen counts as settled, and the most a screen gets. */
 const QUIET_MS = 800;
 const SETTLE_MAX_MS = 15_000;
+/**
+ * The most one step may take (a screen with what opens it), a scroll through the long channel or a rest there
+ * (`PHASE_MAX_MS`), and the whole check: inside CI's 12 minutes for it, where a run takes about 6.
+ */
+const STEP_MAX_MS = 90_000;
+const PHASE_MAX_MS = 180_000;
+const TOTAL_MAX_MS = 600_000;
+const STARTED = Date.now();
+/** Each step's time (`openTab`'s `at`): the slowest are named when the check runs out of its own. */
+const took: { step: string; ms: number }[] = [];
 
 export const SIZES = [
   { name: "desktop", width: 1440, height: 900, mobile: false },
@@ -59,6 +74,9 @@ export const SIZES = [
  *   side).
  *   Rows gliding (an entrance that moves them) are motion on purpose and skipped; a row only fading in still counts.
  *   Positions are relative to the list, so a panel sliding in moves nothing.
+ * `__shift.why(ms)` watches the page for `ms` when a step never ends (`stuck`), and says where it is, what changed
+ * (element and attribute, or `childList`), how often layout moved, its ResizeObserver loops and endless animations.
+ * Only then: watching all along would change the timing of what it is there to catch.
  */
 export const MEASURE = String.raw`(() => {
   if (window.__shift) return;
@@ -98,8 +116,9 @@ export const MEASURE = String.raw`(() => {
       s.entries.push({ at: Math.round(e.startTime), value: e.value, where, sources: (e.sources || []).map((x) => label(x.node) + ' [' + box(x.previousRect) + ']→[' + box(x.currentRect) + ']') });
     }
   }).observe({ type: 'layout-shift', buffered: true });
-  const watch = () => new MutationObserver(() => { s.lastChange = performance.now(); })
-    .observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-busy', 'data-loading', 'src'] });
+  // What a screen waits on to settle, and what why names when it never does.
+  const changing = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-busy', 'data-loading', 'src'] };
+  const watch = () => new MutationObserver(() => { s.lastChange = performance.now(); }).observe(document, changing);
   if (document.documentElement) watch(); else addEventListener('DOMContentLoaded', watch);
   const gliding = (row) => row.getAnimations().some((a) => a.effect && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'top' in k));
   let before = new Map();
@@ -158,6 +177,32 @@ export const MEASURE = String.raw`(() => {
     return out;
   };
   s.quietFor = () => performance.now() - s.lastChange;
+  s.why = (ms) => new Promise((ok) => {
+    const changes = [];
+    let moves = 0;
+    let loops = 0;
+    const mo = new MutationObserver((records) => {
+      for (const r of records) changes.push(label(r.target) + ' (' + (r.type === 'attributes' ? r.attributeName : r.type) + ')');
+    });
+    mo.observe(document, changing);
+    const po = new PerformanceObserver((list) => { moves += list.getEntries().length; });
+    po.observe({ type: 'layout-shift' });
+    const loop = (e) => { if (String(e.message).includes('ResizeObserver loop')) loops += 1; };
+    addEventListener('error', loop);
+    setTimeout(() => {
+      mo.disconnect();
+      po.disconnect();
+      removeEventListener('error', loop);
+      const endless = document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity);
+      ok({
+        path: location.pathname + location.search,
+        changes: changes.slice(-200),
+        moves,
+        loops,
+        animations: endless.map((a) => (a.animationName || a.id || 'animation') + ' on ' + label(a.effect.target)),
+      });
+    }, ms);
+  });
   s.click = (selector, text) => {
     const all = [...document.querySelectorAll(selector)].filter((e) => !text || (e.textContent || '').includes(text));
     const el = all.find((e) => e.getBoundingClientRect().height > 0);
@@ -276,7 +321,13 @@ export const SCROLL = `(() => {
   };
 })();`;
 
-/** A browser with no scroll anchoring, in Chromium: the app holds the list's place itself, as in Safari. */
+/**
+ * A browser with no scroll anchoring, in Chromium: the app holds the list's place itself, as in Safari. WebKit clamps a
+ * scroller at every layout, a forced one included, and so does Chromium once its scroll anchoring is off, as here: a
+ * text box's height read mid-change (a composer measured from "auto") clamps the conversation's list. The getter below
+ * clamps on each such read as WebKit would, whatever Chromium's own layout does. Where anchoring is on, it holds the
+ * list's place in Chromium.
+ */
 const NO_ANCHORING = `(() => {
   const supports = CSS.supports.bind(CSS);
   CSS.supports = (...args) => (String(args[0]).includes('overflow-anchor') ? false : supports(...args));
@@ -286,6 +337,18 @@ const NO_ANCHORING = `(() => {
     document.head.append(s);
   };
   if (document.head) style(); else addEventListener('DOMContentLoaded', style);
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get() {
+      const h = height.get.call(this);
+      for (const list of document.querySelectorAll('.channel__messages')) {
+        const end = list.scrollHeight - list.clientHeight;
+        if (list.scrollTop > end) list.scrollTop = end;
+      }
+      return h;
+    },
+  });
 })();`;
 
 export interface ScrollScore {
@@ -392,19 +455,48 @@ async function openTab(
     const at = pair.indexOf("=");
     await s("Network.setCookie", { name: pair.slice(0, at), value: pair.slice(at + 1), url: options.origin });
   }
-  let inFlight = 0;
   let lastNetwork = Date.now();
-  // One tab at a time: every request is this tab's.
-  browser.on("Network.requestWillBeSent", (p) => {
-    if (p.type === "WebSocket") return;
-    inFlight += 1;
+  /**
+   * This tab's requests in flight, by id (a redirect goes on under its first one's), with the document that made each,
+   * and those answered lately: what a screen waits on to settle, and what `stuck` names.
+   */
+  const pending = new Map<string, { url: string; type: string; at: number; loader: string }>();
+  const answered: { url: string; at: number }[] = [];
+  browser.on("Network.requestWillBeSent", (p, from) => {
+    if (from !== sessionId || p.type === "WebSocket") return;
     lastNetwork = Date.now();
+    const request = p.request as { url: string; method: string };
+    const id = String(p.requestId);
+    pending.set(id, {
+      url: `${request.method} ${request.url}`,
+      type: String(p.type),
+      at: pending.get(id)?.at ?? lastNetwork,
+      loader: String(p.loaderId),
+    });
   });
   for (const done of ["Network.loadingFinished", "Network.loadingFailed"])
-    browser.on(done, () => {
-      inFlight = Math.max(0, inFlight - 1);
+    browser.on(done, (p, from) => {
+      if (from !== sessionId) return;
       lastNetwork = Date.now();
+      const request = pending.get(String(p.requestId));
+      if (!request) return;
+      pending.delete(String(p.requestId));
+      answered.push({ url: request.url, at: lastNetwork });
+      if (answered.length > 600) answered.splice(0, 300);
     });
+  // A request the page had in flight as it was left never ends for DevTools (measured: Chromium reports neither
+  // loadingFinished nor loadingFailed for a request its frame's navigation cut). Counted, it kept the tab from ever
+  // settling again; it can't change the page that came. Said with the step's time (`at`).
+  let cut: string[] = [];
+  browser.on("Page.frameNavigated", (p, from) => {
+    const frame = p.frame as { parentId?: string; loaderId: string };
+    if (from !== sessionId || frame.parentId) return;
+    for (const [id, r] of pending) {
+      if (r.loader === frame.loaderId) continue;
+      pending.delete(id);
+      cut.push(r.url);
+    }
+  });
   const run = async <T>(expression: string): Promise<T> => {
     const r = await s<{ result: { value: T }; exceptionDetails?: { exception?: { description?: string } } }>(
       "Runtime.evaluate",
@@ -413,16 +505,94 @@ async function openTab(
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
     return r.result.value;
   };
-  /** Until nothing changed and nothing loaded for `QUIET_MS` (at most `SETTLE_MAX_MS`). */
-  const settle = async () => {
-    const end = Date.now() + SETTLE_MAX_MS;
+  const name = `${size.name}${options.manualAnchor ? " (no anchoring)" : ""}`;
+  /** The step under way (`at`): named when the check fails, timed by the watchdog below. */
+  let step = { label: "", since: Date.now(), most: STEP_MAX_MS };
+  const where = () => `${name} ${step.label || "opening"}`;
+  const short = (url: string) => url.replace(/^(\w+ )https?:\/\/[^/]+/, "$1").slice(0, 100);
+  const at = (label: string, most = STEP_MAX_MS) => {
+    if (label === step.label) return;
+    if (step.label) {
+      const ms = Date.now() - step.since;
+      took.push({ step: where(), ms });
+      const left = cut.length ? `, left in flight by the page it left: ${mostOf(cut.map(short))}` : "";
+      console.log(`${where()}: ${(ms / 1000).toFixed(1)} s${left}`);
+    }
+    cut = [];
+    step = { label, since: Date.now(), most };
+  };
+  /** What the page is still doing: requests unanswered or coming, what changes, layout moving, loops, animations. */
+  const stuck = async () => {
+    const now = Date.now();
+    const out = [
+      ...[...pending.values()]
+        .slice(0, 4)
+        .map((r) => `unanswered ${short(r.url)} (${r.type}, ${((now - r.at) / 1000).toFixed(1)} s)`),
+    ];
+    const lately = answered.filter((r) => now - r.at < 2000).map((r) => short(r.url));
+    if (lately.length) out.push(`answered in the last 2 s: ${mostOf(lately)}`);
+    const page = await Promise.race([
+      run<Why>("window.__shift.why(2000)").catch((e: Error) => e.message),
+      Bun.sleep(4000).then(() => null),
+    ]);
+    if (page === null) out.push("the page didn't answer for 4 s (a script that never ends)");
+    else if (typeof page === "string") out.push(`the page couldn't say (${page})`);
+    else {
+      out.unshift(`on ${page.path}`);
+      if (page.changes.length) out.push(`${page.changes.length} changes in 2 s: ${mostOf(page.changes)}`);
+      if (page.moves) out.push(`layout moved ${page.moves} times in 2 s`);
+      if (page.loops) out.push(`${page.loops} ResizeObserver loops in 2 s`);
+      if (page.animations.length) out.push(`${page.animations.length} endless animations: ${mostOf(page.animations)}`);
+    }
+    return out.join("; ");
+  };
+  /** Until nothing changed and nothing loaded for `QUIET_MS`; at `most`, the check fails with what kept it going. */
+  const settle = async (most = SETTLE_MAX_MS) => {
+    const end = Date.now() + most;
     await Bun.sleep(QUIET_MS);
+    let quiet = 0;
     while (Date.now() < end) {
-      const quiet = await run<number>("window.__shift ? window.__shift.quietFor() : 0").catch(() => 0);
-      if (inFlight === 0 && Date.now() - lastNetwork > QUIET_MS && quiet > QUIET_MS) return;
+      quiet = await run<number>("window.__shift ? window.__shift.quietFor() : 0").catch(() => 0);
+      if (pending.size === 0 && Date.now() - lastNetwork > QUIET_MS && quiet > QUIET_MS) return;
       await Bun.sleep(100);
     }
+    const waits = [
+      pending.size > 0 && "its requests",
+      Date.now() - lastNetwork <= QUIET_MS && "the network to rest",
+      quiet <= QUIET_MS && "the page to stop changing",
+    ].filter(Boolean);
+    if (!waits.length) return;
+    throw new Error(
+      `${where()}: never settled in ${most / 1000} s, waiting for ${waits.join(" and ")}: ${await stuck()}`,
+    );
   };
+  let stall: (error: Error) => void = () => {};
+  const stalled = new Promise<never>((_, fail) => {
+    stall = fail;
+  });
+  // Raced only once work starts (`guard`): a failure before that must not end the process unsaid.
+  stalled.catch(() => {});
+  const watchdog = setInterval(() => {
+    const ran = Date.now() - step.since;
+    const slowest = [...took]
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 4)
+      .map((t) => `${t.step} ${Math.round(t.ms / 1000)} s`);
+    const over =
+      ran > step.most
+        ? `still at it after ${Math.round(ran / 1000)} s`
+        : Date.now() - STARTED > TOTAL_MAX_MS
+          ? `the check ran out of its ${TOTAL_MAX_MS / 60_000} minutes (slowest: ${slowest.join(", ")})`
+          : null;
+    if (!over) return;
+    clearInterval(watchdog);
+    void stuck().then((why) => {
+      const error = new Error(`${where()}: ${over}: ${why}`);
+      // Said at once: closing a tab that hangs could keep it from being said at all.
+      console.error(error.message);
+      stall(error);
+    });
+  }, 1000);
   const shot = async (file: string) => {
     const { data } = await s<{ data: string }>("Page.captureScreenshot", { format: "png" });
     mkdirSync(dirname(file), { recursive: true });
@@ -430,6 +600,14 @@ async function openTab(
   };
   const wheel = (x: number, y: number, deltaY: number) =>
     s("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
+  /** Words typed where the focus is, as an input method commits them. */
+  const insertText = (text: string) => s("Input.insertText", { text });
+  /** A key pressed and let go: its default action runs (Backspace deletes, Shift+Enter breaks the line). */
+  const press = async (key: "Backspace" | "Enter", shift = false) => {
+    const base = { key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : 8, modifiers: shift ? 8 : 0 };
+    await s("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(key === "Enter" ? { text: "\r" } : {}) });
+    await s("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  };
   const latency = (ms: number) =>
     s("Network.emulateNetworkConditions", {
       offline: false,
@@ -464,11 +642,40 @@ async function openTab(
     settle,
     shot,
     wheel,
+    insertText,
+    press,
     latency,
     filming,
     take: () => run<Taken>("window.__shift.take()"),
-    close: () => send("Target.closeTarget", { targetId }),
+    at,
+    /** `work`, failed by the watchdog when one of its steps runs past its time. */
+    guard: <T>(work: Promise<T>) => Promise.race([work, stalled]),
+    close: () => {
+      at("");
+      clearInterval(watchdog);
+      return send("Target.closeTarget", { targetId });
+    },
   };
+}
+
+/** What a page did lately (`MEASURE`'s `why`). */
+interface Why {
+  path: string;
+  changes: string[];
+  moves: number;
+  loops: number;
+  animations: string[];
+}
+
+/** "12× a, 3× b": the most frequent of `items`, at most three. */
+function mostOf(items: string[]) {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([item, n]) => `${n}× ${item}`)
+    .join(", ");
 }
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
@@ -491,7 +698,14 @@ export const TWINS = [
   "good-shift--stack",
 ];
 
-/** The fixture's twins: each `bad-` case must score over the limit, each `good-` one stay under it. */
+/** `shifts-fixture.html`'s cases for `settle`: a page that never settles must fail naming what kept changing. */
+export const SETTLE_TWINS = ["bad-settle--churn", "good-settle--churn"];
+
+/**
+ * The fixture's twins: each `bad-` case must score over the limit, each `good-` one stay under it; a `bad-` page that
+ * never settles fails its settle naming what changed, a `good-` one settles. Then a page's request in flight is waited
+ * on until its page is left.
+ */
 async function selfTest(browser: Browser) {
   const tab = await openTab(browser, SIZES[0], {});
   const wrong: string[] = [];
@@ -510,6 +724,46 @@ async function selfTest(browser: Browser) {
       const faults = scrollFaults(await tab.run<ScrollScore>(`window.__scroll(40, 240, ${total})`), true);
       if (twin.startsWith("bad-") && !faults.length) wrong.push(`missed ${twin}`);
       if (twin.startsWith("good-") && faults.length) wrong.push(`flagged ${twin} (${faults.join(", ")})`);
+    }
+    for (const twin of SETTLE_TWINS) {
+      await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=${twin}`);
+      const failed = await tab.settle(3000).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      if (twin.startsWith("bad-") && !/div\.box\.settle-churn.* \(class\)/.test(failed))
+        wrong.push(`missed ${twin} (${failed || "settled"})`);
+      if (twin.startsWith("good-") && failed) wrong.push(`flagged ${twin} (${failed})`);
+    }
+    // A request in flight keeps its page from settling, and is named; cut by a navigation, it keeps the next page no
+    // longer. Served here: a file's page can't keep a request waiting.
+    const slow = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        if (new URL(req.url).pathname !== "/slow")
+          return new Response("<script>fetch('/slow')</script>", { headers: { "content-type": "text/html" } });
+        await Bun.sleep(5000);
+        return new Response("");
+      },
+    });
+    try {
+      await tab.navigate(`http://127.0.0.1:${slow.port}/`);
+      const held = await tab.settle(2000).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      if (!held.includes("unanswered GET /slow")) wrong.push(`missed a request in flight (${held || "settled"})`);
+      await tab.navigate(`http://127.0.0.1:${slow.port}/`);
+      await Bun.sleep(300);
+      await tab.navigate(`file://${join(HERE, "shifts-fixture.html")}?case=good-settle--churn`);
+      const cut = await tab.settle(3000).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      if (cut) wrong.push(`waited on a request its page's navigation cut (${cut})`);
+    } finally {
+      slow.stop(true);
     }
   } finally {
     await tab.close();
@@ -541,6 +795,7 @@ async function screens(
   const shots = flagValue("--shots");
   const filmed = flagValue("--frames");
   const measure = async (screen: string, act: () => Promise<unknown>, shot?: string) => {
+    tab.at(screen);
     await tab.take().catch(() => null);
     // With `--shots`, every screen is filmed and a failing one's frames are kept (`--frames <screen>`: kept anyway).
     const film = shots ? join(shots, `${size.name}-${screen}-frames`) : null;
@@ -574,6 +829,7 @@ async function screens(
   await measure("dm", () => tab.navigate(`${app}/org/${ids.orgId}/dm/agent/${ids.ninaId}`), shots);
   // Equipe › every agent picked › Mudar IA: the dialog opens on its preview, then the model goes Fable 5.2 → Haiku 5.5 →
   // Automático. Account, Model and Effort keep their place and size, and nothing under them moves.
+  tab.at("change-ai");
   await tab.navigate(`${app}/org/${ids.orgId}/team`);
   await tab.settle();
   const press = async (selector: string, text?: string) => {
@@ -584,6 +840,7 @@ async function screens(
   await press(".team-table__pick [role=checkbox]");
   await measure("change-ai", () => press(".ac-bulkbar__acts button"), shots);
   // The seed's agents think on a key that isn't the workspace's default: the account is picked first.
+  tab.at("change-ai-model");
   await press(".ac-dialog [role=combobox]");
   await press("[role=option]", "main");
   await measure(
@@ -596,6 +853,7 @@ async function screens(
     },
     shots,
   );
+  tab.at("connect-ai");
   await press(".ac-dialog .ac-close");
   // Settings › Usage, its AI accounts, then Add account: Connect an AI opens on the tab Claude's gate decides (the
   // seed's server has no computer: the key), never on the plan's first and then the key's.
@@ -604,12 +862,14 @@ async function screens(
   await measure("connect-ai", () => press("[data-add-ai-account]"), shots);
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.ac-dialog'))")))
     throw new Error("connect-ai: Add account opened no dialog");
+  tab.at("voice-page");
   await press(".ac-dialog .ac-close");
   // What turns voice into text, for the server's owner (the seed's person, its first): Settings › Voice opened cold,
   // then the microphone's first press, whose dialog opens with its choice whole.
   await measure("voice-page", () => tab.navigate(`${app}/org/${ids.orgId}/settings/voice`), shots);
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.voice-setup'))")))
     throw new Error("voice-page: no choice of what turns voice into text");
+  tab.at("voice-dialog");
   await tab.navigate(channel);
   await tab.settle();
   await measure(
@@ -623,6 +883,7 @@ async function screens(
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.ac-dialog .voice-setup'))")))
     throw new Error("voice-dialog: the microphone's first press opened no setup");
   // Older pages: back in the channel, a person wheels up to its top; the page comes later than the input's window.
+  tab.at("older");
   await tab.navigate(channel);
   await tab.settle();
   const rows = () => tab.run<number>("document.querySelectorAll('.channel__messages .ac-msg').length");
@@ -673,6 +934,7 @@ const LONG_CHANNEL = 260;
  * page to its first message, then back down a while.
  */
 async function scrolling(tab: Tab, app: string, ids: Awaited<ReturnType<typeof seed>>) {
+  tab.at("scroll", PHASE_MAX_MS);
   await tab.navigate(`${app}/org/${ids.orgId}/c/${ids.longChannelId}`);
   await tab.settle();
   const up = await tab.run<ScrollScore>(`window.__scroll(60, 2000, ${LONG_CHANNEL})`);
@@ -714,6 +976,7 @@ interface RestScore {
 async function resting(tab: Tab, app: string, ids: Awaited<ReturnType<typeof seed>>) {
   const out: RestScore[] = [];
   for (const at of REST) {
+    tab.at(`rest at ${at} px`, PHASE_MAX_MS);
     await tab.navigate(`${app}/org/${ids.orgId}/c/${ids.longChannelId}`);
     await tab.settle();
     const score = { at, off: 0, worst: 0, rows: 0 };
@@ -738,6 +1001,99 @@ function restFaults(score: RestScore) {
     score.rows < LONG_CHANNEL &&
       `resting ${score.at} px from the top, older messages stopped coming at ${score.rows} of ${LONG_CHANNEL}`,
   ].filter((x): x is string => Boolean(x));
+}
+
+/**
+ * A long message written in a composer of each kind of conversation: the long channel, a DM, and a thread in its panel
+ * over its channel (the page itself where the screen has no room for a panel). Pinned to its end, the end stays in view
+ * while the box grows a line at a time and while keys take text away (measured again from "auto"). In the long channel,
+ * wheeled up off the end, the first row on screen keeps its place while the box grows and loses text again. Returns
+ * what went wrong; each draft is cleared after.
+ */
+async function typing(tab: Tab, app: string, ids: Awaited<ReturnType<typeof seed>>) {
+  const frames = () => tab.run("new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))");
+  /** Each key in turn, two frames after it: the largest of what `read` says. */
+  const worstOf = async (keys: (() => Promise<unknown>)[], read: () => Promise<number>) => {
+    let worst = 0;
+    for (const key of keys) {
+      await key();
+      await frames();
+      worst = Math.max(worst, await read());
+    }
+    return worst;
+  };
+  const lines = (n: number) =>
+    Array.from({ length: n }, (_, i) => [
+      () => tab.insertText(`linha ${i + 1} de uma resposta`),
+      () => tab.press("Enter", true),
+    ]).flat();
+  const backspaces = (n: number) => Array.from({ length: n }, () => () => tab.press("Backspace"));
+  const kinds = [
+    { name: "the channel", open: () => tab.navigate(`${app}/org/${ids.orgId}/c/${ids.longChannelId}`) },
+    { name: "the DM", open: () => tab.navigate(`${app}/org/${ids.orgId}/dm/agent/${ids.ninaId}`) },
+    {
+      name: "the thread",
+      open: async () => {
+        await tab.navigate(`${app}/org/${ids.orgId}/c/${ids.channelId}`);
+        await tab.settle();
+        if (!(await tab.run<boolean>("window.__shift.click('.thread-line')")))
+          throw new Error("typing: no thread line to click");
+      },
+    },
+  ];
+  const faults: string[] = [];
+  for (const kind of kinds) {
+    tab.at(`typing in ${kind.name}`);
+    await kind.open();
+    await tab.settle();
+    const scope = (await tab.run<boolean>("Boolean(document.querySelector('.thread-panel .ac-composer textarea'))"))
+      ? ".thread-panel "
+      : "";
+    const list = `document.querySelector('${scope}.channel__messages')`;
+    const box = `document.querySelector('${scope}.ac-composer textarea')`;
+    const clear = () =>
+      tab.run(
+        `(() => { const b = ${box}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(b, ''); b.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+    if (
+      !(await tab.run<boolean>(
+        `(() => { const b = ${box}; b?.focus(); return Boolean(b) && document.activeElement === b; })()`,
+      ))
+    )
+      throw new Error(`typing: no composer to type in, in ${kind.name}`);
+    const fromEnd = () =>
+      tab.run<number>(`(() => { const l = ${list}; return l.scrollHeight - l.scrollTop - l.clientHeight; })()`);
+    const grown = await worstOf(lines(14), fromEnd);
+    // A list with nothing to scroll can't jump: its seed would pass here while testing nothing.
+    const range = await tab.run<number>(`(() => { const l = ${list}; return l.scrollHeight - l.clientHeight; })()`);
+    if (range < 100)
+      faults.push(`in ${kind.name}, the list scrolls ${Math.round(range)} px with the box grown: too short to test`);
+    const offEnd = Math.max(grown, await worstOf(backspaces(4), fromEnd));
+    if (offEnd > 1)
+      faults.push(
+        `in ${kind.name}, pinned to its end, the end went ${Math.round(offEnd)} px out of view while the box grew or lost text`,
+      );
+    await clear();
+    await frames();
+    if (kind !== kinds[0]) continue;
+    // Off the end, as a person's wheel takes it there.
+    await tab.run(
+      `(() => { const l = ${list}; l.dispatchEvent(new WheelEvent('wheel', { deltaY: -150, bubbles: true })); l.scrollTop -= 150; })()`,
+    );
+    await frames();
+    const top = `(() => { const l = ${list}; const edge = l.getBoundingClientRect().top; window.__typed ??= [...l.children].find((r) => r.getBoundingClientRect().bottom > edge + 1); return window.__typed.getBoundingClientRect().top; })()`;
+    const before = await tab.run<number>(top);
+    const moved = await worstOf([...lines(3), ...backspaces(3)], async () =>
+      Math.abs((await tab.run<number>(top)) - before),
+    );
+    if (moved > 1)
+      faults.push(
+        `in ${kind.name}, off its end, rows on screen moved ${Math.round(moved)} px while the box grew or lost text`,
+      );
+    await clear();
+  }
+  await tab.take();
+  return faults;
 }
 
 function flagValue(name: string) {
@@ -789,29 +1145,37 @@ async function main() {
     try {
       const ids = await seed(t, "http://localhost:3999");
       const results: Result[] = [];
-      const scrolls: { size: string; manualAnchor: boolean; score: ScrollScore; rests: RestScore[] }[] = [];
+      const scrolls: {
+        size: string;
+        manualAnchor: boolean;
+        score: ScrollScore;
+        rests: RestScore[];
+        typed: string[];
+      }[] = [];
       const runs = [...SIZES.map((size) => ({ size, manualAnchor: false })), { size: SIZES[0], manualAnchor: true }];
       for (const { size, manualAnchor } of runs) {
         const options = { cookies: ids.cookie, origin: "http://localhost:3999", manualAnchor };
         const tab = await openTab(browser, size, options);
         let score: ScrollScore;
         let rests: RestScore[];
+        let typed: string[];
         try {
-          if (!manualAnchor) results.push(...(await screens(tab, size, "http://localhost:3999", ids)));
-          score = await scrolling(tab, "http://localhost:3999", ids);
-          rests = await resting(tab, "http://localhost:3999", ids);
+          if (!manualAnchor) results.push(...(await tab.guard(screens(tab, size, "http://localhost:3999", ids))));
+          score = await tab.guard(scrolling(tab, "http://localhost:3999", ids));
+          rests = await tab.guard(resting(tab, "http://localhost:3999", ids));
+          typed = await tab.guard(typing(tab, "http://localhost:3999", ids));
         } finally {
           await tab.close();
         }
         if (!manualAnchor) {
           const pictures = await openTab(browser, size, options);
           try {
-            results.push(...(await screens(pictures, size, "http://localhost:3999", ids, true)));
+            results.push(...(await pictures.guard(screens(pictures, size, "http://localhost:3999", ids, true))));
           } finally {
             await pictures.close();
           }
         }
-        scrolls.push({ size: size.name, manualAnchor, score, rests });
+        scrolls.push({ size: size.name, manualAnchor, score, rests, typed });
       }
       const scrollTable = [
         "| Size | Scroll anchoring | Frames | Moved by itself (px) | Waits at the top (frames) | Rows drawn late | Never skipped | Older pages: asked at (px from the top), answered in (ms), top reached in (ms), drawn after (frames) | Resting as older pages land: moved (px) |",
@@ -828,7 +1192,7 @@ async function main() {
       const over = results.filter((r) => r.score.total > LIMIT);
       for (const r of over) console.error(`OVER ${r.size} ${r.screen}: ${r.score.total.toFixed(4)} > ${LIMIT}`);
       const faulty = scrolls.flatMap((r) =>
-        [...scrollFaults(r.score, r.manualAnchor), ...r.rests.flatMap(restFaults)].map(
+        [...scrollFaults(r.score, r.manualAnchor), ...r.rests.flatMap(restFaults), ...r.typed].map(
           (f) => `SCROLL ${r.size}${r.manualAnchor ? " (no anchoring)" : ""}: ${f}`,
         ),
       );

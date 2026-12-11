@@ -183,6 +183,8 @@ const CARD_STATE: Record<string, string> = {
   "chat.consultPair.waitingInput": "chat.talkCard.state.waitingInput",
   "chat.consultPair.waitingComputer": "chat.talkCard.state.waitingComputer",
   "chat.consultPair.waitingProvider": "chat.talkCard.state.waitingProvider",
+  "chat.consultPair.waitingPlan": "chat.talkCard.state.waitingPlan",
+  "chat.consultPair.waitingBudget": "chat.talkCard.state.waitingBudget",
   "chat.consultPair.waitingYourApproval": "chat.talkCard.state.waitingYourApproval",
   "chat.consultPair.waitingYourAnswer": "chat.talkCard.state.waitingYourAnswer",
   "chat.consultPair.queued": "chat.talkCard.state.queued",

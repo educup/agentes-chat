@@ -102,9 +102,10 @@
 .ni__see.ac-btn:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+/* The pill fills the island, which clips for its grow and fold: its ring goes inside. */
 html:not([data-pointer]) .ni__pill:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--focus-ring-inset);
 }
 .ni__pill > *:not(.ni__line) {
   animation: ni-fade 0.3s 0.18s both;

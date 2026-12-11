@@ -62,7 +62,7 @@ const WIKI: { title: string; folder: string; tags: string[]; body: string }[] = 
     title: "Onboarding",
     folder: "Processes",
     tags: ["process", "people"],
-    body: "# Onboarding\n\nThe first week's steps. Words in the [[Glossary]]; how to ship in [[Deploy]] and the [[Holiday plan]].\n\n## Access\n\nAsk an admin.\n\n## First task\n\nA small issue.",
+    body: "# Onboarding\n\nThe first week's steps. Words in the [[Glossary]]. How to ship in [[Deploy]] and the [[Holiday plan]].\n\n## Access\n\nAsk an admin.\n\n## First task\n\nA small issue.",
   },
   {
     title: "Overview",

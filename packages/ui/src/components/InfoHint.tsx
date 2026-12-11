@@ -80,7 +80,8 @@ export function InfoHint({ name, children, id, side = "top", align = "center" }:
           className="ac-hint__bubble ac-glass"
           side={side}
           align={align}
-          sideOffset={6}
+          // The ⓘ's box leaves 5 around its glyph: the bubble stands 8 from what shows.
+          sideOffset={3}
           collisionPadding={EDGE_ROOM}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}

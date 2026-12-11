@@ -71,8 +71,9 @@
 .team-now[data-busy] {
   color: var(--ink);
 }
+/* A state, not a link: the kit's waiting tone. */
 .team-now[data-waiting] {
-  color: var(--agent);
+  color: var(--attention);
 }
 .team-now__dot,
 .team-node__dot {
@@ -89,6 +90,13 @@
   padding-top: 16px;
   font-size: 13px;
   color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A department's heading (an `.ac-iconline`): a long name wraps, its count after its last word, its mark on the first
+   line. */
+.team-table__group {
+  min-width: 0;
 }
 .team-table__role {
   max-width: 220px;
@@ -160,8 +168,11 @@
     min-width: 0;
     order: 1;
   }
+  /* Its desktop width (1%, a column as narrow as its button) squeezed the "…" past the card's edge here. */
   .team-table--agents .team-table__menu {
     order: 2;
+    flex: none;
+    width: auto;
   }
   /* The break between the first line and the rest. */
   .team-table--agents .team-table__row::before {
@@ -420,6 +431,33 @@
   padding-left: 12px;
   border-left: 1px solid var(--line);
 }
+/* A phone has no room for two people's columns side by side (two of 180 ran past the screen's edge): each person
+   comes under the one before, as wide as the page, their agents indented under them. The bar across the columns
+   goes with them. */
+@media (max-width: 640px) {
+  .team-tree__row {
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .team-tree__col {
+    width: auto;
+    padding-top: 0;
+  }
+  .team-tree__col::before,
+  .team-tree__col::after,
+  .team-tree__top::after {
+    display: none;
+  }
+  /* The workspace on top as wide as the people under it, 16 above the first. */
+  .team-tree__top,
+  .team-tree__org {
+    align-items: stretch;
+  }
+  .team-tree__top {
+    padding-bottom: var(--space-4);
+  }
+}
 
 /* Organograma › Por setor: one frame per setor in its color. */
 .team-frames {
@@ -585,13 +623,16 @@
   color: inherit;
   text-decoration: none;
 }
+/* One card for an agent in every column: white with a hairline, on a channel's column as on the dashed one (sunken on
+   the sunken canvas, an agent in no channel showed no card at all). */
 .team-map__card {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--sunken);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
   cursor: grab;
 }
 .team-map__who {
@@ -619,8 +660,9 @@
 .team-map__facts li {
   gap: 6px;
 }
+/* A state, not a link: the kit's waiting tone. */
 .team-map__facts li[data-tone="waiting"] {
-  color: var(--agent);
+  color: var(--attention);
 }
 .team-map__others {
   position: relative;
@@ -645,11 +687,12 @@
   flex-direction: column;
   gap: 16px;
 }
+/* Its buttons at the view's end, as a page's actions. */
 .team-sectors__bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 .team-sectors__acts {
@@ -698,22 +741,17 @@
   min-width: 0;
   margin: 0;
 }
+/* A person's row (lead, substitute): its select as wide as its value, as the supervisor's. */
 .team-sector-card__people {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
 }
+/* What the department lacks (a lead, a substitute): one quiet line with its dot, not a band across the card. An
+   `.ac-iconline`, the dot on its first line. */
 .team-sector-card__gap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -16px -16px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 14px 14px;
-  background: var(--warn-soft);
-  color: var(--warn);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .team-sector-card__gap-dot {
   width: 7px;
@@ -722,8 +760,7 @@
   background: var(--warn);
 }
 .team-gap {
-  font-weight: 600;
-  color: var(--warn);
+  color: var(--muted);
 }
 .agent-group-look {
   display: flex;

@@ -56,3 +56,179 @@
 .store-item__open > .store-item__text > small {
   grid-column: 1 / -1;
 }
+
+/*
+ * A connection's dialog (ConnectorDialog.tsx): its rows under the service's art; a page opened from a row (who uses
+ * it, what they can do) in the dialog's own body, one block under another.
+ */
+.conn-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-bottom: var(--space-4);
+}
+/* "Quem usa": each agent is the kit's list row (`ac-mediarow--control`: its face, its name and line, its level at the
+   end, on an axis as tall as the level's button). "Escolher agentes": a pick row (`scope-row`, as the member picker's)
+   with the check, the agent (a label for the check) and its level, each on that axis; a line between rows, none over
+   the first. Only the label toggles the check. */
+.conn-who__row--check {
+  --mediarow-axis: var(--control-h-sm);
+}
+.conn-who > .conn-who__row--check {
+  cursor: auto;
+}
+.conn-who > .conn-who__row--check:first-child {
+  border-top: 0;
+}
+.conn-who__check {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--mediarow-axis);
+}
+.conn-who__pick {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+/* The level: its words and the mark that opens its menu, a small ghost button that reaches out by its padding, so its
+   chevron ends on the row's edge as a row's chevron does. */
+.conn-level {
+  gap: var(--space-1);
+  margin-inline-end: calc(-1 * var(--space-3));
+  font-weight: 400;
+  color: var(--ink2);
+}
+/* "Agentes específicos": the agents picked under it, then the way to pick them. */
+.conn-who__chosen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.conn-who__list {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* "O que podem fazer": the tools by the level they work at, each group's head with its count, the names in two columns. */
+.conn-tools__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.conn-tools__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
+}
+.conn-tools__n {
+  color: var(--muted);
+  font-weight: 400;
+}
+.conn-tools__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A cell's button reaches out by its padding on the grid's outer sides only: the names start under the group's head and
+   the last column's chevrons end on the dialog's edge, while between the columns the plates keep the grid's gap. */
+.conn-tools__grid > li > * {
+  width: calc(100% + var(--space-2));
+}
+.conn-tools__grid > li:nth-child(odd) > * {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+@media (max-width: 640px) {
+  .conn-tools__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* One column: each reaches out on both sides. */
+  .conn-tools__grid > li:nth-child(n) > * {
+    width: calc(100% + 2 * var(--space-2));
+    margin-inline-start: calc(-1 * var(--space-2));
+  }
+}
+/* A tool's name opens its menu: the whole cell is the button, its words wrap, the chevron shows on hover. */
+.conn-tool {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: var(--control-h-sm);
+  padding-inline: var(--space-2);
+  text-align: start;
+  font-weight: 400;
+  color: var(--ink);
+}
+.conn-tool__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.conn-tool__more {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  opacity: 0;
+}
+.conn-tool:hover .conn-tool__more,
+.conn-tool:focus-visible .conn-tool__more,
+.conn-tool[data-state="open"] .conn-tool__more {
+  opacity: 1;
+}
+/* A viewer's: the same cell, nothing to open. */
+.conn-tool--still {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+  padding-inline: var(--space-2);
+}
+@media (hover: none) {
+  .conn-tool__more {
+    opacity: 1;
+  }
+}
+/* "Desconectar Linear?": the faces of who loses it on top, the sentence under them across the dialog's width. */
+.conn-lose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.conn-lose p {
+  margin: 0;
+}
+/* The connect form's advanced settings: grouped by space under what has to be filled in. */
+.cflow-adv {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+/* The name and for whom side by side, one under the other on a phone. */
+.cflow-adv__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .cflow-adv__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* In the connect dialog the key's fields are one block of its body: the body's own gap is the space above them. */
+.store-dialog.cflow .cflow__body > .cflow__key {
+  margin-top: 0;
+}

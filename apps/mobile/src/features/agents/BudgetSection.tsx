@@ -1,4 +1,5 @@
 import { type Agent, useSettings, useUpdateAgent } from "@agenteschat/client";
+import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { readBudget, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { useState } from "react";
@@ -9,7 +10,8 @@ import { useFailed } from "../routines/hooks";
 import { useColors, useOrgId } from "../shared/hooks";
 
 /**
- * A monthly budget in dollars as a field row of a grouped list: "US$" before what is typed, "/mês" after it, on the
+ * A monthly budget in dollars as a field row of a grouped list: the dollar's sign before what is typed ("$" or "US$",
+ * as the language writes amounts), "/mês" after it, on the
  * list's own surface (Edit agent's Orçamento mensal, a setup step's limit).
  */
 export function BudgetField({
@@ -27,13 +29,13 @@ export function BudgetField({
   editable?: boolean;
   placeholder?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   return (
     <GroupedList>
       <View style={styles.row}>
         <Text variant="body" tone="muted">
-          US$
+          {usdSign(i18n.language)}
         </Text>
         <TextInput
           value={value}

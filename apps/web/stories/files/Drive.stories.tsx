@@ -1,6 +1,8 @@
+import type { ApiClient } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import { ENG_ID, ORG_ID } from "../../test/fake-api";
+import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { ATLAS_ID, ENG_ID, type FakeState, NOW, ORG_ID } from "../../test/fake-api";
 import { dialogOpen, openMenu, press } from "../plays";
 import { filesScreen as screen } from "./page";
 
@@ -17,6 +19,7 @@ const meta = {
         "components/artifacts/ArtifactActions.tsx",
         "components/artifacts/ArtifactCard.tsx",
         "components/drive/DriveFolders.tsx",
+        "components/drive/DriveItems.tsx",
       ],
     },
   },
@@ -73,6 +76,66 @@ export const NewFolderDialog: StoryObj = screen(drive, {
     await dialogOpen();
   },
 });
+
+/** One file from a DM with an agent, one from a private channel with a long name. */
+const privateFiles = {
+  state: (s: FakeState) => {
+    s.dms.push({ channelId: "dm-atlas", with: { type: "agent", id: ATLAS_ID, name: "Atlas", handle: "atlas" } });
+    s.channels.push({
+      id: "c-planning",
+      name: "quarterly-financial-planning-for-the-leadership-team",
+      topic: "",
+      visibility: "private",
+      isMember: true,
+      createdAt: NOW.toISOString(),
+    });
+    return s;
+  },
+  prepare: async (api: ApiClient) => {
+    const content = { kind: "table" as const, columns: ["Idea", "Colour"], rows: [["Wave", "Blue"]] };
+    await api.artifacts.create(ORG_ID, { title: "Campaign logo ideas", channelId: "dm-atlas", content });
+    await api.artifacts.create(ORG_ID, { title: "Quarter budget", channelId: "c-planning", content });
+  },
+  // Any language: the long-text stories take German pictures too.
+  play: async () => {
+    await waitFor(() => expect(document.querySelector(".drive-who")).not.toBeNull(), { timeout: 5000 });
+    [...document.querySelectorAll(".drive-group")].at(-1)?.scrollIntoView({ block: "start" });
+  },
+};
+
+/**
+ * Files only some people see, in Private: what it means behind its ⓘ, and who sees each file after a lock, which opens
+ * Share.
+ */
+export const PrivateFiles: StoryObj = { ...screen(drive, privateFiles), tags: ["long-text"] };
+
+/** The same in the list: who sees each in Where, and on the line under its name where Where folds away. */
+export const PrivateFilesList: StoryObj = {
+  ...screen(drive, {
+    ...privateFiles,
+    prepare: async (api) => {
+      storage.set(STORAGE_KEYS.driveView, "list");
+      await privateFiles.prepare(api);
+    },
+  }),
+  tags: ["long-text"],
+};
+
+/** A private file in the viewer: where it was sent and who sees it, both a long channel's name, wrap in its head. */
+export const PrivateFileViewer: StoryObj = {
+  ...screen(drive, {
+    ...privateFiles,
+    play: async () => {
+      await privateFiles.play();
+      await press("Quarter budget");
+      const viewer = await dialogOpen();
+      await waitFor(() => expect(viewer.querySelector(".artifact-sheet__byline .ac-link--wrap")).not.toBeNull(), {
+        timeout: 5000,
+      });
+    },
+  }),
+  tags: ["long-text"],
+};
 
 /** A search that finds nothing. */
 export const NoResults: StoryObj = screen(drive, {

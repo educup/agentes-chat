@@ -26,7 +26,7 @@ const AGENT_OVERLAP = 8;
 /** The bar over the keyboard (`KeyboardBar`), as tall as the library draws it; none on Android. */
 export const TOOLBAR_HEIGHT = Platform.OS === "ios" ? 42 : 0;
 /** Between a focused field and the keyboard (or the bar over it) when the page scrolls it into view. */
-const FIELD_CLEARANCE = 16;
+export const FIELD_CLEARANCE = 16;
 /**
  * A form's drag down that puts the keyboard away: with the finger on iOS ("interactive"); on Android, where React
  * Native treats "interactive" as "none" and the keyboard stayed up under a scrolled form, as the drag starts.
@@ -62,7 +62,7 @@ export const CENTER = { textAlign: "center" } as const;
 const STEP_IN = FadeIn.duration(220).easing(Easing.bezier(0.23, 1, 0.32, 1));
 
 /** A word joiner after each hyphen inside a word: the large title never breaks "e-mail" across two lines. */
-const unbrokenHyphens = (text: string) => text.replace(/([A-Za-zÀ-ÿ])-([A-Za-zÀ-ÿ])/g, "$1-⁠$2");
+export const unbrokenHyphens = (text: string) => text.replace(/([A-Za-zÀ-ÿ])-([A-Za-zÀ-ÿ])/g, "$1-⁠$2");
 
 export interface AuthScaffoldProps {
   /** Absent while the question isn't known yet (a step being read): pulsing bars stand in its place. */

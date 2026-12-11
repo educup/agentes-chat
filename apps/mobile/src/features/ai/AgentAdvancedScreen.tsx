@@ -110,9 +110,7 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
         );
   // "Só esta conta" where its account could move on, or where it is on: a right hand's own plan never moves.
   const pinShown =
-    view !== undefined &&
-    !view.scope &&
-    (agentChain(view, agentId, agent?.ownerUserId).moves || view.accountPinned === true);
+    view !== undefined && !view.scope && (agentChain(view, agent?.ownerUserId).moves || view.accountPinned === true);
   const advancedNow = (v: AgentBrain) => ({
     ...advancedOf(v, options),
     ...(pinShown ? { accountPinned: v.accountPinned === true } : {}),

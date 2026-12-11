@@ -2353,7 +2353,6 @@
     "mcps": "MCP",
     "mcpsNone": "Aquí aparecen los servidores MCP que conectes por su dirección.",
     "addMcp": "Agregar MCP",
-    "connectedState": "Conectada",
     "connected": "Conectados",
     "seeAll": "Ver todos",
     "noResults": "No hay ningún servicio con ese nombre. Prueba con su dirección.",
@@ -2361,18 +2360,12 @@
     "loadFailed": "No se pudieron cargar los conectores.",
     "adminsOnly": "Solo un admin de {{org}} conecta servicios. Pídeselo a alguno.",
     "adminsOnlyPersonal": "Solo quien gestiona este espacio de trabajo conecta apps. Pídeselo.",
-    "canTitle": "Los agentes podrán",
     "asks": "{{text}} · pide tu aprobación",
     "connect": "Conectar",
-    "signIn": "Iniciar sesión en {{name}}",
-    "useKey": "Usar una clave",
-    "useSignIn": "Iniciar sesión en el navegador",
     "keyLabel": "Clave de {{name}}",
     "keyHelp": "Se guarda cifrada. Ni tú ni los agentes la vuelven a ver.",
     "keyShort": "La clave parece demasiado corta.",
     "paste": "Pegar",
-    "addressTitle": "Conectar por dirección",
-    "addressHelp": "La dirección del servidor MCP del servicio (empieza con https://).",
     "addressLabel": "Dirección",
     "addressInvalid": "Usa una dirección https://.",
     "needsKey": "Este servidor pide una clave.",
@@ -2384,10 +2377,8 @@
     "levelFailed": "No se pudo cambiar el acceso de {{name}}. Inténtalo de nuevo.",
     "everyoneFailed": "No se pudo cambiar el acceso de todos. Inténtalo de nuevo.",
     "disconnectFailed": "No se pudo desconectar {{name}}. Inténtalo de nuevo.",
-    "needsReconnect": "La cuenta de {{name}} dejó de funcionar. Los agentes no pueden usarla hasta que alguien la reconecte.",
     "noTools": "No se pudieron leer las herramientas de {{name}}. Los agentes no las tienen hasta que se lean de nuevo.",
     "readAgain": "Leer de nuevo",
-    "accountTitle": "Cuenta",
     "renameFailed": "No se pudo cambiar el nombre. Inténtalo de nuevo.",
     "whoTitle": "Quién lo usa",
     "level": {
@@ -2398,7 +2389,6 @@
     },
     "safe": "Eliminar y publicar siempre te preguntan primero.",
     "done": "Listo",
-    "step": "Paso {{n}} de {{total}}: {{label}}",
     "disconnect": "Desconectar",
     "disconnected": "{{name}} desconectado.",
     "usedBy_one": "{{names}} lo usa",
@@ -2433,12 +2423,9 @@
     },
     "fromAgent": "Conectar un servicio",
     "githubApp": {
-      "useApp": "Usar la app agentes.chat",
-      "useAccount": "Usar una cuenta de GitHub",
       "createInBrowser": "Crear en el navegador"
     },
     "review": {
-      "stepAbout": "Lo que puede hacer",
       "saveFailed": "No se pudieron guardar las herramientas de {{name}}. Inténtalo de nuevo.",
       "refreshing": "Buscando…",
       "refreshFailed": "No se pudieron volver a buscar las herramientas. Inténtalo de nuevo.",
@@ -2478,8 +2465,7 @@
       "skip": "Omitir",
       "sharedBy": "{{name}} compartió este enlace",
       "waitLead": "Entras en cuanto un admin te apruebe. Puedes cerrar la app: te avisamos por correo.",
-      "waitLeadOpen": "Con la app abierta, entras automáticamente cuando te aprueben. Si está cerrada, te avisamos por correo.",
-      "passwordLead": "Tu contraseña y listo, ya entras."
+      "waitLeadOpen": "Con la app abierta, entras automáticamente cuando te aprueben. Si está cerrada, te avisamos por correo."
     }
   },
   "joinRequests": {

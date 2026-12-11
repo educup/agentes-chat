@@ -167,7 +167,7 @@ describe("the welcome wizard, right after the onboarding", () => {
     ]);
     // What's left, and where the list waits: the right hand's conversation.
     expect(wizard().querySelector(".wiz__text")?.textContent).toBe(
-      "Falta só uma coisa. Se deixar para depois, esta lista continua na sua conversa com o Lodi, para você terminar quando quiser.",
+      "Falta só uma coisa. Esta lista continua na sua conversa com o Lodi.",
     );
     // Feedback on: where to send it.
     expect(wizard().querySelector(".wiz-betaline")?.textContent).toBe(

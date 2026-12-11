@@ -59,9 +59,9 @@ export function OverviewTab() {
                   </Link>
                 </Button>
               </span>
-              <span className="ac-mediarow__body agp-attn__sub">
-                {decides ? t("agentPage.overview.approvalsYou") : t("agentPage.overview.approvalsWait")}
-              </span>
+              {!decides && (
+                <span className="ac-mediarow__body agp-attn__sub">{t("agentPage.overview.approvalsWait")}</span>
+              )}
             </div>
           </div>
         )}

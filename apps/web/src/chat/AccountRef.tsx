@@ -1,5 +1,11 @@
 import { type RunAccount, type RunAccountSwitch, useAccountOrder } from "@agenteschat/client";
-import { accountCardFacts, accountInOrder, accountMark, runAccountName } from "@agenteschat/client/lib/ai-accounts";
+import {
+  accountCardFacts,
+  accountInOrder,
+  accountMark,
+  ownSignInRun,
+  runAccountName,
+} from "@agenteschat/client/lib/ai-accounts";
 import { PlanMeter, Popover, ProviderLogo, useHoverCard } from "@agenteschat/ui";
 import { Trans, useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -17,6 +23,8 @@ export function AccountRef({ account }: { account: RunAccount }) {
   const card = useHoverCard(HOVER_OPEN_MS);
   const found = accountInOrder(order.data?.groups, account.id);
   const name = runAccountName(t, account, found);
+  // A computer's own sign-in has no account to show: its name alone.
+  if (ownSignInRun(account)) return <span className="channel-ref">{name}</span>;
   return (
     <Popover
       hover={card}

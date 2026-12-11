@@ -41,7 +41,7 @@ export const GetAServer: StoryObj = screen("/login", {
   play: async () => {
     const sheet = await openSheet();
     await userEvent.click(within(sheet).getByRole("radio", { name: /On your own server/ }));
-    await userEvent.click(await within(sheet).findByRole("button", { name: "See how to get yours, free" }));
+    await userEvent.click(await within(sheet).findByRole("button", { name: "See how to get one" }));
     await dialogOpen("Get your own server");
   },
 });

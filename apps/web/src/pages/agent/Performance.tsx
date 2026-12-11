@@ -32,7 +32,6 @@ export function PerformanceCard() {
         id="agent-performance"
         icon="chart"
         title={t("agentPage.performance.title")}
-        subtitle={t("agentPage.performance.week")}
         hint={{
           name: t("common.about", { label: t("agentPage.performance.title") }),
           text: t("agentPage.performance.hint"),
@@ -52,7 +51,7 @@ export function PerformanceCard() {
               const off = data.flag?.measure === m;
               const u = data.usual[m];
               return (
-                <li key={m} className="agp-li ac-faceline">
+                <li key={m} className="agp-li agp-li--stat">
                   <span className="agp-li__t">
                     <b className="ac-captop" data-wrap="">
                       {t(`agentPage.performance.${m}`)}

@@ -10,6 +10,7 @@
  */
 export type DitherKind =
   | "sky"
+  | "team"
   | "computer"
   | "fuse"
   | "bar"
@@ -177,6 +178,21 @@ float field(float u, float v, float x, float y) {
   f *= k * k * (3.0 - 2.0 * k);
   float hh = hash2(x, y);
   if (f < 0.12 && hh > 0.988 && v < 0.7) f = 0.45 + 0.4 * sin(t * 1.6 + hh * 90.0);
+  return f;
+}
+`,
+  // The sign-in's sky (`teamField`): the same glow and stars, the glow's middle at `glow` (a share of the height, where
+  // the team stands) and as tall in points whatever the drawing's height, so it stays behind the team as the keyboard
+  // moves it; the stars only well above it.
+  team: `
+uniform float glow;
+float field(float u, float v, float x, float y) {
+  float dx = (u - 0.5) * 1.5;
+  float dy = (v - glow) * size.y / 380.0 * 1.8;
+  float f = 0.62 * exp(-(dx * dx + dy * dy) / 0.26);
+  f *= 1.0 + 0.06 * sin(t * 0.6 + u * 5.0);
+  float hh = hash2(x, y);
+  if (f < 0.12 && hh > 0.988 && v < glow - 0.2) f = 0.45 + 0.4 * sin(t * 1.6 + hh * 90.0);
   return f;
 }
 `,

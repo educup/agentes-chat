@@ -35,14 +35,17 @@ export const mobilePtBR = {
       /** The first question, alone: the keyboard is open under it from the start. */
       email: "Qual é o seu e-mail?",
       emailLead: "Para entrar ou criar sua conta.",
+      /** Criar conta: a mesma pergunta, para uma conta nova. */
+      emailUp: "Crie sua conta",
+      emailUpLead: "Comece pelo seu e-mail.",
       /** Novo por aqui: o nome e a senha numa tela. */
       signUp: "Prazer. Como o time te chama?",
     },
-    /** A primeira tela antes de entrar: o time no céu, e os jeitos de entrar embaixo. */
+    /** A primeira tela antes de entrar: o time no céu, e os jeitos de entrar embaixo (criar conta, ou entrar). */
     cover: {
-      title: "Entre no seu workspace",
+      title: "Trabalhe com agentes",
       lead: "Pessoas e agentes de IA, trabalhando juntos.",
-      email: "Continuar com e-mail",
+      email: "Entrar com e-mail",
     },
     server: {
       line: "Servidor: {{host}} ·",
@@ -65,8 +68,8 @@ export const mobilePtBR = {
       footCloud: "Entrando no agentes.chat Cloud",
       footOn: "Entrando em {{host}}",
       footSwitch: "Trocar",
-      /** O botão da barra na primeira tela: onde o login vai (o Cloud, ou o endereço de um servidor), com o menu dos outros lugares. */
-      menuCloud: "Cloud",
+      /** O botão da barra na primeira tela: onde o login vai (o agentes.chat, ou o endereço de um servidor), com o menu dos outros lugares. */
+      menuCloud: "agentes.chat",
       menuTitle: "Onde fica o seu workspace?",
       menuCloudRow: "agentes.chat Cloud",
       menuOwn: "Meu servidor",

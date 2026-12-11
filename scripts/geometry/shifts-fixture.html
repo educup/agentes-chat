@@ -17,6 +17,10 @@
   - bad-shift--stack: notes stacked on a corner's foot in a flex column: a second one coming pushes the first up.
   - good-shift--stack: each note stands on the foot, the older lifted over the newer by a transform (the kit's
     `.ac-toasts`): no shift, though it moves the same.
+  Waited on until the page settles (`settle`):
+  - bad-settle--churn: a mark that changes its class every 100 ms, forever: the page never settles, and the check says
+    what kept changing.
+  - good-settle--churn: it changes five times, then rests.
   Read by `SCROLL` (scrolled up a wheel's worth a frame), as a browser with no scroll anchoring:
   - bad-scroll--edge: a list whose tall rows stand at a placeholder's height until they reach the screen, as Safari
     draws skipped rows: each grows as it crosses the top edge and pushes what is on screen down.
@@ -149,6 +153,17 @@
             }
           });
         }
+      } else if (twin?.endsWith("-settle--churn")) {
+        const mark = document.createElement("div");
+        mark.className = "box settle-churn";
+        mark.textContent = "Mudando";
+        screen.append(mark);
+        let left = twin === "good-settle--churn" ? 5 : Infinity;
+        const tick = setInterval(() => {
+          mark.classList.toggle("on");
+          left -= 1;
+          if (left <= 0) clearInterval(tick);
+        }, 100);
       } else {
         const list = document.createElement("section");
         list.className = "channel__messages";

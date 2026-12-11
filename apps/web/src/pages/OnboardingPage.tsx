@@ -772,7 +772,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
                     onClick={() => setLogoOpen(true)}
                   >
                     {shownLogo ? (
-                      <OrgMark logo={shownLogo} size={48} />
+                      <OrgMark logo={shownLogo} size={40} />
                     ) : typed.trim() ? (
                       <span className="onb__logo-letter">{typed.trim().charAt(0).toUpperCase()}</span>
                     ) : (
@@ -780,7 +780,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
                     )}
                   </button>
                   <Input
-                    className="onb__big"
                     aria-label={t("onboarding.workspace.name")}
                     value={typed}
                     onChange={(e) => setOrgName(e.target.value)}
@@ -1050,8 +1049,8 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
           }
           title={t("onboarding.flow.ai.title")}
           lead={t("onboarding.flow.ai.lead", agentGrammar(agentFace?.name ?? lodiName))}
-          // Agents that already think (a server's own key) go on with Continue; else connecting later asks first.
-          note={thinks === true ? undefined : <BoxNote>{t("arrival.connect.without")}</BoxNote>}
+          // Agents that already think (a server's own key) go on with Continue; else connecting later asks first,
+          // and that question says what waits without an AI.
           acts={
             thinks === true ? (
               <Button

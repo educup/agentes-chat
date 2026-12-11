@@ -113,6 +113,16 @@ export function connectRoutineMade(t: TFunction, r: ConnectRoutine, routines: re
   return routines.some((x) => plain(x.name) === name);
 }
 
+/** The routine an app brought, among mine, by its template's name (as `connectRoutineMade` finds it). */
+export function connectRoutineFound<R extends Pick<Routine, "name">>(
+  t: TFunction,
+  r: ConnectRoutine,
+  routines: readonly R[],
+) {
+  const name = plain(connectRoutineName(t, r));
+  return routines.find((x) => plain(x.name) === name) ?? null;
+}
+
 /** What `POST …/routines` takes: its template's name, instructions and report, in my DM with the agent. */
 export function connectRoutineInput(
   t: TFunction,

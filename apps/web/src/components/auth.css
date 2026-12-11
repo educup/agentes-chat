@@ -11,10 +11,12 @@
   padding: calc(var(--window-top) + 96px) var(--space-4) 30vh;
   background: var(--bg);
 }
+/* The page's foot, in the room its padding keeps under the column: a tall form scrolls with it above the sky, never
+   over it. */
 .auth__horizon {
-  position: fixed;
+  position: absolute;
   inset: auto 0 0 0;
-  height: 34vh;
+  height: 30vh;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
@@ -82,6 +84,7 @@
   margin: 4px 0 0;
   font-size: 14px;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .auth__step {
   display: flex;
@@ -147,24 +150,26 @@
   right: calc((var(--control-h-lg) - var(--control-h-sm)) / 2);
   border-radius: calc(var(--control-r-lg) - (var(--control-h-lg) - var(--control-h-sm)) / 2);
 }
+/* The address whole, however long: it wraps inside the chip, which grows a line for it, its mark and Change on the
+   first line (`ac-iconline`). */
 .auth__who {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   align-self: flex-start;
   max-width: 100%;
-  height: 32px;
-  padding: 0 6px 0 12px;
+  min-height: 32px;
+  padding: var(--space-1) 6px var(--space-1) 12px;
   border-radius: 10px;
   background: var(--surface-sunken);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13.5px;
+  line-height: 24px;
   color: var(--ink);
 }
 .auth__who-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .auth__who-change,
 .auth__fix,
@@ -179,6 +184,7 @@
   border-radius: 7px;
   background: none;
   font-size: 12.5px;
+  line-height: 18px;
   font-weight: 600;
   color: var(--muted);
 }

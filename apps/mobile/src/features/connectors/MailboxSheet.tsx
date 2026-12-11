@@ -117,7 +117,7 @@ export function MailboxSheet({ accountId }: { accountId: string }) {
       ) : null}
       <Button variant="primary" wide label={t("mobile.connectors.done")} onPress={sheet.close} />
       {acts.remove ? (
-        // Disconnecting, alone in red after the system's confirmation, as on a connection's screen.
+        // Disconnecting, alone in red after the system's confirmation.
         <GroupedList>
           <GroupedRow
             label={t("mobile.connectors.disconnect")}
@@ -140,8 +140,8 @@ export function MailboxSheet({ accountId }: { accountId: string }) {
 }
 
 /**
- * Who uses a mailbox and how far, as a connection's (`AgentLevelList`): one row per agent, the level as its value
- * in the web's words, a tap opens the system's choice; each change keeps that agent's rules there.
+ * Who uses a mailbox and how far: one row per agent, the level as its value in the web's words, a tap opens the
+ * system's choice; each change keeps that agent's rules there.
  */
 function WhoUses({ accountId }: { accountId: string }) {
   const { t } = useTranslation();

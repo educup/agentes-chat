@@ -43,6 +43,17 @@ export async function dialogOpen(name?: string | RegExp) {
   return dialog;
 }
 
+/**
+ * Focuses `element` as Tab does: with the key down, so the app takes the move for the keys' (`trackInput` drops
+ * `data-pointer`) and its keyboard ring shows, which a click's focus never draws.
+ */
+export async function keyFocus(element: HTMLElement) {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  element.focus();
+  document.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", bubbles: true }));
+  await expect(element).toHaveFocus();
+}
+
 /** A right click in the middle of `element`, as the page's own menu (`DesktopMenus.tsx`) listens for it. */
 export async function rightClick(element: Element) {
   const box = element.getBoundingClientRect();

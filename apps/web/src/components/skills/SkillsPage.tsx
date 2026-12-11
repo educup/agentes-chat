@@ -359,7 +359,8 @@ export function SkillsPage({
                 )}
               </MoreMenu>
             )}
-            {teachButton}
+            {/* Empty, the page's own Teach is the one way in. */}
+            {!(skills.isSuccess && everything.length === 0) && teachButton}
           </>
         }
       />
@@ -397,10 +398,12 @@ export function SkillsPage({
             {t("skills.page.fromLinkLower")}
           </button>{" "}
           {t("skills.page.or")}{" "}
-          <button type="button" className="ac-link" onClick={() => setInstalling("zip")}>
-            {t("skills.page.fromZipLower")}
-          </button>
-          .
+          <span className="sk-foot__end">
+            <button type="button" className="ac-link" onClick={() => setInstalling("zip")}>
+              {t("skills.page.fromZipLower")}
+            </button>
+            .
+          </span>
         </p>
       )}
 

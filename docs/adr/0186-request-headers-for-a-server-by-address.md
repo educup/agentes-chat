@@ -10,7 +10,7 @@
   `apps/server/src/routes/app/connectors-custom.ts`; client `packages/client/src/api/{types,client}.ts`,
   `lib/request-headers.ts`, the refusals' words in `lib/errors.ts`; web `apps/web/src/components/ConnectFlow.tsx`
   (`HeaderRows`, `HeaderNames`), `Connectors.tsx`; phone `apps/mobile/src/features/connectors/RequestHeaders.tsx`,
-  `ConnectSheet.tsx`, `ConnectionScreen.tsx`, `logic.ts` (`headerNamesText`); tests
+  `ConnectForm.tsx`, `connect.tsx`, `ConnectionScreen.tsx`, `logic.ts` (`headerNamesText`); tests
   `packages/engine/test/connector-headers.test.ts`, `apps/server/test/connectors.test.ts`,
   `apps/web/test/connector-headers.test.tsx`, `packages/client/test/request-headers-lib.test.ts`,
   `apps/mobile/test/features/connector-headers.test.ts`

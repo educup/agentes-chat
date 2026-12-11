@@ -4,19 +4,13 @@ import { instructionsSave, instructionsView } from "@agenteschat/client/lib/cust
 import { mailActionsChanged, mailActionsFrom, mailReviewTools } from "@agenteschat/client/lib/mail";
 import { type ReviewTool, reviewDecisions, reviewToolsOf } from "@agenteschat/client/lib/tool-review";
 import {
-  ADDRESS_STEPS,
-  CATALOG_STEPS,
   catalogReviewTools,
   choicesOf,
-  doneSummary,
-  firstStep,
   isNew,
   LEVEL_ORDER,
   levelCounts,
   type RowsView,
-  returnHref,
   reviewTarget,
-  STEP_KEYS,
   subjectsOf,
   toolRows,
 } from "../../src/features/connectors/review";
@@ -87,88 +81,6 @@ const TOOLS = [
   }),
   tool("delete_customer", "approval", { sensitive: true }),
 ];
-
-describe("where the sheet is", () => {
-  test("connecting ends on its confirmation, which is no step of the dashes", () => {
-    expect(CATALOG_STEPS).not.toContain("done");
-    expect(ADDRESS_STEPS).not.toContain("done");
-    expect(Object.keys(STEP_KEYS)).not.toContain("done");
-    // Back from a sign-in: the confirmation, for whoever can adjust it.
-    expect(firstStep({ needsReview: true }, true, "done")).toBe("done");
-    expect(firstStep({ needsReview: true }, false, "done")).toBe("who");
-  });
-
-  test("the confirmation's sentence: who can use it and what asks (never '0 ações'); nothing waits on a save", async () => {
-    const t = await translator("pt-BR");
-    const ours = (sensitive: number) =>
-      doneSummary(t, {
-        kind: "catalog",
-        def: def("github", {
-          tools: Array.from({ length: 3 }, (_, i) => ({
-            name: `tool_${i}`,
-            scope: "github:x",
-            sensitive: i < sensitive,
-          })),
-        }),
-      });
-    expect([0, 1, 2].map((n) => ours(n)?.text)).toEqual([
-      "Todos os agentes podem usar.",
-      "Todos os agentes podem usar. 1 ação pede aprovação no chat.",
-      "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
-    ]);
-    // A server by address just connected: its tools already work at the levels they came in with (ADR 0016 addendum
-    // of 2026-12-09), the guessed one and the sensitive one asking; saved or not, it says the same.
-    expect(doneSummary(t, { kind: "server", server: server(TOOLS) })).toEqual({
-      text: "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
-      unreadable: null,
-    });
-    const saved = server(TOOLS, { reviewedAt: "2026-12-09T12:00:00.000Z" });
-    expect(doneSummary(t, { kind: "server", server: saved })).toEqual({
-      text: "Todos os agentes podem usar. 2 ações pedem aprovação no chat.",
-      unreadable: null,
-    });
-    expect(doneSummary(t, { kind: "server", server: server([], { toolsError: "401" }) })?.unreadable).toBe("401");
-    // The lists still catching up: nothing to say yet. A connection they never list: everyone's, nothing known to ask.
-    expect(doneSummary(t, { kind: "loading" })).toBeNull();
-    expect(doneSummary(t, { kind: "none" })?.text).toBe("Todos os agentes podem usar.");
-    const en = await translator("en");
-    expect(doneSummary(en, { kind: "none" })?.text).toBe("Every agent can use it.");
-  });
-
-  test("the steps: a catalog service starts with what it does, a server by address with connecting, then who", () => {
-    expect(CATALOG_STEPS).toEqual(["about", "connect", "review", "who"]);
-    expect(ADDRESS_STEPS).toEqual(["connect", "who"]);
-  });
-
-  test("a new service opens on what it does; a connection on who uses it (its tools are a screen)", () => {
-    expect(firstStep(undefined, true)).toBe("about");
-    expect(firstStep({ needsReview: false }, true)).toBe("who");
-    expect(firstStep({ needsReview: true }, true)).toBe("who");
-    expect(firstStep({ needsReview: true }, false)).toBe("who");
-    // Back from a sign-in: on its tools, reviewed or not; never for someone who can't change them.
-    expect(firstStep({ needsReview: false }, true, "review")).toBe("review");
-    expect(firstStep({ needsReview: true }, false, "review")).toBe("who");
-    // Connecting again over a connection (one GitHub refuses, from Instalar skill): an admin's, a new service as ever.
-    expect(firstStep({ needsReview: false }, true, "connect")).toBe("connect");
-    expect(firstStep({ needsReview: false }, false, "connect")).toBe("who");
-    expect(firstStep(undefined, true, "connect")).toBe("about");
-  });
-
-  test("each step has a name in both languages, and the dashes say where the flow is", async () => {
-    for (const lng of ["pt-BR", "en"] as const) {
-      const t = await translator(lng);
-      for (const key of Object.values(STEP_KEYS)) expect(t(key)).not.toBe(key);
-    }
-    const t = await translator("pt-BR");
-    expect(t("mobile.connectors.step", { n: 3, total: 4, label: t(STEP_KEYS.review) })).toBe("Passo 3 de 4: O que faz");
-    const en = await translator("en");
-    expect(en("mobile.connectors.step", { n: 2, total: 3, label: en(STEP_KEYS.review) })).toMatch(/^Step 2 of 3: /);
-  });
-
-  test("back from a sign-in on the link route, Conectores opens that connection's tools", () => {
-    expect(returnHref("c-1")).toEqual({ pathname: "/connectors", params: { connected: "c-1" } });
-  });
-});
 
 describe("what the review shows", () => {
   test("a server by address: its own tools, whatever the catalog says; ours by scope; else wait for the list", () => {

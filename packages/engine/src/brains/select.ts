@@ -18,6 +18,7 @@ import {
   autoPlanModel,
   claudeCodeModel,
   modelLimitOf,
+  OWN_SIGN_IN,
   ownLimitsModel,
   PLAN_FORBIDDEN_TEXT,
   PLAN_INACTIVE_TEXT,
@@ -128,7 +129,7 @@ export async function recordRunBrain(db: Executor, runId: string, kind: BrainKin
 const planLimits = new Map<string, { until: number | null; seen: number }>();
 /** No account: the computer's own sign-in. Each account (ADR 0041) has its own plan, so its own limit. */
 const limitKey = (machineId: string, kind: BrainKind, accountId?: string) =>
-  `${machineId}:${kind}:${accountId ?? "own"}`;
+  `${machineId}:${kind}:${accountId ?? OWN_SIGN_IN}`;
 
 /** How long a limit with no known reset holds after it was seen: then a turn asks the plan again. */
 export const UNKNOWN_LIMIT_MS = 30 * 60_000;

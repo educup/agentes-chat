@@ -18,24 +18,16 @@ const meta = {
     children: (
       <>
         <MenuOverlayGroup heading="Workspace">
-          <MenuOverlayItem icon="members" shortcut="1" count={12} onSelect={fn()}>
+          <MenuOverlayItem icon="members" shortcut="1" onSelect={fn()}>
             People
           </MenuOverlayItem>
-          <MenuOverlayItem
-            icon="agent"
-            shortcut="2"
-            count={4}
-            description="Ada, Atlas, Lodi and one more"
-            onSelect={fn()}
-          >
+          <MenuOverlayItem icon="agent" shortcut="2" description="Ada, Atlas, Lodi and one more" onSelect={fn()}>
             Agents
           </MenuOverlayItem>
           <MenuOverlayItem icon="settings" shortcut="3" hint="Pro" onSelect={fn()}>
             Plan
           </MenuOverlayItem>
-        </MenuOverlayGroup>
-        <MenuOverlaySeparator />
-        <MenuOverlayGroup label="Account">
+          <MenuOverlaySeparator />
           <MenuOverlayItem icon="trash" danger onSelect={fn()}>
             Leave workspace
           </MenuOverlayItem>
@@ -52,10 +44,16 @@ export const Open: Story = {};
 export const Workspaces: Story = {
   name: "Workspaces with a current one",
   args: {
-    meta: undefined,
+    meta: null,
     children: (
       <MenuOverlayGroup heading="Your workspaces">
-        <MenuOverlayItem leading={<Avatar name="Acme" size="sm" />} current shortcut="1" onSelect={fn()}>
+        <MenuOverlayItem
+          leading={<Avatar name="Acme" size="sm" />}
+          current
+          hint="You're here"
+          shortcut="1"
+          onSelect={fn()}
+        >
           Acme
         </MenuOverlayItem>
         <MenuOverlayItem leading={<Avatar name="Acme Labs" size="sm" />} shortcut="2" count={3} onSelect={fn()}>

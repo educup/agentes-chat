@@ -15,7 +15,9 @@ import {
   MenuSub,
   MoreMenu,
   Skeleton,
+  TOUCH,
   useDelayed,
+  useMatchMedia,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -117,6 +119,8 @@ export function LiveHeader({
   };
   const formats = kind ? downloads.formats(kind) : [];
   const shares = artifact?.inDrive !== false;
+  // A finger has no keys to press: the shortcuts aren't offered on a touch screen.
+  const keys = !useMatchMedia(TOUCH);
   // The header's right click (the desktop app's own menu when the person chose it): the file's actions, as ⋯ has them.
   const menu = (): MenuEntry[] =>
     artifact
@@ -139,7 +143,17 @@ export function LiveHeader({
           },
           { kind: "item", id: "duplicate", label: t("live.shell.menu.duplicate"), icon: "copy", run: copy },
           { kind: "item", id: "drive", label: t("live.shell.menu.showInDrive"), icon: "drive", run: toDrive },
-          { kind: "item", id: "shortcuts", label: t("live.shell.menu.shortcuts"), icon: "keyboard", run: onShortcuts },
+          ...(keys
+            ? ([
+                {
+                  kind: "item",
+                  id: "shortcuts",
+                  label: t("live.shell.menu.shortcuts"),
+                  icon: "keyboard",
+                  run: onShortcuts,
+                },
+              ] as MenuEntry[])
+            : []),
           ...(artifact.canDelete
             ? ([
                 { kind: "separator" },
@@ -232,9 +246,11 @@ export function LiveHeader({
                 <MenuItem icon="drive" onSelect={toDrive}>
                   {t("live.shell.menu.showInDrive")}
                 </MenuItem>
-                <MenuItem icon="keyboard" onSelect={onShortcuts}>
-                  {t("live.shell.menu.shortcuts")}
-                </MenuItem>
+                {keys && (
+                  <MenuItem icon="keyboard" onSelect={onShortcuts}>
+                    {t("live.shell.menu.shortcuts")}
+                  </MenuItem>
+                )}
                 {artifact.canDelete && (
                   <>
                     <MenuSeparator />

@@ -458,7 +458,7 @@ describe("tools", () => {
     expect((await listTools(app.access)).map((x) => x.name)).not.toContain("approvals");
   });
 
-  test("a run parked on a provider outage is still running, not a question to answer", async () => {
+  test("a run parked on a provider outage or behind its own long work is still running, not a question to answer", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId);
     const sent = (await callTool(t, app.access, "send_to_agent", { agent: "dev", message: "hi", wait_seconds: 0 }))
@@ -475,6 +475,14 @@ describe("tools", () => {
     expect(parked.status).toBe("still_running");
     expect(parked.detail).toContain("resumes by itself");
     expect(parked.reply).toBeUndefined();
+    // Behind its own long work: nothing to answer either.
+    await park({ waitingForBrain: { kind: "model", machineId: "", code: "work_queue", waitId: "w" } });
+    const behind = (await callTool(t, app.access, "wait_for_reply", { task_id: sent.task_id, timeout_seconds: 1 }))
+      .structuredContent as { status: string; detail: string };
+    expect([behind.status, behind.detail]).toEqual([
+      "still_running",
+      "The agent finishes its own long work first. The task resumes by itself after it.",
+    ]);
     await park({});
     const asked = (await callTool(t, app.access, "wait_for_reply", { task_id: sent.task_id, timeout_seconds: 1 }))
       .structuredContent as { status: string };

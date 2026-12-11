@@ -30,7 +30,6 @@ import {
   FilterToggle,
   Icon,
   type IconName,
-  Kbd,
   ListRow,
   OPEN_LAYER,
   offsetMinutes,
@@ -343,9 +342,8 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
             />
             {/* Creating an event is posting. An empty agenda holds this button: one way in, in the middle of the page. */}
             {posts && !agendaEmpty && (
-              <Button variant="primary" icon="plus" className="cal-page__new" onClick={() => newAt(focus)}>
+              <Button variant="primary" icon="plus" kbd={["N"]} onClick={() => newAt(focus)}>
                 {t("calendar.new")}
-                <Kbd aria-hidden="true">N</Kbd>
               </Button>
             )}
           </>

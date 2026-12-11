@@ -6,18 +6,20 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { createI18n } from "@/i18n";
+import { connectorDialog, openRow, setUse, toastAction } from "./catalog";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { MOCK_INSTRUCTIONS, WORST_INSTRUCTIONS } from "./fakes/custom-connectors";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, settle } from "./render";
 
 afterEach(() => cleanup());
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
-const flow = () => screen().getAllByRole("dialog").at(-1) as HTMLElement;
+/** The connection's dialog, on the page it shows. */
+const flow = () => connectorDialog() as HTMLElement;
 
 /**
- * A server by address connected (the fake signs in at once), then its review: "Ajustar" on its confirmation.
- * `composio`: the list says it is a service through Composio.
+ * A server by address connected (the fake signs in at once), then what its agents can do: "Ajustar" on the notice,
+ * then its "O que podem fazer" page. `composio`: the list says it is a service through Composio.
  */
 async function review(serverUrl: string, { composio = false } = {}) {
   const state = seedState();
@@ -31,16 +33,16 @@ async function review(serverUrl: string, { composio = false } = {}) {
   }
   await renderApp(`/org/${ORG_ID}/settings?connected=custom:${res.server.id}`, { api });
   await settle(8);
-  await click(within(flow()).getByRole("button", { name: "Ajustar" }));
-  await settle(4);
+  await toastAction("Ajustar");
+  await openRow("O que podem fazer");
   return state;
 }
 
-/** What the review saved on Continuar. */
-const saved = (state: ReturnType<typeof seedState>) =>
-  state.calls.find((c) => c.method === "customConnectors.saveTools")?.args[2] as Record<string, unknown> | undefined;
+/** Each save of the server's tools and settings, in order. */
+const saves = (state: ReturnType<typeof seedState>) =>
+  state.calls.filter((c) => c.method === "customConnectors.saveTools").map((c) => c.args[2] as Record<string, unknown>);
 
-describe("a server's own instructions in its review", () => {
+describe("a server's own instructions, under what its agents can do", () => {
   test("the worst a server sends: its first 4,000 characters as written, folded until Ver mais (first: the screen CI measures)", async () => {
     // The DOM here lays nothing out: the folded text holds more than it shows, as a browser measures it.
     const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
@@ -70,7 +72,7 @@ describe("a server's own instructions in its review", () => {
     }
   });
 
-  test("the setting under the tools: on, its size, the text as agents read it; turned off, saved with Continuar", async () => {
+  test("the setting under the tools: on, its size, the text as agents read it; turned off, it saves at once", async () => {
     const state = await review("https://oauth.rules.example.com/mcp");
     const notes = within(flow()).getByRole("region", { name: "Instruções do servidor" });
     // The title is the switch's label; what it does is behind its ⓘ.
@@ -83,27 +85,36 @@ describe("a server's own instructions in its review", () => {
     expect(notes.hasAttribute("data-off")).toBe(false);
 
     await click(use);
+    await settle(6);
     expect(use.getAttribute("aria-checked")).toBe("false");
     expect(notes.textContent).toContain("Os agentes não recebem este texto.");
     expect(notes.textContent).not.toContain("de 4.000 caracteres");
     // Still there, faded.
     expect(text.textContent).toBe(MOCK_INSTRUCTIONS);
     expect(notes.hasAttribute("data-off")).toBe(true);
-
-    await click(within(flow()).getByRole("button", { name: "Continuar" }));
-    await settle(6);
-    expect(saved(state)).toMatchObject({ useInstructions: false });
+    // Saved with the switch, the tools as they are.
+    expect(saves(state)).toHaveLength(1);
+    expect(saves(state)[0]).toMatchObject({ useInstructions: false });
+    const tools = (saves(state)[0]?.tools ?? []) as { name: string; access: string }[];
+    expect(tools.map((x) => [x.name, x.access])).toEqual([
+      ["list_tickets", "read"],
+      ["get_ticket", "read"],
+      ["create_ticket", "write"],
+      ["close_ticket", "approval"],
+      ["delete_customer", "approval"],
+    ]);
   });
 
-  test("Continuar without moving the switch leaves it out: another device's choice stays", async () => {
+  test("a tool's pick leaves the switch out: another device's choice stays", async () => {
     const state = await review("https://oauth.rules.example.com/mcp");
     expect(within(flow()).getByRole("switch", { name: "Instruções do servidor" }).getAttribute("aria-checked")).toBe(
       "true",
     );
-    await click(within(flow()).getByRole("button", { name: "Continuar" }));
-    await settle(6);
-    expect(saved(state)).toBeDefined();
-    expect(saved(state)).not.toHaveProperty("useInstructions");
+    // Nothing is saved for opening the page.
+    expect(saves(state)).toEqual([]);
+    await setUse("delete_customer", "Desligada");
+    expect(saves(state)).toHaveLength(1);
+    expect(saves(state)[0]).not.toHaveProperty("useInstructions");
   });
 
   test("a service through Composio has no instructions to show: no section at all", async () => {
@@ -111,16 +122,13 @@ describe("a server's own instructions in its review", () => {
     expect(flow().textContent).not.toContain("Instruções do servidor");
   });
 
-  test("a server that sends none: one line, no switch, and the save leaves the setting as it was", async () => {
+  test("a server that sends none: one line, no switch, and nothing saved", async () => {
     const state = await review("https://oauth.plain.example.com/mcp");
     expect(flow().textContent).toContain("Instruções do servidor");
     expect(flow().textContent).toContain("O servidor não manda instruções.");
     expect(within(flow()).queryByRole("switch", { name: "Instruções do servidor" })).toBeNull();
     expect(flow().querySelector(".cflow-notes .folded-body")).toBeNull();
-    await click(within(flow()).getByRole("button", { name: "Continuar" }));
-    await settle(6);
-    expect(saved(state)).toBeDefined();
-    expect(saved(state)).not.toHaveProperty("useInstructions");
+    expect(saves(state)).toEqual([]);
   });
 
   test("the words in English, the size cut at the limit", () => {

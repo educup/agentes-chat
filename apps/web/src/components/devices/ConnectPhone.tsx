@@ -347,10 +347,11 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
   const code = pair.way === "code";
   return (
     <ol className="dv-steps">
+      {/* Done, a step's how-to goes, as a USB setup's folded steps do: its title says what was done. */}
       <Step
         state={found ? "done" : "waiting"}
         title={t("devices.android.devOptions")}
-        text={t("devices.android.devOptionsText")}
+        text={found ? undefined : t("devices.android.devOptionsText")}
       >
         <SettingRowDrawing
           title={t("devices.android.buildNumber")}
@@ -361,7 +362,7 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
       <Step
         state={found ? "done" : "waiting"}
         title={t("devices.wifiPair.wireless")}
-        text={t("devices.wifiPair.wirelessText")}
+        text={found ? undefined : t("devices.wifiPair.wirelessText")}
       >
         <UsbPrompt wifi />
       </Step>

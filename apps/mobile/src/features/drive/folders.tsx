@@ -184,10 +184,22 @@ export function useFolderActions() {
         { label: t("drive.openFolder"), icon: "drive", onPress: () => openFolder(f.id) },
         ...(may ? folderArrange(f) : []),
       ]),
-    /** A file's long press: the web's right click. Open and send a copy for all; the rest by permission. */
+    /**
+     * A file's long press: the web's right click. Open, Compartilhar (who sees it, ADR 0157) and send a copy for all;
+     * the rest by permission.
+     */
     fileMenu: (a: Artifact, open: () => void, may: boolean) =>
       showActionSheet(a.title, [
         { label: t("artifacts.openFile"), icon: "doc", onPress: open },
+        ...(a.inDrive !== false
+          ? [
+              {
+                label: t("share.button"),
+                icon: "person" as const,
+                onPress: () => router.push({ pathname: "/file-share", params: { id: a.id } }),
+              },
+            ]
+          : []),
         { label: t("mobile.files.sendCopy"), icon: "share", onPress: () => void sendCopy(a) },
         ...(may
           ? [

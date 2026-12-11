@@ -18,12 +18,12 @@ import {
 import {
   type AccountChoice,
   accountAbout,
-  accountChain,
   accountChoices,
   accountTitle,
-  chainHasRoom,
   lendable,
+  nextAccounts,
   offersSignInAgain,
+  ownSignInGoesFirst,
   ownSignInListed,
   ownSignInName,
   ownSignInTitle,
@@ -428,24 +428,35 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   // ── the account in use ──
   const usage: PlanUsage | null = currentRow?.usage ?? null;
   const limitedNow = usage ? planState(usage, Date.now(), view.extraUsage !== false).state === "limited" : false;
-  // The accounts its runs go through at a limit (ADR 0041 §6), its own first; one alone when pinned or none move on.
-  const chain =
-    kind === "model"
-      ? []
-      : accountChain(allAccounts, {
-          id: agent.id,
-          ownerId: agent.ownerUserId ?? null,
-          account: view.account,
-          pinned: view.accountPinned === true,
-          ...(view.scope ? { scope: view.scope } : {}),
-        });
-  const moves = chain.length > 1;
-  // At its limit it waits only with no other account of its chain that has room: then the way out is by hand.
-  const waitsAtLimit =
-    limitedNow &&
-    !chainHasRoom(chain, (a) =>
-      a.usage ? planState(a.usage, Date.now(), a.ownerId === agent.ownerUserId).state === "limited" : false,
-    );
+  // The accounts its runs go on with at its limit, in order (ADR 0041 §6): null where none ever does (the computer's
+  // own sign-in only while it can think for it), none where it waits for its own.
+  const order = {
+    ownerId: agent.ownerUserId ?? null,
+    account: view.account,
+    kind,
+    pinned: view.accountPinned === true,
+    ...(view.scope ? { scope: view.scope } : {}),
+  };
+  const next = kind === "model" || (view.account === null && !view.ownSignIn) ? null : nextAccounts(allAccounts, order);
+  const moves = (next?.length ?? 0) > 0;
+  const full = (a: MachineAccount) =>
+    a.usage ? planState(a.usage, Date.now(), a.ownerId === agent.ownerUserId).state === "limited" : false;
+  // At its limit, the first account of the order with room takes its runs meanwhile. With none it is the agent that
+  // waits: then the way out is by hand.
+  const goesOnWith = limitedNow ? next?.find((a) => !full(a)) : undefined;
+  const waitsAtLimit = limitedNow && !goesOnWith;
+  // Alone on an added account: its computer's own sign-in, where it can think for it (and has room while this one is
+  // at its limit), goes first instead with this one after it.
+  const ownFirst =
+    kind !== "model" && ownSignInGoesFirst(allAccounts, order)
+      ? ownRows.find(
+          (r) =>
+            r.brain === kind &&
+            r.act === "use" &&
+            !r.off &&
+            !(limitedNow && r.usage && planState(r.usage, Date.now(), view.extraUsage !== false).state === "limited"),
+        )
+      : undefined;
   // At its limit, its owner's free accounts of the same plan with room, never another agent's (`limitOffers`).
   const offers =
     waitsAtLimit && kind !== "model"
@@ -533,7 +544,10 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     usage,
     limitedNow,
     waitsAtLimit,
+    next,
     moves,
+    goesOnWith,
+    ownFirst,
     offers,
     signedOut,
     unknown,

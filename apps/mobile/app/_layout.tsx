@@ -14,7 +14,7 @@ import {
 } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Animated from "react-native-reanimated";
 import { Entering } from "@/features/auth/Entering";
 import { forgetInvite, loadPendingInvite, waitingAsk } from "@/features/auth/invite";
@@ -242,6 +242,11 @@ function Gate() {
     }),
     [pushed, colors.bg, side],
   );
+  // The first run's connect form: a plain pushed screen (no art under its bar), its sides as the steps'.
+  const firstRunFormOptions = useMemo(
+    (): NativeStackNavigationOptions => ({ ...pushed, contentStyle: { backgroundColor: colors.bg, ...side } }),
+    [pushed, colors.bg, side],
+  );
   // A link's own screens (an invitation and the steps pushed over it, a new password's, a connect link's), over
   // whatever the phone shows: clear over their sky, the system's back when there is a screen under them.
   const linkOptions = useCallback(
@@ -271,6 +276,7 @@ function Gate() {
             <Stack.Screen name="(app)" />
             <Stack.Screen name="onboarding/index" options={firstRunOptions} />
             <Stack.Screen name="onboarding/[step]" options={firstRunOptions} />
+            <Stack.Screen name="onboarding/connect" options={firstRunFormOptions} />
           </Stack.Protected>
           <Stack.Protected guard={!inApp} redirectTo="/">
             <Stack.Screen name="(auth)" />

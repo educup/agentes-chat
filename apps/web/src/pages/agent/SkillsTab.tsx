@@ -88,7 +88,7 @@ export function SkillsCard() {
         </span>
         <span className="ac-mediarow__meta">{sub}</span>
       </span>
-      <span className="ac-mediarow__end ac-mediarow__end--wrap">{end}</span>
+      <span className="ac-mediarow__end">{end}</span>
     </li>
   );
 
@@ -170,7 +170,7 @@ export function SkillsCard() {
             {offers.map(({ skill: s, why }) =>
               row(
                 s,
-                <Button size="sm" disabled={action.isPending} onClick={() => set(s, true)}>
+                <Button size="sm" className="sk-arow__teach" disabled={action.isPending} onClick={() => set(s, true)}>
                   {t("skills.page.teach")}
                 </Button>,
                 why,

@@ -334,7 +334,7 @@ describe("the table's CSS", () => {
     expect(last(declarations(kitTop, ".ac-resize"), "touch-action")).toBe("none");
     expect(last(declarations(kitTop, ".ac-resize--x"), "cursor")).toBe("col-resize");
     expect(last(declarations(kitTop, "html:not([data-pointer]) .ac-resize:focus-visible"), "box-shadow")).toBe(
-      "var(--focus-ring)",
+      "var(--focus-ring-inset)",
     );
     // Wider where there is no hover to find it by (the kit's bar shows there, faint).
     expect(last(declarations(atRule(css, "@media (hover: none)"), ".issue-table__grip"), "width")).toBe("20px");

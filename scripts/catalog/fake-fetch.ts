@@ -1,4 +1,4 @@
-/** For the reports' tests: answers like the review service and GitHub, and keeps every call. */
+/** For the reports' tests: answers like the picture site, and keeps every call. */
 type Call = { method: string; url: string; body: unknown };
 export function fakeFetch(routes: Record<string, (body: unknown) => unknown>) {
   const calls: Call[] = [];

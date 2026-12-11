@@ -47,10 +47,12 @@ export function SessionState({ session }: { session: CodeSession }) {
         <span>{t("codeSessions.state.waiting")}</span>
       </span>
     );
-  // At work, the row's face beside it wears its aura (ADR 0084 §26): the words alone.
+  // At work, the row's face beside it wears its aura (ADR 0084 §26): no mark, its room kept so every state's words
+  // start on one edge.
   if (work === "working" || work === "preparing")
     return (
       <span className="code-st code-st--work">
+        <span className="code-st__slot" aria-hidden="true" />
         <span>
           {t(work === "working" ? "codeSessions.state.working" : "codeSessions.state.preparing")}
           {work === "working" && subagents ? ` · ${subagents}` : ""}
@@ -169,9 +171,11 @@ export function CodeList({ activeId }: { activeId: string | null }) {
                   </span>
                   <span className="code-row__main">
                     <span className="code-row__title">{s.title}</span>
-                    <SessionState session={s} />
+                    <span className="code-row__sub">
+                      <SessionState session={s} />
+                      <StatCount session={s} />
+                    </span>
                   </span>
-                  <StatCount session={s} />
                 </Link>
               );
             })}

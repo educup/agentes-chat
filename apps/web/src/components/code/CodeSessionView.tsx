@@ -551,9 +551,7 @@ function CodeHeader({
     });
   return (
     <header className="code-head">
-      <h1 className="code-head__t" title={session.title}>
-        {session.title}
-      </h1>
+      <h1 className="code-head__t">{session.title}</h1>
       <div className="code-head__r">
         <SessionPeople session={session} />
         <MoreMenu label={t("codeSessions.view.more")}>

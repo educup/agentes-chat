@@ -177,3 +177,16 @@ When the safety net moved a run, the anchor was the same sentence for every work
 - **The anchor names the work.** `nameWork` (`thread-assess.ts`) asks the org's cheap model, in the one call that names the work, for the line the agent posts: first person, the conversation's language, what it works on, that it goes on in the background and posts updates here, no time and no promised result. The model reads the run's own message marked `[the ask]`. That line is the anchor's body, with no `bodyCode`. A person's thread title still names the work, and the call is made for the line alone. When the model gives no line (no cheap model, a failure, a confidential thread), the anchor keeps `work_auto_moved`, whose words no longer carry a time in any language. `bodyParams.minutes` stays only for phone builds whose words still promised it. `work_auto_movedOver` is gone: the server's line has nothing to drop once the work is over.
 - **The agent speaks first.** The note the run reads after an automatic move (`autoMovedNote` in `work-tools.ts`) asks for a `post_update` right away, in the agent's own words, saying what it is doing. The card shows that update under its title within one step. The first update has no gap to wait. When nothing named the work, the note also asks for `title`: `post_update` takes it only while the work has none, and gives it to the work's own thread when that thread has no title or only the cheap model's.
 - Tests: `works.test.ts` (the model's line as the anchor from one call that marks the ask; the server's line without a time when the model gives none; a person's thread title with the model's line; `post_update` naming an unnamed work and its thread, a named work keeping its title; the safety net's note asking for the first update and a name), `apps/mobile/test/features/long-work.test.ts`.
+
+## Addendum 2026-12-10: a person reaches their work from any conversation they read
+
+"# Your background work here" and `steer_work` reached only works homed in the run's own conversation, so a person who
+changed their mind about a work elsewhere (in their DM with the agent while it worked in a channel, or about a work
+another agent handed it) was never heard by it, and the agent went on with the old plan.
+
+- **The brief lists the works the run's person asked for** (`liveWorksHere`, `workBrief`), here and in any other
+  conversation that person reads, each with where it is. `steer_work` and `stop_work` take those too. Nobody else's.
+- **The follow-through judge** reads those works as keeping a promise about them, as one here does.
+- **News about a work's own item** (ADR 0156's events): a merge or a comment on the pull request a live work opened
+  reaches that work's run at its next step (`deliverNoticeToRun`), not a second run beside it. A work held on a decision
+  (its own merge's approval) still gets one: that run reads nothing new until the decision comes.

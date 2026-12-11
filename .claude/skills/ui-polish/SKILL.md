@@ -8,7 +8,7 @@ description: agentes.chat UI rules and routine. Use before any UI, CSS, layout, 
 Measure, don't eyeball. Vision misses 1 to 2 px errors, source review can't see pixels, and a screenshot diff shows what changed, not what's wrong. Check the rendered screen.
 
 First read the AGENTS.md of each folder you touch (`packages/ui`, `apps/web`, `apps/mobile`, `apps/desktop`): the rules every tool reads, each naming the check that enforces it. `bun scripts/ui-check.ts <files>` reports what a web change adds against them.
-Every new state gets a story (`packages/ui/stories`, `apps/web/stories`), and the pull request names the pictures it means to change with a `Pictures:` line. One that changes `packages/ui/src` or `packages/tokens` and a picture waits for a maintainer: watch its checks as `tools/catalog/README.md`, "While a person looks", says.
+Every new state gets a story (`packages/ui/stories`, `apps/web/stories`).
 
 ## The kit's numbers (packages/ui tokens)
 

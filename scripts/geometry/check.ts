@@ -274,10 +274,10 @@ export async function launch(bin: string, profile: string, touch = false) {
   });
   let id = 0;
   const waiting = new Map<number, { ok: (v: never) => void; fail: (e: Error) => void }>();
-  const listeners = new Map<string, ((params: Record<string, unknown>) => void)[]>();
+  const listeners = new Map<string, ((params: Record<string, unknown>, sessionId?: string) => void)[]>();
   ws.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
-    if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params);
+    if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params, m.sessionId);
     const call = waiting.get(m.id);
     if (!call) return;
     waiting.delete(m.id);
@@ -290,8 +290,8 @@ export async function launch(bin: string, profile: string, touch = false) {
       waiting.set(id, { ok: ok as (v: never) => void, fail });
       ws.send(JSON.stringify({ id, method, params, sessionId }));
     });
-  /** A DevTools event, from any tab (`shifts.ts` counts the requests in flight). */
-  const on = (method: string, fn: (params: Record<string, unknown>) => void) =>
+  /** A DevTools event, from any tab, with the tab's session (`shifts.ts` counts each tab's requests in flight). */
+  const on = (method: string, fn: (params: Record<string, unknown>, sessionId?: string) => void) =>
     listeners.set(method, [...(listeners.get(method) ?? []), fn]);
   return { send, on, close: (signal?: number) => chrome.kill(signal) };
 }
@@ -301,6 +301,8 @@ type Send = Awaited<ReturnType<typeof launch>>["send"];
 export async function openTab(send: Send, url: string) {
   const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  // Each tab as the window's own: a page in a tab behind another matches no :focus, so `focusring` saw no ring.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
   await send("Page.navigate", { url }, sessionId);
   const run = async <T>(expression: string): Promise<T> => {
     const r = await send<{ result: { value: T }; exceptionDetails?: { exception?: { description?: string } } }>(
@@ -389,6 +391,8 @@ export const SELF_TESTED = [
   "pieceout",
   "textclip",
   "stripcut",
+  "focusring",
+  "covered",
   "band",
   "optheight",
 ];

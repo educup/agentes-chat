@@ -99,34 +99,35 @@ describe("request headers of a server by address", () => {
   });
 });
 
-describe("the sheet that connects a server by address", () => {
-  const sheet = src("ConnectSheet.tsx");
+describe("the screen that connects a server by address", () => {
+  const sheet = src("ConnectForm.tsx");
   const form = src("RequestHeaders.tsx");
   /** A row that says something. */
   const typed = [{ name: "X-Trace", value: "" }];
 
-  test("the headers sit under the key, over Conectar, and turn off with the rest while it connects", () => {
-    const keyField = sheet.indexOf("accessibilityLabel={keyLabel}");
+  test("the headers sit under the key, in the advanced settings, and turn off with the rest while it connects", () => {
+    const keyField = sheet.indexOf("<KeyField value={key}");
+    const advanced = sheet.indexOf("{hasAdvanced && advanced ? (");
     const headers = sheet.indexOf("<RequestHeaders");
     expect(keyField).toBeGreaterThan(0);
     expect(keyField).toBeLessThan(headers);
-    expect(headers).toBeLessThan(sheet.indexOf("onPress={() => void submitKey()}"));
-    expect(sheet).toMatch(/\{canHeaders \? \(\s*<Locked when=\{busy\}>\s*<RequestHeaders/);
+    expect(advanced).toBeLessThan(headers);
+    expect(sheet).toContain("locked={busy}");
   });
 
   test("only a server the catalog doesn't list gets them, or an account that already has some", () => {
     expect(sheet).toContain(
-      "const canHeaders = byAddress && !viaComposio && (def === null || savedHeaders.length > 0);",
+      "const canHeaders = byAddress && !composio && (listed === null || savedHeaders.length > 0);",
     );
-    expect(sheet).toContain("const savedHeaders = (reconnect && item?.server?.headerNames) || [];");
+    expect(sheet).toContain('const savedHeaders = (mode === "reconnect" && item?.server?.headerNames) || [];');
   });
 
   test("they go with a key and without one, and alone they connect", () => {
-    expect(sheet.split("...(headers ? { headers } : {}),").length - 1).toBe(2);
+    expect(sheet.split("connectionId, headers, own }").length - 1).toBe(2);
     expect(sheet).toContain(
       'if (canHeaders && connectsWithoutKey(headers, savedHeaders) && key.trim() === "") return signIn();',
     );
-    expect(sheet).toContain("needsKeyText(t, res, shownName, sendsHeaders, ownWay)");
+    expect(sheet).toContain('needsKeyText(t, needs, name, sendsHeaders, way === "own")');
   });
 
   test("removing the headers of an account that has no key asks for no key: Remover then Conectar says none any more", () => {
@@ -137,7 +138,7 @@ describe("the sheet that connects a server by address", () => {
     // An empty list is still said in the request: `[]` removes them, saying nothing would keep them.
     expect({ ...(removed ? { headers: removed } : {}) }).toEqual({ headers: [] });
     // Before the key is looked at: it is short only when one is asked for.
-    const submit = sheet.slice(sheet.indexOf("const submitKey = "), sheet.indexOf("const installApp = "));
+    const submit = sheet.slice(sheet.indexOf("const submitKey = "), sheet.indexOf("const busy = actions.busy;"));
     expect(submit.indexOf("connectsWithoutKey(headers, savedHeaders)")).toBeGreaterThan(0);
     expect(submit.indexOf("connectsWithoutKey(headers, savedHeaders)")).toBeLessThan(
       submit.indexOf('t("mobile.connectors.keyShort")'),
@@ -147,16 +148,18 @@ describe("the sheet that connects a server by address", () => {
   });
 
   test("a header's refusal opens the headers, whichever way in was tried", () => {
-    const failed = sheet.slice(sheet.indexOf("const failed = "), sheet.indexOf("/** The browser round trip"));
-    expect(failed).toContain("headerRefused(headerRows, headers, error)");
-    expect(failed).toContain('setMode("key");');
+    const failed = sheet.slice(sheet.indexOf("const ended = "), sheet.indexOf("/** The service's page, or a server's"));
+    expect(failed).toContain("headerRefused(headerRows, headers, end.error)");
+    expect(failed).toContain("setAdvanced(true);");
     expect(failed).toContain("setHeadersOpen(true);");
     // Saved ones that can't be read: remembered, never removed for the person. A second Conectar is refused again.
     // Only where the saved names are on screen: without them the refusal shows under the rows, never nowhere.
-    expect(failed).toContain("if (savedHeadersUnreadable(error) && savedHeaders.length > 0) setUnreadable(refusal);");
+    expect(failed).toContain(
+      "if (savedHeadersUnreadable(end.error) && savedHeaders.length > 0) setUnreadable(refusal);",
+    );
     expect(failed).toContain("else setRefused(refusal);");
     expect(failed).not.toContain("setDropSaved");
-    // Until the sheet closes: nothing else sets it, so no change forgets it.
+    // Until the screen closes: nothing else sets it, so no change forgets it.
     expect(sheet.split("setUnreadable(").length - 1).toBe(1);
     // Removing is the person's choice alone: only the form's own change sets it.
     expect(sheet.split("setDropSaved(").length - 1).toBe(1);
@@ -211,7 +214,7 @@ describe("the sheet that connects a server by address", () => {
 
   test("closed until asked for, a value typed as a secret, and at the most rows no more are added, with why", () => {
     expect(form).toContain("accessibilityState={{ expanded: open }}");
-    expect(sheet).toContain("useState(savedHeaders.length > 0);");
+    expect(sheet).toContain("useState(savedHeaders.length > 0 || problem !== null);");
     const value = form.slice(form.indexOf("value={row.value}"), form.indexOf("<IconButton"));
     expect(value).toContain("secureTextEntry");
     expect(value).toContain('autoComplete="off"');
@@ -241,12 +244,11 @@ describe("the sheet that connects a server by address", () => {
 });
 
 describe("a connection's screen", () => {
-  test("names what a server by address is also sent, right under Reconectar, and nothing when it sends none", () => {
+  test("names what a server by address is also sent, under its account, and nothing when it sends none", () => {
     const screen = src("ConnectionScreen.tsx");
     expect(screen).toContain("const sent = item?.server?.headerNames ?? [];");
     expect(screen).toMatch(
-      /\{sent\.length > 0 \? \(\s*<GroupedFooter>\{headerNamesText\(t, "connectors\.sendsToo", sent\)\}<\/GroupedFooter>\s*\) : null\}/,
+      /\{sent\.length > 0 \? \(\s*<Text variant="footnote" tone="faint" style=\{styles\.center\}>\s*\{headerNamesText\(t, "connectors\.sendsToo", sent\)\}\s*<\/Text>\s*\) : null\}/,
     );
-    expect(screen.indexOf('"connectors.detail.reconnect"')).toBeLessThan(screen.indexOf('"connectors.sendsToo"'));
   });
 });

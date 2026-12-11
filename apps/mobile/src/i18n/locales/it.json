@@ -24,12 +24,14 @@
     "flow": {
       "email": "Qual è la tua email?",
       "emailLead": "Per accedere o creare il tuo account.",
+      "emailUp": "Crea il tuo account",
+      "emailUpLead": "Inizia con la tua email.",
       "signUp": "Piacere di conoscerti. Come ti chiama il team?"
     },
     "cover": {
-      "title": "Accedi al tuo spazio di lavoro",
+      "title": "Lavora con gli agenti",
       "lead": "Persone e agenti di IA, al lavoro insieme.",
-      "email": "Continua con l'email"
+      "email": "Accedi con l'email"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "Accesso a agentes.chat Cloud",
       "footOn": "Accesso su {{host}}",
       "footSwitch": "Cambia",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "Dov'è il tuo spazio di lavoro?",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "Il mio server",

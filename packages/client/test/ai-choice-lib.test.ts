@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import { currentOf } from "../src/api/ai-hub";
 import type { AccountAudience, AiHub, AiHubAccount, AiHubKey, BrainOption, Model } from "../src/api/types";
-import { accountChain } from "../src/lib/ai-accounts";
+import { nextAccounts } from "../src/lib/ai-accounts";
 import {
   type AiChoiceContext,
   aiChoiceBrainInput,
@@ -245,10 +245,10 @@ describe("what a row chooses and saves", () => {
   });
 });
 
-describe("accountChain follows the one order and the server's word", () => {
+describe("nextAccounts follows the one order and the server's word", () => {
   test("its owner's first, then by place; an account that can't serve the agent's owner is skipped", () => {
     const own = account("own", { ownerId: "u_ana", mine: true });
-    const chain = accountChain(
+    const next = nextAccounts(
       [
         own,
         account("w1", { useOrder: 1 }),
@@ -256,8 +256,8 @@ describe("accountChain follows the one order and the server's word", () => {
         account("no", { usable: false }),
         account("a2", { ownerId: "u_ana" }),
       ],
-      { id: "agent", ownerId: "u_ana", account: "own" },
+      { ownerId: "u_ana", account: "own", kind: "claude_code" },
     );
-    expect(chain.map((a) => a.id)).toEqual(["own", "a2", "w0", "w1"]);
+    expect(next?.map((a) => a.id)).toEqual(["a2", "w0", "w1"]);
   });
 });

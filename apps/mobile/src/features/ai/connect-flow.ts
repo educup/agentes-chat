@@ -33,6 +33,8 @@ export interface ConnectAiAsk {
   again?: string;
   /** "1": one more account of `plan` ("Add another"): a new sign-in for nobody in particular. */
   more?: string;
+  /** With `more`: the computer it signs in on, an agent's, whose order of use it joins. */
+  machine?: string;
   /**
    * "1": a step of the agent's own brain screens (`brain-flow.ts`), opened over its "Add account": Done leaves
    * that too, back on its "Thinks with".
@@ -51,6 +53,7 @@ const ASK_KEYS = [
   "forNew",
   "again",
   "more",
+  "machine",
   "brain",
 ] as const;
 

@@ -81,6 +81,61 @@ export const ChangesList: StoryObj = screen(ENG, {
   },
 });
 
+/** A Drive file Ada moved to the trash, as her reply's receipt keeps it (the right hand's `drive_file`). */
+const trashed = (id: string, title: string): AgentAction => ({
+  ...made(id, 0, title),
+  kind: "workspace.changed",
+  target: { type: "workspace", id: `file-${id}`, title },
+  params: { action: "drive_file", title, variant: "delete" },
+});
+
+/** Ada cleared out three old files at once: one line names them all, never a row per file. */
+export const DriveFilesDeleted: StoryObj = screen(ENG, {
+  state: edit((s) => {
+    s.messages.push(
+      said("m-act", { type: "agent", id: ADA_ID }, "Done: the three old drafts are in the Drive's trash.", 2, {
+        agentRunId: "r-act",
+        actions: [
+          trashed("del-1", "Q3 draft"),
+          trashed("del-2", "old-logo-final-final-v2.png"),
+          trashed("del-3", "Kickoff notes"),
+        ],
+      }),
+    );
+  }),
+  play: async () => {
+    await page().findByRole("group", { name: "Changes by Ada" }, { timeout: 5000 });
+  },
+});
+
+/** A folder of 40 pictures deleted in one reply: three names, then how many more, never a wall of names. */
+export const DriveFolderDeleted: StoryObj = {
+  ...screen(ENG, {
+    state: edit((s) => {
+      s.messages.push(
+        said("m-act", { type: "agent", id: ADA_ID }, "Done: the Old drafts folder is in the Drive's trash.", 2, {
+          agentRunId: "r-act",
+          actions: Array.from({ length: 40 }, (_, i) =>
+            trashed(`del-${i + 1}`, `draft-${String(i + 1).padStart(2, "0")}.png`),
+          ),
+        }),
+      );
+    }),
+    // Its German picture too: the file names are the only words every language shares.
+    play: async () => {
+      await waitFor(
+        () => {
+          const rows = [...document.querySelectorAll(".ag-rcg__it")].map((row) => row.textContent ?? "");
+          if (!rows.some((row) => row.includes("draft-03.png"))) throw new Error("no receipt row yet");
+          if (rows.some((row) => row.includes("draft-04.png"))) throw new Error("the row names every file");
+        },
+        { timeout: 5000 },
+      );
+    },
+  }),
+  tags: ["long-text"],
+};
+
 const PINNED = said("m-pinned", { type: "person", id: "u-joao" }, "Deploys go out after 6 PM, Monday to Thursday.", 90);
 const pins: MessagePin[] = [
   {

@@ -13,6 +13,7 @@ import { type NoComputer, setupView } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { computerStateText, machineTitle } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import type { TFunction } from "i18next";
@@ -24,6 +25,7 @@ import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Skel
 import { router } from "@/ui/navigation";
 import { openPage } from "../ai/parts";
 import { computerIcon } from "../outages/logic";
+import { openRightHandSettings } from "../right-hand/SettingsScreen";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useMeId, useMyRoleIds } from "../shared/hooks";
@@ -151,18 +153,23 @@ export function AgentComputers() {
               machines: machines.data ?? [],
               setup,
             });
+            // Each person picks where their own right hand works on its settings (ADR 0175): its row opens them.
+            const rightHand = isRightHand(a);
             return (
               <GroupedRow
                 key={a.id}
                 leading={<AgentFace agentId={a.id} size={30} live={false} />}
                 label={a.name}
                 value={choiceName(t, org ?? null, pick, pick.value)}
-                chevron={pick.canPick}
-                {...(pick.canPick
-                  ? {
-                      onPress: () => router.push({ pathname: "/settings/computers/agent", params: { agentId: a.id } }),
-                    }
-                  : {})}
+                chevron={pick.canPick || rightHand}
+                {...(rightHand
+                  ? { sub: t("computers.agents.rightHandHint"), subLines: 0, onPress: openRightHandSettings }
+                  : pick.canPick
+                    ? {
+                        onPress: () =>
+                          router.push({ pathname: "/settings/computers/agent", params: { agentId: a.id } }),
+                      }
+                    : {})}
               />
             );
           })}

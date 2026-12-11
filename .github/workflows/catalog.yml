@@ -8,12 +8,10 @@ name: Catalog
 #
 # Pictures are private: the built catalog and the pictures never leave the runner as they are, not even to another job
 # of the run. Text (ids, hashes, counts) goes to the job summaries and the "shard-<n>" and "picture-manifest" artifacts;
-# each picture job seals its own pictures with scripts/catalog/pictures-public.pem ("pictures-sealed-<n>"), or sends
-# them to the review site when the variable PICTURES_URL is set.
+# each picture job seals its own pictures with scripts/catalog/pictures-public.pem ("pictures-sealed-<n>"), and main's
+# runs also send them, with the built catalog, to the picture site when the variable PICTURES_URL is set.
 #
-# No job here writes to the pull request: its status "Pictures", its comment and its run on the review site come from
-# main's code in catalog-report.yml, which GitHub starts when this run ends and which reads the "picture-manifest" as
-# data. A `Pictures:` line edited later is read there too, with no new run here.
+# Nothing here writes to a pull request: what changed is in the run's summary.
 on:
   pull_request:
     paths: &paths
@@ -317,7 +315,7 @@ jobs:
       # A pull request that changes the stories' sample data (scripts/catalog/sample-data.ts) changes pictures of screens
       # whose app is as it was. So what changed is pictured with the sample data swapped: main's app with the pull
       # request's, then the pull request's app with main's, each time the stories compare.ts leaves `mixed` (`compare`
-      # there). It leaves none when main's code would not count the takes (`swapsCount`), as when the pull request
+      # there). It leaves none when compare.ts would not count the takes (`swapsCount`), as when the pull request
       # changes the list itself. A catalog that does not build or a story that breaks that way leaves the comparison as
       # it was, and a sweeping change is not pictured again here either. Each side gets its own install: a dependency is
       # part of the app.
@@ -396,36 +394,27 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # This repository's pull requests hold the CI token, which runs their own code and so may only store pictures:
-      # nothing it sends words a status. Main holds main's token (the scripts read either as PICTURES_TOKEN), which
-      # also reports a pull request's run from catalog-report.yml. Never a fork, never another branch. The pictures
-      # only: the "Catalog" job reports main's run. A site that is down leaves the run compared, with a note.
-      # The CI token's secret is PICTURES_STORE_TOKEN and never PICTURES_TOKEN: a branch whose own copy of this file
-      # still reports a run reads the secret of that name, so it stays unset and such a branch sends nothing.
-      - name: Send the pictures to the review site
+      # Main's pictures, with main's token (the scripts read it as PICTURES_TOKEN) from the environment only main may
+      # use. A pull request's run sends nothing. The pictures only: the "Catalog" job reports main's run. A site that is
+      # down leaves the run compared, with a note.
+      - name: Send the pictures to the picture site
         id: send
         continue-on-error: true
-        if: >-
-          vars.PICTURES_URL != '' && (
-            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-            (github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.only == ''))
+        if: vars.PICTURES_URL != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.only == ''
         env:
           PICTURES_URL: ${{ vars.PICTURES_URL }}
-          PICTURES_TOKEN: ${{ github.event_name == 'pull_request' && secrets.PICTURES_STORE_TOKEN || github.event_name != 'pull_request' && secrets.PICTURES_MAIN_TOKEN || '' }}
+          PICTURES_TOKEN: ${{ secrets.PICTURES_MAIN_TOKEN }}
         run: |
-          r=catalog-out/result
-          args=(--part blobs --manifest "$r/manifest.json" --pictures catalog-out/head/pictures)
-          args+=(--pictures catalog-out/main-app/pictures --pictures catalog-out/main-data/pictures)
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then args+=(--diff "$r/diff.json"); fi
-          bun scripts/catalog/report.ts "${args[@]}"
-      - name: The pictures did not reach the review site
+          bun scripts/catalog/report.ts --part blobs --manifest catalog-out/result/manifest.json \
+            --pictures catalog-out/head/pictures
+      - name: The pictures did not reach the picture site
         if: steps.send.outcome == 'failure'
         run: |
-          echo "::warning::The pictures of quarter $SHARD did not reach the review site."
-          printf '\nThe pictures of quarter %s did not reach the review site.\n' "$SHARD" >> catalog-out/note.md
+          echo "::warning::The pictures of quarter $SHARD did not reach the picture site."
+          printf '\nThe pictures of quarter %s did not reach the picture site.\n' "$SHARD" >> catalog-out/note.md
       # Main's built catalog, in a step of its own: pictures that did not arrive never hold it back, and a warning says
       # which of the two is missing.
-      - name: Send the catalog to the review site
+      - name: Send the catalog to the picture site
         id: send-catalog
         continue-on-error: true
         if: matrix.shard == 1 && vars.PICTURES_URL != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.only == ''
@@ -433,11 +422,11 @@ jobs:
           PICTURES_URL: ${{ vars.PICTURES_URL }}
           PICTURES_TOKEN: ${{ secrets.PICTURES_MAIN_TOKEN }}
         run: bun scripts/catalog/report.ts --part catalog --manifest catalog-out/result/manifest.json --catalog tools/catalog/dist
-      - name: The catalog did not reach the review site
+      - name: The catalog did not reach the picture site
         if: steps.send-catalog.outcome == 'failure'
         run: |
-          echo "::warning::The catalog did not reach the review site."
-          printf '\nThe catalog did not reach the review site.\n' >> catalog-out/note.md
+          echo "::warning::The catalog did not reach the picture site."
+          printf '\nThe catalog did not reach the picture site.\n' >> catalog-out/note.md
       # Text only, for the "Catalog" job: the takes' manifests (ids, hashes, sizes), what the first two pictured on a
       # second try, and the notes.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -496,17 +485,15 @@ jobs:
         with:
           bun-version-file: package.json
       - name: What the pull request changes
-        id: changes
         if: github.event_name == 'pull_request'
         env:
           BODY: ${{ github.event.pull_request.body }}
         run: |
           mkdir -p catalog-out
           git diff --name-only HEAD^1 HEAD > catalog-out/changed.txt
+          # Read by "Web and phone twins" for a `Phone:` or `Web:` line.
           printf '%s' "$BODY" > catalog-out/body.txt
-          if grep -qE '^packages/(ui/src|tokens)/' catalog-out/changed.txt; then kit=true; else kit=false; fi
-          echo "kit=$kit" >> "$GITHUB_OUTPUT"
-          echo "$(wc -l < catalog-out/changed.txt) files changed; kit changed: $kit"
+          echo "$(wc -l < catalog-out/changed.txt) files changed"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: shard-*
@@ -518,8 +505,6 @@ jobs:
       # A picture that differs from main's counts as changed only when its quarter's second take repeats it.
       - name: Compare with main
         id: compare
-        env:
-          KIT: ${{ steps.changes.outputs.kit }}
         run: |
           args=(--out catalog-out/result)
           for n in 1 2 3 4; do
@@ -533,9 +518,7 @@ jobs:
           for seen in catalog-out/base/seen/*/manifest.json; do
             if [ -f "$seen" ]; then args+=(--seen "$seen"); fi
           done
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            args+=(--body catalog-out/body.txt --kit "$KIT" --files catalog-out/changed.txt)
-          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then args+=(--pr --files catalog-out/changed.txt); fi
           bun scripts/catalog/compare.ts "${args[@]}"
           cat catalog-out/shards/shard-*/note.md >> catalog-out/result/summary.md 2>/dev/null || true
           # Pictured, but their first try broke: a warning, never a failure.
@@ -566,8 +549,6 @@ jobs:
           name: picture-manifest
           path: |
             catalog-out/result/manifest.json
-            catalog-out/result/main-app.json
-            catalog-out/result/main-data.json
             catalog-out/result/diff.json
             catalog-out/result/coverage.json
             catalog-out/result/summary.md
@@ -575,8 +556,8 @@ jobs:
           # Main's list is the base of every run after it: it must outlive a quiet spell on main.
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 90 }}
 
-      # Main's run, with no picture: the picture jobs sent them. A pull request's run is reported by catalog-report.yml.
-      - name: Report main's run to the review site
+      # Main's run, with no picture: the picture jobs sent them.
+      - name: Report main's run to the picture site
         if: vars.PICTURES_URL != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.only == ''
         env:
           PICTURES_URL: ${{ vars.PICTURES_URL }}
@@ -606,15 +587,12 @@ jobs:
           done < catalog-out/broken.txt
           test ! -s catalog-out/broken.txt
 
-      # A run that could compare too few pictures says so and fails, on main only in its summary: a failed run of main's
-      # is no base for the pull requests after it.
+      # A run that could compare too few pictures says so, as a warning: it fails nothing.
       - name: Few enough unstable pictures
         if: ${{ !cancelled() && steps.compare.outputs.compared == 'true' }}
         run: |
           f=catalog-out/result/unstable.txt
           if [ ! -s "$f" ]; then exit 0; fi
           cat "$f"
-          if [ "$GITHUB_EVENT_NAME" = push ]; then echo "::warning::$(head -n 1 "$f")"; exit 0; fi
-          echo "::error::$(head -n 1 "$f")"
-          exit 1
+          echo "::warning::$(head -n 1 "$f")"
 

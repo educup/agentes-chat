@@ -14,6 +14,7 @@ import {
   accountAbout,
   accountChoices,
   accountInLine,
+  limitOrderText,
   offersSignInAgain,
   ownSignInListed,
   ownSignInName,
@@ -26,13 +27,13 @@ import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { aiChoiceOf, aiStateOf, planOfAccount } from "@agenteschat/client/lib/no-ai";
+import { aiChoiceOf, aiStateOf, planOfAccount, planOfKind } from "@agenteschat/client/lib/no-ai";
 import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
 import { modelLimitText } from "@agenteschat/client/lib/plan-usage";
 import { brainMissingHint, brainPlan, geminiPersonal, isPlanId, planFreeHint } from "@agenteschat/client/lib/plans";
 import { apiProviderOf, isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { planState } from "@agenteschat/ui/plan-state";
+import { limitOffers, planState } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -91,6 +92,7 @@ import {
   takenFrom,
   thinkingUsage,
 } from "./logic";
+import { openConnectAi } from "./NoAiCard";
 import { Note, PlanHoldNote, usePlanHold } from "./parts";
 import { useSaveBrain } from "./useSaveBrain";
 
@@ -375,6 +377,12 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const startAdd = () => {
     if (arm()) openAgentAddAccount(agentId, from);
   };
+  /** At its limit with nothing to go on with: one more account of its AI, signed in for this agent to think with now. */
+  const addNow = () => {
+    if (!kind || !arm()) return;
+    const plan = current ? planOfAccount(current) : planOfKind(kind);
+    router.push(agentSignInHref(agentId, { plan, from }) as never);
+  };
   /** A row's sign-in, for this agent: that login signed in again, or one more login of its account. */
   const signIn = (a: MachineAccount, how: "again" | "also") => {
     if (how === "also") arm();
@@ -492,7 +500,9 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const usage = view && kind ? thinkingUsage(view, kind) : undefined;
   const limited = usage ? planState(usage, Date.now(), view?.extraUsage !== false).state === "limited" : false;
   const modelLimit = modelLimitText(t, i18n.language, usage, current?.provider, model?.value);
-  const chain = view ? agentChain(view, agentId, agent?.ownerUserId) : { moves: false, waits: false };
+  const chain = view
+    ? agentChain(view, agent?.ownerUserId)
+    : { next: null, moves: false, goesOnWith: undefined, waits: false, ownFirst: false };
   // At its limit with another account of its order that has room, its runs go on there: no way out by hand.
   const waits = limited && (chain.waits || !chain.moves);
   const signedOut = current != null && signInOf(current) === "signed_out" && current.mine;
@@ -512,9 +522,24 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
           : view && !view.canUsePlans && ownerFirst
             ? t("agentPage.work.brain.accountWho", { ...g, owner: ownerFirst })
             : null;
+  // What its runs do at its plan's limit (the web's line under the account in use): the accounts they go on with, or
+  // that it waits. At its limit with none to go on with, the note above says it.
+  const limitLine =
+    chain.next === null || signedOut || waits
+      ? null
+      : chain.goesOnWith
+        ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, chain.goesOnWith) })
+        : limitOrderText(t, chain.next);
   const ownRow = view !== undefined && kind !== null && ownSignInListed(view, row, kind);
   const choices = view ? accountChoices(accounts, [view.account]) : [];
   const adds = allowed && view?.canManageAccounts === true;
+  // The way out where nothing else takes its runs: its computer's own sign-in first, where that thinks for it, else one
+  // more account of its AI (at its limit for this agent now; before it, next in its order, its own first). At its
+  // limit with one of its owner's free accounts of that AI with room (`limitOffers`), its row in the list is the way.
+  const offers = waits && kind && view ? limitOffers(accounts, kind, view.account) : [];
+  const alone = waits ? offers.length === 0 : !limited && chain.next?.length === 0 && view?.accountPinned !== true;
+  const ownFirst = allowed && alone && ownRow && chain.ownFirst;
+  const addsOne = adds && alone && !ownFirst;
   // "Add account" closes the list, as on the web: for whoever may change its AI (its screen says what each may add).
   // Its account signed out, the row signs that one in again instead (a refused key: a new key).
   const mayAdd = view !== undefined && allowed && !hold;
@@ -723,12 +748,38 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
                 {t("connectAi.accountsLocked", { name: pairer?.name.split(" ")[0] ?? "", computer })}
               </Note>
             ) : null}
-            {accountNote || chain.moves ? (
-              <GroupedFooter>
-                {[accountNote, chain.moves && !waits ? t("agentPage.work.brain.movesOn") : null]
-                  .filter(Boolean)
-                  .join("\n")}
-              </GroupedFooter>
+            {accountNote || limitLine ? (
+              <GroupedFooter>{[accountNote, limitLine].filter(Boolean).join("\n")}</GroupedFooter>
+            ) : null}
+            {kind && (ownFirst || addsOne) ? (
+              <>
+                <Gap />
+                <GroupedList>
+                  {ownFirst ? (
+                    <GroupedRow
+                      icon="laptop"
+                      label={t("agentPage.work.brain.limit.ownFirst")}
+                      labelLines={0}
+                      disabled={pending.account !== undefined || tapped !== null}
+                      onPress={() => void choose(null)}
+                    />
+                  ) : (
+                    <GroupedRow
+                      icon="plus"
+                      label={t("usageCard.addAccount")}
+                      onPress={() =>
+                        waits
+                          ? addNow()
+                          : openConnectAi({
+                              plan: planOfKind(kind),
+                              more: "1",
+                              ...(view?.computer ? { machine: view.computer.machineId } : {}),
+                            })
+                      }
+                    />
+                  )}
+                </GroupedList>
+              </>
             ) : null}
             {/* Modelo and Esforço: the one choice every picker shares (`AiChoiceFields`), with something to think. */}
             {choice.selected ? (

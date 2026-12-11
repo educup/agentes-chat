@@ -24,12 +24,14 @@
     "flow": {
       "email": "Apa alamat emailmu?",
       "emailLead": "Untuk masuk atau membuat akunmu.",
+      "emailUp": "Buat akunmu",
+      "emailUpLead": "Mulai dengan emailmu.",
       "signUp": "Senang bertemu denganmu. Tim memanggilmu apa?"
     },
     "cover": {
-      "title": "Masuk ke ruang kerjamu",
+      "title": "Bekerja dengan agen",
       "lead": "Orang dan agen AI, bekerja bersama.",
-      "email": "Lanjut dengan email"
+      "email": "Masuk dengan email"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "Masuk ke agentes.chat Cloud",
       "footOn": "Masuk ke {{host}}",
       "footSwitch": "Ganti",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "Di mana ruang kerjamu?",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "Serverku",

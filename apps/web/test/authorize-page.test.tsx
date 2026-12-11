@@ -413,7 +413,8 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");
     expect(within(page()).getByRole("link", { name: "Ir para o EducUp Chat" }).getAttribute("href")).toBe("/");
-    expect(page().querySelector(".ac-empty:not(.consent__state)")).toBeNull();
+    // The card's own content: the kit draws no dashed box for an empty state right in a card.
+    expect([...page().querySelectorAll(".ac-empty")].every((e) => e.parentElement?.matches(".ac-card"))).toBe(true);
     expect(page().textContent).toContain("Volte ao app e conecte de novo.");
     expect(calls(state, "apps.decide")).toEqual([]);
     cleanup();

@@ -66,3 +66,19 @@ export const LongActions: Story = {
     ),
   },
 };
+/** As the app's lists give them: ghost actions with an icon, each folded to its icon on a phone. */
+export const IconActions: Story = {
+  name: "Actions with icons",
+  args: {
+    children: (
+      <>
+        <Button size="sm" variant="ghost" icon="check">
+          Close
+        </Button>
+        <Button size="sm" variant="ghost" icon="archiveBox">
+          Archive
+        </Button>
+      </>
+    ),
+  },
+};

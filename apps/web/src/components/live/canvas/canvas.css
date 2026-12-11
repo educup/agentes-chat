@@ -1190,8 +1190,8 @@ html:not([data-pointer]) .cnv-pin:focus-visible {
   flex-direction: column;
   gap: 1px;
   min-height: 0;
-  margin: 0;
-  padding: 0 2px var(--space-1);
+  margin: calc(-1 * var(--ring-room)) calc(2px - var(--ring-room)) 0;
+  padding: var(--ring-room) var(--ring-room) var(--space-1);
   overflow: auto;
   list-style: none;
 }

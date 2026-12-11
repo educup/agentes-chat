@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
 import { Dialog, DialogBody, DialogFooter, DialogSearchList, DialogSections } from "../src/components/Dialog";
 import { Field, Input } from "../src/components/Field";
+import { OptionList } from "../src/components/OptionList";
 
 const footer = (
   <DialogFooter>
@@ -52,6 +54,32 @@ export const FooterNote: Story = {
     ),
   },
 };
+/** On a phone the buttons go under the note, each as wide as the sheet, the main one on top. */
+export const FooterNoteTwo: Story = {
+  name: "Footer with a note and two buttons",
+  args: {
+    children: (
+      <DialogFooter note="Saved as a draft">
+        <Button>Cancel</Button>
+        <Button variant="primary">Publish</Button>
+      </DialogFooter>
+    ),
+  },
+};
+export const ThreeButtons: Story = {
+  name: "Three buttons",
+  args: {
+    title: "Ada is still working",
+    description: "Stop it now, or let it finish before the thread closes.",
+    children: (
+      <DialogFooter>
+        <Button>Cancel</Button>
+        <Button variant="danger">Stop and close</Button>
+        <Button variant="primary">Let it finish and close</Button>
+      </DialogFooter>
+    ),
+  },
+};
 export const LongTitle: Story = {
   name: "Long title",
   args: {
@@ -83,7 +111,7 @@ export const BusyFooter: Story = {
             <Input defaultValue="db.example.com" />
           </Field>
         </DialogBody>
-        <DialogFooter note="Not tested yet" busyNote="Testing the connection...">
+        <DialogFooter note="Not tested yet" busyNote="Testing the connection…">
           <Button>Cancel</Button>
           <Button variant="primary" loading>
             Connect
@@ -110,7 +138,11 @@ export const Unsaved: Story = {
   },
 };
 
-const people = ["Walter", "João", "Ada", "Atlas", "Lodi"];
+const people = ["Walter", "João", "Ada", "Atlas", "Lodi"].map((name) => ({
+  value: name,
+  title: name,
+  leading: <Avatar name={name} size="sm" />,
+}));
 
 export const SearchList: Story = {
   name: "Search list",
@@ -126,11 +158,7 @@ export const SearchList: Story = {
         isEmpty={false}
         listLabel="People"
       >
-        {people.map((name) => (
-          <p key={name} style={{ margin: 0, padding: "8px 16px" }}>
-            {name}
-          </p>
-        ))}
+        <OptionList layout="list" aria-label="People" value="Ada" onValueChange={fn()} options={people} />
       </DialogSearchList>
     ),
   },
@@ -165,11 +193,13 @@ export const SearchListNoSearch: Story = {
         isEmpty={false}
         search={false}
       >
-        {["Owner", "Admin", "Member"].map((role) => (
-          <p key={role} style={{ margin: 0, padding: "8px 16px" }}>
-            {role}
-          </p>
-        ))}
+        <OptionList
+          layout="list"
+          aria-label="Roles"
+          value="Member"
+          onValueChange={fn()}
+          options={["Owner", "Admin", "Member"].map((role) => ({ value: role, title: role }))}
+        />
       </DialogSearchList>
     ),
   },
@@ -178,6 +208,7 @@ export const Sections: Story = {
   args: {
     size: "lg",
     title: "Settings",
+    description: null,
     children: (
       <DialogSections
         label="Settings"

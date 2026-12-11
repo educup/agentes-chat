@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
+import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
 import { Switch } from "../src/components/Checkbox";
-import { Chip } from "../src/components/Chip";
 import { Section, SettingNote, SettingRow, SettingRows } from "../src/components/Settings";
+import { Card } from "../src/components/Surfaces";
 
 const meta = {
   title: "Kit/Layout/Settings",
@@ -58,7 +59,7 @@ export const WithValue: Story = {
 export const WithLead: Story = {
   name: "With lead",
   render: () => (
-    <SettingRow title="Ada" lead={<Chip>Ada</Chip>} sub="Support agent">
+    <SettingRow title="Ada" lead={<Avatar kind="agent" name="Ada" size="xs" />} sub="Support agent">
       <Button size="sm">Open</Button>
     </SettingRow>
   ),
@@ -72,14 +73,16 @@ export const Under: Story = {
 };
 export const Nested: Story = {
   render: () => (
-    <SettingRows>
-      <SettingRow title="Digest">
-        <Switch checked onCheckedChange={fn()} aria-label="Digest" />
-      </SettingRow>
-      <SettingRow title="Include drafts" nested>
-        <Switch checked={false} onCheckedChange={fn()} aria-label="Include drafts" />
-      </SettingRow>
-    </SettingRows>
+    <Card>
+      <SettingRows>
+        <SettingRow title="Digest">
+          <Switch checked onCheckedChange={fn()} aria-label="Digest" />
+        </SettingRow>
+        <SettingRow title="Include drafts" nested>
+          <Switch checked={false} onCheckedChange={fn()} aria-label="Include drafts" />
+        </SettingRow>
+      </SettingRows>
+    </Card>
   ),
 };
 export const LongText: Story = {
@@ -103,22 +106,24 @@ export const InACard: Story = {
       action={<Button size="sm">Add</Button>}
       divider
     >
-      <SettingRows>
-        <SettingRow title="Email">
-          <Switch checked onCheckedChange={fn()} aria-label="Email" />
-        </SettingRow>
-        <SettingRow title="Phone push" value="Walter's phone">
-          <Button size="sm">Manage</Button>
-        </SettingRow>
-        <SettingRow title="Language" onOpen={fn()} value="English" />
-      </SettingRows>
+      <Card>
+        <SettingRows>
+          <SettingRow title="Email">
+            <Switch checked onCheckedChange={fn()} aria-label="Email" />
+          </SettingRow>
+          <SettingRow title="Phone push" value="Walter's phone">
+            <Button size="sm">Manage</Button>
+          </SettingRow>
+          <SettingRow title="Language" onOpen={fn()} value="English" />
+        </SettingRows>
+      </Card>
       <SettingNote icon="info">Changes apply to everyone in Acme.</SettingNote>
     </Section>
   ),
 };
 export const Notes: Story = {
   render: () => (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div>
       <SettingNote icon="info">A rule that always holds.</SettingNote>
       <SettingNote icon="info" quiet>
         3 of 10 seats used

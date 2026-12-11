@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { type FakeState, meWithRole } from "../../test/fake-api";
 import { ORG_ID, screen } from "../app";
+import { keyFocus } from "../plays";
 import { edited, openNav } from "./shell";
 
 const meta = {
@@ -66,6 +67,16 @@ export const WorkspaceMenuOpen: StoryObj = screen(path, {
   },
 });
 WorkspaceMenuOpen.name = "Workspace menu open";
+
+/** The workspace's header reached by Tab: its button's ring whole, never cut by the header around it. */
+export const WorkspaceButtonFocused: StoryObj = screen(path, {
+  play: async () => {
+    await openNav();
+    const [button] = await page().findAllByRole("button", { name: "Acme workspace menu" }, { timeout: 5000 });
+    await keyFocus(button as HTMLElement);
+  },
+});
+WorkspaceButtonFocused.name = "Workspace button focused";
 
 const openAccountMenu = async () => {
   await openNav();

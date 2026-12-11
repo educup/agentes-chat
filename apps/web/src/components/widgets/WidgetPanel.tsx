@@ -259,7 +259,7 @@ function HowItUpdates({
           title={t(`widgets.schedules.${widget.schedule}`)}
           sub={
             widget.schedule === "manual"
-              ? t("widgets.panel.askAnytime")
+              ? null
               : next
                 ? t("widgets.panel.next", { name, when: next })
                 : t("widgets.panel.noRoutine")

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { Avatar } from "../src/components/Avatar";
 import { CommandPalette, type PaletteItem } from "../src/components/CommandPalette";
+import { Icon } from "../src/icons/Icon";
 
 const item = (key: string, group: string, label: string, rest: Partial<PaletteItem> = {}): PaletteItem => ({
   key,
@@ -10,14 +12,25 @@ const item = (key: string, group: string, label: string, rest: Partial<PaletteIt
   ...rest,
 });
 
+const channel = <Icon name="channel" size={16} />;
+const agent = (name: string) => <Avatar size="sm" kind="agent" name={name} />;
+
 const ITEMS: PaletteItem[] = [
-  item("general", "Go to", "general", { sub: "channel", trail: "12 min" }),
-  item("launch", "Go to", "launch-plan", { sub: "channel" }),
-  item("ada", "Go to", "Ada", { sub: "agent · Product" }),
-  item("atlas", "Go to", "Atlas", { sub: "agent · Research", keywords: "analysis" }),
-  item("settings", "Go to", "Settings", { sub: "workspace", keywords: "preferences" }),
-  item("tz", "Go to", "Time zone", { sub: "settings · Ada", searchOnly: true }),
-  item("ask-ada", "Ask an agent", "Ask Ada", { sub: "agent" }),
+  item("general", "Go to", "general", { sub: "channel", trail: "12 min", mark: channel }),
+  item("launch", "Go to", "launch-plan", { sub: "channel", mark: channel }),
+  item("ada", "Go to", "Ada", { sub: "agent · Product", mark: agent("Ada") }),
+  item("atlas", "Go to", "Atlas", { sub: "agent · Research", keywords: "analysis", mark: agent("Atlas") }),
+  item("settings", "Go to", "Settings", {
+    sub: "workspace",
+    keywords: "preferences",
+    mark: <Icon name="settings" size={16} />,
+  }),
+  item("tz", "Go to", "Time zone", {
+    sub: "settings · Ada",
+    searchOnly: true,
+    mark: <Icon name="settings" size={16} />,
+  }),
+  item("ask-ada", "Ask an agent", "Ask Ada", { sub: "agent", mark: agent("Ada") }),
 ];
 
 const meta = {
@@ -75,7 +88,12 @@ export const LongLabels: Story = {
     items: [
       item("long", "Go to", "a-channel-with-a-very-long-name-that-never-stops-and-has-no-spaces-at-all-in-it-2026", {
         sub: "channel in the Acme workspace with a long description",
-        trail: "12 min ago",
+        trail: "12 min",
+        mark: channel,
+      }),
+      item("long-sub", "Go to", "release-notes", {
+        sub: "channel in the Acme workspace with a long description that runs past the row",
+        mark: channel,
       }),
       ...ITEMS,
     ],

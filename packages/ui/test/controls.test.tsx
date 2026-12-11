@@ -555,6 +555,38 @@ describe("PickerHeading", () => {
 });
 
 describe("Segmented", () => {
+  test("a track too narrow for its choices brings the chosen one to its middle", () => {
+    const box = HTMLElement.prototype.getBoundingClientRect;
+    const scroll = HTMLElement.prototype.scrollTo;
+    const moves: number[] = [];
+    // The track is 200 wide from 0; the chosen choice sits at 400, 80 wide, past its end.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const at = this.matches(".ac-seg")
+        ? { left: 0, width: 200 }
+        : this.getAttribute("aria-checked") === "true"
+          ? { left: 400, width: 80 }
+          : { left: 0, width: 0 };
+      return { ...at, top: 0, height: 32, right: at.left + at.width, bottom: 32, x: at.left, y: 0 } as DOMRect;
+    };
+    HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
+      if (this.matches(".ac-seg") && typeof to === "object") moves.push(to.left ?? 0);
+    } as typeof HTMLElement.prototype.scrollTo;
+    try {
+      render(
+        <Segmented
+          label="Repete"
+          value="custom"
+          onValueChange={() => {}}
+          options={["once", "daily", "weekly", "monthly", "yearly", "custom"].map((v) => ({ value: v, label: v }))}
+        />,
+      );
+      // Its middle (440) on the track's middle (100).
+      expect(moves.at(-1)).toBe(340);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = box;
+      HTMLElement.prototype.scrollTo = scroll;
+    }
+  });
   test("one option that can't be chosen fades alone, and the arrow keys pass over it", async () => {
     const Pick = () => {
       const [value, setValue] = useState("a");

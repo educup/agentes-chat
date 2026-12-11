@@ -19,8 +19,8 @@
   line-height: 18px;
   color: var(--muted);
 }
-/* The name alone (nobody named as inviting, no crew) is one line: it centres on the logo. */
-.invite__identity:not(:has(.invite__org-text > :nth-child(2))) {
+/* The name's line alone (no crew under it) centres on the logo. */
+.invite__org:not(:has(.invite__org-text > :nth-child(2))) {
   align-items: center;
 }
 .invite__org-text {
@@ -28,16 +28,23 @@
   flex-direction: column;
   min-width: 0;
 }
-.invite__org-name {
+/* The name, then a link's sharer on its line (as the phone's): two lines at most beside the logo, with the crew. */
+.invite__org-head {
   display: block;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 20px;
-  font-weight: 650;
-  color: var(--ink);
   overflow-wrap: anywhere;
 }
+.invite__org-name {
+  font-weight: 650;
+  color: var(--ink);
+}
+/* The sharer in the header's own size, 13.5 of the name's 15. */
+.invite__org-head > span {
+  font-size: 0.9em;
+}
 /*
- * Who invited, then the faces and names of who works there on a line of their own: on a shared line the faces
+ * The faces and names of who works there on a line of their own: on a shared line the faces
  * wrapped and left a dot hanging. The faces' line keeps room above for what they wear: an accessory reaches 9/16 of
  * an 18px face over it (ACCESSORY_REACH in the agent engine), so a hat never touches the words above.
  */
@@ -53,9 +60,9 @@
   gap: 4px;
 }
 
-/* A link's steps: the bars start where the bubble does (the host's 56px and the 14px beside it). */
+/* A link's steps: the bars on the column's edge, as the host and its bubble under it are. */
 .invite__steps {
-  margin: 0 0 18px 70px;
+  margin: 0 0 var(--space-4);
 }
 
 /* The address a step is about: its mark muted, green once its code proved it; without Trocar, even padding. */
@@ -124,7 +131,7 @@
 /* The admin's note to someone turned down, in their words. */
 .invite__reason {
   margin: 0;
-  padding: 10px 14px;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md) var(--radius-md) var(--radius-md) var(--radius-cut);
   background: var(--card-well, var(--sunken));
   box-shadow: var(--card-well-shadow, none);
@@ -132,11 +139,4 @@
   font-size: 14px;
   line-height: 20px;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 560px) {
-  /* The column is narrow: the bars take its whole width. */
-  .invite__steps {
-    margin-left: 0;
-  }
 }

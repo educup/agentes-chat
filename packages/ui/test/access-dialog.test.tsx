@@ -49,7 +49,7 @@ const pick = async (name: string, option: string) => {
 };
 
 describe("AccessDialog", () => {
-  const setup = (over: { listed?: Record<string, string>; closed?: string[] } = {}) => {
+  const setup = (over: { listed?: Record<string, string>; closed?: string[]; readOnly?: boolean } = {}) => {
     const onLevelChange = mock();
     const onSave = mock();
     const onBase = mock();
@@ -72,6 +72,7 @@ describe("AccessDialog", () => {
         levelsFor={(s) => (over.closed?.includes(s.id) ? [] : levels)}
         onLevelChange={onLevelChange}
         labels={labels}
+        readOnly={over.readOnly}
         onSave={onSave}
         onClose={() => {}}
       />,
@@ -100,6 +101,18 @@ describe("AccessDialog", () => {
     await pick("Adicionar", "Bia");
     expect(onLevelChange.mock.calls.at(-1)?.[0].id).toBe("bia");
     expect(onLevelChange.mock.calls.at(-1)?.[1]).toBe("edit");
+  });
+
+  test("who may only look sees each level in words: nothing to open, add or take out, and Fechar alone", () => {
+    setup({ readOnly: true });
+    const d = within(body().getByRole("dialog"));
+    expect(d.queryAllByRole("combobox")).toEqual([]);
+    expect([...document.querySelectorAll(".ac-access__level")].map((l) => l.textContent)).toEqual(["Ver", "Ver"]);
+    expect(d.queryByRole("button", { name: "Remover Ana" })).toBeNull();
+    expect(d.getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual([
+      "Fechar",
+      "Fechar",
+    ]);
   });
 
   test("someone with no level to get isn't listed nor offered", async () => {

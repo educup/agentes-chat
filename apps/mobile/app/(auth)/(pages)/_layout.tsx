@@ -4,8 +4,9 @@ import { coverBarOptions, usePushedOptions, useScrollUnderPushedOptions, useSide
 import { useTheme } from "@/ui/theme";
 
 /**
- * Sign in and sign up (the e-mail, then each step the server asks for: `sign-in/*`), your server and the QR scanner:
- * the platform's push between them, the system's back (the bar's button, the edge swipe) going to the screen before.
+ * Sign in and sign up (one screen for the e-mail, the password and the name, then the rarer steps the server asks for:
+ * `sign-in/*`), your server and the QR scanner: the platform's push between them, the system's back (the bar's button,
+ * the edge swipe) going to the screen before.
  * Their sky is the cover, so the bar is clear over it, the back button over the art; the first screen has none. The
  * language's list is pushed like any list, its content scrolling under the bar.
  */

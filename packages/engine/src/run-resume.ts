@@ -177,7 +177,7 @@ export async function noticeDestination(
     AgentRun,
     "id" | "orgId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "background"
   >,
-  options: { wake?: boolean; joinRun?: boolean } = {},
+  options: { wake?: boolean; joinRun?: boolean; home?: { channelId: string; threadId: string | null } } = {},
 ) {
   const wake = options.wake !== false;
   let active = false;
@@ -193,9 +193,7 @@ export async function noticeDestination(
   }
   const elsewhere = active
     ? undefined
-    : run.background
-      ? (await routineBriefOfRun(tx, run))?.deliverTo
-      : await workHome(tx, run);
+    : (options.home ?? (run.background ? (await routineBriefOfRun(tx, run))?.deliverTo : await workHome(tx, run)));
   // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
   const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
   return { active, report, channelId: report?.channelId ?? run.channelId };
@@ -259,6 +257,8 @@ export async function deliverNoticeToRun(
   options: {
     wake?: boolean;
     joinRun?: boolean;
+    home?: { channelId: string; threadId: string | null };
+    readOutside?: boolean;
     audience?: readonly string[] | null;
     origins?: readonly ConsultationOrigin[] | null;
   } = {},
@@ -284,6 +284,7 @@ export async function deliverNoticeToRun(
     // Written for the run, with what it said or did: it carries that run's reach (`heldFrom`, forty-first round). A
     // consultation's notice keeps its own rule (`run_provenance_of`: what the asker had reached when it asked, L1).
     notice: notice.refs?.consultationId ? notice : { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
+    ...(options.readOutside ? { readOutside: true } : {}),
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: run }),
     ...(options.audience ? { audience: options.audience } : {}),

@@ -2144,7 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "通过地址连接的 MCP 服务器会显示在这里。",
     "addMcp": "添加 MCP",
-    "connectedState": "已连接",
     "connected": "已连接",
     "seeAll": "查看全部",
     "noResults": "没有这个名称的服务。试试它的地址。",
@@ -2152,18 +2151,12 @@
     "loadFailed": "无法加载连接器。",
     "adminsOnly": "只有 {{org}} 的管理员可以连接服务。请联系其中一位。",
     "adminsOnlyPersonal": "只有管理这个工作区的人可以连接应用。请联系对方。",
-    "canTitle": "智能体将能够",
     "asks": "{{text}} · 需要你审批",
     "connect": "连接",
-    "signIn": "登录 {{name}}",
-    "useKey": "使用密钥",
-    "useSignIn": "在浏览器中登录",
     "keyLabel": "{{name}} 密钥",
     "keyHelp": "加密存储。你和智能体都无法再次查看。",
     "keyShort": "密钥看起来太短了。",
     "paste": "粘贴",
-    "addressTitle": "通过地址连接",
-    "addressHelp": "该服务的 MCP 服务器地址（以 https:// 开头）。",
     "addressLabel": "地址",
     "addressInvalid": "请使用 https:// 地址。",
     "needsKey": "此服务器需要密钥。",
@@ -2175,10 +2168,8 @@
     "levelFailed": "无法更改 {{name}} 的访问权限，请重试。",
     "everyoneFailed": "无法更改所有人的访问权限，请重试。",
     "disconnectFailed": "无法断开 {{name}}，请重试。",
-    "needsReconnect": "{{name}} 账号已失效。在有人重新连接之前，智能体无法使用它。",
     "noTools": "无法读取{{name}}的工具。重新读取之前，智能体用不了它们。",
     "readAgain": "重新读取",
-    "accountTitle": "账号",
     "renameFailed": "无法重命名，请重试。",
     "whoTitle": "谁在使用",
     "level": {
@@ -2189,7 +2180,6 @@
     },
     "safe": "删除和发布始终会先请你审批。",
     "done": "完成",
-    "step": "第 {{n}} 步，共 {{total}} 步：{{label}}",
     "disconnect": "断开连接",
     "disconnected": "{{name}} 已断开连接。",
     "usedBy_other": "{{names}} 在使用",
@@ -2220,12 +2210,9 @@
     },
     "fromAgent": "连接服务",
     "githubApp": {
-      "useApp": "使用 agentes.chat 应用",
-      "useAccount": "使用 GitHub 账号",
       "createInBrowser": "在浏览器中创建"
     },
     "review": {
-      "stepAbout": "它能做什么",
       "saveFailed": "无法保存 {{name}} 的工具，请重试。",
       "refreshing": "正在查找…",
       "refreshFailed": "无法重新查找工具，请重试。",
@@ -2265,8 +2252,7 @@
       "skip": "跳过",
       "sharedBy": "{{name}} 分享了此链接",
       "waitLead": "管理员批准后你就能加入。你可以关闭应用：我们会通过邮件通知你。",
-      "waitLeadOpen": "应用开着时，对方批准后你会自动加入。应用关闭时，我们会通过邮件通知你。",
-      "passwordLead": "设置你的密码，就可以加入了。"
+      "waitLeadOpen": "应用开着时，对方批准后你会自动加入。应用关闭时，我们会通过邮件通知你。"
     }
   },
   "joinRequests": {

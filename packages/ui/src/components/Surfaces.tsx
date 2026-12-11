@@ -288,7 +288,10 @@ export function Notice({
   );
 }
 
-/** Usage meter (budget). The bar is ink unless a plan meter sets `--meter-fill` (`.ac-planmeter`). */
+/**
+ * Usage meter (budget). The bar is ink unless a plan meter sets `--meter-fill` (`.ac-planmeter`); past `max` it is
+ * red, so spending over a limit never reads as exactly at it.
+ */
 export function Meter({
   value,
   max,
@@ -315,6 +318,7 @@ export function Meter({
     // biome-ignore lint/a11y/useSemanticElements: the native <meter> has a native look we never show
     <div
       className={cx("ac-meter", (partPct !== null || split) && "ac-meter--parts")}
+      data-over={max > 0 && value > max ? "" : undefined}
       role="meter"
       aria-label={label}
       aria-valuemin={0}

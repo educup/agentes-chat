@@ -214,6 +214,49 @@ describe("receipts under the agent's reply", () => {
     expect((row.querySelector(".ag-rc__ic svg") as SVGElement).style.width).toBe("16px");
   });
 
+  test("Drive files moved to the trash together are one line naming each, the longest name whole", async () => {
+    const trashed = (n: number, title: string) =>
+      action({
+        id: `del-${n}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `file-${n}`, title },
+        params: { action: "drive_file", title, variant: "delete" },
+      });
+    const long = "relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada_pela_diretoria.png";
+    await open(withActions([trashed(1, "Rascunho do 3º trimestre"), trashed(2, long), trashed(3, "Notas do kickoff")]));
+    const group = receipts();
+    expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("3 mudanças · agora");
+    const rows = [...group.querySelectorAll<HTMLElement>(".ag-rcg__it")];
+    expect(rows.map((r) => r.textContent)).toEqual([
+      `Apaguei os arquivos Rascunho do 3º trimestre, ${long} e Notas do kickoff`,
+    ]);
+    expect([...(rows[0] as HTMLElement).querySelectorAll("b")].map((b) => b.textContent)).toEqual([
+      "Rascunho do 3º trimestre",
+      long,
+      "Notas do kickoff",
+    ]);
+  });
+
+  test("a folder of 40 files is one line: three names, then how many more, each named one opening its file", async () => {
+    const trashed = (n: number) =>
+      action({
+        id: `del-${n}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `file-${n}`, title: `rascunho-${n}.png` },
+        params: { action: "drive_file", title: `rascunho-${n}.png`, variant: "delete" },
+      });
+    await open(withActions(Array.from({ length: 40 }, (_, i) => trashed(i + 1))));
+    const group = receipts();
+    expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("40 mudanças · agora");
+    const rows = [...group.querySelectorAll<HTMLElement>(".ag-rcg__it")];
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Apaguei os arquivos rascunho-1.png, rascunho-2.png, rascunho-3.png e mais 37",
+    ]);
+    // The tip still says each one, one a line.
+    expect(rows[0]?.querySelector(".ag-rc__sentence")?.getAttribute("title")?.split("\n")).toHaveLength(40);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
   test("several: 'N mudanças · agora' and one row each, with no Desfazer anywhere", async () => {
     await open(withActions([action(), priority(), page()]));
     const group = receipts();

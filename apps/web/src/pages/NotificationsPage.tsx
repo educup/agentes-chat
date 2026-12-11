@@ -81,10 +81,11 @@ import {
   prefersReducedMotion,
   Refreshing,
   Spinner,
+  useAutoGrow,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminAskActions } from "@/components/AdminAsk";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -302,14 +303,7 @@ function Composer({
     ta.focus();
     ta.setSelectionRange(ta.value.length, ta.value.length);
   }, []);
-  // Grows with the text up to 180px.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measure when the text changes
-  useLayoutEffect(() => {
-    const ta = ref.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(180, ta.scrollHeight)}px`;
-  }, [draft]);
+  useAutoGrow(ref, draft);
   if (deleting)
     return (
       // biome-ignore lint/a11y/noStaticElementInteractions: clicks inside the composer stay out of the row

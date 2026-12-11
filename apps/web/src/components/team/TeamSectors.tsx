@@ -59,7 +59,8 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
           {t("team.sectors.ask", { name: look.lodi.name })}
         </Button>
       )}
-      {arranges && (
+      {/* With none yet, the empty state's own button makes the first. */}
+      {arranges && groups.length > 0 && (
         <Button variant="primary" icon="plus" onClick={() => setDialog({ mode: "create" })}>
           {t("agentGroups.newGroup")}
         </Button>
@@ -68,10 +69,7 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
   );
   return (
     <section className="team-sectors" aria-label={t("team.view.sectors")}>
-      <div className="team-sectors__bar">
-        <span className="muted">{t("team.sectors.lead")}</span>
-        {actions}
-      </div>
+      {(look.lodi || (arranges && groups.length > 0)) && <div className="team-sectors__bar">{actions}</div>}
       {groups.length === 0 ? (
         <NoSectors lodi={look.lodi} onCreate={arranges ? () => setDialog({ mode: "create" }) : undefined} />
       ) : (
@@ -236,12 +234,11 @@ function SectorCard({
         </span>
       </header>
       <dl className="team-sector-card__rows">
+        {/* Each in the label column: beside the lead, "Substitute" lost its select to the next line on a phone. */}
         <dt>{t("team.sectors.leadLabel")}</dt>
-        <dd className="team-sector-card__people">
-          {person("leadUserId")}
-          <span className="muted">{t("team.sectors.backupLabel")}</span>
-          {person("backupUserId")}
-        </dd>
+        <dd className="team-sector-card__people">{person("leadUserId")}</dd>
+        <dt>{t("team.sectors.backupLabel")}</dt>
+        <dd className="team-sector-card__people">{person("backupUserId")}</dd>
         <dt>{t("team.sectors.supervisor")}</dt>
         <dd>
           <SectorSupervisor group={group} team={team} groups={groups} arranges={arranges} />
@@ -312,7 +309,7 @@ function SectorCard({
         </dd>
       </dl>
       {gap && (
-        <p className="team-sector-card__gap">
+        <p className="team-sector-card__gap ac-iconline">
           <span className="team-sector-card__gap-dot" aria-hidden="true" />
           {t(`team.sectors.gap.${gap}`)}
         </p>

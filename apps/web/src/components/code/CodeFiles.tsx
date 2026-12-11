@@ -5,7 +5,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "r
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
-import { ChangeLetter } from "./CodeGit";
+import { ChangeLetter, NotReady } from "./CodeGit";
 import { CodeRowsLoading } from "./CodeRowsLoading";
 import { takeCodeKey, useCodeKey, withKey } from "./shortcuts";
 
@@ -130,7 +130,7 @@ export function FilesPane({
     },
     [paths, changed, t, onOpen],
   );
-  if (!ready) return <p className="code-empty">{t("codeSessions.panel.notReady")}</p>;
+  if (!ready) return <NotReady session={session} />;
   const toggle = (path: string) =>
     setOpen((was) => {
       const next = new Set(was ?? []);

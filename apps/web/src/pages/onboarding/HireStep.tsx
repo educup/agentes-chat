@@ -150,7 +150,10 @@ export function HireTeam({
             <Spinner size={14} />
             <span>{t("standing.billing.paid")}</span>
           </span>
-        ) : (
+        ) : undefined
+      }
+      wayOut={
+        confirming ? undefined : (
           <button
             type="button"
             className="onbx__back onbx__back--text"

@@ -60,6 +60,11 @@ export const Closed: StoryObj = signedOut({ closed: true });
 /** The person's own address, already signed in: one button to join. */
 export const SignedInAsInvitee: StoryObj = signedIn({}, true);
 export const SignedInWithAnotherAccount: StoryObj = signedIn({}, false);
+/** The invited address that does not fit a line wraps whole on its button. */
+export const AnotherAccountLongAddress: StoryObj = {
+  ...signedIn({ email: "maria.fernanda.albuquerque.de.oliveira.santos.figueiredo@example.com" }, false),
+  tags: ["long-text", "narrow"],
+};
 
 export const Expired: StoryObj = dead({
   inv: { state: "expired", orgName: "Acme", invitedBy: "João", at: "2026-10-10T12:00:00.000Z" },

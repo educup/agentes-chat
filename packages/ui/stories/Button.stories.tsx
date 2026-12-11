@@ -19,6 +19,8 @@ export const Agent: Story = { args: { variant: "agent", children: "Ask Ada" } };
 export const Danger: Story = { args: { variant: "danger", children: "Delete channel" } };
 export const Ghost: Story = { args: { variant: "ghost", icon: "search", children: "Search" } };
 export const Link: Story = { args: { variant: "link", children: "Edit" } };
+/** A block of the page's own words that opens what it says: no box, no type or color of its own. */
+export const Bare: Story = { args: { variant: "bare", children: "Waiting for its plan · back at 18:00" } };
 export const Small: Story = { args: { size: "sm" } };
 export const Large: Story = { args: { size: "lg", variant: "primary", children: "Create workspace" } };
 export const WithIcon: Story = { name: "With icon", args: { icon: "plus", children: "New channel" } };
@@ -27,6 +29,11 @@ export const IconOnly: Story = {
   args: { icon: "more", iconOnly: true, "aria-label": "More options", children: undefined },
 };
 export const Keys: Story = { args: { variant: "primary", children: "Send", kbd: ["⌘", "↵"] } };
+/** Off, the main action keeps its face, faded with its keys, and its width: it doesn't move when it turns on. */
+export const KeysOff: Story = {
+  name: "Keys, off",
+  args: { variant: "primary", children: "Create task", kbd: ["Ctrl", "↵"], disabled: true },
+};
 export const Loading: Story = { args: { variant: "primary", loading: true } };
 export const Disabled: Story = { args: { disabled: true } };
 export const Block: Story = { parameters: { layout: "padded" }, args: { block: true, variant: "primary" } };
@@ -216,6 +223,21 @@ export const WrapsAnUnbreakableName: Story = {
     size: "sm",
     wrap: true,
     children: "Open #customer-escalations-latin-america-and-the-caribbean",
+  },
+};
+/** A quiet link in a line of words, a name someone set as its words: it wraps by words within the line's width. */
+export const LinkWrapsAName: Story = {
+  name: "Link wraps a name",
+  render: (args) => (
+    <p style={{ width: 240, margin: 0 }}>
+      Ada · 2 h · <Button {...args} />
+    </p>
+  ),
+  args: {
+    variant: "link",
+    wrap: true,
+    className: "ac-link--muted",
+    children: "Members of #customer-escalations-latin-america-and-the-caribbean",
   },
 };
 export const SwapLabels: Story = {

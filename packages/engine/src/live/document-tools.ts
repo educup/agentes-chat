@@ -18,6 +18,7 @@ import type { ToolImage } from "@agenteschat/providers";
 import * as Y from "yjs";
 import { type ArtifactActor, requireLiveFile } from "../artifacts";
 import { ValidationError } from "../errors";
+import { plural } from "../format";
 import { replyThreadOf } from "../runs";
 import type { JsonSchema } from "../tools/json-schema";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput } from "../tools/types";
@@ -62,7 +63,6 @@ type Json = Record<string, unknown>;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const isJson = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const named = (text: string, max = 120) => neutralizeUntrusted(text.replace(/\s+/g, " ").trim()).slice(0, max);
 /** A block id as an agent gives it: as `read_document` shows it (`#k3j2h1a9x0`) or bare. */
 const blockRef = (v: unknown) => str(v).trim().replace(/^\[?#/, "").replace(/\]$/, "");

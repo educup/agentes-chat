@@ -153,10 +153,12 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     expect(row.textContent).toContain("Entra com uma conta · Pede: read, write");
     expect(row.textContent).not.toContain("server text");
     await click(within(row).getByRole("button", { name: "Conectar" }));
-    const flow = dialog("Conectar servidor MCP") as HTMLElement;
+    const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe(
       "https://oauth.acme.example.com/mcp",
     );
+    // Its name is one of the advanced settings.
+    await click(within(flow).getByRole("button", { name: "Configurações avançadas" }), 2);
     await type(within(flow).getByLabelText("Nome"), "Acme");
     await click(within(flow).getByRole("button", { name: "Conectar" }), 8);
     // Done: the server by the name it was connected under, and who uses it (the dialog's own sentence).
@@ -166,7 +168,7 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     expect(done.textContent).toContain("2 ações pedem aprovação no chat.");
   });
 
-  test("a catalog service opens its own connect step; with no address, connecting by address asks for it", async () => {
+  test("a catalog service connects straight away, asking only what its server wants; with no address, connecting by address asks for it", async () => {
     const state = seedState({ connections: [] });
     state.messages.push(
       offer("c-linear", "connect_app", { connector: "linear", why: "Para ler as issues." }),
@@ -174,10 +176,15 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     );
     await open(state);
     await click(within(cardRow("Conectar Linear")).getByRole("button", { name: "Conectar" }));
-    expect(dialog("Conectar Linear")).toBeTruthy();
-    await click(within(dialog("Conectar Linear") as HTMLElement).getByRole("button", { name: "Fechar" }));
+    expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
+      serverUrl: "https://mcp.linear.app/mcp",
+    });
+    // This server answers that it wants a key: only that is asked, under its name.
+    const linear = dialog("Linear") as HTMLElement;
+    expect(linear.querySelector(".ac-dialog__desc")?.textContent).toBe("mcp.linear.app pede uma chave de API.");
+    await click(within(linear).getByRole("button", { name: "Fechar" }));
     await click(within(cardRow("Adicionar um servidor MCP")).getByRole("button", { name: "Conectar" }));
-    const flow = dialog("Conectar servidor MCP") as HTMLElement;
+    const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe("");
   });
 
@@ -301,6 +308,18 @@ describe("what waits on a plan's limit: Não rodar", () => {
     ) as HTMLElement;
     expect(done).toBeTruthy();
     expect(within(done).queryByRole("button", { name: "Não rodar" })).toBeNull();
+  });
+
+  test("for who may change its AI: Adicionar outra conta opens its Quem pensa in place, never another page", async () => {
+    const state = seedState();
+    state.messages.push(note("w-add", {}));
+    await open(state);
+    const row = screen()
+      .getAllByRole("article")
+      .find((a) => a.textContent?.includes("Respondo assim que ele renovar")) as HTMLElement;
+    await click(within(row).getByRole("button", { name: "Adicionar outra conta" }));
+    await settle(8);
+    expect(screen().getByRole("dialog", { name: /^Quem pensa pel[oa] Atlas$/ })).toBeTruthy();
   });
 
   test("a note that speaks for later turns in its conversation says how many it stops", async () => {
@@ -872,21 +891,22 @@ describe("an agent's card to install or update a skill", () => {
     expect(picked(fromGithub)).toEqual([[contoso, ["skills/deploy"]]]);
   });
 
-  test("connecting GitHub from the card's dialog comes back to Skills with the agent, for its box", async () => {
-    setNavigateAway(() => {});
+  test("connecting GitHub from the card's dialog goes straight to GitHub and comes back to Skills with the agent, for its box", async () => {
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
     const state = seedState();
     state.connections = [];
     const link = "https://github.com/contoso/skills";
     state.messages.push(offer("c-skill", "install_skill", { url: link, why: "Lê o repositório privado." }));
     await open(state);
     await click(within(cardRow("Instalar uma skill")).getByRole("button", { name: "Instalar" }), 8);
-    await click(within(dialog("Instalar skill") as HTMLElement).getByRole("button", { name: "Conectar o GitHub" }), 2);
-    const flow = screen().getByRole("dialog", { name: "Conectar GitHub" });
-    await click(within(flow).getByRole("button", { name: "Continuar no GitHub" }), 4);
+    await click(within(dialog("Instalar skill") as HTMLElement).getByRole("button", { name: "Conectar o GitHub" }), 6);
+    expect(dialog("Conectar GitHub")).toBeNull();
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args[2]).toEqual({
       returnTo: `/org/${ORG_ID}/skills?install=${encodeURIComponent(link)}&agent=${ATLAS_ID}`,
       serverUrl: undefined,
     });
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
   });
 
   test("a member who doesn't manage agents installs it as their own personal skill", async () => {

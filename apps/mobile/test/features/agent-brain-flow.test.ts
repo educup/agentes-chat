@@ -101,6 +101,11 @@ describe("the screens a notice pushes", () => {
     expect(connectAiStartHref({ agentId: "a 1", intent: "api_key", from: "" })).toBe(
       "/connect-ai?agentId=a%201&intent=api_key",
     );
+    // One more account for an agent's order keeps the computer it signs in on.
+    expect(connectAiStartHref({ plan: "claude", more: "1", machine: "m1" })).toBe(
+      "/connect-ai?plan=claude&more=1&machine=m1",
+    );
+    expect(askOf({ plan: "claude", more: "1", machine: "m1" })).toEqual({ plan: "claude", more: "1", machine: "m1" });
   });
 });
 

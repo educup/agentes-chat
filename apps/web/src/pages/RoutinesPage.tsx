@@ -3111,8 +3111,8 @@ function RoutineDialog({
                       </Button>
                     </div>
                     {!pickerOpen && upcoming.length > 0 && (
-                      <div className="ac-recur__upcoming">
-                        <span className="ac-recur__label">{t("routines.form.next")}</span>
+                      <div className="ac-recur__group ac-recur__upcoming">
+                        <span className="ac-field__label">{t("routines.form.next")}</span>
                         <ol>
                           {upcoming.map((label) => (
                             <li key={label} className="tabular">

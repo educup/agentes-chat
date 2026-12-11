@@ -273,10 +273,10 @@ test("Poderes do workspace is one row for everyone that opens what only Lodi doe
   await settle(4);
   const dialog = screen().getByRole("dialog", { name: "Poderes do workspace" });
   expect([...dialog.querySelectorAll(".rh-powers li")].map((li) => li.textContent)).toEqual([
-    "Monta e muda o time inteiro por cards que uma pessoa aplica: agentes, pessoas e ajustes do workspace",
-    "Roda e apaga rotinas de qualquer agente que você pode gerenciar",
-    "Na sua conversa, lê o Drive, a wiki e as tarefas que você pode ver",
-    "Responde a um @ em qualquer canal sem ser membro, e a mensagens em que é a melhor escolha",
+    "Monta o time e o workspace por cards que uma pessoa aplica",
+    "Roda e apaga as rotinas que você pode gerenciar",
+    "Na sua conversa, lê o Drive, a wiki e as tarefas que você vê",
+    "Responde a @ em qualquer canal, e às mensagens em que é a melhor escolha",
   ]);
 });
 

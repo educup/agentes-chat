@@ -23,8 +23,10 @@ import {
 /*
  * The screens before the app (signing in, an invitation's link, a new password's, a connect link, the server and the
  * QR scanner) on real navigation: each step a screen pushed on the native stack, the system's back (the bar's button,
- * the edge swipe) going to the one before, never steps swapped in one screen behind a back drawn on the sky. The
- * screens are components the tests can't render: what they wire in, as text, and the shared drafts themselves.
+ * the edge swipe) going to the one before, never a back drawn on the sky. The one exception is the sign-in's own
+ * stages (the e-mail, the password, the name), which come in place on one screen with the keyboard up, its bar's back
+ * (and Android's) going one stage back. The screens are components the tests can't render: what they wire in, as
+ * text, and the shared drafts themselves.
  */
 
 const ROOT = join(import.meta.dir, "../..");
@@ -33,16 +35,19 @@ const flat = (path: string) => read(path).replace(/\s+/g, " ");
 const AUTH = "src/features/auth";
 const PAGES = "app/(auth)/(pages)";
 
-describe("signing in: the e-mail, then each step the server asks for, on a screen of its own", () => {
-  test("every step has its route, pushed with what the e-mail found out under the flow's id", () => {
+describe("signing in: the e-mail, the password and the name on one screen, each rarer step on a screen of its own", () => {
+  test("every pushed step has its route, pushed with what the e-mail found out under the flow's id", () => {
     expect(existsSync(join(ROOT, PAGES, "sign-in.tsx"))).toBe(false);
     expect(existsSync(join(ROOT, PAGES, "sign-in/index.tsx"))).toBe(true);
     for (const path of Object.values(SIGN_IN_STEP_PATH)) {
       const file = join(ROOT, PAGES, `${path.slice(1)}.tsx`);
       expect({ path, exists: existsSync(file) }).toEqual({ path, exists: true });
     }
-    expect(signInStepHref("password", "f1", 1)).toEqual({
-      pathname: "/sign-in/password",
+    // The e-mail, the password and the name are the sign-in's own screen, never routes of their own.
+    for (const step of ["email", "password", "name"])
+      expect({ step, exists: existsSync(join(ROOT, PAGES, `sign-in/${step}.tsx`)) }).toEqual({ step, exists: false });
+    expect(signInStepHref("social", "f1", 1)).toEqual({
+      pathname: "/sign-in/social",
       params: { flow: "f1", depth: "1" },
     });
     expect(signInStepHref("forgot", "f1", 2, "password")).toEqual({
@@ -62,13 +67,15 @@ describe("signing in: the e-mail, then each step the server asks for, on a scree
     expect(signInFlowNow(id)?.email).toBe("ana@example.com");
     endSignInFlow(id);
     expect(signInFlowNow(id)).toBeNull();
-    const flow = read(`${AUTH}/AuthFlow.tsx`);
-    expect(flow).toContain("useEffect(() => () => endSignInFlow(flow), [flow]);");
-    expect(flow).toContain("router.push(signInStepHref(step, flow, 1) as never);");
+    const screen = flat(`${AUTH}/SignInScreen.tsx`);
+    expect(screen).toContain("useEffect(() => () => endSignInFlow(flow), [flow]);");
+    expect(screen).toContain(
+      'router.push(signInStepHref(step, flow, 1, from === "password" ? "password" : undefined) as never);',
+    );
   });
 
-  test("no step is swapped in place, nor a back drawn on the sky: the stack's clear bar has the system's", () => {
-    for (const file of ["AuthFlow.tsx", "SignInSteps.tsx", "EmailSteps.tsx", "LinkSteps.tsx", "InviteSteps.tsx"]) {
+  test("no other step is swapped in place, nor a back drawn on the sky: the stack's clear bar has the system's", () => {
+    for (const file of ["SignInSteps.tsx", "EmailSteps.tsx", "LinkSteps.tsx", "InviteSteps.tsx"]) {
       const text = read(`${AUTH}/${file}`);
       expect({ file, swaps: /setStep\(|stepKey=\{step\}|onBack=/.test(text) }).toEqual({ file, swaps: false });
     }
@@ -84,15 +91,32 @@ describe("signing in: the e-mail, then each step the server asks for, on a scree
     expect(layout).not.toContain("headerShown: false");
   });
 
-  test("Use another email goes straight down to the e-mail; sign-up closed takes the name's place", () => {
+  test("the sign-in's own stages: back is the bar's button and Android's, one stage at a time", () => {
+    const screen = flat(`${AUTH}/SignInScreen.tsx`);
+    // In the bar, where the system's back would be, and the system's own only where there is no stage to go back to.
+    expect(screen).toContain("leftActions: back ? [backAction] : undefined,");
+    expect(screen).toContain('title: "", headerBackVisible: back === null');
+    expect(screen).toContain(
+      'BackHandler.addEventListener("hardwareBackPress", () => { latestBack.current(); return true; });',
+    );
+    // The server's button only before an address is answered for, and never over an invitation's screen.
+    expect(screen).toContain("right: serverMenuOn(stage, cover) ? [server] : undefined,");
+  });
+
+  test("Use another email goes straight down to the e-mail; sign-up closed is pushed over the e-mail", () => {
     const steps = flat(`${AUTH}/SignInSteps.tsx`);
     expect(steps).toContain("toEmail: () => router.dismiss(depth),");
-    expect(steps).toContain('if (signUpClosed(refused)) step.replace("closed");');
-    expect(steps).toContain('onPress={() => step.push("forgot", "password")}');
+    const stages = flat(`${AUTH}/SignInStages.tsx`);
+    expect(stages).toContain("if (signUpClosed(refused)) onClosed();");
+    const screen = flat(`${AUTH}/SignInScreen.tsx`);
+    expect(screen).toContain('go("email"); push("closed", email, options);');
+    expect(screen).toContain('onForgot={() => push("forgot", email, options, "password")}');
     // The link went: the screen says so in its place, and back to signing in is the password's screen or the e-mail.
     expect(steps).toContain('onPress={() => (step.from === "password" ? router.back() : step.toEmail())}');
-    // Its pass from the e-mail's lookup still stands for the next request (ADR 0075).
-    expect(steps.match(/flow\?\.options\?\.pass,/g)?.length).toBe(4);
+    // Its pass from the e-mail's lookup still stands for the next request (ADR 0075): the steps' and the stages'.
+    expect(steps.match(/flow\?\.options\?\.pass,/g)?.length).toBe(2);
+    expect(stages.match(/\), pass, \);/g)?.length).toBe(2);
+    expect(screen.match(/pass=\{options\?\.pass\}/g)?.length).toBe(2);
   });
 
   test("an account with no password: where the server emails, a code to its address signs it in", () => {

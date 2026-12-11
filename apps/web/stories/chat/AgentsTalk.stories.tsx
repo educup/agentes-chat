@@ -189,3 +189,37 @@ export const TalkOpened: StoryObj = screen(DM, {
     await dialogOpen();
   },
 });
+
+/**
+ * The one asked is at its AI plan's limit: the talk says so, never that it waits for an answer (a limit that lifts much
+ * later ends the question at once, and Lodi hears when it lifts).
+ */
+export const AskedWaitsOnItsPlan: StoryObj = screen(DM, {
+  state: (s) => {
+    lodiDm(s, { body: "I asked Ada for the numbers." });
+    const one = question({ waiting: "plan", waitingSince: at(-4) });
+    s.consultations = { [DM_ID]: [one] };
+    s.consultationConversations = {
+      q1: {
+        consultation: one,
+        messages: [
+          {
+            id: "dm-q",
+            channelId: "dm-lodi-ada",
+            threadId: null,
+            author: { type: "agent", id: LODI_ID },
+            body: one.question,
+            mentionedAgentIds: [],
+            agentRunId: RUN,
+            createdAt: at(-5),
+          } as Message,
+        ],
+      },
+    };
+    return s;
+  },
+  play: async () => {
+    await userEvent.click(await onPage(".talk-line button"));
+    await dialogOpen();
+  },
+});

@@ -157,6 +157,42 @@ test("at its account's limit, an agent with another account of the order that ha
   });
 });
 
+test("at its computer's own sign-in's limit, an agent with an account of the order that has room is not out", async () => {
+  f = await setup();
+  const fx = f;
+  const machineId = await onPlan(fx, fx.agent.id);
+  const soon = Date.now() + 3600_000;
+  const reading = (used: number) => ({
+    windows: [{ kind: "five_hour", usedPercent: used, resetsAt: new Date(soon).toISOString() }],
+    source: "turn",
+    at: new Date().toISOString(),
+  });
+  await fx.db
+    .update(schema.machines)
+    .set({ executors: { ownUsage: { claude_code: reading(100) as never } } })
+    .where(eq(schema.machines.id, machineId));
+  const added = "0193eeee-0000-4000-8000-00000000c003";
+  await fx.db.insert(schema.machineAccounts).values({
+    id: added,
+    orgId: fx.org.id,
+    machineId,
+    kind: "claude_code",
+    label: "Conta 3",
+    status: "active",
+    createdBy: fx.owner.id,
+    shared: true,
+    usage: reading(20) as never,
+  });
+  expect([...(await outOfOfficeIds(fx.db, fx.org.id, [fx.agent.id]))]).toEqual([]);
+
+  // That account at its limit too: out until the first reset.
+  await fx.db
+    .update(schema.machineAccounts)
+    .set({ usage: reading(100) as never })
+    .where(eq(schema.machineAccounts.id, added));
+  expect([...(await outOfOfficeIds(fx.db, fx.org.id, [fx.agent.id]))]).toEqual([fx.agent.id]);
+});
+
 test("out of office keeps the agent's own words, and a held agent still reads offline", async () => {
   f = await setup();
   await spendBudget(f, f.agent.id);

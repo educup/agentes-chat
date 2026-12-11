@@ -119,6 +119,8 @@ export interface CatalogEntry {
   again: "add" | "reconnect";
   /** Starts this service's connect flow. */
   pick: () => void;
+  /** Its connect form, for what connecting assumes (for whom, how to sign in); none when there is nothing to choose. */
+  advanced?: () => void;
   plugin?: PluginEntry;
 }
 
@@ -187,6 +189,8 @@ export function useCatalogEntries({
   connectors,
   connected,
   onPick,
+  onAdvanced,
+  hasChoices,
   mail,
   database,
   plugins,
@@ -196,6 +200,9 @@ export function useCatalogEntries({
   connected: Set<string>;
   /** Starts a service's connect flow; none where the list only shows the store's services (Settings' band). */
   onPick?: (def: ConnectorDef) => void;
+  /** Its connect form instead, where `hasChoices` says there is something to choose. */
+  onAdvanced?: (def: ConnectorDef) => void;
+  hasChoices?: (def: ConnectorDef) => boolean;
   mail?: { choices: MailChoice[]; connected: Set<MailChoice>; onPick?: (choice: MailChoice) => void };
   /** It can be connected more than once. */
   database?: { connected: boolean; onPick?: () => void };
@@ -280,6 +287,7 @@ export function useCatalogEntries({
           everyone: !connected.has(d.id) && !d.needsApp,
           again: d.kind === "remote_mcp" ? "add" : "reconnect",
           pick: () => onPick?.(d),
+          ...(onAdvanced && !connected.has(d.id) && hasChoices?.(d) ? { advanced: () => onAdvanced(d) } : {}),
         }),
       ),
     ...(plugins?.recipes ?? []).map((recipe): CatalogEntry => {
@@ -719,7 +727,25 @@ export function ServiceDialog({
           </section>
         )}
       </DialogBody>
-      <DialogFooter note={t(`connectors.how.${how}`)}>
+      <DialogFooter
+        note={
+          entry.advanced && entry.available ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="settings"
+              onClick={() => {
+                onClose();
+                entry.advanced?.();
+              }}
+            >
+              {t("connectorUse.advanced")}
+            </Button>
+          ) : (
+            t(`connectors.how.${how}`)
+          )
+        }
+      >
         {entry.available ? (
           <Button
             variant="primary"

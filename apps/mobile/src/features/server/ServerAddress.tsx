@@ -2,7 +2,7 @@ import { checkServer, normalizeServer, serverHost } from "@agenteschat/client/li
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { API_URL } from "@/config";
-import { Quiet } from "@/features/auth/AuthFlow";
+import { Quiet } from "@/features/auth/sign-in-parts";
 import { connectToServer, problemText } from "@/features/server";
 import { ALLOW_HTTP, serverUrl } from "@/lib/server";
 import { AuthField } from "@/ui/auth/AuthField";

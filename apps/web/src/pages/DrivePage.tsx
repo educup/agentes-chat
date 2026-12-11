@@ -24,6 +24,7 @@ import {
   cx,
   EmptyState,
   GroupHeading,
+  HintLine,
   Icon,
   Kbd,
   PageHeader,
@@ -456,11 +457,12 @@ export function DrivePage({
           title={
             <>
               <Icon name="lock" size={16} />
-              {sectionTitle(s)}
+              <HintLine name={t("common.about", { label: t("drive.private") })} hint={t("drive.privateHint")}>
+                {sectionTitle(s)}
+              </HintLine>
             </>
           }
           count={s.items.length}
-          aside={<span className="drive-group__hint">{t("drive.privateHint")}</span>}
         />
       );
     }
@@ -502,10 +504,22 @@ export function DrivePage({
     <div className={cx("page drive drive-drop", drop.over && "drive-drop--over")} {...drop.props} {...pageMenu}>
       {drop.over && <DropOverlay />}
       {filePicker.input}
-      <div className="drive__main">
+      <div className="drive__main ac-bulkbar-room">
         <PageHeader
           title={trashOpen ? t("artifacts.trashTitle") : (here?.name ?? t("drive.title"))}
-          meta={trashOpen ? t("artifacts.trashHint") : here ? undefined : t("drive.subtitle")}
+          meta={
+            trashOpen ? (
+              // Who may restore a file, and its storage, behind the ⓘ: the 30 days are the line's own.
+              <HintLine
+                name={t("common.about", { label: t("artifacts.trashTitle") })}
+                hint={t("common.joinSentences", { a: t("drive.trashNote"), b: t("drive.trashStorage") })}
+              >
+                {t("artifacts.trashHint")}
+              </HintLine>
+            ) : here ? undefined : (
+              t("drive.subtitle")
+            )
+          }
           lead={
             trashOpen ? (
               <Button
@@ -535,6 +549,7 @@ export function DrivePage({
                 <Button
                   variant="ghost"
                   icon="trash"
+                  className="drive-trashbtn"
                   onClick={() => {
                     setTrashOpen(true);
                     clearSelection();

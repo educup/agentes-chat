@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { FactLine, type LineFact } from "../src/components/FactLine";
+import { ProviderLogo } from "../src/components/ProviderLogo";
 
 const facts: LineFact[] = [
   { key: "number", text: "ACME-177" },
@@ -36,11 +37,7 @@ export const CustomIcon: Story = {
   name: "Custom icon",
   args: {
     facts: [
-      {
-        key: "maker",
-        icon: <span style={{ width: 14, height: 14, background: "currentColor", borderRadius: 3 }} />,
-        text: "Atlas",
-      },
+      { key: "maker", icon: <ProviderLogo id="anthropic" size="xs" />, text: "Claude" },
       { key: "date", icon: "calendar", text: "Oct 14" },
     ],
   },

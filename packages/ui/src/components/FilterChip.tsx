@@ -116,7 +116,14 @@ export function FilterChip({
         }}
       >
         <RPopover.Trigger asChild>
-          <button type="button" className="ac-filter__trigger" aria-haspopup="listbox" aria-expanded={open}>
+          <button
+            type="button"
+            className="ac-filter__trigger"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            // A long value ends in "…" on the chip: whole here.
+            title={active ? text : undefined}
+          >
             {(valueLeading && selected.length === 1 && selected[0]?.leading) || <Icon name={icon} size={14} />}
             <span className="ac-filter__text">{text}</span>
             <svg className="ac-filter__chev" viewBox="0 0 20 20" aria-hidden="true">

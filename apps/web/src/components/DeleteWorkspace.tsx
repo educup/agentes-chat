@@ -400,7 +400,7 @@ export function DeletionProofField({ proof }: { proof: DeletionProofState }) {
       labelAside={
         <button
           type="button"
-          className="ac-link ac-link--muted small"
+          className="ac-link ac-link--muted"
           disabled={left > 0 || proof.send.isPending}
           onClick={() => proof.send.mutate()}
         >

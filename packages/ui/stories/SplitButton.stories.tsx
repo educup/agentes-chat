@@ -5,7 +5,7 @@ import { Menu, MenuItem } from "../src/components/Menu";
 import { SplitButton } from "../src/components/Segmented";
 
 const menu = (
-  <Menu trigger={<Button icon="chevronDown" iconOnly aria-label="More ways to create" />} label="Create">
+  <Menu trigger={<Button icon="chevronDown" iconOnly aria-label="More ways to create" />} label="Create" align="end">
     <MenuItem onSelect={fn()}>Create and assign</MenuItem>
     <MenuItem onSelect={fn()}>Create from template</MenuItem>
   </Menu>

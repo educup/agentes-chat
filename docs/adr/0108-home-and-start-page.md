@@ -48,3 +48,14 @@ Everything such a page needs is already loaded somewhere: the inbox (approvals, 
 - **Keep the choice on each device.** Simpler, but the person would choose twice, and "per person" would not hold on a new phone.
 - **One new endpoint for the whole page.** Fewer requests on the first visit, but a second copy of what the inbox, missions and routines already answer, with its own events to keep live.
 - **A dashboard of counts and charts.** It says how much, not what to do next. Rows that each open the exact thing are what a person acts on.
+
+## Addendum (2026-12-10): "Você estava em…" only on the start's own landing
+
+The toast spoke on any full load into the workspace that wasn't Início: a connected app's or a sign-in's return, a
+link from an email or a notification, a reload, the desktop app reopening a page. The person had been sent there on
+purpose, often by the very place it named.
+
+- **It speaks only when the workspace's start opened the page** (§4 `last` or `channel`, through the bare address):
+  the index route marks the landing (`landStart` in `apps/web/src/lib/start.ts`) and `WereAt` reads it once
+  (`landedByStart`). A page reached any other way says nothing, and a later mount on the same page (a workspace switched
+  back to) is no opening. The phone already worked this way (`useOpenStart`, never over a notification or a link).

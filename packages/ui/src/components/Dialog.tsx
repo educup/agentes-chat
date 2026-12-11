@@ -4,7 +4,6 @@ import {
   type CSSProperties,
   createContext,
   type HTMLAttributes,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -116,9 +115,8 @@ export interface DialogShellProps {
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   /** Before a press outside is taken as one: `true` keeps the dialog open with nothing asked (a double click's half). */
   ignoreOutside?: () => boolean;
-  /** Focus as the dialog opens; without it Radix gives it to the first control. */
-  onOpenAutoFocus?: (event: Event) => void;
-  onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  /** The field it starts on; without it, the dialog itself (`Dialog`'s `initialFocus`). */
+  initialFocus?: RefObject<HTMLElement | null>;
   describedBy?: boolean;
   scrimProps?: { onDoubleClick?: () => void };
   contentProps?: Omit<HTMLAttributes<HTMLDivElement>, "className" | "style" | "onKeyDown">;
@@ -139,8 +137,7 @@ export function DialogShell({
   unsaved,
   onEscapeKeyDown,
   ignoreOutside,
-  onOpenAutoFocus,
-  onKeyDown,
+  initialFocus,
   describedBy = true,
   scrimProps,
   contentProps,
@@ -189,8 +186,23 @@ export function DialogShell({
               setAsking(!asking);
             }
           }}
-          onOpenAutoFocus={onOpenAutoFocus}
-          onKeyDown={onKeyDown}
+          // Focus starts on `initialFocus` or the dialog itself (the event's target), never on its first control (its
+          // ×, an item's own page): opened from a link or by itself, a ring would sit there with nothing pressed. Tab
+          // reaches it first; a field that takes the focus on its own (autoFocus) keeps it, since Radix asks only when
+          // nothing inside has it.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (initialFocus?.current ?? (e.target as HTMLElement)).focus();
+          }}
+          // From there, Shift+Tab goes round to the last control, as Tab from the last goes to the first (Radix wraps
+          // only from its first and last controls).
+          onKeyDown={(e) => {
+            if (e.key !== "Tab" || !e.shiftKey || e.target !== e.currentTarget) return;
+            const last = lastTabbable(e.currentTarget);
+            if (!last) return;
+            e.preventDefault();
+            last.focus();
+          }}
           onPointerDownOutside={(e) => {
             if (onToast.current || ignoreOutside?.()) e.preventDefault();
             else if (keep()) {
@@ -218,11 +230,10 @@ export function DialogShell({
             <div className="ac-discard" role="alert">
               <span className="ac-discard__words">{words.discardChanges}</span>
               <span className="ac-discard__acts">
-                <Button size="sm" variant="ghost" autoFocus onClick={() => setAsking(false)}>
+                <Button variant="ghost" autoFocus onClick={() => setAsking(false)}>
                   {words.keepEditing}
                 </Button>
                 <Button
-                  size="sm"
                   variant="danger"
                   onClick={() => {
                     setAsking(false);
@@ -276,23 +287,7 @@ export function Dialog({
       unsaved={unsaved}
       onEscapeKeyDown={onEscapeKeyDown}
       describedBy={!!description}
-      // Focus starts on `initialFocus` or the dialog itself (the event's target), never on its first control, the
-      // head's ×: opened from a link or by itself, a ring would sit on × with nothing pressed. Tab reaches × first;
-      // a field that takes the focus on its own (autoFocus) keeps it, since Radix asks only when nothing inside
-      // has it.
-      onOpenAutoFocus={(e) => {
-        e.preventDefault();
-        (initialFocus?.current ?? (e.target as HTMLElement)).focus();
-      }}
-      // From there, Shift+Tab goes round to the last control, as Tab from the last goes to the first (Radix wraps
-      // only from its first and last controls).
-      onKeyDown={(e) => {
-        if (e.key !== "Tab" || !e.shiftKey || e.target !== e.currentTarget) return;
-        const last = lastTabbable(e.currentTarget);
-        if (!last) return;
-        e.preventDefault();
-        last.focus();
-      }}
+      initialFocus={initialFocus}
     >
       {cover && !bare && <div className="ac-dialog__cover">{cover}</div>}
       {bare ? (

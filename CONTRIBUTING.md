@@ -86,8 +86,7 @@ beside the code, each naming the check that enforces it: [AGENTS.md](AGENTS.md),
 [packages/ui](packages/ui/AGENTS.md) (the kit and its tokens), [apps/web](apps/web/AGENTS.md) (screens, the counters
 that may only go down, the layout checks), [apps/mobile](apps/mobile/AGENTS.md) and
 [apps/desktop](apps/desktop/AGENTS.md). `bun scripts/ui-check.ts <files>` prints what a web change adds against them.
-A pull request that changes a screen fills in the template's UI section: the screens, a `Pictures:` line and the
-phone or web twin.
+A pull request that changes a screen fills in the template's UI section: the screens and the phone or web twin.
 
 ## Pull requests
 

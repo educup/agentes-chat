@@ -5,7 +5,7 @@ import { targetPath } from "@agenteschat/client/lib/notifications";
 import { recentTarget } from "@agenteschat/client/lib/recents";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { channelOfPath, isChatPath, lastPlace, opensWorkspace } from "@/lib/start";
+import { channelOfPath, isChatPath, landStart, lastPlace, opensWorkspace } from "@/lib/start";
 
 /**
  * `/org/$orgId`: opening the workspace lands where the person chose (ADR 0108), Início by default. A personal
@@ -35,7 +35,10 @@ export const Route = createFileRoute("/org/$orgId/")({
     const last = keptChannel && !inChannel(keptChannel) ? null : kept;
     if (byDefault) {
       // The conversation this browser showed last, else the right hand's; the home only with neither.
-      if (last && isChatPath(last)) throw redirect({ href: last });
+      if (last && isChatPath(last)) {
+        landStart(last);
+        throw redirect({ href: last });
+      }
       const agents = await context.queryClient
         .ensureQueryData({
           queryKey: keys.agents(params.orgId),
@@ -44,11 +47,13 @@ export const Route = createFileRoute("/org/$orgId/")({
         })
         .catch(() => []);
       const rightHand = rightHandOf(agents);
-      if (rightHand)
+      if (rightHand) {
+        landStart(`/org/${params.orgId}/dm/agent/${rightHand.id}`);
         throw redirect({
           to: "/org/$orgId/dm/agent/$agentId",
           params: { orgId: params.orgId, agentId: rightHand.id },
         });
+      }
       throw redirect(home);
     }
     // "Onde você parou" is where the person was last on any device (`GET …/recents`), so a new device lands there
@@ -61,9 +66,14 @@ export const Route = createFileRoute("/org/$orgId/")({
             .catch(() => null)
         : null;
     const place = startPlace(choice, { last: newest ?? last, inChannel });
-    if (place.kind === "channel")
+    if (place.kind === "channel") {
+      landStart(`/org/${params.orgId}/c/${place.channelId}`);
       throw redirect({ to: "/org/$orgId/c/$channelId", params: { orgId: params.orgId, channelId: place.channelId } });
-    if (place.kind === "last") throw redirect({ href: place.place });
+    }
+    if (place.kind === "last") {
+      landStart(place.place);
+      throw redirect({ href: place.place });
+    }
     throw redirect(home);
   },
 });

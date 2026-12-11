@@ -45,7 +45,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 18px;
+  padding-top: var(--space-4);
   border-top: 1px solid var(--line);
 }
 /* The plan's name and its price on one line, on their baseline; the price under the name only when both don't fit. */

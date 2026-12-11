@@ -15,7 +15,7 @@ describe("calendar items the Google Calendar way", () => {
     const shadows = rules(css)
       .filter((r) => r.selectors.some((s) => s.includes("cal-chip")))
       .flatMap((r) => r.declarations.filter(([p]) => p === "box-shadow").map(([, v]) => v));
-    expect([...new Set(shadows)].sort()).toEqual(["inset 0 0 0 1.5px var(--cal-ink)", "var(--field-ring)"]);
+    expect([...new Set(shadows)].sort()).toEqual(["inset 0 0 0 1.5px var(--cal-ink)", "var(--focus-ring-inset)"]);
     // Small corners, Google's: the kit's 6.
     expect(last(declarations(css, ".cal-chip"), "border-radius")).toBe("var(--radius-sm)");
   });

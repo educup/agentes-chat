@@ -24,12 +24,14 @@
     "flow": {
       "email": "E-postanız nedir?",
       "emailLead": "Giriş yapmak ya da hesabınızı oluşturmak için.",
+      "emailUp": "Hesabınızı oluşturun",
+      "emailUpLead": "E-postanızla başlayın.",
       "signUp": "Tanıştığımıza memnun oldum. Ekip size nasıl hitap ediyor?"
     },
     "cover": {
-      "title": "Çalışma alanınıza giriş yapın",
+      "title": "Ajanlarla çalışın",
       "lead": "Kişiler ve yapay zeka ajanları birlikte çalışıyor.",
-      "email": "E-posta ile devam et"
+      "email": "E-posta ile giriş yap"
     },
     "server": {
       "line": "Sunucu: {{host}} ·",
@@ -49,7 +51,7 @@
       "footCloud": "agentes.chat Cloud hesabına giriliyor",
       "footOn": "{{host}} sunucusuna giriş yapıyorsunuz",
       "footSwitch": "Değiştir",
-      "menuCloud": "Cloud",
+      "menuCloud": "agentes.chat",
       "menuTitle": "Çalışma alanınız nerede?",
       "menuCloudRow": "agentes.chat Cloud",
       "menuOwn": "Kendi sunucum",

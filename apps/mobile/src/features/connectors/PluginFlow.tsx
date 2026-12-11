@@ -763,7 +763,7 @@ function PluginForm({
   );
 }
 
-/** A label over what it names, as the connect sheet's fields. */
+/** A label over what it names, as the connect screen's fields. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.field}>
@@ -775,7 +775,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** One line to type in, as the connect sheet's; a secret one is hidden and takes a paste in one tap. */
+/** One line to type in, as the connect screen's; a secret one is hidden and takes a paste in one tap. */
 function Input({
   value,
   onChangeText,

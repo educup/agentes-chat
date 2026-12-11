@@ -5554,9 +5554,6 @@
   "connectors.addMcp": {
     "value": "Add MCP"
   },
-  "connectors.connectedState": {
-    "value": "Connected"
-  },
   "connectors.connected": {
     "value": "Connected"
   },
@@ -5578,23 +5575,11 @@
   "connectors.adminsOnlyPersonal": {
     "value": "Only whoever runs this workspace connects apps. Ask them."
   },
-  "connectors.canTitle": {
-    "value": "Agents will be able to"
-  },
   "connectors.asks": {
     "value": "{{text}} · asks for your approval"
   },
   "connectors.connect": {
     "value": "Connect"
-  },
-  "connectors.signIn": {
-    "value": "Sign in to {{name}}"
-  },
-  "connectors.useKey": {
-    "value": "Use a key"
-  },
-  "connectors.useSignIn": {
-    "value": "Sign in in the browser"
   },
   "connectors.keyLabel": {
     "value": "{{name}} key"
@@ -5607,12 +5592,6 @@
   },
   "connectors.paste": {
     "value": "Paste"
-  },
-  "connectors.addressTitle": {
-    "value": "Connect by address"
-  },
-  "connectors.addressHelp": {
-    "value": "The service's MCP server address (starts with https://)."
   },
   "connectors.addressLabel": {
     "value": "Address"
@@ -5647,17 +5626,11 @@
   "connectors.disconnectFailed": {
     "value": "Couldn't disconnect {{name}}. Try again."
   },
-  "connectors.needsReconnect": {
-    "value": "The {{name}} account stopped working. Agents can't use it until someone reconnects it."
-  },
   "connectors.noTools": {
     "value": "{{name}}'s tools couldn't be read. Agents go without them until they're read again."
   },
   "connectors.readAgain": {
     "value": "Read again"
-  },
-  "connectors.accountTitle": {
-    "value": "Account"
   },
   "connectors.renameFailed": {
     "value": "Couldn't rename it. Try again."
@@ -5682,9 +5655,6 @@
   },
   "connectors.done": {
     "value": "Done"
-  },
-  "connectors.step": {
-    "value": "Step {{n}} of {{total}}: {{label}}"
   },
   "connectors.disconnect": {
     "value": "Disconnect"
@@ -5768,17 +5738,8 @@
   "connectors.fromAgent": {
     "value": "Connect a service"
   },
-  "connectors.githubApp.useApp": {
-    "value": "Use the agentes.chat app"
-  },
-  "connectors.githubApp.useAccount": {
-    "value": "Use a GitHub account"
-  },
   "connectors.githubApp.createInBrowser": {
     "value": "Create in the browser"
-  },
-  "connectors.review.stepAbout": {
-    "value": "What it can do"
   },
   "connectors.review.saveFailed": {
     "value": "Couldn't save {{name}}'s tools. Try again."
@@ -5875,9 +5836,6 @@
   },
   "invite.join.waitLeadOpen": {
     "value": "With the app open, you're in by yourself once they approve. Closed, we'll tell you by email."
-  },
-  "invite.join.passwordLead": {
-    "value": "Your password, and you're in."
   },
   "joinRequests.share": {
     "value": "Share the link"

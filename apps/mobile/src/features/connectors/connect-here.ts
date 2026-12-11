@@ -11,6 +11,11 @@ export interface ConnectHere {
   agentId?: string;
   /** The routine's first run waits for the first delivery. */
   firstRunLater?: boolean;
+  /**
+   * Where the screen that asks what connecting can't assume (a key, a server's question) opens: the first run's own,
+   * which keeps its workspace and its agent. Elsewhere, the connectors' (`openConnectForm`).
+   */
+  openForm?: (params: Record<string, string | undefined>) => void;
 }
 
 export const ConnectHereContext = createContext<ConnectHere>({});

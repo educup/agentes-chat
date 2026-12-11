@@ -229,11 +229,6 @@
   font-weight: 600;
   text-align: center;
 }
-.sl-tools__blank {
-  display: inline-block;
-  width: 20px;
-  height: 20px;
-}
 .sl-tools__color {
   position: relative;
   display: inline-flex;
@@ -1032,11 +1027,16 @@ html:not([data-pointer]) .sl-drivepick__item:focus-visible {
   grid-template-columns: minmax(0, 1fr) minmax(0, 160px);
   gap: var(--space-3);
 }
+/* Its cells and buttons stand at its edges: it keeps their rings' room, its margin giving it back. It scrolls sideways
+   only, or a finger's larger reach of its buttons would let it move up and down a few px. */
 .sl-chartdlg__data {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  margin: calc(-1 * var(--ring-room));
+  padding: var(--ring-room);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .sl-chartdlg__table {
   width: 100%;
@@ -1053,6 +1053,11 @@ html:not([data-pointer]) .sl-drivepick__item:focus-visible {
 }
 .sl-chartdlg__table td {
   padding: 0;
+}
+/* A column keeps room for a few words: more columns than the window holds scroll sideways, none squeezed out of
+   sight. */
+.sl-chartdlg__cell {
+  min-width: 64px;
 }
 .sl-chartdlg__series {
   display: flex;

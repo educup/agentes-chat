@@ -12,6 +12,7 @@ import {
   usePlugins,
 } from "@agenteschat/client";
 import { connectedIds, connectedItems, personalAllowed } from "@agenteschat/client/lib/connected";
+import { connectChoices } from "@agenteschat/client/lib/connector-use";
 import { choiceOf } from "@agenteschat/client/lib/mail";
 import { ownerScopeOf } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -19,7 +20,7 @@ import { Icon, SearchField } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
+import { ConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
 import {
   type CatalogEntry,
   matchEntries,
@@ -36,16 +37,27 @@ import { DatabaseConnectFlow, type DatabaseFlowState } from "@/components/Databa
 import { MailConnectFlow, type MailFlowState, mailChoices } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
 import { PluginFlow, type PluginFlowState } from "@/components/plugins/PluginFlow";
+import { useDirectory } from "@/hooks/useDirectory";
 
 /**
  * The connectors store, a page of its own (`/connectors`, opened from Settings › Connectors): the suggestions as
  * features, a tab per category, search, and a line per service that opens its dialog (`?service=`), where it connects; a
- * service the store doesn't list connects by its address in the connect dialog. Who manages
- * connectors adds the team's by default, everyone else their own; the connect flow still asks "For whom". Who manages
+ * service the store doesn't list connects by its address in the connect dialog. Connecting goes straight to the
+ * service's page and comes back here (ADR 0016 addendum of 2026-12-10): who manages connectors adds the team's,
+ * everyone else their own, and "Configurações avançadas" in a service's dialog opens what that assumes. Who manages
  * connectors also installs plugins on an agent (ADR 0280). What is connected is cared for in Settings › Connectors,
  * where Settings at the top goes back.
  */
-export function ConnectorStorePage({ service }: { service?: string }) {
+export function ConnectorStorePage({
+  service,
+  connected,
+  outcome,
+}: {
+  service?: string;
+  /** Back from a service's page: what came in, and how (`useConnectorReturn`). */
+  connected?: string;
+  outcome?: string;
+}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const admin = can(org, "manage_connectors");
@@ -57,6 +69,9 @@ export function ConnectorStorePage({ service }: { service?: string }) {
   const mailAccounts = useMailAccounts(org.id);
   const databases = useDatabases(org.id);
   const [flow, setFlow] = useState<FlowState | null>(null);
+  // Back from a service's page, here: as connecting ends (the routine, one notice with Ajustar).
+  useConnectorReturn({ connected, outcome, onFlow: setFlow });
+  const severalPeople = useDirectory(org.id).members.length > 1;
   const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
   const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
   const [pluginFlow, setPluginFlow] = useState<PluginFlowState | null>(null);
@@ -85,6 +100,8 @@ export function ConnectorStorePage({ service }: { service?: string }) {
           : { step: 0, def, personal },
       );
     },
+    onAdvanced: (def) => setFlow({ step: 0, def, personal, dialog: true }),
+    hasChoices: (def) => connectChoices(def, admin, severalPeople),
     mail: {
       choices: mailChoices(mailProviders.data),
       connected: new Set(boxes.map(choiceOf)),
@@ -191,7 +208,12 @@ export function ConnectorStorePage({ service }: { service?: string }) {
           onClose={() => open()}
           onOpenKey={(key) => open(key)}
         />
-        <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
+        <ConnectFlow
+          flow={flow}
+          onChange={setFlow}
+          onClose={() => setFlow(null)}
+          returnTo={`/org/${org.id}/connectors`}
+        />
         <MailConnectFlow flow={mailFlow} onChange={setMailFlow} onClose={() => setMailFlow(null)} />
         <DatabaseConnectFlow flow={dbFlow} onChange={setDbFlow} onClose={() => setDbFlow(null)} />
         <PluginFlow
