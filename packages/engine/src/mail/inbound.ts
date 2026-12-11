@@ -384,7 +384,13 @@ export async function pollMailWatches(
           })
           // Only while the watch is still the one polled: one moved to another mailbox or folder keeps its own place.
           .where(
-            and(eq(mailWatches.id, w.id), eq(mailWatches.accountId, account.id), eq(mailWatches.folder, w.folder)),
+            and(
+              eq(mailWatches.id, w.id),
+              eq(mailWatches.accountId, account.id),
+              eq(mailWatches.folder, w.folder),
+              // A folder refused while it was polled (`syncMailWatchKept`, forty-third round) stays refused.
+              sql`not (coalesce(${mailWatches.lastError}, '') = 'mail.folder_not_allowed' and ${mailWatches.updatedAt} > ${now.toISOString()}::timestamptz)`,
+            ),
           );
         if (
           r.messages.length > 0 &&

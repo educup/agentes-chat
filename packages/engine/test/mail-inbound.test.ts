@@ -379,3 +379,23 @@ test("forty-first round: a watch on a folder its agent's policy left out since i
   expect(poller.state.calls).toHaveLength(1);
   expect(await watchOf(m, routine.id)).toMatchObject({ status: "active", lastError: null });
 });
+
+test("forty-third round: a folder refused while it was polled stays refused", async () => {
+  m = await mailSetup();
+  const account = await imapAccount(m);
+  await giveMail(m, account.id, "read");
+  const routine = await emailRoutine(m, account.id);
+  const poller = m.deps.mail?.imap?.poller;
+  if (!poller) throw new Error("no poller");
+  const real = poller.newMessages.bind(poller);
+  // The policy narrows and the watch is marked (`syncMailWatchKept`) while the folder is read.
+  poller.newMessages = async (...args: Parameters<typeof real>) => {
+    await m.f.db
+      .update(schema.mailWatches)
+      .set({ status: "error", lastError: "mail.folder_not_allowed", updatedAt: new Date(Date.now() + 1000) });
+    return real(...args);
+  };
+  await m.f.db.update(schema.mailWatches).set({ lastCheckedAt: new Date(Date.now() - 3600_000) });
+  await pollMailWatches(m.deps, { intervalMs: 60_000 });
+  expect(await watchOf(m, routine.id)).toMatchObject({ status: "error", lastError: "mail.folder_not_allowed" });
+});
