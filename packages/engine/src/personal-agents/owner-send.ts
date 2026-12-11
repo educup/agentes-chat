@@ -25,13 +25,20 @@ export async function ownerAloneHolds(
 /**
  * Whether mailbox `accountId` is `owner`'s alone (forty-first round): no agent but `owner`'s own personal agents holds
  * a mail grant on it, so what a send leaves there (its copy in Sent, Bcc included) is read by no one else. An
- * organization's mailbox (ADR 0038: `support@`, connected by one person and given to workspace agents) is not. A mail
- * grant takes the audience lock (`agent_scopes_audience_lock`), so this holds through the send's transaction.
+ * organization's mailbox (ADR 0038: `support@`, connected by one person and given to workspace agents) is not, nor one
+ * whose address is connected in another workspace and given to anyone else there (forty-third round). A mail grant in
+ * this workspace takes its audience lock (`agent_scopes_audience_lock`), so this holds through the send's transaction;
+ * one in another workspace takes that workspace's, and is read again at the send.
  */
 export async function mailboxOwnerAlone(db: Executor, orgId: string, accountId: string, owner: string) {
+  // The same mailbox connected anywhere else, in any workspace (forty-third round): its Sent folder is the same one.
   const others = rowsOf<{ id: string }>(
-    await db.execute(sql`select s.id from agent_scopes s join agents a on a.id = s.agent_id
-      where s.org_id = ${orgId}::uuid and s.connection_id = ${accountId}::uuid and s.scope like 'mail:%'
+    await db.execute(sql`select s.id from mail_accounts ma
+      join mail_accounts o on o.id = ma.id or (ma.address <> '' and lower(o.address) = lower(ma.address)
+        and o.revoked_at is null)
+      join agent_scopes s on s.connection_id = o.id and s.org_id = o.org_id and s.scope like 'mail:%'
+      join agents a on a.id = s.agent_id
+      where ma.org_id = ${orgId}::uuid and ma.id = ${accountId}::uuid
         and not (a.scope = 'personal' and a.owner_user_id = ${owner})
       limit 1`),
   );

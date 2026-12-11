@@ -337,3 +337,58 @@ describe("forty-first round: the owner's card only for a mailbox that is the own
     expect(mail.box.state.sent).toEqual([]);
   });
 });
+
+describe("forty-third round: the same mailbox connected in another workspace (computers L2)", () => {
+  test("given to a workspace agent there, a held send on the owner's card is refused before any card", async () => {
+    const { mail, account } = await mailbox();
+    const dm = await personalDm();
+    const ctx = await runIn(dm.id);
+    const { absorb } = await import("../src/personal-agents/provenance");
+    await absorb(fx().db, fx().org.id, ctx.runId, { audience: [fx().owner.id], reached: true });
+    // Bia connects the same address in her own workspace and gives it to its support agent.
+    const { addUser } = await import("./fixtures");
+    const { createOrganization } = await import("../src/organizations");
+    const { createAgent } = await import("../src/agents");
+    const bia = await addUser(fx().db, "bia");
+    const { organization: other } = await createOrganization(fx().db, bia.id, { name: "Outra" });
+    const [theirs] = await fx()
+      .db.insert(schema.mailAccounts)
+      .values({
+        orgId: other.id,
+        provider: "imap",
+        via: "imap",
+        address: account.address.toUpperCase(),
+        status: "active",
+        createdByUserId: bia.id,
+      })
+      .returning();
+    const support = await createAgent(
+      fx().db,
+      bia.id,
+      other.id,
+      { name: "Suporte", handle: "suporte" },
+      {
+        model: "claude-sonnet-5-5",
+      },
+    );
+    await fx()
+      .db.insert(schema.agentScopes)
+      .values({
+        orgId: other.id,
+        agentId: support.id,
+        connectionId: theirs?.id ?? "",
+        scope: "mail:read",
+        grantedByUserId: bia.id,
+      });
+    clearCaches();
+    const asked = await invoke(ctx, "mail_support_send", {
+      to: ["ana@acme.com"],
+      subject: "Oi",
+      body: "SECRETG-43",
+      why: WHY,
+    });
+    expect(asked.type).not.toBe("approval");
+    expect(await fx().db.select().from(schema.approvals)).toEqual([]);
+    expect(mail.box.state.sent).toEqual([]);
+  });
+});
