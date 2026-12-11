@@ -3095,7 +3095,7 @@ export async function nothingListed(
 ): Promise<string> {
   const q = filters.q?.trim();
   const none = q
-    ? `No file you can list here matches "${q}". Try fewer or other words, or no query.`
+    ? `No file you can list here matches that search. Try fewer or other words, or no query.`
     : "No files you can list here.";
   const person = filters.requesterUserId;
   if (!person) {
@@ -3919,6 +3919,10 @@ export async function renameArtifact(
   if (title === a.title) return view(a, editableKind(a.kind));
   const run = await auditRunOf(deps.db, actor, orgId);
   const row = await deps.db.transaction(async (tx) => {
+    if (actor.type === "agent") {
+      const refusal = await heldFileWriteRefusal(tx, actor, orgId, a.id);
+      if (refusal) throw refusal;
+    }
     const [saved] = await tx
       .update(artifacts)
       .set({ title })
@@ -3965,6 +3969,10 @@ export async function deleteArtifact(
   }
   const person = await requireDeleter(deps.db, actor, orgId, a, "delete");
   await deps.db.transaction(async (tx) => {
+    if (actor.type === "agent") {
+      const refusal = await heldFileWriteRefusal(tx, actor, orgId, a.id);
+      if (refusal) throw refusal;
+    }
     await tx.update(artifacts).set({ deletedAt: new Date() }).where(eq(artifacts.id, a.id));
     await removeIndexedSources(tx, orgId, "file", [a.id]);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
@@ -3973,7 +3981,7 @@ export async function deleteArtifact(
       actor: authorOf(actor),
       action: "artifact.deleted",
       target: { type: "artifact", id: a.id },
-      details: { title: a.title },
+      details: (await fileHasHeldProducer(tx, a.id)) ? { held: true } : { title: a.title },
       ...auditRun(actor, person),
     });
   });
@@ -4103,6 +4111,10 @@ export async function restoreArtifact(
   const bytes = Number(kept?.bytes ?? 0) + (isLiveArtifactKind(a.kind) ? await liveKeptBytes(deps.db, a.id) : 0);
   if (bytes > 0) await assertStorageRoom(deps.db, orgId, bytes, { daily: false });
   const [row] = await deps.db.transaction(async (tx) => {
+    if (actor.type === "agent") {
+      const refusal = await heldFileWriteRefusal(tx, actor, orgId, a.id);
+      if (refusal) throw refusal;
+    }
     // Conditional: a "delete for good" that committed since the read above wins.
     const updated = await tx
       .update(artifacts)
@@ -4116,7 +4128,7 @@ export async function restoreArtifact(
       actor: authorOf(actor),
       action: "artifact.restored",
       target: { type: "artifact", id: a.id },
-      details: { title: a.title },
+      details: (await fileHasHeldProducer(tx, a.id)) ? { held: true } : { title: a.title },
       ...auditRun(actor, person),
     });
     return updated;

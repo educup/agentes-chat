@@ -16,7 +16,13 @@ import {
   type ToolSource,
 } from "../src";
 import { createArtifactToolSource } from "../src/artifact-tools";
-import { createFileArtifact, listDeletedArtifacts } from "../src/artifacts";
+import {
+  createFileArtifact,
+  deleteArtifact,
+  listDeletedArtifacts,
+  renameArtifact,
+  restoreArtifact,
+} from "../src/artifacts";
 import { clearCaches } from "../src/cache";
 import { admitFile } from "../src/personal-agents/admit";
 import { absorb } from "../src/personal-agents/provenance";
@@ -117,6 +123,24 @@ const plainFile = (channelId: string, title: string) =>
   });
 
 describe("round 14: files a held run wrote into (ADR 0283 §13)", () => {
+  test("a run held to one person cannot rename, trash or restore a file in a wider channel", async () => {
+    f = await setup();
+    await member("bia");
+    const dot = await createAgent(f.db, f.owner.id, f.org.id, { name: "Dot", handle: "dot", scope: "personal" }, MODEL);
+    const { runId } = await runOf(dot.id, f.owner.id, f.general.id);
+    const { id } = await plainFile(f.general.id, "Draft");
+    const actor = { type: "agent" as const, agentId: dot.id, channelId: f.general.id, runId };
+    await absorb(f.db, f.org.id, runId, { audience: [f.owner.id], reached: true });
+    const denied = { code: "personal_agent.file_audience" };
+    await expect(renameArtifact(f.artifactDeps, actor, f.org.id, id, "Changed")).rejects.toMatchObject(denied);
+    await expect(deleteArtifact(f.artifactDeps, actor, f.org.id, id)).rejects.toMatchObject(denied);
+    const owner = { type: "person" as const, userId: f.owner.id };
+    expect((await getArtifact(f.artifactDeps, owner, f.org.id, id)).title).toBe("Draft");
+    await deleteArtifact(f.artifactDeps, owner, f.org.id, id);
+    await expect(restoreArtifact(f.artifactDeps, actor, f.org.id, id)).rejects.toMatchObject(denied);
+    await restoreArtifact(f.artifactDeps, owner, f.org.id, id);
+  });
+
   test("an empty Drive search never suggests a held file from the requester's matches", async () => {
     f = await setup();
     const w = await world();
@@ -124,7 +148,9 @@ describe("round 14: files a held run wrote into (ADR 0283 §13)", () => {
     const ctx = await runOf(f.agent.id, w.bruno.id, f.general.id, "@dev busca");
     const result = await use([createArtifactToolSource(f.artifactDeps)], ctx, "list_artifacts", { query: "Planilha" });
     expect(result.isError).not.toBe(true);
-    expect(result.content).toBe('No file you can list here matches "Planilha". Try fewer or other words, or no query.');
+    expect(result.content).toBe(
+      "No file you can list here matches that search. Try fewer or other words, or no query.",
+    );
     expect(result.content).not.toContain(file.id);
   });
 

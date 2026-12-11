@@ -18,8 +18,6 @@ const NO_RUN: Record<string, string> = {
     "boot, off any run: narrows a room's file to the DM of the one person its run was for",
   "artifacts.ts:setFileSharing": "a person's act (`userId`), never a run's",
   "artifacts.ts:setFileAccess": "a person's act (`userId`), never a run's",
-  "artifacts.ts:deleteArtifact": "a person's act (`userId`), never a run's; deleting narrows",
-  "artifacts.ts:restoreArtifact": "a person's act (`userId`), never a run's",
   "artifacts.ts:purgeArtifactNow": "a person's act (`userId`), never a run's; purging narrows",
   "channel-deletion.ts:purgeChannel": "deletes with its conversation: narrows",
   "confidential-prune.ts:pruneThread": "deletes a confidential thread's files: narrows",
@@ -63,7 +61,13 @@ describe("held runs' file placement writers (ADR 0283 §5)", () => {
 
   test("finds the writers it knows", () => {
     const keys = new Set(writers.map((w) => w.key));
-    for (const known of ["artifacts.ts:moveToSharedDrive", "issues.ts:keepFilesWithTask", ...Object.keys(NO_RUN)]) {
+    for (const known of [
+      "artifacts.ts:deleteArtifact",
+      "artifacts.ts:restoreArtifact",
+      "artifacts.ts:moveToSharedDrive",
+      "issues.ts:keepFilesWithTask",
+      ...Object.keys(NO_RUN),
+    ]) {
       expect(keys.has(known)).toBe(true);
     }
   });

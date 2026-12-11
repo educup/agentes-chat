@@ -755,7 +755,8 @@ describe("a file the person sees that the agent can't bring here", () => {
     const run = await runOf(f.agent.id, dm.id, "acha o logo");
     expect((await bridged(run, "list_artifacts", { query: "logo campanha azul" })).content).toContain(file.id);
     const none = await bridged(run, "list_artifacts", { query: "logo vermelho" });
-    expect(none.content).toContain('No file you can list here matches "logo vermelho"');
+    expect(none.content).toContain("No file you can list here matches that search.");
+    expect(none.content).not.toContain("logo vermelho");
     expect(none.content).not.toContain("aren't in");
   });
 
