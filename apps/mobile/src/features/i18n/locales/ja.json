@@ -365,8 +365,6 @@
     "threadWith": "{{name}}とのスレッド",
     "closedThreadWith": "{{name}}との終了したスレッド",
     "missionWith": "{{name}}とのミッション",
-    "startedIn": "#{{channel}}で開始",
-    "startedWith": "{{name}}との会話で開始",
     "replies_other": "{{count}}件の返信",
     "repliesWord_other": "返信",
     "dayAt": "{{day}} {{time}}",
@@ -592,7 +590,18 @@
     "summary": "チャットをまとめる",
     "summaryHint": "あなたがいない間の出来事",
     "remind": "あとでリマインド",
-    "remindHint": "エージェントがここでリマインドします"
+    "remindHint": "エージェントがここでリマインドします",
+    "allPhotos": "すべての写真",
+    "addPhotos_other": "{{count}}枚の写真を追加",
+    "photo": "写真",
+    "noPhotos": "写真へのアクセスがありません。スマートフォンの設定で許可してください。",
+    "photosEmpty": "このスマートフォンにはまだ写真がありません。",
+    "shutter": "写真を撮る",
+    "cameraOptions": "カメラのオプション",
+    "hideOptions": "カメラのオプションを隠す",
+    "flip": "カメラを切り替える",
+    "flashOn": "フラッシュをオン",
+    "flashOff": "フラッシュをオフ"
   },
   "remind": {
     "title": "リマインド",
@@ -800,7 +809,6 @@
     "teamSectionPersonal": "あなたのエージェント",
     "managerQuiet": "進行中のものはありません",
     "state": {
-      "waitsYou": "あなたの対応待ち",
       "noAi": "AI未接続",
       "connect": "接続",
       "archived": "アーカイブ済み",
@@ -1051,7 +1059,7 @@
       "usage": "費用, 支出, プラン, トークン, 予算",
       "connectors": "連携, MCP, サービス",
       "skills": "スキル",
-      "vault": "パスワード, キー, ログイン, シークレット",
+      "vault": "パスワード, キー, ログイン, シークレット, vault, cofre, password, login, key, senha",
       "access": "権限, エージェントのアクセス",
       "apps": "AIアプリ, MCP",
       "external": "外部エージェント, ChatGPT, Grok, Webhook",
@@ -1813,8 +1821,6 @@
       "page": "ブラウザのページです。タップするとクリックします。",
       "graceF": "離れると、{{name}}は2分間待ちます。",
       "graceM": "離れると、{{name}}は2分間待ちます。",
-      "closedHelpF": "ログイン情報は次回のために保存されます。",
-      "closedHelpM": "ログイン情報は次回のために保存されます。",
       "stuckHelpF": "もう一度試すとブラウザが再起動します。ログイン情報は保存されたままです。",
       "stuckHelpM": "もう一度試すとブラウザが再起動します。ログイン情報は保存されたままです。",
       "key": {
@@ -1836,12 +1842,8 @@
         "no_computerM": "{{name}}にはコンピューターがありません。",
         "unavailableF": "{{name}}のブラウザは今は使えません。",
         "unavailableM": "{{name}}のブラウザは今は使えません。",
-        "endedF": "{{name}}のブラウザが閉じました。",
-        "endedM": "{{name}}のブラウザが閉じました。",
         "forbiddenF": "このブラウザを見る権限がありません。",
         "forbiddenM": "このブラウザを見る権限がありません。",
-        "closedF": "{{name}}のブラウザは閉じています。",
-        "closedM": "{{name}}のブラウザは閉じています。",
         "offlineCloudF": "{{name}}のコンピューターは今応答しません。",
         "offlineCloudM": "{{name}}のコンピューターは今応答しません。",
         "stuckF": "{{name}}のブラウザを開けませんでした。",
@@ -2142,8 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "アドレスで接続したMCPサーバーがここに表示されます。",
     "addMcp": "MCPを追加",
-    "waitLine_other": "{{count}}個のツールがあなたの対応待ち",
-    "toolsWait_other": "{{count}}個があなたの対応待ち",
     "connectedState": "接続済み",
     "connected": "接続済み",
     "seeAll": "すべて表示",
@@ -2226,11 +2226,13 @@
     },
     "review": {
       "stepAbout": "できること",
-      "saving": "保存中…",
       "saveFailed": "{{name}}のツールを保存できませんでした。もう一度お試しください。",
       "refreshing": "確認中…",
       "refreshFailed": "ツールをもう一度確認できませんでした。もう一度お試しください。",
-      "waiting": "エージェントが使う前に、管理者がこのサーバーのツールを確認する必要があります。"
+      "all": "すべて",
+      "newHelp": "新規のツールは、あなたが選ぶまで承認を求めます。",
+      "instructionsOn": "オン",
+      "instructionsOff": "オフ"
     }
   },
   "invite": {
@@ -2291,7 +2293,6 @@
     "save": "保存してログイン",
     "done": "パスワードを変更しました。",
     "expired": "このリンクは期限切れです",
-    "expiredLead": "パスワードのリンクの有効期限は1時間です。",
     "toSignIn": "ログインへ"
   },
   "entering": {
@@ -2318,7 +2319,22 @@
     "create": "作成",
     "enter": "ワークスペースへ",
     "shareMessage": "agentes.chatで{{org}}に参加しましょう: {{url}}",
-    "failed": "保存できませんでした。もう一度お試しください。"
+    "failed": "保存できませんでした。もう一度お試しください。",
+    "purposeLead": "{{first}}さん、こんにちは。あとから変更しても、何も失われません。",
+    "nameFrom": "名前はメールアドレスのドメイン {{domain}} から付けました。",
+    "nameSeen": "名前とロゴはチーム全員に表示されます。",
+    "logoFailed": "ロゴをアップロードできませんでした。設定で変更できます。",
+    "orPick": "または仕事を選ぶ",
+    "askTitle": "{{app}}に頼む",
+    "askOpen": "{{app}}を開く",
+    "guideOpen": "開く",
+    "appsOn_other": "{{apps}}を接続済み",
+    "appsLater": "アプリはあとからでも大丈夫",
+    "sleeping": "プランが始まるまでおやすみ中",
+    "sleepingLine": "agentes.chatのプランがあれば、すぐに始められます。",
+    "sleepingLine_female": "agentes.chatのプランがあれば、すぐに始められます。",
+    "wakes": "プランが有効になると{{name}}が目を覚まします。ここでお知らせします。",
+    "wakes_female": "プランが有効になると{{name}}が目を覚まします。ここでお知らせします。"
   },
   "ai": {
     "dontRunTitle": "このリクエストを実行しませんか？",
@@ -2345,12 +2361,17 @@
     "another": "別のAI",
     "question": "{{name}}は何を使って考えますか？",
     "questionAny": "エージェントは何を使って考えますか？",
-    "questionLead": "あとでプロフィールから変更できます。",
     "planRow": "自分のAIプラン",
     "planRowSub": "エージェントのコンピューターでログイン、キー不要",
     "keyRow": "キー",
     "keyRowSub": "使った分だけ、提供元に直接支払います",
-    "stepOf": "{{step}}/{{total}}"
+    "stepOf": "{{step}}/{{total}}",
+    "forAgent": "{{name}}はこのアカウントで考えます。アカウントは{{computer}}に残ります。",
+    "forAgent_female": "{{name}}はこのアカウントで考えます。アカウントは{{computer}}に残ります。",
+    "forAgentKey": "{{name}}はこのキーで考えます。使った分だけ、提供元に直接支払います。",
+    "forAgentKey_female": "{{name}}はこのキーで考えます。使った分だけ、提供元に直接支払います。",
+    "useOn": "{{name}}で使う",
+    "useOn_female": "{{name}}で使う"
   },
   "crash": {
     "text": "もう一度お試しください。",
@@ -2821,11 +2842,6 @@
     },
     "pinned": "上部に固定しました",
     "unpinned": "固定を解除しました",
-    "sizeHint": {
-      "s": "スマートフォンでは半列、Webではダッシュボードの4分の1。",
-      "m": "スマートフォンでは1列全体、Webではダッシュボードの半分。",
-      "l": "1列全体に大きく表示。Webではダッシュボードの半分で、高さは2倍。"
-    },
     "widget": {
       "caresFor": "{{name}}が担当しています",
       "refreshing": "{{name}}が更新しています。",
@@ -3305,5 +3321,57 @@
     "codeText": "そこで開くメッセージを送信して、ここに戻ってください。",
     "openFailed": "この端末で{{surface}}を開けませんでした。下のコードを送信してください。",
     "orType": "またはこのコードを送信"
+  },
+  "arrival": {
+    "ai": {
+      "more": "その他のオプション",
+      "moreLine": "Cursor、コーディングプラン、APIキー"
+    },
+    "perm": {
+      "why": "スマートフォンでアプリを快適に使うために",
+      "whyCount": "{{n}}/{{total}} · スマートフォンでアプリを快適に使うために",
+      "footIos": "iPhoneの「設定」でいつでも変更できます。",
+      "footAndroid": "Androidの設定でいつでも変更できます。",
+      "mic": {
+        "title": "チームと話す",
+        "text": "エージェントや人にボイスメッセージを送れます。マイクが録音するのは、ボタンを押している間だけです。",
+        "row": "ボイスメッセージ",
+        "rowLine": "会話やエージェントへの返信で"
+      },
+      "photos": {
+        "title": "説明するより見せる",
+        "text": "スクリーンショットや写真を、ライブラリから直接会話に送れます。",
+        "row": "写真とスクリーンショットを送る",
+        "rowLine": "送るものは1枚ずつ選べます"
+      },
+      "location": {
+        "title": "エージェントがあなたの居場所を知る必要があるとき",
+        "text": "エージェントが会話の中で尋ね、「共有」をタップしたときだけ位置情報が送られます。",
+        "row": "共有するときだけ",
+        "rowLine": "バックグラウンドでは使いません"
+      }
+    },
+    "tour": {
+      "computerText": "サイトを開き、アプリを使い、コードを実行します。すべて自分で。iPhoneではDynamic Islandとロック画面で様子を追え、ライブで見たり操作を代わったりできます。",
+      "computerTextAndroid": "サイトを開き、アプリを使い、コードを実行します。すべて自分で。スマートフォンでは通知で様子を追え、ライブで見たり操作を代わったりできます。",
+      "doing": "お客様に返信中",
+      "live": "ライブ",
+      "lines": {
+        "a": "新しい提案書、誰か見ましたか？",
+        "c": "今月のまとめができました。",
+        "d": "新しいサイトは金曜日に公開です。"
+      },
+      "linesPersonal": {
+        "a": "掃除は木曜日に変更になりました。",
+        "c": "航空券が安くなりました。",
+        "d": "火曜日に診察を予約しました。"
+      },
+      "wrote": "{{name}}が今日書きました：「配送が遅れたら、送料無料を提案する」",
+      "wrotePersonal": "{{name}}が今日書きました：「電気代の支払い期限は10日」",
+      "savedToday": "{{name}}が今日保存しました",
+      "savedYesterday": "{{name}}が昨日保存しました",
+      "savedMonday": "{{name}}が月曜日に保存しました",
+      "now": "今"
+    }
   }
 }

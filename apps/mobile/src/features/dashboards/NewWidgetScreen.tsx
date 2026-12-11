@@ -23,7 +23,6 @@ import {
   WIDGET_FORMATS,
   WIDGET_LIMITS,
   WIDGET_SCHEDULES,
-  WIDGET_SIZES,
   type WidgetSize,
 } from "@agenteschat/ui/widgets/spec";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -33,7 +32,6 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import {
   Button,
   fieldText,
-  GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedList,
@@ -43,7 +41,6 @@ import {
   LineIcon,
   Locked,
   PressScale,
-  Segmented,
   systemText,
   Text,
   useTheme,
@@ -63,6 +60,7 @@ import {
   confirmTitle,
   destinationsOf,
   HOME,
+  isTall,
   newWidgetBarLabel as newWidgetAction,
   previewKind,
   realBoardId,
@@ -72,27 +70,25 @@ import {
 } from "./logic";
 import { type PickItem, usePickMenu } from "./menu";
 import { closeOptionPick, openOptionPick } from "./option-pick";
-import { KindGlyph } from "./parts";
+import { KindGlyph, SizeRow } from "./parts";
 import { BuildingSweep, WidgetBody, WidgetCard } from "./WidgetView";
 
 /** The longest ask and alert condition the server takes (ADR 0135). */
 const PROMPT_MAX = 2000;
 const CONDITION_MAX = 200;
-/** The size's P · M · G at the end of its row: room for three finger-wide segments. */
-const SIZE_CHOICE = 156;
 
 /**
  * "New widget", pushed (never a sheet; ADR 0135). The card is the preview and holds only what it shows: its title and
  * the ask, typed inside it with the agent's suggestions under it while it is empty. Everything else is a row of the
  * list under the card, each a finger's target: who looks after it (a pushed screen), the format and how often it
- * updates (pick menus), the size (P · M · G), the alert (a switch, and its condition when on) and where it goes (when
- * there is a choice). The action sits at the screen's foot, over the keyboard: "Test with real data" has the
- * agent build a draft with real data in the card; then the ask folds into one line that opens it again, and "Add to
- * Home" (or "Add to <board>") confirms the draft. While it builds the card says the step its agent is in
- * and for how long, and Stop ends the build with the ask as it was typed. Changing the ask, the agent or the format
- * after a test marks it stale (Test again); a failed test says why, with Try again. Testing again or leaving deletes
- * the draft; leaving with an ask typed asks first. No field takes the focus as it opens (the ask does when its folded
- * line is tapped). `dashboardId`: the board it starts on (`home` for My Home).
+ * updates (pick menus), the size (its cells, "4 × 3", in the app's picker), the alert (a switch, and its condition when
+ * on) and where it goes (when there is a choice). The action sits at the screen's foot, over the keyboard: "Test with
+ * real data" has the agent build a draft with real data in the card; then the ask folds into one line that opens it
+ * again, and "Add to Home" (or "Add to <board>") confirms the draft. While it builds the card says the step its agent
+ * is in and for how long, and Stop ends the build with the ask as it was typed. Changing the ask, the agent or the
+ * format after a test marks it stale (Test again); a failed test says why, with Try again. Testing again or leaving
+ * deletes the draft; leaving with an ask typed asks first. No field takes the focus as it opens (the ask does when its
+ * folded line is tapped). `dashboardId`: the board it starts on (`home` for My Home).
  */
 export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
   const { t } = useTranslation();
@@ -112,7 +108,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
   const [picked, setPicked] = useState<WidgetSuggestion | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [format, setFormat] = useState<WidgetFormat>("auto");
-  // Null until the person picks one: the size follows the kind (S for a number or a goal, M otherwise).
+  // Null until the person picks one: the size follows the kind (`defaultSize`: 2 × 2 for a number or a goal).
   const [size, setSize] = useState<WidgetSize | null>(null);
   const [schedule, setSchedule] = useState<WidgetSchedule>("hour");
   const [alert, setAlert] = useState(false);
@@ -444,7 +440,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
         ) : null}
         {editing && draft?.spec ? (
           <View style={phase === "stale" ? styles.staleData : null}>
-            <WidgetBody spec={draft.spec} status={draft.status} agentId={draft.agentId} big={sized === "l"} />
+            <WidgetBody spec={draft.spec} status={draft.status} agentId={draft.agentId} big={isTall(layout.h)} />
           </View>
         ) : null}
       </Locked>
@@ -499,7 +495,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
   } else if (phase === "stale" && draft?.spec) {
     body = (
       <View style={styles.staleData}>
-        <WidgetBody spec={draft.spec} status={draft.status} agentId={draft.agentId} big={sized === "l"} />
+        <WidgetBody spec={draft.spec} status={draft.status} agentId={draft.agentId} big={isTall(layout.h)} />
       </View>
     );
   }
@@ -530,7 +526,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
   return (
     <SettingsPage title={t("dashboards.newWidget.title")} bottom={bottom}>
       <WidgetCard
-        big={sized === "l"}
+        big={isTall(layout.h)}
         widget={{
           title: titleValue,
           kind: draft?.kind ?? kind,
@@ -539,7 +535,8 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
           agentId: agentId ?? "",
           refreshedAt: draft?.refreshedAt ?? null,
           schedule,
-          w: 2,
+          // The preview takes the phone's whole row; drawn big when the size is tall.
+          w: 8,
           h: layout.h,
         }}
         head={head}
@@ -623,26 +620,6 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
   );
 }
 
-/** The size as a row of the list: its name, and P · M · G at its end. */
-function SizeRow({ value, onChange }: { value: WidgetSize; onChange: (size: WidgetSize) => void }) {
-  const { t } = useTranslation();
-  return (
-    <View style={styles.sizeRow}>
-      <Text variant="body" numberOfLines={1} style={styles.grow}>
-        {t("widgets.sizes.label")}
-      </Text>
-      <View style={styles.sizeChoice}>
-        <Segmented
-          wide
-          items={WIDGET_SIZES.map((s) => ({ key: s, label: t(`widgets.sizes.${s}`) }))}
-          value={value}
-          onChange={(k) => onChange(k as WidgetSize)}
-        />
-      </View>
-    </View>
-  );
-}
-
 /**
  * Under a build: how long it has taken, Stop at the row's end, and past a while one quiet line that it is still at
  * it (not while its run waits: the sweep says what for). Its own component, so only it redraws each second.
@@ -690,15 +667,6 @@ const styles = StyleSheet.create({
   failed: { gap: 10, alignItems: "flex-start" },
   failedLine: { flexDirection: "row", alignItems: "flex-start", gap: 8, alignSelf: "stretch" },
   conditionInput: { flex: 1, minWidth: 0, paddingVertical: 12, ...fieldText("callout") },
-  sizeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: GROUPED_ROW.minHeight,
-    paddingHorizontal: GROUPED_ROW.padX,
-    paddingVertical: 6,
-  },
-  sizeChoice: { width: SIZE_CHOICE },
   buildFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   caption: { textAlign: "center", paddingTop: 8 },
   semibold: { fontWeight: "600", flexShrink: 1 },

@@ -3,6 +3,7 @@ import type { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import {
   PLAN_USAGE_LIMITS,
+  type PlanCredits,
   type PlanUsage,
   type PlanWindow,
   type PlanWindowKind,
@@ -58,11 +59,12 @@ const usedIn = (u: PlanUsage | undefined, w: PlanWindow) =>
   u?.windows.find((x) => x.kind === w.kind && x.label === w.label)?.usedPercent;
 
 /**
- * People should hear it at once: a limit hit or cleared, or a window crossing a line where its bar changes color
+ * People should hear it at once: a limit hit or cleared, credits that came or ran out, or a window crossing a line where its bar changes color
  * (80, 90) or 100.
  */
 export function usageCrossed(prev: PlanUsage | undefined, next: PlanUsage): boolean {
   if (!prev || Boolean(prev.limited) !== Boolean(next.limited)) return true;
+  if (prev.credits?.left !== next.credits?.left) return true;
   return next.windows.some((w) => {
     const before = usedIn(prev, w) ?? 0;
     // `PLAN_ALMOST` and `PLAN_CRITICAL` in packages/ui/src/plan-state.ts, then the limit.
@@ -166,11 +168,53 @@ export function claudeUsage(response: unknown, now = Date.now()): PlanUsage | nu
 // ── Codex ────────────────────────────────────────────────────────────────────
 
 /**
+ * Codex's `rateLimits.credits` (0.172.0's `RateLimitSnapshot`). `hasCredits` or `unlimited`: OpenAI lets turns go on
+ * into them once a window is full, with nothing to turn on. A workspace's spend cap (`spendControlReached`, an
+ * `individualLimit` with nothing left, a `workspace_*` reached type) closes them whatever the balance. A full read
+ * with none has none; a turn's update is sparse, and what it doesn't say stays as it was (`prev`). A turn's update
+ * may close them but never opens them: its credits come from response headers that never carry the spend cap
+ * (`codex-api/src/rate_limits.rs`), so only a full read can say no cap is reached.
+ */
+function codexCredits(
+  limits: Record<string, unknown>,
+  source: PlanUsage["source"],
+  full: boolean,
+  prev: PlanCredits | undefined,
+): PlanCredits | undefined {
+  const said = isObj(limits.credits) ? limits.credits : null;
+  if (!said && source === "turn" && !prev) return undefined;
+  const kept = said || source === "probe" ? undefined : prev;
+  const reached = typeof limits.rateLimitReachedType === "string" ? limits.rateLimitReachedType : "";
+  const cap = isObj(limits.individualLimit) ? finite(limits.individualLimit.remainingPercent) : undefined;
+  const closed =
+    limits.spendControlReached === true || (cap !== undefined && cap <= 0) || reached.startsWith("workspace_");
+  const unlimited = said ? said.unlimited === true : kept?.unlimited === true;
+  const balance = said ? numeric(said.balance) : kept?.balance;
+  const opens = source === "probe" || prev?.left === true;
+  const left = !closed && (said ? opens && (unlimited || said.hasCredits === true) : kept?.left === true);
+  const ended =
+    !left &&
+    (reached.endsWith("_credits_depleted") || (!closed && full && (prev?.left === true || prev?.ended === true)));
+  return {
+    left,
+    ...(unlimited ? { unlimited: true as const } : {}),
+    ...(balance !== undefined && balance >= 0 ? { balance } : {}),
+    ...(ended ? { ended: true as const } : {}),
+  };
+}
+
+/**
  * Codex's `rateLimits` (`account/rateLimits/read`, `account/rateLimits/updated`):
  * `primary` and `secondary` windows, told apart by their length (300 minutes,
- * 10080), else primary is the 5 hours and secondary the week.
+ * 10080), else primary is the 5 hours and secondary the week; and the plan's
+ * credits (`codexCredits`, over the last reading's, `prev`).
  */
-export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now = Date.now()): PlanUsage | null {
+export function codexUsage(
+  rateLimits: unknown,
+  source: PlanUsage["source"],
+  now = Date.now(),
+  prev?: PlanUsage,
+): PlanUsage | null {
   if (!isObj(rateLimits)) return null;
   const windows: PlanWindow[] = [];
   const add = (w: unknown, fallback: PlanWindowKind) => {
@@ -187,7 +231,10 @@ export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now
   };
   add(rateLimits.primary, "five_hour");
   add(rateLimits.secondary, "seven_day");
-  return snapshot(windows, source, now);
+  const usage = snapshot(windows, source, now);
+  const full = windows.some((w) => w.usedPercent >= 100);
+  const credits = codexCredits(rateLimits, source, full, prev?.credits);
+  return usage && credits ? { ...usage, credits } : usage;
 }
 
 // ── Coding-plan keys ─────────────────────────────────────────────────────────
@@ -481,7 +528,7 @@ export function checkClaudeToken(p: UsageProbe, prev: PlanUsage | undefined): Pr
 }
 
 /** `account/rateLimits/read` on a short-lived `codex app-server` (after `initialize`): the snapshot, or null. */
-export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
+export function probeCodexUsage(p: UsageProbe, prev?: PlanUsage): Promise<PlanUsage | null> {
   return jsonLines(
     p,
     ["app-server"],
@@ -492,7 +539,7 @@ export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
         send({ method: "initialized" });
         send({ id: 2, method: "account/rateLimits/read", params: {} });
       } else if (msg.id === 2) {
-        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe") : null;
+        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe", Date.now(), prev) : null;
       }
       return undefined;
     },

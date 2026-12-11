@@ -54,18 +54,27 @@ export type SettingsSection =
 
 /**
  * The phone's groups, the web's settings entries (`TEAM_SETTINGS`; Your account is the phone's own tab): Workspace,
- * People, AI and usage, Connectors, then Advanced.
+ * People, AI and usage, Connectors, the Vault, then Advanced.
  */
-export type SettingsGroup = "org" | "people" | "ai" | "connectors" | "advanced";
+export type SettingsGroup = "org" | "people" | "ai" | "connectors" | "vault" | "advanced";
 
-/** Each group's name: the words the web's list shows for the same entry. */
+/** Each group's name: the words the web's list shows for the same entry. The Vault is one row, which names itself. */
 export const GROUP_LABEL = {
   org: "mobile.settings.group.org",
   people: "mobile.settings.group.people",
   ai: "settings.section.usage",
   connectors: "access.kind.connectors",
   advanced: "settings.advanced",
-} as const satisfies Record<SettingsGroup, string>;
+} as const satisfies Record<Exclude<SettingsGroup, "vault">, string>;
+
+export const groupLabel = (group: SettingsGroup) => (group === "vault" ? null : GROUP_LABEL[group]);
+
+/**
+ * A group whose one row says its name ("AI and usage" over "AI and usage"): no header to say it twice, only the header's
+ * room. `title` and `labels` as read; `more`: rows of the screen's own end the group too, so the header names them.
+ */
+export const loneGroup = (title: string | null, labels: readonly string[], more: boolean) =>
+  Boolean(title) && !more && labels.length === 1 && labels[0] === title;
 
 export interface SettingsEntry {
   id: SettingsSection;
@@ -79,8 +88,8 @@ export interface SettingsEntry {
 
 /**
  * The web's settings (`settings.section.*`) in the phone's groups, each thing once, a screen each: the workspace
- * itself (what it is, its GIFs), its people (members, roles), AI and usage, connectors (with skills, the Vault, the
- * agents' access and the AI apps that reach them) and Advanced (devices, storage, import and export, the audit). The
+ * itself (what it is, its GIFs), its people (members, roles), AI and usage, connectors (with skills, the agents' access
+ * and the AI apps that reach them), the Vault and Advanced (devices, storage, import and export, the audit). The
  * right hand's settings are on its own profile. Each with a neutral icon (the color stays on faces).
  */
 export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
@@ -93,19 +102,17 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
   // Convites (ADR 0184): who waits on an answer, the links and the invitations sent, for whoever invites.
   { id: "invites", group: "people", icon: "mail", href: "/settings/invites", allowed: (o) => can(o, "invite_people") },
   // Cargos (ADR 0085): who manages roles, as on the web.
-  { id: "roles", group: "people", icon: "lock", href: "/settings/roles", allowed: (o) => can(o, "manage_roles") },
+  { id: "roles", group: "people", icon: "shield", href: "/settings/roles", allowed: (o) => can(o, "manage_roles") },
   // "IA e uso", for everyone (ADR 0063): the workspace's AI accounts with their meters and the agents whose details
   // they see, in tokens and percentages; money only for who has `view_usage`. It leads to the AI accounts screen.
   { id: "usage", group: "ai", icon: "chart", href: "/usage", allowed: () => true },
   { id: "connectors", group: "connectors", icon: "join", href: "/connectors", allowed: () => true },
   // Every member keeps skills of their own there, as on the web; the team's library is changed by who manages agents.
   { id: "skills", group: "connectors", icon: "sparkle", href: "/settings/skills", allowed: (o) => can(o, "read") },
-  // The Vault (ADR 0144): every member keeps their own logins and keys there and sees the team's shared with them.
-  { id: "vault", group: "connectors", icon: "key", href: "/settings/vault", allowed: (o) => can(o, "read") },
   {
     id: "access",
     group: "connectors",
-    icon: "shield",
+    icon: "key",
     href: "/settings/access",
     allowed: (o) => can(o, "manage_agents"),
   },
@@ -127,6 +134,8 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
     href: "/settings/external",
     allowed: (o) => can(o, "manage_agents"),
   },
+  // The Vault (ADR 0144): every member keeps their own logins and keys there and sees the team's shared with them.
+  { id: "vault", group: "vault", icon: "lock", href: "/settings/vault", allowed: (o) => can(o, "read") },
   // Dispositivos: every member sees the computers and the phones they reach, and connects their own (ADR 0025).
   { id: "computers", group: "advanced", icon: "laptop", href: "/settings/devices", allowed: (o) => can(o, "read") },
   { id: "storage", group: "advanced", icon: "archive", href: "/settings/storage", allowed: (o) => can(o, "configure") },
@@ -135,7 +144,7 @@ export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
   { id: "audit", group: "advanced", icon: "list", href: "/settings/audit", allowed: (o) => can(o, "view_audit") },
 ];
 
-export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["org", "people", "ai", "connectors", "advanced"];
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["org", "people", "ai", "connectors", "vault", "advanced"];
 
 /**
  * A team's rows whose group already says the rest get a shorter name (`mobile.settings.section.*`): the list and the

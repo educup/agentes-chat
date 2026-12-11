@@ -351,13 +351,16 @@ describe("desktop use", () => {
     await act({ kind: "press", key: "Return" });
     // The wheel turns where the pointer goes: no element, the active window's visible part.
     await act({ kind: "scroll", direction: "up", pixels: 300 });
+    // A pause shows where the pointer last went.
+    await act({ kind: "pause", ms: 1 });
     // A window comes forward by its id and no pointer moves: the cursor stays where it was (it went to 0, 0).
     await act({ kind: "focus", at: { ref: refOf(look, "button", "Terminal - agent@desktop: ~") } });
     await act({ kind: "click", at: { ref: refOf(look, "window", "agent - Thunar") } });
-    expect(t.requests("input")).toHaveLength(5);
+    expect(t.requests("input")).toHaveLength(6);
     expect(said).toEqual([
       { agentId: AGENT.id, to: { x: 83, y: 46, width: 1280, height: 900, act: "click" }, inputs: 0 },
-      { agentId: AGENT.id, to: { x: 993, y: 236, width: 1280, height: 900, act: "move" }, inputs: 2 },
+      { agentId: AGENT.id, to: { x: 993, y: 236, width: 1280, height: 900, act: "scroll-up" }, inputs: 2 },
+      { agentId: AGENT.id, to: { x: 993, y: 236, width: 1280, height: 900, act: "wait" }, inputs: 3 },
     ]);
   });
 

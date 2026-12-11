@@ -541,7 +541,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
       scope: "manage",
       title: "Classify an MCP server's tools",
       description:
-        "Classes for the tools of a server connected by address: set (tools by name and class; the rest keep theirs) or accept_suggestion. An unclassified tool stays hidden from agents.",
+        "Classes for the tools of a server connected by address: set (tools by name and class; the rest keep theirs) or accept_suggestion. Tools come in working at the suggested class (approval when sensitive or a guess).",
       input: z
         .object({
           server_id: ID,
@@ -593,7 +593,7 @@ export function registerConnectorTools(deps: AppsToolDeps, p: AppPrincipal, tool
           tools: server.tools.flatMap((t): ToolDecisionInput[] => {
             const g = given.get(t.name);
             if (g) return [{ name: t.name, access: g.class, label: g.label ?? t.label, confirmed: true }];
-            // The rest stay as they are: their names, and a suggestion nobody confirmed still waits for review.
+            // The rest stay as they are: their names, and a guessed level nobody set stays marked new.
             return t.access ? [{ name: t.name, access: t.access, label: t.label, confirmed: false }] : [];
           }),
         });

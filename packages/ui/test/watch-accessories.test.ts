@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACCESSORIES, ACCESSORY_CHECK, ACCESSORY_PALETTE, drawAccessory } from "../src/agent/engine.js";
+import { ACCESSORIES, ACCESSORY_CHECK, ACCESSORY_PALETTE, accessoryInk, drawAccessory } from "../src/agent/engine.js";
 
 /**
  * The Apple Watch draws agents itself, in SwiftUI (ADR 0279), so its accessories are the engine's copied into
@@ -40,6 +40,14 @@ test("in the engine's colors and checkers", () => {
     [...literal("palette").matchAll(/"(\w)": "(#[0-9a-f]{6})"/g)].map((m) => [m[1], m[2]]),
   );
   expect(palette).toEqual(ACCESSORY_PALETTE);
+  // The watch's ground is always black: it draws every letter in its dark-ground ink.
+  const dark = Object.fromEntries([...literal("dark").matchAll(/"(\w)": "(#[0-9a-f]{6})"/g)].map((m) => [m[1], m[2]]));
+  const engineDark = Object.fromEntries(
+    Object.keys(ACCESSORY_PALETTE)
+      .filter((ch) => accessoryInk(ch, true) !== ACCESSORY_PALETTE[ch])
+      .map((ch) => [ch, accessoryInk(ch, true)]),
+  );
+  expect(dark).toEqual(engineDark);
   const check = Object.fromEntries(
     [...literal("check").matchAll(/"(\w)": \("(\w)", "(\w)"\)/g)].map((m) => [m[1], [m[2], m[3]]]),
   );

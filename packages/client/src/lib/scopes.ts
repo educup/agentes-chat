@@ -84,8 +84,8 @@ export function scopeGroups(
       scopes: def.scopes.map((s) => row(c.id, s)),
     });
   }
-  // Custom MCP servers come from their own endpoint; nothing is exposed until an admin reviews the tools.
-  for (const c of customServers.filter((x) => x.reviewedAt)) {
+  // Custom MCP servers come from their own endpoint; their tools work as they come in (ADR 0016, 2026-12-09).
+  for (const c of customServers) {
     groups.push({
       id: c.id,
       name: c.label,

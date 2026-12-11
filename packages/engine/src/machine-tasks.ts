@@ -35,12 +35,12 @@ import {
   publishMachineStatus,
   shownReconnecting,
 } from "./machines";
-
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { blockedOfTask, missionAllowRules, recordTaskDenials } from "./mission-command-rules";
 import { MISSION_RULES } from "./mission-rules";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import { place } from "./places";
 import { lineLocale, personBehindCall } from "./requester";
 import { seatLive } from "./right-hand-seats";
 import { routineBriefOf } from "./routine-brief";
@@ -397,7 +397,7 @@ export async function taskSignIn(
   if (account?.status === "signed_out") {
     throw refuse(
       `Your ${plan} account "${account.label}" on ${machine.name} is signed out, so ${cli} can't sign in for this task.`,
-      "its owner can sign in to it again in Settings, AI accounts",
+      `its owner can sign in to it again in ${place("ai")}`,
     );
   }
   if (!account && kind === "claude_code" && machine.executors?.claude?.loggedIn === false) {

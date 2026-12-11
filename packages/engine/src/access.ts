@@ -88,6 +88,7 @@ export const BUILTIN_TOOLS: Record<string, string[]> = {
     "edit_canvas",
     "edit_document",
     "generate_image",
+    "generate_video",
   ],
   "issues:read": ["list_issues"],
   "issues:write": ["create_issue", "update_issue", "comment_issue"],
@@ -269,6 +270,11 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
     label: "Generate images",
     description:
       "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from its budget.",
+  },
+  generate_video: {
+    label: "Generate videos",
+    description:
+      "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from its budget.",
   },
   list_issues: { label: "View issues", description: "Lists and opens issues." },
   create_issue: { label: "Create issue", description: "Creates an issue with acceptance criteria." },
@@ -968,6 +974,8 @@ const builtinToolOf = (g: ScopeGrant, scope: string) =>
  * its write scope (`any`: or any of its tools). "Every tool" covers both, but never code, the browser or the desktop.
  */
 export function hasApp(grants: ScopeGrant[], id: string, any = false): boolean {
+  const area = lineArea(id);
+  if (area) return areaScopes(area).some((s) => hasApp(grants, s, any));
   const keys = new Set(grants.map((g) => grantKey(g.connectionId, g.scope)));
   const all = keys.has(grantKey(null, ALL_TOOLS));
   const connectionId = lineConnection(id);
@@ -986,28 +994,80 @@ export function hasApp(grants: ScopeGrant[], id: string, any = false): boolean {
   );
 }
 
+const AREA_LINE = "area:";
+const lineArea = (id: string) => (id.startsWith(AREA_LINE) ? id.slice(AREA_LINE.length) : null);
+
+/** A built-in scope's area, as the Access tab groups them (client `builtinArea` in `lib/access-levels.ts`). */
+const areaOf = (scope: string) => {
+  const prefix = scope.split(":")[0] ?? "";
+  return prefix === "memory" ? "context" : prefix === "artifacts" ? "drive" : prefix;
+};
+
+/** The built-in areas an agent's Access tab shows a level for ("drive", "issues", "sandbox"…). */
+export const ACCESS_AREAS = [...new Set(Object.keys(BUILTIN_SCOPES).map(areaOf))];
+
+const areaScopes = (area: string) => Object.keys(BUILTIN_SCOPES).filter((s) => areaOf(s) === area);
+
+/** An area's middle level ("Ler"): its reads, and running code's files (client `isMiddleScope`). */
+const isMiddleScope = (scope: string) => /[.:]read$/.test(scope) || scope === "sandbox:files";
+
+const areaLabel = (area: string) => area.charAt(0).toUpperCase() + area.slice(1);
+
+/** The grants a line replaces: a built-in area's scopes and tools, or every grant on its connection. */
+function lineGrants(grants: ScopeGrant[], line: AccessLine): ScopeGrant[] {
+  const area = lineArea(line.id);
+  if (area) {
+    const scopes = areaScopes(area);
+    return grants.filter(
+      (g) => g.connectionId === null && (scopes.includes(g.scope) || scopes.some((s) => builtinToolOf(g, s))),
+    );
+  }
+  const connectionId = lineConnection(line.id);
+  return grants.filter((g) => g.connectionId === connectionId);
+}
+
+const sameGrants = (a: ScopeGrant[], b: ScopeGrant[]) => {
+  const keys = (x: ScopeGrant[]) => [...new Set(x.map((g) => grantKey(g.connectionId, g.scope)))].sort().join("\n");
+  return keys(a) === keys(b);
+};
+
 /**
  * The grants with each line applied: on is `request_permission`'s grant (the scope, or the whole connection),
  * off drops the scope with its tools turned on one by one (as the Access tab's "none"), or every grant on the
  * connection. Denials stay either way: with nothing else on they deny nothing, and dropping one would count as
- * giving access, which the agent's owner may not do.
+ * giving access, which the agent's owner may not do. A line's `tools` then turn those tools on or off one by one
+ * (dropping their own allow or denial first); a built-in area's line replaces every scope and tool of the area.
  */
 export function withAccessLines(grants: ScopeGrant[], lines: AccessLine[]): ScopeGrant[] {
   let out = grants;
+  const deny = toolDenyScope("");
   for (const line of lines) {
+    const area = lineArea(line.id);
+    if (area) {
+      const replaced = new Set(lineGrants(out, line));
+      out = out.filter((g) => !replaced.has(g));
+      if (line.on) out = [...out, ...(line.scopes ?? areaScopes(area)).map((scope) => ({ connectionId: null, scope }))];
+      continue;
+    }
     const connectionId = lineConnection(line.id);
-    out = out.filter((g) =>
-      connectionId
-        ? g.connectionId !== connectionId || g.scope.startsWith(toolDenyScope(""))
-        : g.connectionId !== null || (g.scope !== line.id && !builtinToolOf(g, line.id)),
+    if (!connectionId) {
+      out = out.filter((g) => g.connectionId !== null || (g.scope !== line.id && !builtinToolOf(g, line.id)));
+      if (line.on) out = [...out, { connectionId: null, scope: line.id }];
+      continue;
+    }
+    const named = new Set((line.tools ?? []).flatMap((t) => [toolAllowScope(t.name), toolDenyScope(t.name)]));
+    out = out.filter(
+      (g) =>
+        g.connectionId !== connectionId ||
+        (!line.exact && !named.has(g.scope) && (g.scope.startsWith(deny) || line.keepLevel === true)),
     );
-    if (!line.on) continue;
-    out = [
-      ...out,
-      ...(connectionId && line.scopes
-        ? line.scopes.map((scope) => ({ connectionId, scope }))
-        : [{ connectionId, scope: connectionId ? CONNECTOR_ALL : line.id }]),
-    ];
+    if (line.scopes) out = [...out, ...line.scopes.map((scope) => ({ connectionId, scope }))];
+    else if (line.on && !line.keepLevel) out = [...out, { connectionId, scope: CONNECTOR_ALL }];
+    if (line.exact) continue;
+    const whole = out.some((g) => g.connectionId === connectionId && g.scope === CONNECTOR_ALL);
+    for (const t of line.tools ?? [])
+      if (!(t.on && whole))
+        out = [...out, { connectionId, scope: t.on ? toolAllowScope(t.name) : toolDenyScope(t.name) }];
   }
   return out;
 }
@@ -1019,8 +1079,13 @@ const connectionScopes = (grants: ScopeGrant[], connectionId: string) =>
     .map((g) => g.scope)
     .sort();
 
+/** Whether a line replaces whole grants (an area, a connection's tools or its Undo) rather than turning an app on or off. */
+const replacesGrants = (line: AccessLine) => Boolean(lineArea(line.id) || line.tools || line.exact);
+
 /** Whether the grants already are what the line gives: the app on or off, or a connection at exactly its scopes. */
 export function lineHolds(grants: ScopeGrant[], line: AccessLine): boolean {
+  if (replacesGrants(line))
+    return sameGrants(lineGrants(withAccessLines(grants, [line]), line), lineGrants(grants, line));
   const connectionId = lineConnection(line.id);
   if (!connectionId || !line.scopes) return hasApp(grants, line.id, !line.on) === line.on;
   const now = connectionScopes(grants, connectionId);
@@ -1028,22 +1093,42 @@ export function lineHolds(grants: ScopeGrant[], line: AccessLine): boolean {
   return now.length === want.length && want.every((s, i) => s === now[i]);
 }
 
-/** The line with what its connection had before it (`before`), so Undo puts back exactly that. */
+/** The line with what its connection (or area) had before it (`before`), so Undo puts back exactly that. */
 export function withBefore(grants: ScopeGrant[], line: AccessLine): AccessLine {
+  if (replacesGrants(line)) return { ...line, before: lineGrants(grants, line).map((g) => g.scope) };
   const connectionId = lineConnection(line.id);
   return connectionId ? { ...line, before: connectionScopes(grants, connectionId) } : line;
 }
 
-/** The line that undoes `line`: its connection's grants from before, or else the app turned the other way. */
+/** The line that undoes `line`: its connection's (or area's) grants from before, or else the app turned the other way. */
 export function undoneLine(line: AccessLine): AccessLine {
-  return line.before
-    ? { id: line.id, label: line.label, on: line.before.length > 0, scopes: line.before }
-    : { id: line.id, label: line.label, on: !line.on };
+  if (!line.before) return { id: line.id, label: line.label, on: !line.on };
+  const back = { id: line.id, label: line.label, on: line.before.length > 0, scopes: line.before };
+  return line.tools ? { ...back, exact: true } : back;
 }
 
-/** " (read only)" or " (reads and writes)" after an app a line turns on at a level; empty otherwise. */
-export const accessLevelNote = (line: Pick<AccessLine, "on" | "level">) =>
-  !line.on || !line.level ? "" : line.level === "read" ? " (read only)" : " (reads and writes)";
+/**
+ * Whether a line only takes access away from what its app had (`before`): off, or tools turned off. What the agent's
+ * owner may make, as `setAgentAccess` lets them.
+ */
+export function lineNarrows(line: AccessLine): boolean {
+  if (!line.on && !line.tools?.some((t) => t.on)) return true;
+  if (!line.before) return false;
+  const had = new Set(line.before);
+  // Grant for grant, as `setAgentAccess` reads a widening: Ler under Ler e escrever is new grants, so not the owner's.
+  const covered = (scope: string) => had.has(scope);
+  const added = [
+    ...(line.scopes ?? (line.keepLevel || !line.on ? [] : [CONNECTOR_ALL])),
+    ...(line.tools ?? []).filter((t) => t.on).map((t) => toolAllowScope(t.name)),
+  ];
+  return added.every(covered) && !(line.tools ?? []).some((t) => t.on && had.has(toolDenyScope(t.name)));
+}
+
+/** " (read only)" or " (reads and writes)" after an app a line turns on at a level, then the tools it turns on or off. */
+export const accessLevelNote = (line: Pick<AccessLine, "on" | "level" | "tools">) =>
+  `${!line.on || !line.level ? "" : line.level === "read" ? " (read only)" : " (reads and writes)"}${
+    line.tools?.length ? ` (tools: ${line.tools.map((t) => `${t.name} ${t.on ? "on" : "off"}`).join(", ")})` : ""
+  }`;
 
 /** A connection's read level: its read scopes no sensitive tool needs (as `connectorResource` in the apps' access levels). */
 export const readScopesOf = (c: Awaited<ReturnType<typeof orgToolCatalog>>[number]) =>
@@ -1052,56 +1137,127 @@ export const readScopesOf = (c: Awaited<ReturnType<typeof orgToolCatalog>>[numbe
     : c.scopes.filter((s) => /[.:]read$/.test(s.scope) && !s.tools.some((t) => t.sensitive)).map((s) => s.scope);
 
 /**
- * The team's connected apps an agent has, each at its level as the Access tab shows it: "write" (the whole connection,
- * or every tool on), "read" (only its read scopes) or "some" (tools picked one by one). Apps it lacks are left out.
+ * The team's connected apps and the built-in areas an agent has, each at its level as the Access tab shows it:
+ * "write" (the whole connection, every tool on, or an area's writes), "read" (only its read scopes) or "some" (tools
+ * picked one by one); `off` names the tools turned off one by one. Apps it lacks are left out.
  */
 export async function agentAppLevels(db: Database, orgId: string, agentId: string) {
   const [grants, catalog] = await Promise.all([replaceableGrants(db, orgId, agentId), orgToolCatalog(db, orgId)]);
-  const all = grants.some((g) => g.connectionId === null && g.scope === ALL_TOOLS);
-  const out: { label: string; level: "read" | "write" | "some" }[] = [];
+  const keys = new Set(grants.map((g) => grantKey(g.connectionId, g.scope)));
+  const all = keys.has(grantKey(null, ALL_TOOLS));
+  const deny = toolDenyScope("");
+  const out: { label: string; level: "read" | "write" | "some"; off: string[]; area?: true }[] = [];
   for (const c of catalog) {
     const own = connectionScopes(grants, c.connectionId);
-    if (all || own.includes(CONNECTOR_ALL)) out.push({ label: c.label, level: "write" });
+    const off = grants
+      .filter((g) => g.connectionId === c.connectionId && g.scope.startsWith(deny))
+      .map((g) => g.scope.slice(deny.length));
+    if (all || own.includes(CONNECTOR_ALL)) out.push({ label: c.label, level: "write", off });
     else if (own.length > 0) {
       const read = new Set(readScopesOf(c));
-      out.push({ label: c.label, level: own.every((s) => read.has(s)) ? "read" : "some" });
+      out.push({ label: c.label, level: own.every((s) => read.has(s)) ? "read" : "some", off });
     }
+  }
+  for (const area of ACCESS_AREAS) {
+    const has = (s: string) => keys.has(grantKey(null, s)) || (all && !NOT_IN_ALL.has(s));
+    const scopes = areaScopes(area);
+    const level = scopes.some((s) => !isMiddleScope(s) && has(s))
+      ? "write"
+      : scopes.some((s) => isMiddleScope(s) && has(s))
+        ? "read"
+        : grants.some((g) => scopes.some((s) => builtinToolOf(g, s)))
+          ? "some"
+          : null;
+    if (level) out.push({ label: areaLabel(area), level, off: [], area: true });
   }
   return out;
 }
 
+/** What a person asks of one app for an agent: on or off, at a level, and tools one by one. */
+export interface WantedApp {
+  app: { id: string; label: string };
+  on: boolean;
+  level?: "read" | "write";
+  tools?: { name: string; on: boolean }[];
+  /** With `tools`: no level was said, so the app keeps its own. */
+  keepLevel?: boolean;
+}
+
 /**
  * The lines that give agents apps at a level, as the Access tab's levels do: "read" a connection's read scopes (one
- * with none is refused), "write" or no level the whole connection (stated as "write", so every summary says it). A
- * built-in area is on or off, with no level.
+ * with none is refused), "write" or no level the whole connection (stated as "write", so every summary says it); a
+ * built-in area by its name ("drive") at "read" (its reads; running code's files) or "write" (every scope of it). A
+ * built-in scope (`browser:use`) is on or off, with no level. `tools` turn a connection's tools on or off one by one,
+ * by the names its Access tab lists.
  */
-export async function accessLinesAt(
-  db: Database,
-  orgId: string,
-  wanted: { app: { id: string; label: string }; on: boolean; level?: "read" | "write" }[],
-): Promise<AccessLine[]> {
-  const catalog = wanted.some((w) => w.on && w.level === "read") ? await orgToolCatalog(db, orgId) : [];
-  return wanted.map(({ app, on, level }) => {
+export async function accessLinesAt(db: Database, orgId: string, wanted: WantedApp[]): Promise<AccessLine[]> {
+  const catalog = wanted.some((w) => (w.on && w.level === "read") || w.tools?.length)
+    ? await orgToolCatalog(db, orgId)
+    : [];
+  return wanted.map(({ app, on, level, tools, keepLevel }) => {
     const connectionId = lineConnection(app.id);
-    if (!on) return { id: app.id, label: app.label, on };
+    const area = lineArea(app.id);
+    if (area) {
+      if (tools?.length)
+        throw new ValidationError(`${app.label} is a built-in area: give it a level (none, read or write).`);
+      if (!on) return { id: app.id, label: app.label, on };
+      const scopes = areaScopes(area).filter((s) => level !== "read" || isMiddleScope(s));
+      if (scopes.length === 0) throw new ValidationError(`${app.label} has no read level: give it write, or none.`);
+      return { id: app.id, label: app.label, on, level: level ?? "write", scopes };
+    }
     if (!connectionId) {
-      if (level) throw new ValidationError(`${app.label} is a built-in area: it is on or off, with no level.`);
+      if (level || tools?.length)
+        throw new ValidationError(`${app.label} is a built-in scope: it is on or off, with no level.`);
       return { id: app.id, label: app.label, on };
     }
-    if (level !== "read") return { id: app.id, label: app.label, on, level: "write" };
     const c = catalog.find((x) => x.connectionId === connectionId);
-    const scopes = c ? readScopesOf(c) : [];
-    if (scopes.length === 0)
+    const readScopes = () => {
+      const scopes = c ? readScopesOf(c) : [];
+      if (scopes.length === 0)
+        throw new ValidationError(
+          `${app.label} has no read-only level: give it with write (reads and writes), or leave it off.`,
+        );
+      return scopes;
+    };
+    if (!tools?.length) {
+      if (!on) return { id: app.id, label: app.label, on };
+      if (level !== "read") return { id: app.id, label: app.label, on, level: "write" };
+      return { id: app.id, label: app.label, on, level, scopes: readScopes() };
+    }
+    const listed = (c?.scopes ?? []).flatMap((s) => s.tools);
+    const named = tools.map((t) => ({
+      tool: listed.find((x) => x.name === t.name) ?? listed.find((x) => x.label.toLowerCase() === t.name.toLowerCase()),
+      ...t,
+    }));
+    const unknown = named.filter((t) => !t.tool).map((t) => t.name);
+    if (unknown.length > 0)
       throw new ValidationError(
-        `${app.label} has no read-only level: give it with write (reads and writes), or leave it off.`,
+        listed.length
+          ? `${app.label} has no tool ${unknown.join(", ")}. Its tools: ${listed
+              .slice(0, 40)
+              .map((x) => x.name)
+              .join(", ")}${listed.length > 40 ? "…" : ""}.`
+          : `${app.label} lists no tools yet: give it a level instead.`,
       );
-    return { id: app.id, label: app.label, on, level, scopes };
+    const picked = named.map((t) => ({ name: t.tool?.name ?? t.name, on: t.on }));
+    if (keepLevel) return { id: app.id, label: app.label, on: true, tools: picked, keepLevel: true };
+    const scopes = !on ? [] : level === "read" ? readScopes() : [CONNECTOR_ALL];
+    return {
+      id: app.id,
+      label: app.label,
+      on: scopes.length > 0 || picked.some((t) => t.on),
+      ...(on ? { level: level ?? "write" } : {}),
+      scopes,
+      tools: picked,
+    };
   });
 }
 
 /** What keeps an app on once its own grants are gone: every tool, or a read scope's write scope. */
 export function appHeldBy(grants: ScopeGrant[], id: string): string | null {
   const keys = new Set(grants.map((g) => grantKey(g.connectionId, g.scope)));
+  const area = lineArea(id);
+  if (area && areaScopes(area).every((s) => NOT_IN_ALL.has(s))) return null;
   if (!lineConnection(id)) {
     const write = impliedByWrite(id);
     if (write && keys.has(grantKey(null, write))) return write;
@@ -1111,8 +1267,8 @@ export function appHeldBy(grants: ScopeGrant[], id: string): string | null {
 }
 
 /**
- * Apps a person names for an agent, as `request_permission` names them: a built-in scope (`browser:use`), or one
- * of the organization's connections by `connector:<id>`, its name or its catalog id (mailboxes and databases have
+ * Apps a person names for an agent, as `request_permission` names them: a built-in scope (`browser:use`), a built-in
+ * area by its name (`drive`, for a level), or one of the organization's connections by `connector:<id>`, its name or its catalog id (mailboxes and databases have
  * their own screens). `choices` lists them all.
  */
 export async function resolveApps(db: Executor, orgId: string, names: string[], personId?: string | null) {
@@ -1160,7 +1316,11 @@ export async function resolveApps(db: Executor, orgId: string, names: string[], 
       byId ? c.id === byId : c.label.toLowerCase() === lower || c.connector === lower;
     const matches = connections.filter(named);
     const [only] = matches;
-    if (only && matches.length === 1) found.set(name, { id: `${CONNECTOR_LINE}${only.id}`, label: only.label });
+    // A connection by that name first: "calendar" is the team's calendar app when it connected one by that name.
+    const area = lineArea(lower) ?? lower;
+    if (matches.length === 0 && ACCESS_AREAS.includes(area))
+      found.set(name, { id: `${AREA_LINE}${area}`, label: areaLabel(area) });
+    else if (only && matches.length === 1) found.set(name, { id: `${CONNECTOR_LINE}${only.id}`, label: only.label });
     else {
       unknown.push(name);
       if (matches.length === 0 && theirs.some(named)) personal.push(name);
@@ -1169,6 +1329,7 @@ export async function resolveApps(db: Executor, orgId: string, names: string[], 
   const choices = [
     ...connections.map((c) => `${CONNECTOR_LINE}${c.id} (${c.label})`),
     ...Object.entries(BUILTIN_SCOPES).map(([scope, info]) => `${scope} (${info.label})`),
+    `a built-in area at a level: ${ACCESS_AREAS.join(", ")}`,
   ];
   return { found, unknown, personal, choices };
 }
@@ -1231,8 +1392,10 @@ export interface PendingConnector {
 }
 
 /**
- * Connectors the org has that this agent can't use yet, and why: tools not
- * classified yet (custom MCP), or no permission. The prompt lists them so the
+ * Connectors the org has that this agent can't use yet, and why: no permission,
+ * or (custom MCP) a server with no tool on (tools come in working, ADR 0016
+ * addendum of 2026-12-09, so only when a person turned them all off or a row
+ * from before that wasn't listed since). The prompt lists them so the
  * agent says what's missing and who can fix it, instead of "I don't have it".
  */
 export async function pendingConnectors(
@@ -1256,10 +1419,8 @@ export async function pendingConnectors(
   for (const c of await orgToolCatalog(db, orgId)) {
     const tools = c.scopes.flatMap((s) => s.tools);
     if (tools.length === 0) {
-      out.push({
-        label: c.label,
-        reason: c.custom ? "connected, waiting for an admin to classify the tools" : "connected, no tools available",
-      });
+      // A server's tools come in working (ADR 0016, 2026-12-09): none here means it lists none, or all are off.
+      out.push({ label: c.label, reason: "connected, no tools available" });
     } else if (!tools.some((t) => offeredToolNames.has(t.name))) {
       out.push({
         label: c.label,

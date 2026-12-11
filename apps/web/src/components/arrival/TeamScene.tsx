@@ -9,6 +9,7 @@ import {
   type Expression,
   PixelSky,
   ProviderLogo,
+  teamGround,
   teamSky,
   useDawn,
 } from "@agenteschat/ui";
@@ -80,6 +81,7 @@ export function TeamScene({
                 name={a.name}
                 size="lg"
                 framed={false}
+                ground={teamGround(day)}
                 state={asleep ? "sleeping" : writing ? "writing" : "idle"}
                 expression={asleep || writing ? undefined : expression}
               />

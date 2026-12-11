@@ -171,13 +171,15 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           checklist,
           welcomed,
         }) ? (
-          <View>
+          // The question, then its answer as a button that reads as one (bare words under it read as more text).
+          <View style={styles.again}>
             <Text variant="small" tone="muted">
               {t(modeKey(org, "rightHand.intro.again.question"))}
             </Text>
             <Button
-              variant="text"
-              size="sm"
+              variant="secondary"
+              size="card"
+              wide
               label={t(modeKey(org, "rightHand.intro.again.action"))}
               onPress={() => send(t(modeKey(org, "rightHand.intro.again.message")))}
             />
@@ -285,4 +287,5 @@ const styles = StyleSheet.create({
   card: { marginTop: 6, borderRadius: 20, padding: 14, gap: 10 },
   // A question that wraps keeps its icon on its first line.
   cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  again: { gap: 8 },
 });

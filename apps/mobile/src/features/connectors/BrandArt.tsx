@@ -29,6 +29,13 @@ function loadMark(uri: string) {
   return hit;
 }
 
+/**
+ * The soft pattern, behind a page whose list is what matters (a connection's tools): its marks at a tenth, gone by
+ * 60% of the art's height, over a ground that keeps 5% of the brand in light (10% in dark) where the full one keeps
+ * 14% (28%). The service is still the page's; the art no longer competes with its rows.
+ */
+const SOFT = { alpha: 0.1, reach: 0.6, lightGround: 0.95, darkGround: 0.9 } as const;
+
 const color = (hex: string, alpha = 1) => {
   const c = Skia.Color(hex);
   c[3] = alpha;
@@ -66,7 +73,7 @@ function rect(canvas: SkCanvas, w: number, h: number, set: (paint: ReturnType<ty
 /**
  * The art as one image, drawn as the web's (`BrandArt` there): `glow`, the brand's colors as soft light with its mark
  * huge, tilted and cut by the edge; `pattern`, the mark in tilted rows, a brand color each. The words' side
- * (`words`) fades into `surface`.
+ * (`words`) fades into `surface`. `soft`: the pattern barely there, over a ground near the surface (`SOFT`).
  */
 function paint(
   W: number,
@@ -77,6 +84,7 @@ function paint(
   surface: string,
   dark: boolean,
   words: "bottom" | "down",
+  soft: boolean,
 ): SkImage | null {
   const scale = Math.min(PixelRatio.get(), 3);
   const surfaceGpu = Skia.Surface.Make(Math.round(W * scale), Math.round(H * scale));
@@ -88,7 +96,9 @@ function paint(
   const r = brandRandom(look.mark ?? pal.join());
 
   // The ground: the surface, toward the brand's leading color on the art's side.
-  const deep = dark ? mixHex(lead, "#0a0a0e", 0.72) : mixHex(lead, "#ffffff", 0.86);
+  const deep = dark
+    ? mixHex(lead, "#0a0a0e", soft ? SOFT.darkGround : 0.72)
+    : mixHex(lead, "#ffffff", soft ? SOFT.lightGround : 0.86);
   rect(canvas, W, H, (p) =>
     p.setShader(
       Skia.Shader.MakeLinearGradient(
@@ -155,10 +165,10 @@ function paint(
         const py = row * step * 0.82;
         // Fading toward the page under it, by where the mark lands once turned.
         const uy = px * Math.sin(turn) + py * Math.cos(turn) + H / 2;
-        const fade = Math.min(1, Math.max(0, 1 - uy / (H * 0.85)));
+        const fade = Math.min(1, Math.max(0, 1 - uy / (H * (soft ? SOFT.reach : 0.85))));
         const tile = tiles[(((row * 3 + col) % tiles.length) + tiles.length) % tiles.length];
         if (fade <= 0 || !tile) continue;
-        drawMark(canvas, tile, px - size / 2, py - size / 2, size, fade * (dark ? 0.55 : 0.6));
+        drawMark(canvas, tile, px - size / 2, py - size / 2, size, fade * (soft ? SOFT.alpha : dark ? 0.55 : 0.6));
       }
     }
     canvas.restore();
@@ -182,8 +192,9 @@ function paint(
 
 /**
  * A service's brand art, the web's (`BrandArt` there) drawn with Skia: `glow` behind a featured card (its words at the
- * `bottom`), `pattern` on top of a service's page (the page goes on `down` under it). `surface` is the "#rrggbb" under
- * it, which the words' side fades into. It fills its parent.
+ * `bottom`), `pattern` on top of a service's page (the page goes on `down` under it), `soft` where the page is a list
+ * of its own (a connection's tools). `surface` is the "#rrggbb" under it, which the words' side fades into. It fills
+ * its parent.
  */
 export function BrandArt({
   look,
@@ -191,6 +202,7 @@ export function BrandArt({
   surface,
   dark,
   words,
+  soft = false,
   style,
 }: {
   look: BrandLook;
@@ -198,6 +210,7 @@ export function BrandArt({
   surface: string;
   dark: boolean;
   words: "bottom" | "down";
+  soft?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -208,12 +221,12 @@ export function BrandArt({
     if (!size) return;
     let alive = true;
     (look.mark ? loadMark(`${serverUrl()}${look.mark}`) : Promise.resolve(null)).then((svg) => {
-      if (alive) setArt(paint(size.w, size.h, look, svg, template, surface, dark, words));
+      if (alive) setArt(paint(size.w, size.h, look, svg, template, surface, dark, words, soft));
     });
     return () => {
       alive = false;
     };
-  }, [key, size, template, surface, dark, words]);
+  }, [key, size, template, surface, dark, words, soft]);
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
     if (width > 0 && height > 0 && (width !== size?.w || height !== size?.h)) setSize({ w: width, h: height });

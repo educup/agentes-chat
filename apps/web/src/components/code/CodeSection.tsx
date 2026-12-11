@@ -37,10 +37,12 @@ export interface SectionSlots {
  * One section of a session's overview (ADR 0215 §4), with no card around it: a hairline between sections, a header
  * that stays on top as its body scrolls by, and the body under it.
  *
- * The header is one toggle (its chevron, its icon, its title and its line, `summary`) and, beside it, the places a
- * live screen puts its line (`sub`) and its buttons (`acts`), then its ⋯ menu. The same menu opens on a right click,
- * and on Shift+F10 or the menu key on the toggle; Alt+↑ and Alt+↓ move the section. A press that moves 4 px is a drag
- * (under a finger only from its icon, so the rest of the header scrolls the overview); Escape gives it up.
+ * The header reads as the sidebar's parts and the conversation's details column: one toggle with its title, its line
+ * (`summary`) and the chevron right after them, quiet until pointed at, and beside it the places a live screen puts its
+ * line (`sub`) and the section's buttons (`acts`), then its ⋯ menu, all on the panel's 16 margin. The same menu opens
+ * on a right click, and on Shift+F10 or the menu key on the toggle; Alt+↑ and Alt+↓ move the section. A press that
+ * moves 4 px is a drag (under a finger only from its grip, in the margin before the title, so the rest of the header
+ * scrolls the overview); Escape gives it up.
  *
  * Folded, its body goes (a screen holds no stream, a list asks nothing), unless it asks to stay (`stayMounted`: the
  * Terminal's shell lives on), hidden. Open, it takes its share of the height (`section.weight`) and never less than its
@@ -49,7 +51,6 @@ export interface SectionSlots {
 export function CodeSection({
   section,
   title,
-  icon,
   summary,
   live = false,
   described = false,
@@ -66,8 +67,6 @@ export function CodeSection({
 }: {
   section: Section;
   title: string;
-  /** Its icon, 16 px; where the section drags, a grip takes its place under the pointer and the keyboard's focus. */
-  icon: ReactNode;
   /** Its line in the header; null for none. */
   summary: Summary | null;
   /** An open screen with a live line of its own (`sub`), which takes the summary's place. */
@@ -124,8 +123,8 @@ export function CodeSection({
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     dragged.current = false;
     if (!draggable || (e.pointerType === "mouse" && e.button !== 0)) return;
-    // Under a finger or a pen the header scrolls the overview: only the icon drags it.
-    if (e.pointerType !== "mouse" && !(e.target instanceof Element && e.target.closest(".code-sec__icon"))) return;
+    // Under a finger or a pen the header scrolls the overview: only the grip drags it.
+    if (e.pointerType !== "mouse" && !(e.target instanceof Element && e.target.closest(".code-sec__grip"))) return;
     press.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   };
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
@@ -207,15 +206,11 @@ export function CodeSection({
           onPointerUp={(e) => finish(e, true)}
           onPointerCancel={(e) => finish(e, false)}
         >
-          <Icon name="chevronRight" size={14} className="code-sec__chev" />
-          <span
-            className="code-sec__icon"
-            aria-hidden="true"
-            title={draggable ? t("codeSessions.section.drag") : undefined}
-          >
-            <span className="code-sec__glyph">{icon}</span>
-            {draggable && <Icon name="grip" size={16} className="code-sec__grip" />}
-          </span>
+          {draggable && (
+            <span className="code-sec__grip" aria-hidden="true" title={t("codeSessions.section.drag")}>
+              <Icon name="grip" size={14} />
+            </span>
+          )}
           <span className="code-sec__title" id={titleId}>
             {title}
           </span>
@@ -229,6 +224,7 @@ export function CodeSection({
               ))}
             </span>
           )}
+          <Icon name="chevronDown" size={14} className="code-sec__chev" />
         </Button>
         {live && <span className="code-sec__sub" ref={setSub} />}
         <span className="code-sec__acts" ref={setActs} />

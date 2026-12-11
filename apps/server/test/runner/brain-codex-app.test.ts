@@ -220,7 +220,16 @@ test.skipIf(!posix)(
     // Only the app-server says the turn's model requests and the biggest one.
     const steps = (e: (typeof execAll)[number]) =>
       e.type === "usage" ? { ...e, calls: 1, maxContext: 200, lastContext: 200 } : e;
-    expect(notDeltas(second.events)).toEqual(notDeltas(execAll.map(steps)));
+    // Only the app-server says a command as it starts and what it prints meanwhile (a code session's live lines).
+    const live = (e: CodexBrainEvent): boolean => e.type === "tool_started" || e.type === "tool_output";
+    expect(notDeltas(second.events).filter((e) => !live(e))).toEqual(notDeltas(execAll.map(steps)));
+    expect(second.events.filter(live)).toEqual([
+      { type: "tool_started", id: "c-1", name: "shell", input: { command: "npm test" } },
+      { type: "tool_output", id: "c-1", stream: "stdout", text: "2 passed\n" },
+    ]);
+    // Both before the command's end.
+    const order = second.events.map((e) => (e.type === "tool_call" ? `call:${e.id}` : e.type));
+    expect(order.indexOf("tool_output")).toBeLessThan(order.indexOf("call:c-1"));
     // Live text: the message that came whole, then the streamed one.
     expect(deltas(second.events)).toBe("I’ll check the folder now.\n\nDone: tests pass.");
     // One process, one thread; an old server's effort field retains its original meaning.
@@ -996,6 +1005,20 @@ test("reasoning summaries: their deltas or the item's parts become notes when th
   expect(m.completed({ id: "r2", type: "reasoning", summary: ["Opening the report.", " "] }).events).toEqual([
     { type: "note", text: "Opening the report." },
   ]);
+});
+
+test("a command as it starts: its line, as its end will name it; what it prints crosses the wire capped", () => {
+  const m = new CodexAppMapper({ cwd: "", redact: (s) => s.replaceAll("sk-fake-123", "[key]") });
+  const started = m.started({ id: "c-9", type: "commandExecution", command: '/bin/zsh -lc "curl -H sk-fake-123 x"' });
+  expect(started).toEqual({ type: "tool_started", id: "c-9", name: "shell", input: { command: "curl -H [key] x" } });
+  expect(parseBrainEvent(started)).toEqual(started as never);
+  // Anything else starting is no line here.
+  expect(m.started({ id: "f-1", type: "fileChange", changes: [] })).toBeNull();
+  const output = { type: "tool_output", id: "c-9", stream: "stdout", text: "ok\n" };
+  expect(parseBrainEvent(output)).toEqual(output as never);
+  expect(parseBrainEvent({ ...output, stream: "tty" })).toBeNull();
+  expect(parseBrainEvent({ ...output, text: "" })).toBeNull();
+  expect(parseBrainEvent({ ...output, id: "" })).toBeNull();
 });
 
 test("a refusal known by its words after a command says the turn worked", () => {

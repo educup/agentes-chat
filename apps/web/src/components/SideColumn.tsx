@@ -1,13 +1,13 @@
 import type { Artifact } from "@agenteschat/client";
 import { isLiveFileKind, useArtifacts } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, CloseButton, cx, Icon, type IconName, InfoHint, KindMark } from "@agenteschat/ui";
+import { Button, CloseButton, cx, Icon, InfoHint } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { itemIcon, markColor } from "@/components/artifacts/kind-mark";
 import { useArtifactViewer, useAuthorName } from "@/components/artifacts/viewer-context";
+import { DrivePreview } from "@/components/drive/DrivePreview";
 import { useOpenLive } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { PanelGrip, SIDE_COLUMN_DOCK } from "@/components/PanelGrip";
@@ -28,22 +28,23 @@ export function SideHead({ onClose }: { onClose?: (() => void) | undefined }) {
   return (
     <header className="channel__header side-col__head">
       <h2 className="channel__title side-col__title">{t("sideColumn.title")}</h2>
-      {onClose && <CloseButton onClick={onClose} />}
+      {onClose && <CloseButton className="side-col__close" onClick={onClose} />}
     </header>
   );
 }
 
 /**
- * A section of a conversation's right column (a DM's details, a channel's files): its header is one toggle (its icon,
- * its title and a quiet count) whose plate is the whole row, then an ⓘ after the title, its action and a chevron at the
- * row's end; it stays on top while its body scrolls by, a hairline parts it from the one before (side-column.css).
- * Folded, its body goes (a picture asks for nothing), and the person's choice is kept for every conversation
- * (`sideColumnFolded`). Without children the header is the whole section and folds nothing.
+ * A section of a conversation's right column (a DM's details, a channel's files), headed as the sidebar's own parts
+ * are (layout.css `.sidebar__section--part`): a quiet title, its count and the chevron right after them, an ⓘ after the
+ * title; its action ("See all") alone at the row's end, on the margin. The toggle's hit area is the whole row, under
+ * the ⓘ and the action; hovering it brightens the words, never a plate. It stays on top while its body scrolls by, a
+ * hairline on the margins parts it from the one before (side-column.css). Folded, its body goes (a picture asks for
+ * nothing), and the person's choice is kept for every conversation (`sideColumnFolded`). Without children the header
+ * is the whole section and folds nothing.
  */
 export function SideSection({
   id,
   title,
-  icon,
   count,
   action,
   hint,
@@ -53,7 +54,6 @@ export function SideSection({
   /** What the person's fold is kept by. */
   id: string;
   title: string;
-  icon: IconName;
   /** How many: a number, or a word for more than the list holds ("50+"). */
   count?: number | string;
   action?: ReactNode;
@@ -68,7 +68,6 @@ export function SideSection({
   const open = folds && !folded;
   const words = (
     <>
-      <Icon name={icon} size={16} className="side-sec__icon" />
       <span className="side-sec__title">{title}</span>
       {count !== undefined && <span className="side-sec__count">{count}</span>}
     </>
@@ -90,9 +89,9 @@ export function SideSection({
           <span className="side-sec__toggle side-sec__toggle--still">{words}</span>
         )}
         {hint && <InfoHint name={hint.name}>{hint.text}</InfoHint>}
+        {/* A press on it lands on the toggle's hit area under it. */}
+        {folds && <Icon name="chevronDown" size={14} className="side-sec__chev" />}
         {action && <span className="side-sec__action">{action}</span>}
-        {/* A press on it lands on the toggle's plate under it. */}
-        {folds && <Icon name="chevronDown" size={16} className="side-sec__chev" />}
       </div>
       {open && (
         <div id={bodyId} className="side-sec__body">
@@ -157,7 +156,7 @@ export function RecentFiles({
   if (shown.length === 0) {
     if (!alone || files.pending) return null;
     return (
-      <SideSection id="files" icon="file" title={title}>
+      <SideSection id="files" title={title}>
         <p className="side-sec__empty">{t("sideColumn.filesEmpty")}</p>
       </SideSection>
     );
@@ -165,7 +164,6 @@ export function RecentFiles({
   return (
     <SideSection
       id="files"
-      icon="file"
       title={title}
       action={
         <Link to="/org/$orgId/drive" params={{ orgId: org.id }} search={{ in: channelId }} className="side-sec__all">
@@ -183,8 +181,9 @@ export function RecentFiles({
 }
 
 /**
- * Its kind's mark (a side list's small lead, as `ListRow`'s) on its name's line, the name kept to that one line with an
- * ellipsis (the whole name on hover) and when it last changed at the line's end; who changed it under the name.
+ * The file itself in small (`DrivePreview`: an image's thumbnail, a document's page, a table's cells), in the faces'
+ * place, then its name kept to one line with an ellipsis (the whole name on hover) and when it last changed at the
+ * line's end; who changed it under the name.
  */
 function FileLine({ file: a }: { file: Artifact }) {
   const { t, i18n } = useTranslation();
@@ -193,7 +192,6 @@ function FileLine({ file: a }: { file: Artifact }) {
   const openLive = useOpenLive();
   const authorName = useAuthorName();
   const now = useNow(60_000);
-  const icon = itemIcon(a);
   const live = isLiveFileKind(a.kind);
   const who =
     a.updatedBy.type === "person" && a.updatedBy.id === me.user.id ? t("sideColumn.you") : authorName(a.updatedBy);
@@ -207,15 +205,17 @@ function FileLine({ file: a }: { file: Artifact }) {
         title={a.title}
         onClick={() => (live ? openLive(a.id) : viewer.open(a.id))}
       >
-        <KindMark size={20} color={markColor(icon)} icon={icon} />
+        <DrivePreview artifact={a} size="xs" />
         <span className="side-row__text">
-          <span className="side-row__line">
+          <span className="side-row__line ac-captop">
             <span className="side-row__title">{a.title}</span>
             <time className="side-row__time" dateTime={a.updatedAt}>
               {relativeTime(t, i18n.language, a.updatedAt, new Date(now))}
             </time>
           </span>
-          <span className="side-row__sub">{who}</span>
+          <span className="side-row__sub side-row__sub--name" title={who}>
+            {who}
+          </span>
         </span>
       </Button>
     </li>

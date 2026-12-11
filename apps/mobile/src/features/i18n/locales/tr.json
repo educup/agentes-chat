@@ -376,8 +376,6 @@
     "threadWith": "{{name}} ile ileti dizisi",
     "closedThreadWith": "{{name}} ile kapalı ileti dizisi",
     "missionWith": "{{name}} ile misyon",
-    "startedIn": "#{{channel}} kanalında başladı",
-    "startedWith": "{{name}} ile sohbette başladı",
     "replies_one": "{{count}} yanıt",
     "replies_other": "{{count}} yanıt",
     "repliesWord_one": "yanıt",
@@ -608,7 +606,19 @@
     "summary": "Sohbeti özetle",
     "summaryHint": "Siz yokken olanlar",
     "remind": "Daha sonra hatırlat",
-    "remindHint": "Bir ajan size burada hatırlatır"
+    "remindHint": "Bir ajan size burada hatırlatır",
+    "allPhotos": "Tüm fotoğraflar",
+    "addPhotos_one": "{{count}} fotoğraf ekle",
+    "addPhotos_other": "{{count}} fotoğraf ekle",
+    "photo": "Fotoğraf",
+    "noPhotos": "Fotoğraflarınıza erişim yok. Telefonun Ayarlar bölümünden izin verin.",
+    "photosEmpty": "Bu telefonda henüz fotoğraf yok.",
+    "shutter": "Fotoğraf çek",
+    "cameraOptions": "Kamera seçenekleri",
+    "hideOptions": "Kamera seçeneklerini gizle",
+    "flip": "Kamerayı değiştir",
+    "flashOn": "Flaşı aç",
+    "flashOff": "Flaşı kapat"
   },
   "remind": {
     "title": "Hatırlat",
@@ -824,7 +834,6 @@
     "teamSectionPersonal": "Ajanlarınız",
     "managerQuiet": "Devam eden bir şey yok",
     "state": {
-      "waitsYou": "sizi bekliyor",
       "noAi": "Bağlı yapay zeka yok",
       "connect": "Bağla",
       "archived": "Arşivlendi",
@@ -1129,7 +1138,7 @@
       "usage": "maliyet, harcama, plan, token, bütçe",
       "connectors": "entegrasyonlar, MCP, hizmetler",
       "skills": "beceriler",
-      "vault": "şifreler, anahtarlar, girişler, sırlar",
+      "vault": "şifreler, parola, anahtarlar, girişler, sırlar, vault, cofre, password, login, key, senha",
       "access": "izinler, ajan erişimi",
       "apps": "yapay zekâ uygulamaları, MCP",
       "external": "harici ajanlar, ChatGPT, Grok, webhook",
@@ -1157,10 +1166,10 @@
   "me": {
     "title": "Siz",
     "role": {
-      "owner": "sahip",
-      "member": "üye",
-      "ownerPersonal": "kişisel çalışma alanınız",
-      "memberPersonal": "sizinle paylaşılan kişisel bir çalışma alanı"
+      "owner": "Sahip",
+      "member": "Üye",
+      "ownerPersonal": "Kişisel çalışma alanınız",
+      "memberPersonal": "Sizinle paylaşılan kişisel bir çalışma alanı"
     },
     "appearance": "Görünüm",
     "notifications": "Bildirimler",
@@ -1917,8 +1926,6 @@
       "page": "Tarayıcının sayfası. Tıklamak için dokunun.",
       "graceF": "Ayrılırsanız {{name}} 2 dk bekler.",
       "graceM": "Ayrılırsanız {{name}} 2 dk bekler.",
-      "closedHelpF": "Girişler bir dahaki sefer için kayıtlı kalır.",
-      "closedHelpM": "Girişler bir dahaki sefer için kayıtlı kalır.",
       "stuckHelpF": "Tekrar dene, tarayıcıyı yeniden başlatır. Girişler kayıtlı kalır.",
       "stuckHelpM": "Tekrar dene, tarayıcıyı yeniden başlatır. Girişler kayıtlı kalır.",
       "key": {
@@ -1940,12 +1947,8 @@
         "no_computerM": "{{name}} ajanının bilgisayarı yok.",
         "unavailableF": "{{name}} ajanının tarayıcısı şu an kullanılamıyor.",
         "unavailableM": "{{name}} ajanının tarayıcısı şu an kullanılamıyor.",
-        "endedF": "{{name}} ajanının tarayıcısı kapandı.",
-        "endedM": "{{name}} ajanının tarayıcısı kapandı.",
         "forbiddenF": "Bu tarayıcıyı göremezsiniz.",
         "forbiddenM": "Bu tarayıcıyı göremezsiniz.",
-        "closedF": "{{name}} ajanının tarayıcısı kapalı.",
-        "closedM": "{{name}} ajanının tarayıcısı kapalı.",
         "offlineCloudF": "{{name}} ajanının bilgisayarı şu an yanıt vermiyor.",
         "offlineCloudM": "{{name}} ajanının bilgisayarı şu an yanıt vermiyor.",
         "stuckF": "{{name}} ajanının tarayıcısı açılamadı.",
@@ -2247,10 +2250,6 @@
     "mcps": "MCP'ler",
     "mcpsNone": "Adresiyle bağladığınız MCP sunucuları burada görünür.",
     "addMcp": "MCP ekle",
-    "waitLine_one": "{{count}} araç sizi bekliyor",
-    "waitLine_other": "{{count}} araç sizi bekliyor",
-    "toolsWait_one": "{{count}} tanesi sizi bekliyor",
-    "toolsWait_other": "{{count}} tanesi sizi bekliyor",
     "connectedState": "Bağlı",
     "connected": "Bağlı",
     "seeAll": "Tümünü gör",
@@ -2335,11 +2334,13 @@
     },
     "review": {
       "stepAbout": "Neler yapabilir",
-      "saving": "Kaydediliyor…",
       "saveFailed": "{{name}} araçları kaydedilemedi. Tekrar deneyin.",
       "refreshing": "Aranıyor…",
       "refreshFailed": "Araçlar yeniden aranamadı. Tekrar deneyin.",
-      "waiting": "Ajanlar kullanmadan önce bir yöneticinin bu sunucunun araçlarını incelemesi gerekiyor."
+      "all": "Tümü",
+      "newHelp": "Yeniler, siz seçene kadar onay ister.",
+      "instructionsOn": "Açık",
+      "instructionsOff": "Kapalı"
     }
   },
   "invite": {
@@ -2401,7 +2402,6 @@
     "save": "Kaydet ve giriş yap",
     "done": "Şifre değiştirildi.",
     "expired": "Bu bağlantının süresi doldu",
-    "expiredLead": "Şifre bağlantıları 1 saat geçerlidir.",
     "toSignIn": "Girişe git"
   },
   "entering": {
@@ -2428,7 +2428,23 @@
     "create": "Oluştur",
     "enter": "Çalışma alanına gir",
     "shareMessage": "agentes.chat üzerinde {{org}} çalışma alanına katılın: {{url}}",
-    "failed": "Kaydedilemedi. Tekrar deneyin."
+    "failed": "Kaydedilemedi. Tekrar deneyin.",
+    "purposeLead": "Merhaba {{first}}. Bunu daha sonra hiçbir şey kaybetmeden değiştirebilirsiniz.",
+    "nameFrom": "Ad, e-posta adresinizden alındı: {{domain}}.",
+    "nameSeen": "Adı ve logoyu tüm ekip görür.",
+    "logoFailed": "Logo yüklenemedi. Ayarlar'dan değiştirebilirsiniz.",
+    "orPick": "Ya da bir iş seçin",
+    "askTitle": "{{app}} uygulamasına sor",
+    "askOpen": "{{app}} aç",
+    "guideOpen": "Aç",
+    "appsOn_one": "{{apps}} bağlandı",
+    "appsOn_other": "{{apps}} bağlandı",
+    "appsLater": "Uygulamalar sonra da bağlanabilir",
+    "sleeping": "Plan gelene kadar uykuda",
+    "sleepingLine": "Başlaması için yalnızca bir agentes.chat planı gerekiyor.",
+    "sleepingLine_female": "Başlaması için yalnızca bir agentes.chat planı gerekiyor.",
+    "wakes": "Plan etkinleşince {{name}} uyanacak ve size burada haber vereceğim.",
+    "wakes_female": "Plan etkinleşince {{name}} uyanacak ve size burada haber vereceğim."
   },
   "ai": {
     "dontRunTitle": "Bu istek çalıştırılmasın mı?",
@@ -2457,12 +2473,17 @@
     "another": "Başka bir yapay zeka",
     "question": "{{name}} nasıl düşünecek?",
     "questionAny": "Ajanlar nasıl düşünecek?",
-    "questionLead": "Bunu daha sonra profilden değiştirebilirsiniz.",
     "planRow": "Yapay zeka planım",
     "planRowSub": "Ajanın bilgisayarında oturum açar, anahtar gerekmez",
     "keyRow": "Bir anahtar",
     "keyRowSub": "Kullandıkça doğrudan sağlayıcıya ödersiniz",
-    "stepOf": "{{step}} / {{total}}"
+    "stepOf": "{{step}} / {{total}}",
+    "forAgent": "{{name}} bununla düşünecek. Hesap {{computer}} üzerinde kalır.",
+    "forAgent_female": "{{name}} bununla düşünecek. Hesap {{computer}} üzerinde kalır.",
+    "forAgentKey": "{{name}} bununla düşünecek. Kullandıkça doğrudan sağlayıcıya ödersiniz.",
+    "forAgentKey_female": "{{name}} bununla düşünecek. Kullandıkça doğrudan sağlayıcıya ödersiniz.",
+    "useOn": "{{name}} için kullan",
+    "useOn_female": "{{name}} için kullan"
   },
   "crash": {
     "text": "Devam etmek için yeniden deneyin.",
@@ -2946,11 +2967,6 @@
     },
     "pinned": "En üste sabitlendi",
     "unpinned": "Sabitleme kaldırıldı",
-    "sizeHint": {
-      "s": "Telefonda yarım satır, web'de panonun dörtte biri.",
-      "m": "Telefonda tam satır, web'de panonun yarısı.",
-      "l": "Tam satır, büyük çizilir. Web'de panonun yarısı ve iki kat yüksek."
-    },
     "widget": {
       "caresFor": "Onunla {{name}} ilgileniyor",
       "refreshing": "{{name}} onu güncelliyor.",
@@ -3446,5 +3462,57 @@
     "codeText": "Orada açılan mesajı gönderin, sonra buraya dönün.",
     "openFailed": "{{surface}} bu telefonda açılamadı. Bunun yerine aşağıdaki kodu oraya gönderin.",
     "orType": "Ya da bu kodu oraya gönderin"
+  },
+  "arrival": {
+    "ai": {
+      "more": "Diğer seçenekler",
+      "moreLine": "Cursor, kodlama planları ya da bir API anahtarı"
+    },
+    "perm": {
+      "why": "Uygulama telefonunuzda iyi çalışsın diye",
+      "whyCount": "{{n}} / {{total}} · Uygulama telefonunuzda iyi çalışsın diye",
+      "footIos": "Bunu istediğiniz zaman iPhone'daki Ayarlar'dan değiştirebilirsiniz.",
+      "footAndroid": "Bunu istediğiniz zaman Android Ayarlar'ından değiştirebilirsiniz.",
+      "mic": {
+        "title": "Ekiple konuşun",
+        "text": "Ajanlara ve kişilere sesli mesaj gönderin. Mikrofon yalnızca düğmeyi basılı tuttuğunuz sürece kayıt yapar.",
+        "row": "Sesli mesajlar",
+        "rowLine": "Sohbetlerde ve ajanlara verdiğiniz yanıtlarda"
+      },
+      "photos": {
+        "title": "Anlatmak yerine gösterin",
+        "text": "Ekran görüntülerini ve fotoğrafları doğrudan fotoğraf arşivinizden sohbetlere gönderin.",
+        "row": "Fotoğraf ve ekran görüntüsü gönder",
+        "rowLine": "Hangilerini göndereceğinizi tek tek siz seçersiniz"
+      },
+      "location": {
+        "title": "Bir ajanın nerede olduğunuzu bilmesi gerektiğinde",
+        "text": "Ajan sohbette sorar ve konumunuz yalnızca Paylaş'a dokunduğunuzda gönderilir.",
+        "row": "Yalnızca paylaştığınızda",
+        "rowLine": "Asla arka planda değil"
+      }
+    },
+    "tour": {
+      "computerText": "Siteleri açar, uygulamaları kullanır ve kodu kendi başlarına çalıştırırlar. iPhone'da Dynamic Island'dan ve Kilitli Ekran'dan takip eder, canlı izler ya da kontrolü alırsınız.",
+      "computerTextAndroid": "Siteleri açar, uygulamaları kullanır ve kodu kendi başlarına çalıştırırlar. Telefonunuzda bildirimden takip eder, canlı izler ya da kontrolü alırsınız.",
+      "doing": "Müşteriye yanıt veriyor",
+      "live": "Canlı",
+      "lines": {
+        "a": "Yeni teklifi gören oldu mu?",
+        "c": "Aylık özet hazır.",
+        "d": "Yeni site cuma günü yayında."
+      },
+      "linesPersonal": {
+        "a": "Temizlik perşembeye kaldı.",
+        "c": "Uçak biletleri ucuzladı.",
+        "d": "Salı gününe randevu alındı."
+      },
+      "wrote": "{{name}} bugün yazdı: “Gecikme mi var? Ücretsiz kargo önerin.”",
+      "wrotePersonal": "{{name}} bugün yazdı: “Elektrik faturasının son ödeme günü ayın 10'u.”",
+      "savedToday": "{{name}} bugün kaydetti",
+      "savedYesterday": "{{name}} dün kaydetti",
+      "savedMonday": "{{name}} pazartesi kaydetti",
+      "now": "şimdi"
+    }
   }
 }

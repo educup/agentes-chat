@@ -27,7 +27,8 @@ export type KeyPurpose =
   | "github-app-manifest"
   | "github-account-link"
   | "operator-input-digest"
-  | "connector-media";
+  | "connector-media"
+  | "surface-sign-up";
 
 function deriveKey(masterSecret: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret, "agentes.chat", `agentes.chat/${purpose}/v1`, 32));
@@ -173,6 +174,25 @@ export function operatorInputDigest(masterSecret: string, orgId: string, inputHa
     .update(`${orgId}:${inputHash}`)
     .digest("hex")
     .slice(0, 16);
+}
+
+/**
+ * The id of an outside chat's link request (ADR 0187 §11): the address typed there, sealed for this sender with this
+ * server's key, so the service hands it back with the emailed code and keeps nothing it can read.
+ */
+export function sealSurfaceAddress(masterSecret: string, externalId: string, email: string): string {
+  return aesGcmEncrypt(deriveKey(masterSecret, "surface-sign-up"), Buffer.from(email), `surface-sign-up|${externalId}`);
+}
+
+/** The address a request id holds, or null when it is another sender's, another server's or damaged. */
+export function openSurfaceAddress(masterSecret: string, externalId: string, requestId: string): string | null {
+  try {
+    const key = deriveKey(masterSecret, "surface-sign-up");
+    return aesGcmDecrypt(key, requestId, `surface-sign-up|${externalId}`).toString("utf8");
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
 }
 
 /** A compact JWS (RFC 7515) of `claims` as a JWT, signed HS256 with the secret's UTF-8 bytes. */

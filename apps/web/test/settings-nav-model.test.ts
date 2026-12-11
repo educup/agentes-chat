@@ -38,6 +38,7 @@ describe("settingsNavModel", () => {
     expect(label("general")).toBe("Workspace");
     expect(label("members")).toBe("Pessoas");
     expect(label("connectors")).toBe("Conectores");
+    expect(nav.main.find((s) => s.id === "vault")).toMatchObject({ label: "Cofre", icon: "lock" });
     for (const s of [...nav.main, ...nav.advanced]) {
       expect(s.path).toBe(`/org/org-1/settings/${s.id}`);
       expect(s.path).toMatch(PATH);

@@ -90,7 +90,7 @@ describe("signing in with Apple, Google or GitHub", () => {
     for (const [way, success] of [
       [
         "browser",
-        'else { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider);',
+        'else if (signedIn) { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider);',
       ],
       ["apple", 'else { rememberSignIn("apple"); onSignedIn?.(); }'],
     ] as const)
@@ -104,7 +104,10 @@ describe("signing in with Apple, Google or GitHub", () => {
 describe("the first run", () => {
   test("picking up where it was left: the steps' sky with the right hand at work, never a bare screen", () => {
     const flow = flat("features/onboarding/OnboardingFlow.tsx");
-    const resume = flow.slice(flow.indexOf("if (!me.data || !known ||"), flow.indexOf("const submit = () =>"));
+    const resume = flow.slice(
+      flow.indexOf("if (!me.data || !known ||"),
+      flow.indexOf("// Back on the first question once the workspace exists"),
+    );
     expect(resume).toContain('<AuthScaffold sky="low" {...(failed ? { title: failed } : {})} agent={lodiLook}');
     expect(resume).toContain('agentMode={failed ? "idle" : "run"}');
     expect(resume).not.toContain("<View");

@@ -33,6 +33,8 @@ import {
   removeMachineAccount,
   renameMachineAccount,
   retryHeldAccount,
+  setAccountCredits,
+  setOwnCredits,
 } from "../machine-accounts";
 import { askMachineCliInstall, checkMachineClis, installHelpClis, machineCliInstall } from "../machine-clis";
 import { confirmDeviceCode, denyDeviceCode } from "../machine-device";
@@ -96,6 +98,7 @@ const ACTIONS = [
   "plan_take_back",
   "plan_serves",
   "plan_key_fallback",
+  "plan_credits",
   "plan_permissions",
   "plan_release",
   "plan_order",
@@ -502,6 +505,13 @@ export function registerComputerTools(deps: AppsToolDeps, p: AppPrincipal, tool:
             }
             case "plan_key_fallback":
               return { on: await setPlanKeyFallback(deps.db, p.userId, p.orgId, needArgs(args, a, "on").on) };
+            case "plan_credits": {
+              // An AI account by account_id, or a computer's own ChatGPT sign-in by machine_id.
+              const on = needArgs(args, a, "on").on;
+              return args.account_id
+                ? await setAccountCredits(ev, p.userId, p.orgId, args.account_id, on)
+                : await setOwnCredits(ev, p.userId, p.orgId, machine(), on);
+            }
             case "plan_permissions": {
               const result = await setAccountPermissions(
                 ev,

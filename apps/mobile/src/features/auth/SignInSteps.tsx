@@ -1,6 +1,7 @@
 import { useAuthConfig } from "@agenteschat/client";
-import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
+import { deviceFailure, emailCodeRefusalText, networkThrow } from "@agenteschat/client/lib/errors";
 import { type HumanAction, humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
+import { CODE_LENGTH, CODE_RESEND_MS, typedCode } from "@agenteschat/client/lib/join-requests";
 import { emailTypoFix, isEmail, nameIsPassword, passwordState, webmailOf } from "@agenteschat/client/lib/text";
 import { useLocalSearchParams } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
@@ -22,7 +23,9 @@ import { LAST_EMAIL, NameHint, Quiet, useSignInPurpose } from "./AuthFlow";
 import { rememberConfirmationSent } from "./confirmation";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, earlyAccessRequests, refusalOf, refusalText, signUpClosed } from "./human-check";
+import { ResendLine } from "./InviteSteps";
 import { DidYouMean, ErrorLine, InviteTerms } from "./invite-parts";
+import { SignInTeam } from "./SignInTeam";
 import { type SignInStep, signInStepHref, stepDepth, useSignInStepFlow } from "./sign-in-flow";
 
 /*
@@ -63,7 +66,11 @@ function useStep(action: HumanAction | null) {
     toEmail: () => router.dismiss(depth),
     /** Better Auth's refusal → the sentence to show (never the server's raw text). */
     failed: (refusal: { status: number; code?: string; retryIn?: number }) =>
-      setError(refusal.status ? refusalText(t, refusal) : t("mobile.auth.errors.network")),
+      setError(
+        refusal.status
+          ? (emailCodeRefusalText(t, refusal) ?? refusalText(t, refusal))
+          : t("mobile.auth.errors.network"),
+      ),
     /**
      * What a throw means: only a request that never got an answer (fetch's "Network request failed") is "No
      * connection"; anything else in the app (the Keychain, a bug) reads as the generic failure. A bot check closed with
@@ -154,8 +161,8 @@ export function PasswordStep() {
       title={wrong ? t("auth.flow.wrong") : t("auth.flow.password")}
       subtitle={lead}
       subtitleStrong={lead === email && email !== ""}
-      agentMode={pending ? "run" : "idle"}
-      expression={wrong ? "cross" : face}
+      // The team shuts its eyes over the password; the middle one winks while it is shown, frowns at a wrong one.
+      hero={<SignInTeam expression={wrong ? "cross" : face} mode={pending ? "run" : "idle"} />}
       overlay={step.human.view}
     >
       <Locked when={pending} keepKeyboard>
@@ -175,46 +182,198 @@ export function PasswordStep() {
         </Shake>
       </Locked>
       <ErrorLine error={error} />
-      <Button variant="primary" wide label={t("auth.signIn")} loading={pending} disabled={!ready} onPress={submit} />
+      {/* The way out of a forgotten password under the field it's about, the action last, nearest the keyboard. */}
       {canReset ? (
         <Locked when={pending} keepKeyboard>
           <Quiet label={t("auth.forgotPassword")} onPress={() => step.push("forgot", "password")} />
+        </Locked>
+      ) : null}
+      <Button variant="primary" wide label={t("auth.signIn")} loading={pending} disabled={!ready} onPress={submit} />
+    </AuthScaffold>
+  );
+}
+
+/**
+ * Emails the flow's account its sign-in code (apps/server auth.ts `emailCodeSignIn`), its pass from the e-mail's lookup
+ * standing for the bot check (ADR 0075). True once a code is out, or one from a moment ago still stands.
+ */
+function useSendEmailCode(step: ReturnType<typeof useStep>) {
+  return async () => {
+    step.setPending(true);
+    step.setError(null);
+    try {
+      const refused = await withHumanCheck(
+        step.human.check,
+        async (token) =>
+          refusalOf(
+            await authClient().$fetch("/sign-in/email-code/send", {
+              method: "POST",
+              body: { email: step.flow?.email ?? "" },
+              headers: humanCheckHeaders(token),
+            }),
+          ),
+        step.flow?.options?.pass,
+      );
+      if (!refused || refused.code === "reauth.code_wait") return true;
+      haptics.warning();
+      step.failed(refused);
+    } catch (e) {
+      step.thrown(e);
+    } finally {
+      step.setPending(false);
+    }
+    return false;
+  };
+}
+
+/** The account signs in with a provider this server has: its buttons, a code or a password made by email instead. */
+export function SocialStep() {
+  const { t } = useTranslation();
+  const step = useStep("sign-in");
+  const canReset = useAuthConfig().data?.passwordReset === true;
+  const sendCode = useSendEmailCode(step);
+  const linked = useSocialProviders(step.flow?.options?.providers);
+  const providers = linked.map((p) => t(`auth.provider.${p}`)).join(" · ");
+  return (
+    <AuthScaffold
+      title={t("auth.flow.social", { providers })}
+      subtitle={t("auth.flow.socialLead")}
+      agentMode={step.pending ? "run" : "idle"}
+      overlay={step.human.view}
+    >
+      <ErrorLine error={step.error} />
+      <SocialButtons providers={linked} divider={false} onError={step.setError} />
+      {canReset ? (
+        <Locked when={step.pending} style={{ gap: 8 }}>
+          <Quiet
+            label={t("auth.flow.codeInstead")}
+            onPress={() => void sendCode().then((sent) => sent && step.push("emailCode", "social"))}
+          />
+          <Quiet label={t("auth.flow.createPassword")} onPress={() => step.push("forgot", "social")} />
         </Locked>
       ) : null}
     </AuthScaffold>
   );
 }
 
-/** The account signs in with a provider this server has: its buttons, and a password made by email instead. */
-export function SocialStep() {
+/**
+ * The account has no password and no provider this server signs in with (made from an outside chat, or the owner's
+ * account the desktop app made). Where the server sends email, a code to its address signs it in. Where it doesn't
+ * (the desktop app's own server), where a password is added, or another e-mail.
+ */
+export function NoPasswordStep() {
   const { t } = useTranslation();
-  const step = useStep(null);
+  const step = useStep("sign-in");
   const canReset = useAuthConfig().data?.passwordReset === true;
-  const linked = useSocialProviders(step.flow?.options?.providers);
-  const providers = linked.map((p) => t(`auth.provider.${p}`)).join(" · ");
+  const sendCode = useSendEmailCode(step);
+  if (!canReset)
+    return (
+      <AuthScaffold title={t("auth.flow.noPassword")} subtitle={t("auth.flow.noPasswordLead")}>
+        <Button variant="secondary" wide label={t("auth.flow.otherEmail")} onPress={step.toEmail} />
+      </AuthScaffold>
+    );
   return (
-    <AuthScaffold title={t("auth.flow.social", { providers })} subtitle={t("auth.flow.socialLead")}>
+    <AuthScaffold
+      title={t("auth.flow.noPasswordEmail")}
+      subtitle={t("auth.flow.noPasswordEmailLead")}
+      agentMode={step.pending ? "run" : "idle"}
+      overlay={step.human.view}
+    >
       <ErrorLine error={step.error} />
-      <SocialButtons providers={linked} divider={false} onError={step.setError} />
-      {canReset ? <Quiet label={t("auth.flow.createPassword")} onPress={() => step.push("forgot", "social")} /> : null}
+      <Button
+        variant="primary"
+        wide
+        label={t("auth.flow.sendCode")}
+        loading={step.pending}
+        onPress={() => void sendCode().then((sent) => sent && step.push("emailCode", "noPassword"))}
+      />
+      <Locked when={step.pending} style={{ gap: 8 }}>
+        <Button variant="secondary" wide label={t("auth.flow.otherEmail")} onPress={step.toEmail} />
+        <Quiet label={t("auth.flow.createPassword")} onPress={() => step.push("forgot", "noPassword")} />
+      </Locked>
     </AuthScaffold>
   );
 }
 
-/**
- * The account has no password and no provider this server signs in with (the owner's account made by the desktop
- * app): where one is added, another e-mail, or a password made by email.
- */
-export function NoPasswordStep() {
+/** The code emailed to an account with no password: six digits, sent as soon as they are all in. */
+export function EmailCodeStep() {
   const { t } = useTranslation();
-  const step = useStep(null);
-  const canReset = useAuthConfig().data?.passwordReset === true;
+  const step = useStep("sign-in");
+  const { flow, pending, setPending, error, setError } = step;
+  const sendCode = useSendEmailCode(step);
+  const [code, setCode] = useState("");
+  const [wrong, setWrong] = useState(false);
+  // A code went out as this screen opened, or less than a minute before it.
+  const [resendAt, setResendAt] = useState(() => Date.now() + CODE_RESEND_MS);
+  const email = flow?.email ?? "";
+
+  const signIn = async (value: string) => {
+    setPending(true);
+    setError(null);
+    try {
+      const refused = refusalOf(
+        await authClient().$fetch("/sign-in/email-code", { method: "POST", body: { email, code: value } }),
+      );
+      if (refused) {
+        haptics.warning();
+        setCode("");
+        setWrong(true);
+        step.failed(refused);
+        return;
+      }
+      haptics.success();
+      rememberSignIn("email");
+      void writeValue(LAST_EMAIL, email);
+    } catch (e) {
+      step.thrown(e);
+    } finally {
+      setPending(false);
+    }
+  };
+  const typedIn = (value: string) => {
+    if (pending) return;
+    const digits = typedCode(value);
+    setCode(digits);
+    setError(null);
+    setWrong(false);
+    if (digits.length === CODE_LENGTH) void signIn(digits);
+  };
+  const resend = async () => {
+    if (!(await sendCode())) return;
+    setCode("");
+    setResendAt(Date.now() + CODE_RESEND_MS);
+  };
+
   return (
-    <AuthScaffold title={t("auth.flow.noPassword")} subtitle={t("auth.flow.noPasswordLead")}>
-      <Button variant="secondary" wide label={t("auth.flow.otherEmail")} onPress={step.toEmail} />
-      {canReset ? (
-        <Quiet label={t("auth.flow.createPassword")} onPress={() => step.push("forgot", "noPassword")} />
-      ) : null}
+    <AuthScaffold
+      title={t("auth.flow.emailCode")}
+      subtitle={t("auth.flow.emailCodeLead")}
+      agentMode={pending ? "run" : "idle"}
+      expression={wrong ? "cross" : undefined}
+      overlay={step.human.view}
+    >
+      <Locked when={pending} keepKeyboard>
+        <Shake when={wrong}>
+          <AuthField
+            code
+            value={code}
+            onChangeText={typedIn}
+            placeholder={t("auth.flow.emailCodeLabel")}
+            accessibilityLabel={t("auth.flow.emailCodeLabel")}
+            accessibilityState={{ busy: pending }}
+            keyboardType="number-pad"
+            textContentType="oneTimeCode"
+            autoComplete="one-time-code"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              if (code.length === CODE_LENGTH && !pending) void signIn(code);
+            }}
+            autoFocus
+          />
+        </Shake>
+      </Locked>
+      <ErrorLine error={error} />
+      <ResendLine resendAt={resendAt} hidden={pending} onResend={() => void resend()} />
     </AuthScaffold>
   );
 }

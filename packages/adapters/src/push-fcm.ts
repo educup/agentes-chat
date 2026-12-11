@@ -1,4 +1,4 @@
-import type { PushMessage, PushResult, PushSender } from "./push";
+import { type PushMessage, type PushResult, type PushSender, pushFromOf } from "./push";
 import { base64url, mapLimit } from "./push-util";
 
 /**
@@ -46,8 +46,12 @@ const REFRESH_BEFORE_MS = 5 * 60_000;
  * as the notification's data. `high` wakes the phone right away; otherwise FCM's normal priority, which
  * may wait for a good moment. No `collapse_key`: FCM keeps only four of them per phone, so a phone that was
  * away would lose pushes.
+ *
+ * A push from someone (`from`, ADR 0071, addendum of 2026-12-10) carries them as JSON in `from`: the app presents it as
+ * a conversation with their face (modules/push-faces).
  */
 export function fcmMessage(m: PushMessage) {
+  const from = m.from ? pushFromOf(m.from) : null;
   return {
     message: {
       token: m.to,
@@ -58,6 +62,7 @@ export function fcmMessage(m: PushMessage) {
         body: JSON.stringify(m.data),
         channelId: FCM_ANDROID_CHANNEL,
         sound: "default",
+        ...(from ? { from: JSON.stringify(from) } : {}),
       },
     },
   };

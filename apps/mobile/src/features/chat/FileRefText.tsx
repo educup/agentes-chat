@@ -12,6 +12,7 @@ import { useOpenFile } from "../files/open";
 import { appLinkFromUrl } from "../links/app-links";
 import { useColors } from "../shared/hooks";
 import { useRowEnv } from "./row-env";
+import { UnreachableRef } from "./UnreachableRef";
 
 /**
  * A file's pill in a message, wherever it came from (a file's link, `FileRefText`; an id, `IdRefText`), as the web's
@@ -55,7 +56,8 @@ export function FilePillText({
 
 /**
  * A file's link in a message (the web's `FileRef`: the app's address, or the API's address of its bytes), as its
- * `FilePillText`. One the reader can't open, deleted or out of reach, is the same plain "Arquivo sem acesso".
+ * `FilePillText`. One the reader can't open, deleted or out of reach, is the same plain "Arquivo sem acesso"
+ * (`UnreachableRef`).
  */
 export function FileRefText({ link }: { link: FileLink }) {
   const { t } = useRowEnv();
@@ -69,11 +71,7 @@ export function FileRefText({ link }: { link: FileLink }) {
     );
   }
   const a = query.data;
-  if (!a) {
-    return (
-      <RNText style={[styles.ref, { backgroundColor: c.sunken, color: c.muted }]}>{t("share.fileRefNone")}</RNText>
-    );
-  }
+  if (!a) return <UnreachableRef label={t("share.fileRefNone")} />;
   return <FilePillText orgId={link.orgId} id={a.id} title={a.title} version={link.version} />;
 }
 

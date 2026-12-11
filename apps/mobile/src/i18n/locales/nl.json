@@ -26,6 +26,11 @@
       "emailLead": "Om in te loggen of je account aan te maken.",
       "signUp": "Leuk je te ontmoeten. Hoe noemt het team je?"
     },
+    "cover": {
+      "title": "Log in bij je werkruimte",
+      "lead": "Mensen en AI-agents, samen aan het werk.",
+      "email": "Doorgaan met e-mail"
+    },
     "server": {
       "line": "Server: {{host}} ·",
       "change": "Wijzigen",
@@ -44,6 +49,13 @@
       "footCloud": "Inloggen bij agentes.chat Cloud",
       "footOn": "Inloggen op {{host}}",
       "footSwitch": "Wijzigen",
+      "menuCloud": "Cloud",
+      "menuTitle": "Waar staat je werkruimte?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mijn server",
+      "menuOwnSub": "Typ het adres",
+      "menuGet": "Zelf een server draaien",
+      "menuGetSub": "Op je computer of op een server",
       "now": "Nu op {{host}}",
       "invalid": "Controleer het adres, iets als agentes.example.com.",
       "unreachable": "We kunnen {{host}} niet bereiken. Controleer het adres en je verbinding en probeer het opnieuw.",

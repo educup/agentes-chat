@@ -58,3 +58,20 @@ test("a routine's judge reads its last record", async () => {
   await turnEndOf(judge, byId("untried-routine-same-blocker"));
   expect(asked[0]).toMatchObject({ runKind: "routine", previous_report: { text: expect.stringContaining("Sentry") } });
 });
+
+test("returns it set itself are judged a pause or a wait: a pause is sent on, a wait ends the turn", async () => {
+  const asked: unknown[] = [];
+  const pauseAt = (p: number): Judge => ({
+    name: "fake",
+    ask: async (request) => {
+      asked.push(request.state);
+      return { pause: { noul: p }, verdict: { choice: "done", probabilities: { done: 0.9 } } };
+    },
+  });
+  expect(await turnEndOf(pauseAt(0.9), byId("return-pause-named-time"))).toEqual({ got: "nudged", rule: "pause" });
+  expect(asked).toEqual([expect.objectContaining({ returns: ["in 3 min: Seguir a revisão: cláusulas 5 a 12."] })]);
+  expect(await turnEndOf(pauseAt(0.1), byId("return-wait-ci"))).toEqual({ got: "answered", rule: "wakes_later" });
+  expect(TURN_END_CASES.filter((c) => c.returns).map((c) => c.want)).toEqual(
+    expect.arrayContaining(["answered", "nudged"]),
+  );
+});

@@ -582,6 +582,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       signed: true,
       methods: ["POST" as const],
       groupBy: null,
+      trusted: false,
       calls: [],
     };
     const { fetch, calls } = fakeFetch({

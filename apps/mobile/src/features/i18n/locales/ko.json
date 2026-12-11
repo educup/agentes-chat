@@ -365,8 +365,6 @@
     "threadWith": "{{name}}와(과)의 스레드",
     "closedThreadWith": "{{name}}와(과)의 닫힌 스레드",
     "missionWith": "{{name}}와(과) 함께하는 미션",
-    "startedIn": "#{{channel}}에서 시작됨",
-    "startedWith": "{{name}}와(과)의 대화에서 시작됨",
     "replies_other": "답장 {{count}}개",
     "repliesWord_other": "답장",
     "dayAt": "{{day}} {{time}}",
@@ -592,7 +590,18 @@
     "summary": "채팅 요약",
     "summaryHint": "내가 없는 동안 있었던 일",
     "remind": "나중에 알림",
-    "remindHint": "에이전트가 여기서 알려 드려요"
+    "remindHint": "에이전트가 여기서 알려 드려요",
+    "allPhotos": "모든 사진",
+    "addPhotos_other": "사진 {{count}}장 추가",
+    "photo": "사진",
+    "noPhotos": "사진에 접근할 수 없어요. 휴대폰 설정에서 허용해 주세요.",
+    "photosEmpty": "이 휴대폰에 아직 사진이 없어요.",
+    "shutter": "사진 찍기",
+    "cameraOptions": "카메라 옵션",
+    "hideOptions": "카메라 옵션 숨기기",
+    "flip": "카메라 전환",
+    "flashOn": "플래시 켜기",
+    "flashOff": "플래시 끄기"
   },
   "remind": {
     "title": "리마인더",
@@ -800,7 +809,6 @@
     "teamSectionPersonal": "내 에이전트",
     "managerQuiet": "진행 중인 작업이 없어요",
     "state": {
-      "waitsYou": "내 확인 대기",
       "noAi": "연결된 AI 없음",
       "connect": "연결",
       "archived": "보관됨",
@@ -1051,7 +1059,7 @@
       "usage": "비용, 지출, 요금제, 토큰, 예산",
       "connectors": "연동, MCP, 서비스",
       "skills": "스킬",
-      "vault": "비밀번호, 키, 로그인, 비밀",
+      "vault": "비밀번호, 키, 로그인, 비밀, vault, cofre, password, login, key, senha",
       "access": "권한, 에이전트 접근",
       "apps": "AI 앱, MCP",
       "external": "외부 에이전트, ChatGPT, Grok, 웹훅",
@@ -1813,8 +1821,6 @@
       "page": "브라우저 페이지예요. 탭하면 클릭돼요.",
       "graceF": "나가면 {{name}}이(가) 2분 동안 기다려요.",
       "graceM": "나가면 {{name}}이(가) 2분 동안 기다려요.",
-      "closedHelpF": "로그인 정보는 다음을 위해 저장돼요.",
-      "closedHelpM": "로그인 정보는 다음을 위해 저장돼요.",
       "stuckHelpF": "다시 시도하면 브라우저가 다시 시작돼요. 로그인 정보는 저장돼요.",
       "stuckHelpM": "다시 시도하면 브라우저가 다시 시작돼요. 로그인 정보는 저장돼요.",
       "key": {
@@ -1836,12 +1842,8 @@
         "no_computerM": "{{name}}에게 컴퓨터가 없어요.",
         "unavailableF": "지금은 {{name}}의 브라우저를 쓸 수 없어요.",
         "unavailableM": "지금은 {{name}}의 브라우저를 쓸 수 없어요.",
-        "endedF": "{{name}}의 브라우저가 닫혔어요.",
-        "endedM": "{{name}}의 브라우저가 닫혔어요.",
         "forbiddenF": "이 브라우저는 볼 수 없어요.",
         "forbiddenM": "이 브라우저는 볼 수 없어요.",
-        "closedF": "{{name}}의 브라우저가 닫혀 있어요.",
-        "closedM": "{{name}}의 브라우저가 닫혀 있어요.",
         "offlineCloudF": "지금은 {{name}}의 컴퓨터가 응답하지 않아요.",
         "offlineCloudM": "지금은 {{name}}의 컴퓨터가 응답하지 않아요.",
         "stuckF": "{{name}}의 브라우저를 열지 못했어요.",
@@ -2142,8 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "주소로 연결한 MCP 서버가 여기에 표시돼요.",
     "addMcp": "MCP 추가",
-    "waitLine_other": "도구 {{count}}개에 내 확인이 필요해요",
-    "toolsWait_other": "{{count}}개 확인 필요",
     "connectedState": "연결됨",
     "connected": "연결됨",
     "seeAll": "모두 보기",
@@ -2226,11 +2226,13 @@
     },
     "review": {
       "stepAbout": "할 수 있는 일",
-      "saving": "저장하는 중…",
       "saveFailed": "{{name}}의 도구를 저장하지 못했어요. 다시 시도해 주세요.",
       "refreshing": "찾는 중…",
       "refreshFailed": "도구를 다시 찾지 못했어요. 다시 시도해 주세요.",
-      "waiting": "에이전트가 쓰기 전에 관리자가 이 서버의 도구를 검토해야 해요."
+      "all": "전체",
+      "newHelp": "새 도구는 직접 고를 때까지 승인을 요청해요.",
+      "instructionsOn": "켜짐",
+      "instructionsOff": "꺼짐"
     }
   },
   "invite": {
@@ -2291,7 +2293,6 @@
     "save": "저장하고 로그인",
     "done": "비밀번호를 바꿨어요.",
     "expired": "만료된 링크예요",
-    "expiredLead": "비밀번호 링크는 1시간 동안만 유효해요.",
     "toSignIn": "로그인하러 가기"
   },
   "entering": {
@@ -2318,7 +2319,22 @@
     "create": "만들기",
     "enter": "워크스페이스로 가기",
     "shareMessage": "agentes.chat에서 {{org}}에 참여하세요: {{url}}",
-    "failed": "저장하지 못했어요. 다시 시도해 주세요."
+    "failed": "저장하지 못했어요. 다시 시도해 주세요.",
+    "purposeLead": "{{first}}님, 안녕하세요. 나중에 바꿔도 잃는 건 없어요.",
+    "nameFrom": "이름은 이메일 주소의 {{domain}}에서 가져왔어요.",
+    "nameSeen": "이름과 로고는 팀 전체가 볼 수 있어요.",
+    "logoFailed": "로고를 올리지 못했어요. 설정에서 바꿀 수 있어요.",
+    "orPick": "또는 일을 고르세요",
+    "askTitle": "{{app}}에게 부탁하기",
+    "askOpen": "{{app}} 열기",
+    "guideOpen": "열기",
+    "appsOn_other": "{{apps}} 연결됨",
+    "appsLater": "앱은 나중에 연결해도 돼요",
+    "sleeping": "요금제가 생길 때까지 잠자는 중",
+    "sleepingLine": "agentes.chat 요금제만 있으면 바로 시작할 수 있어요.",
+    "sleepingLine_female": "agentes.chat 요금제만 있으면 바로 시작할 수 있어요.",
+    "wakes": "요금제가 켜지면 {{name}}이(가) 깨어나요. 여기서 알려 드릴게요.",
+    "wakes_female": "요금제가 켜지면 {{name}}이(가) 깨어나요. 여기서 알려 드릴게요."
   },
   "ai": {
     "dontRunTitle": "이 요청을 실행하지 않을까요?",
@@ -2345,12 +2361,17 @@
     "another": "다른 AI",
     "question": "{{name}}은(는) 어떤 AI로 생각할까요?",
     "questionAny": "에이전트는 어떤 AI로 생각할까요?",
-    "questionLead": "나중에 프로필에서 바꿀 수 있어요.",
     "planRow": "내 AI 요금제",
     "planRowSub": "키 없이 에이전트의 컴퓨터에서 로그인해요",
     "keyRow": "키",
     "keyRowSub": "사용한 만큼 제공사에 직접 결제해요",
-    "stepOf": "{{step}}/{{total}}"
+    "stepOf": "{{step}}/{{total}}",
+    "forAgent": "{{name}}은(는) 이 계정으로 생각해요. 계정은 {{computer}}에 남아요.",
+    "forAgent_female": "{{name}}은(는) 이 계정으로 생각해요. 계정은 {{computer}}에 남아요.",
+    "forAgentKey": "{{name}}은(는) 이 키로 생각해요. 사용한 만큼 제공사에 직접 결제해요.",
+    "forAgentKey_female": "{{name}}은(는) 이 키로 생각해요. 사용한 만큼 제공사에 직접 결제해요.",
+    "useOn": "{{name}}에 사용",
+    "useOn_female": "{{name}}에 사용"
   },
   "crash": {
     "text": "다시 시도해 계속하세요.",
@@ -2821,11 +2842,6 @@
     },
     "pinned": "맨 위에 고정했어요",
     "unpinned": "고정을 해제했어요",
-    "sizeHint": {
-      "s": "휴대폰에서는 한 줄의 절반, 웹에서는 대시보드의 4분의 1.",
-      "m": "휴대폰에서는 한 줄 전체, 웹에서는 대시보드의 절반.",
-      "l": "한 줄 전체를 크게 표시. 웹에서는 대시보드의 절반에 높이는 두 배."
-    },
     "widget": {
       "caresFor": "{{name}}이(가) 맡고 있어요",
       "refreshing": "{{name}}이(가) 업데이트하고 있어요.",
@@ -3305,5 +3321,57 @@
     "codeText": "그곳에서 열리는 메시지를 보낸 다음 여기로 돌아오세요.",
     "openFailed": "이 휴대폰에서 {{surface}}을(를) 열 수 없어요. 대신 아래 코드를 보내세요.",
     "orType": "또는 이 코드를 보내세요"
+  },
+  "arrival": {
+    "ai": {
+      "more": "더 많은 옵션",
+      "moreLine": "Cursor, 코딩 요금제 또는 API 키"
+    },
+    "perm": {
+      "why": "휴대폰에서 앱이 잘 작동하도록",
+      "whyCount": "{{n}}/{{total}} · 휴대폰에서 앱이 잘 작동하도록",
+      "footIos": "iPhone 설정에서 언제든지 바꿀 수 있어요.",
+      "footAndroid": "Android 설정에서 언제든지 바꿀 수 있어요.",
+      "mic": {
+        "title": "팀과 대화하기",
+        "text": "에이전트와 사람들에게 음성 메시지를 보내세요. 마이크는 버튼을 누르고 있는 동안에만 녹음해요.",
+        "row": "음성 메시지",
+        "rowLine": "대화와 에이전트에게 보내는 답장에서"
+      },
+      "photos": {
+        "title": "설명 대신 보여 주세요",
+        "text": "스크린샷과 사진을 보관함에서 바로 대화로 보낼 수 있어요.",
+        "row": "사진과 스크린샷 보내기",
+        "rowLine": "보낼 사진은 하나씩 직접 골라요"
+      },
+      "location": {
+        "title": "에이전트가 내 위치를 알아야 할 때",
+        "text": "에이전트가 대화에서 요청하고, 공유를 탭할 때만 위치가 전송돼요.",
+        "row": "공유할 때만",
+        "rowLine": "백그라운드에서는 사용하지 않아요"
+      }
+    },
+    "tour": {
+      "computerText": "사이트를 열고, 앱을 쓰고, 코드를 실행해요. 혼자서요. iPhone에서는 Dynamic Island와 잠금 화면에서 진행 상황을 보고, 실시간으로 지켜보거나 직접 조작할 수 있어요.",
+      "computerTextAndroid": "사이트를 열고, 앱을 쓰고, 코드를 실행해요. 혼자서요. 휴대폰에서는 알림으로 진행 상황을 보고, 실시간으로 지켜보거나 직접 조작할 수 있어요.",
+      "doing": "고객에게 답장하는 중",
+      "live": "실시간",
+      "lines": {
+        "a": "새 제안서 본 사람 있어요?",
+        "c": "이번 달 요약이 준비됐어요.",
+        "d": "새 사이트는 금요일에 공개돼요."
+      },
+      "linesPersonal": {
+        "a": "청소는 목요일로 옮겼어요.",
+        "c": "항공권 가격이 내려갔어요.",
+        "d": "화요일로 진료 예약했어요."
+      },
+      "wrote": "{{name}}이(가) 오늘 작성: “배송이 늦어지면 무료 배송을 제안하세요.”",
+      "wrotePersonal": "{{name}}이(가) 오늘 작성: “전기 요금 납부일은 10일이에요.”",
+      "savedToday": "{{name}}이(가) 오늘 저장했어요",
+      "savedYesterday": "{{name}}이(가) 어제 저장했어요",
+      "savedMonday": "{{name}}이(가) 월요일에 저장했어요",
+      "now": "지금"
+    }
   }
 }

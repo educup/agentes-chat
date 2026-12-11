@@ -317,3 +317,48 @@ html:not([data-pointer]) .sv-card:focus-visible {
 .sv-error {
   color: var(--danger);
 }
+/* A secret view: one field, in the sign-in screen's step. */
+.sv-secret {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.sv-secret__site,
+.sv-secret__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sv-secret__keep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink2);
+}
+.sv-secret__keep > label {
+  cursor: pointer;
+}
+.sv-secret__acts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sv-connect__code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: var(--text-h2);
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--ink);
+}
+.sv-approval__change {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--ink2);
+}

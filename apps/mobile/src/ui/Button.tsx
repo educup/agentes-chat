@@ -165,11 +165,11 @@ export function primaryLook(theme: Pick<Theme, "colors">) {
 }
 
 /**
- * A disabled button on Android, Material 3's: its fill the ink at 10% (DisabledContainerOpacity) and its words the ink
- * at 38% (DisabledLabelTextOpacity), whatever its variant. iOS dims the whole button instead.
+ * A disabled button on Android, the web kit's: the faint words on a plate, whatever its variant, so its shape and its
+ * words still read (Material's ink at 38% on 10% came to about 2:1). iOS dims the whole button instead.
  */
-export function disabledLook(colors: Pick<AppColors, "ink">) {
-  return { fill: withAlpha(colors.ink, 0.1), text: withAlpha(colors.ink, 0.38) };
+export function disabledLook(colors: Pick<AppColors, "faint" | "plate">) {
+  return { fill: colors.plate, text: colors.faint };
 }
 
 /** The words on a tinted primary (`tint`): white, as on the agent's colored faces. */
@@ -189,7 +189,7 @@ const TEXT_PAD = 12;
  * haptic. Primary is the ink, solid (or a color of its own, `tint`, under white words); secondary a tonal fill
  * (`tonal`); ghost and text the ink's words (or the muted color's, `muted`) with no fill. A request's decision in the
  * conversation is its own size (`ask`): a capsule. On Android it is Material 3's (`BUTTON_SIZES`): it keeps its size
- * and ripples in its words' color, with no haptic, and disabled it takes Material's colors (`disabledLook`) rather than
+ * and ripples in its words' color, with no haptic, and disabled it takes the web's colors (`disabledLook`) rather than
  * fading.
  */
 export function Button({

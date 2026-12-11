@@ -928,6 +928,8 @@ export function MachinePage({ machineId }: { machineId: string }) {
   const title = machineTitle(m, t("machines.host.label"));
   // What most people never need, behind "Detalhes": the host's description, the version, the way out to the internet,
   // where agents work and who connected it.
+  // The workspace computer's agents have no internet now (lent "only" and that computer carries nothing, or ours).
+  const cutOff = Boolean(managed && (m.egressOffline || (m.online && m.egressWaiting) || m.noInternet === "ours"));
   const details = [
     m.kind === "host" && (
       <span key="host" className="small">
@@ -939,9 +941,9 @@ export function MachinePage({ machineId }: { machineId: string }) {
         {t("machines.versionShort", { version: m.runnerVersion })}
       </span>
     ),
-    // Egress draws nothing without an observation, a wait or a move: only then does it count as a detail.
-    ((m.online && m.egressVia) ||
-      (managed && (m.egressOffline || m.networkTransition || (m.online && (m.egressWaiting || m.egress?.ip))))) && (
+    // Egress draws nothing without an observation, a wait or a move: only then does it count as a detail. Its agents
+    // with no internet is never a detail: it shows under the status (`cutOff`).
+    !cutOff && ((m.online && m.egressVia) || (managed && (m.networkTransition || (m.online && m.egress?.ip)))) && (
       <Egress key="egress" machine={m} />
     ),
     // System mode: each agent works in its own home, never in the folder the computer was connected from.
@@ -1002,6 +1004,7 @@ export function MachinePage({ machineId }: { machineId: string }) {
             </span>
           )}
           {paused && <span className="small muted">{t("machines.pausedHint")}</span>}
+          {cutOff && <Egress machine={m} />}
         </div>
         {details.length > 0 && (
           <Disclosure summary={t("common.details")} className="machine-page__more">

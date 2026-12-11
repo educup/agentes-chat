@@ -99,6 +99,16 @@ export function createBetterAuthClient(origin = window.location.origin, language
       toResult(
         client.requestPasswordReset({ email, redirectTo, fetchOptions: { headers: humanCheckHeaders(humanCheck) } }),
       ),
+    sendEmailCode: (email, humanCheck) =>
+      toResult(
+        client.$fetch("/sign-in/email-code/send", {
+          method: "POST",
+          body: { email },
+          headers: humanCheckHeaders(humanCheck),
+        }),
+      ),
+    signInEmailCode: ({ email, code }) =>
+      toResult(client.$fetch("/sign-in/email-code", { method: "POST", body: { email, code } })),
     resetPassword: ({ token, newPassword }) => toResult(client.resetPassword({ token, newPassword })),
     // Only this account leaves the browser; the others signed in on it stay (ADR 0183). Never Better Auth's own
     // sign-out, which ends every one of them. With another account still in, the browser is on it now: the app loads

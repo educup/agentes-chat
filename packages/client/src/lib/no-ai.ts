@@ -15,7 +15,7 @@ import type {
   OrgStanding,
 } from "../api/types";
 import { ownsAgentMe } from "./agent-owner";
-import { groupPlans, type OwnSignInRow, ownSignInReady, ownSignIns, planWordOf } from "./ai-accounts";
+import { type ExistingAi, groupPlans, type OwnSignInRow, ownSignInReady, ownSignIns, planWordOf } from "./ai-accounts";
 import { answersOthers, audienceOf, managesAgent } from "./audience";
 import { type BillingHold, billingHoldOf } from "./billing";
 import { type SetupView, setupPending } from "./computer";
@@ -850,6 +850,16 @@ export function gateLine(
   if (gate.reason === "system" && kind === "devin" && gate.os === "windows")
     return { text: t("brain.reasons.systemDevin", { computer }), rechecks };
   return { text: t(`brain.reasons.${gate.reason}`, { computer, program }), rechecks };
+}
+
+/** The first account row of what the person has that its plan's gate dims (`gateDims`), with that gate. */
+export function firstDimmed(rows: readonly ExistingAi[], gateOf: (choice: PlanChoice) => PlanGate) {
+  for (const r of rows) {
+    if (r.kind !== "account") continue;
+    const gate = gateOf(planOfAccount(r.choice.login));
+    if (gateDims(gate)) return { gate, kind: r.choice.login.kind };
+  }
+  return undefined;
 }
 
 /** Why a plan's rows are dimmed (`gateDims`), in one line under them. */

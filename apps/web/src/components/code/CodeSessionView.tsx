@@ -28,13 +28,14 @@ import {
   MenuItem,
   MoreMenu,
   mayTakeFocus,
+  Notice,
   Popover,
-  planLevel,
   planLine,
   ResizeHandle,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
@@ -60,7 +61,7 @@ import {
   useCodeLayout,
   useSessionPanel,
 } from "./layout";
-import { conversationKey, isConversationKey, SessionTabs } from "./SessionTabs";
+import { conversationKey, conversationName, isConversationKey, SessionTabs } from "./SessionTabs";
 import { TerminalPane } from "./TerminalPane";
 
 /**
@@ -111,7 +112,7 @@ function SessionPage({ session: s }: { session: CodeSession }) {
   });
 
   // Its conversations (ADR 0215 §16): the main one, then the others by number. An older server has only the main one.
-  const others = (s.conversations ?? []).filter((c) => c.n > 1).sort((a, b) => a.n - b.n);
+  const others = (s.conversations ?? []).filter((c) => c.n > 1 && !c.closed).sort((a, b) => a.n - b.n);
   const conversations = [
     { key: TALK_TAB, rootId: s.rootId, n: 1 },
     ...others.map((c) => ({ key: conversationKey(c.rootId), rootId: c.rootId, n: c.n })),
@@ -323,6 +324,12 @@ function CodeConversation({
  * Under a conversation's composer: its agent's status line or, while another conversation or a task changes the
  * worktree's files (ADR 0215 §15), that this one only reads until that is done.
  */
+/** The conversation that changes the files now, by its name (its number when the session's read doesn't have it). */
+const writerName = (t: TFunction, session: CodeSession, n: number) => {
+  const c = session.conversations?.find((x) => x.n === n);
+  return c ? conversationName(t, c) : t("codeSessions.tabs.conversationN", { n });
+};
+
 function ComposerNote({ session, n }: { session: CodeSession; n: number }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -339,7 +346,7 @@ function ComposerNote({ session, n }: { session: CodeSession; n: number }) {
         ? t("codeSessions.writer.task", { title: writer.title, agent })
         : writer.n === 1
           ? t("codeSessions.writer.main", { agent })
-          : t("codeSessions.writer.other", { n: writer.n, agent })}
+          : t("codeSessions.writer.other", { name: writerName(t, session, writer.n), agent })}
     </>
   );
 }
@@ -397,7 +404,7 @@ function AgentStatus({ session }: { session: CodeSession }) {
           meter?.line ? (
             <span
               className="code-status__limit"
-              data-level={planLevel(meter.top?.used ?? 0, meter.state === "limited")}
+              data-level={meter.level}
               title={[meter.title, meter.alert].filter(Boolean).join(" · ")}
             >
               {meter.line}
@@ -592,15 +599,18 @@ function FailedBar({ session }: { session: CodeSession }) {
   const { org } = useOrg();
   const retry = useRetryCodeSession(org.id, session.id);
   return (
-    <div className="code-failed" role="alert">
-      <Icon name="alert" size={16} />
-      <span className="code-failed__t">
-        <b>{t("codeSessions.view.failed")}</b>{" "}
-        {session.worktree.errorCode === "github_access" ? t("codeSessions.view.githubAccess") : session.worktree.error}
-      </span>
-      <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
-        {t("codeSessions.view.retry")}
-      </Button>
-    </div>
+    <Notice
+      tone="danger"
+      icon="alert"
+      className="code-failed"
+      title={t("codeSessions.view.failed")}
+      action={
+        <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
+          {t("codeSessions.view.retry")}
+        </Button>
+      }
+    >
+      {session.worktree.errorCode === "github_access" ? t("codeSessions.view.githubAccess") : session.worktree.error}
+    </Notice>
   );
 }

@@ -108,7 +108,14 @@ test("a new address gets a code, with the answer every address gets, and the rig
   expect(await account()).toBeUndefined();
 
   const made = await type(`${code.slice(0, 3)} ${code.slice(3)}`, "NOVA@example.com");
-  expect(made).toMatchObject({ orgName: "Nova", locale: "pt-BR", ready: true, accounts: 1, account: null });
+  // Named as the app names a personal workspace of a person who gave no name: the chat profile's is none they gave.
+  expect(made).toMatchObject({
+    orgName: "Pessoal",
+    locale: "pt-BR",
+    ready: true,
+    accounts: 1,
+    account: { email: "n•••@example.com", name: "Nova Lima", current: true },
+  });
   const user = await account();
   expect(user).toMatchObject({ name: "Nova Lima", emailVerified: true, locale: "pt-BR" });
   expect(made.link).toMatchObject({ userId: user?.id, status: "active", externalId: SENDER });
@@ -183,6 +190,70 @@ test("an address that has an account by the time the code is typed keeps it: not
   // From now on it is asked as any account's address: a request to confirm in the app, never a code.
   expect((await ask(f.owner.email, "sender-known")).link).toMatchObject({ userId: f.owner.id, status: "pending" });
   expect(await codeEmails()).toHaveLength(1);
+});
+
+test("an account with no workspace gets a code, whoever may sign up, and the right code makes its personal workspace and links it", async () => {
+  // As a sign-in with Google leaves an account that never finished the onboarding.
+  await f.db
+    .insert(users)
+    .values({ id: "no-workspace", name: "Rui Costa", email: "rui@example.com", emailVerified: true });
+  const closed: SignupPolicy = { allowSignup: false, ownerByLink: false };
+  const asked = await ask(" Rui@Example.com ", SENDER, closed);
+  expect(asked).toMatchObject({ link: null, mailed: true });
+  const [sent, ...more] = await codeEmails();
+  expect(more).toEqual([]);
+  expect(sent?.to).toEqual(["rui@example.com"]);
+  expect(sent?.template).toMatchObject({ kind: "surface_code", account: true, display: "+1 555 0100" });
+
+  const made = await type(await lastCode(), "rui@example.com", SENDER, { signUp: closed, hold: true });
+  expect(made).toMatchObject({ orgName: "Rui", ready: false, accounts: 1, account: { email: "r•••@example.com" } });
+  expect(made.link).toMatchObject({ userId: "no-workspace", status: "active", externalId: SENDER });
+  expect((await f.db.select().from(users).where(eq(users.email, "rui@example.com"))).length).toBe(1);
+  const [member] = await f.db
+    .select()
+    .from(schema.organizationMembers)
+    .where(eq(schema.organizationMembers.userId, "no-workspace"));
+  expect(member).toMatchObject({ orgId: made.link.orgId, role: "owner" });
+});
+
+test("an account left by a chat sign-up whose workspace failed carries the chat profile's name: its workspace is not named by it", async () => {
+  await f.db
+    .insert(users)
+    .values({ id: "half-made", name: "Nova Lima", email: "nova@example.com", emailVerified: true, locale: "pt-BR" });
+  await ask("nova@example.com");
+  const made = await type(await lastCode(), "nova@example.com");
+  expect(made).toMatchObject({ orgName: "Pessoal", account: { name: "Nova Lima" } });
+});
+
+test("an account with no workspace whose address was never proven gets nothing, and one that made a workspace meanwhile keeps the code from linking", async () => {
+  await f.db.insert(users).values({ id: "unproven", name: "Uma", email: "uma@example.com" });
+  expect(await ask("uma@example.com")).toMatchObject({ link: null, mailed: false });
+  expect(await codeEmails()).toEqual([]);
+
+  await f.db.insert(users).values({ id: "later", name: "Lia", email: "lia@example.com", emailVerified: true });
+  await ask("lia@example.com", "sender-lia");
+  await createOrganization(f.db, "later", { name: "Lia's" });
+  expect(await errorOf(type(await lastCode(), "lia@example.com", "sender-lia"))).toBe("surface.code_gone");
+  expect(await f.db.select().from(surfaceLinks)).toEqual([]);
+});
+
+test("a blocked account, or one waiting for its deletion, is no account never set up: no code, and one sent before is gone", async () => {
+  await f.db.insert(users).values({ id: "blocked", name: "Bel", email: "bel@example.com", emailVerified: true });
+  await createOrganization(f.db, "blocked", { name: "Bel's" });
+  await f.db.update(users).set({ blockedAt: new Date() }).where(eq(users.id, "blocked"));
+  expect(await ask("bel@example.com")).toMatchObject({ link: null, mailed: false });
+  expect(await codeEmails()).toEqual([]);
+
+  await f.db.insert(users).values({ id: "leaving", name: "Leo", email: "leo@example.com", emailVerified: true });
+  await ask("leo@example.com", "sender-leo");
+  const code = await lastCode();
+  expect(code).toMatch(/^\d{6}$/);
+  await f.db
+    .update(users)
+    .set({ deletionDueAt: new Date(Date.now() + 86_400_000) })
+    .where(eq(users.id, "leaving"));
+  expect(await errorOf(type(code, "leo@example.com", "sender-leo"))).toBe("surface.code_gone");
+  expect(await f.db.select().from(surfaceLinks)).toEqual([]);
 });
 
 test("limits: a minute between two codes, 3 emails a day for a mailbox however it is spelled, 10 typed codes an hour", async () => {

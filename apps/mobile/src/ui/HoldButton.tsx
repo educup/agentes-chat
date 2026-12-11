@@ -58,7 +58,7 @@ export const OWN_HOLD = "own-hold";
  * stop, nothing asked. With reduced motion the fill is
  * linear (it shows time passing) with one tap at the start. No icon: the words are the button. On Android it keeps its
  * size (the fill alone answers the finger), the taps are the success one alone (`haptics.light` plays nothing there),
- * and disabled it takes Material's colors as `Button` does.
+ * and disabled it takes the web's colors as `Button` does.
  */
 export function HoldButton({
   label,

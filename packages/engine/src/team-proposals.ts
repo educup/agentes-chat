@@ -8,6 +8,7 @@ import {
   checkRoutine,
   type DraftPlace,
   giveApps,
+  giveSuggestedAi,
   mayCreateAgents,
   type ProposedRoutine,
   suggestAgentAi,
@@ -25,7 +26,6 @@ import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK, type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
 import { managesAgent } from "./audience";
 import { recordAudit } from "./audit";
-import { setAgentBrain } from "./brain-settings";
 import { invalidateOrg } from "./cache";
 import {
   addChannelMember,
@@ -44,7 +44,7 @@ import { openPersonAgentDm, personAgentDmKey } from "./dms";
 import { queuePlanWaiting } from "./email";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent, publishMessageCreated } from "./events";
-import { setAgentComputerTarget } from "./machines";
+import { agentNamed } from "./format";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import type { Notice } from "./notices";
 import { can, getMembership, requirePermission } from "./organizations";
@@ -529,7 +529,7 @@ const stepped = async <T>(step: string, run: () => Promise<T>) => {
  * (`create_agents`), in one transaction. Skills are an admin's (`manage_agents`): without that right
  * they are left out, named on the receipt, and the rest is made.
  * A step that fails undoes the whole team; the card stays open with that step and its reason. Its AI comes after,
- * as for a single proposal (an account of the clicker's that thinks for no agent, else the workspace's model).
+ * as for a single proposal (`suggestAgentAi`: as "Criar agente" starts, for the clicker).
  */
 export async function createTeam(deps: TeamDeps, userId: string, orgId: string, messageId: string) {
   const found = await teamMessage(deps.db, userId, orgId, messageId);
@@ -651,25 +651,13 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   // Cleared inside the transaction too: a run reading in between may have cached the team as it was.
   invalidateOrg(orgId);
   await events.flush();
-  // Its AI, one agent after the other: an account of the clicker's thinks for one agent at most.
+  // Its AI, one agent after the other: an account taken by the one before has no room for the next unless shared.
   const noAi: string[] = [];
   let thinking = false;
   for (const agent of made.agents) {
-    const ai = await suggestAgentAi(deps, orgId, userId);
-    if (ai.kind === "none") noAi.push(agent.id);
-    if (ai.kind !== "account") continue;
-    try {
-      await setAgentComputerTarget({ db: deps.db, pubsub: deps.pubsub }, userId, orgId, agent.id, ai.machineId, {
-        wakeWaits: false,
-      });
-      await setAgentBrain({ db: deps.db }, userId, orgId, agent.id, {
-        brain: ai.brain,
-        account: ai.accountId,
-      });
-      thinking = true;
-    } catch {
-      noAi.push(agent.id);
-    }
+    const given = await giveSuggestedAi(deps, userId, orgId, agent.id, await suggestAgentAi(deps, orgId, userId));
+    if (given === "none") noAi.push(agent.id);
+    if (given === "account") thinking = true;
   }
   if (thinking) await publishAgentsChanged(deps.pubsub, orgId, "workspace");
   const { agents: _agents, ...ids } = made;
@@ -684,7 +672,7 @@ export async function createTeam(deps: TeamDeps, userId: string, orgId: string, 
   await writeCard(deps, message, done, "creating");
   if ((await billingHold(deps.db, orgId)) === "payment") await queuePlanWaiting(deps.db, orgId);
   const [person] = await deps.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  const who = made.agents.map((a, i) => `@${a.handle} (${a.name}) ${livesIn(p.agents[i])}`).join(", ");
+  const who = made.agents.map((a, i) => `${agentNamed(a)} ${livesIn(p.agents[i])}`).join(", ");
   await tellProposer(
     deps,
     message,

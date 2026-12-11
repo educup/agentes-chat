@@ -2,17 +2,20 @@ import { connectorOAuthApps } from "@agenteschat/config";
 import {
   acceptCustomSuggestion,
   CONNECTOR_EVENTS,
+  type ConnectorConnection,
   type CustomDeps,
   composioConnectorsOf,
   connectCustomServer,
   connectOverHttp,
   connectorIconFile,
   connectorListing,
+  isCustom,
   listCustomServers,
   MCP_PRESETS,
   mcpPreset,
   NotFoundError,
   ownOAuthClient,
+  presetForServer,
   refreshCustomServer,
   removeOwnOAuthClient,
   requirePermission,
@@ -20,6 +23,7 @@ import {
   saveCustomTools,
   setOwnOAuthClient,
   settleConnectCards,
+  syncCustomTools,
   ValidationError,
   withComposio,
 } from "@agenteschat/engine";
@@ -99,8 +103,11 @@ const CustomServer = z
         name: z.string(),
         description: z.string(),
         readOnlyHint: z.boolean().nullable(),
-        suggestedAccess: Access.nullable().openapi({ description: "Our suggestion until an admin decides." }),
-        access: Decision.nullable().openapi({ description: "Null = not classified yet: hidden from agents." }),
+        suggestedAccess: Access.nullable().openapi({ description: "What the classifier says." }),
+        access: Decision.nullable().openapi({
+          description:
+            "The level agents get it at; a tool comes in with one. Null only on a tool stored before that and not listed since: hidden from agents.",
+        }),
         level: Decision.openapi({ description: "The decision, else the suggestion." }),
         suggestionSource: z.enum(["annotation", "verb", "preset", "judge", "judge_failed"]).nullable().openapi({
           description: "Where the suggestion came from: the server's hints, the name's verb, or the judge.",
@@ -112,7 +119,7 @@ const CustomServer = z
         sensitive: z.boolean().openapi({ description: "May only ask for approval or be off." }),
         pending: z
           .boolean()
-          .openapi({ description: "The name couldn't decide it and no one confirmed the suggestion yet." }),
+          .openapi({ description: "Its level was a guess (it came in asking for approval) and no one set it yet." }),
         off: z.boolean(),
         nameParts: z
           .object({ verb: z.string().nullable(), words: z.array(z.string()) })
@@ -169,7 +176,7 @@ const ReconnectId = z.uuid().optional().openapi({
     "Reconectar: the account whose sign-in or key this replaces (same address; its name, tools and grants stay). Without it a new account comes in.",
 });
 
-/** What connecting a server by address needs from the server: its routes' and the MCP tools' (`connect`). */
+/** What connecting a server, or any connector, takes on this server: the same for every route and MCP tool that connects one. */
 export function customDepsOf(deps: AppDeps): CustomDeps {
   const { db, config, adapters } = deps;
   const composio = composioConnectorsOf(adapters.mail);
@@ -191,10 +198,22 @@ export function customDepsOf(deps: AppDeps): CustomDeps {
 }
 
 /**
+ * After an OAuth return: a server by address lists its tools, and a one-click one takes our suggested classification.
+ * A catalog connector needs neither.
+ */
+export async function afterOAuthConnected(custom: CustomDeps, connection: ConnectorConnection, userId: string) {
+  if (!isCustom(connection)) return;
+  await syncCustomTools(custom, connection).catch(() => {});
+  if (presetForServer(connection.serverUrl)) {
+    await acceptCustomSuggestion(custom, userId, connection.orgId, connection.id).catch(() => {});
+  }
+}
+
+/**
  * Custom MCP servers by URL (admins): MCP-native OAuth (discovery + dynamic
- * client registration + PKCE + resource) or an API key; tools stay hidden
- * until an admin classifies each as read, write or approval. Agents get
- * `custom:{serverId}:read` / `:write` scopes.
+ * client registration + PKCE + resource) or an API key; tools come in working
+ * at the classifier's level (approval when sensitive or a guess) and an admin
+ * changes any of them. Agents get `custom:{serverId}:read` / `:write` scopes.
  */
 export function customConnectorRoutes(deps: AppDeps) {
   const { db, config, adapters } = deps;
@@ -362,7 +381,7 @@ export function customConnectorRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/connectors/custom/{serverId}/refresh",
       tags,
       security,
-      summary: "List the server's tools again (new ones come back unclassified)",
+      summary: "List the server's tools again (new ones come in at the classifier's level)",
       request: { params: ServerParams },
       responses: { 200: json(CustomServer), ...errors },
     }),
@@ -380,7 +399,7 @@ export function customConnectorRoutes(deps: AppDeps) {
       security,
       summary: "Save the label and the classification of each tool",
       description:
-        "Sensitive tools may only be `approval` or `off` (400 otherwise). `confirmed: false` applies a suggestion but leaves an ambiguous tool waiting for a decision. `useInstructions`, when given, turns the server's own instructions on or off for agents.",
+        "Sensitive tools may only be `approval` or `off` (400 otherwise). Only the tools given change. `confirmed: false` applies a level but leaves a guessed tool marked new. `useInstructions`, when given, turns the server's own instructions on or off for agents.",
       request: {
         params: ServerParams,
         body: body(
@@ -414,7 +433,7 @@ export function customConnectorRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/connectors/custom/{serverId}/accept-suggestion",
       tags,
       security,
-      summary: "Classify every pending tool as suggested, in one call; lists agents that could get access",
+      summary: "Apply the suggestion to every tool with no level yet, in one call; lists agents that could get access",
       request: { params: ServerParams },
       responses: {
         200: json(

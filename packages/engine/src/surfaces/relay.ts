@@ -34,8 +34,9 @@ export type RelayPlan = { linkId: string; locale: AppLocale } | { refused: Relay
  * Whether a message from `requesterId` to `recipientId` may also go to the recipient's outside chat: their active link
  * on an account allowed to use the surface, the right hand allowed to talk to them, the requester one who may write
  * to them in the app, and the day's limits not reached. Every refusal leaves the message in the app, as without it.
- * The link must be the account its chat chose and in use, written from within `NUDGE_RECENT_MS` as nudges require:
- * anyone can get a person to type a code, and a link nobody chose (`chosenAt` null) was never written from.
+ * The link must be in use, written from within `NUDGE_RECENT_MS` as nudges require: anyone can get a person to type a
+ * code, and a link nobody chose was never written from, as only the account its chat talks to takes a message. One
+ * the chat chose and then left for another account still gets it, labelled with its workspace and account.
  */
 export async function planSurfaceRelay(
   db: Database,
@@ -50,8 +51,7 @@ export async function planSurfaceRelay(
   const requester = await getMembership(db, input.requesterId, input.orgId);
   if (!requester || !can(requester, "post")) return refused("requester");
   if (
-    !link?.chosenAt ||
-    !link.lastSeenAt ||
+    !link?.lastSeenAt ||
     link.lastSeenAt.getTime() <= Date.now() - NUDGE_RECENT_MS ||
     !person ||
     !surfaceAllowed(person.email) ||

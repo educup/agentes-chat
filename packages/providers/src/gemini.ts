@@ -28,6 +28,7 @@ import {
   stableToolsFirst,
   systemText,
 } from "./types";
+import { decodeVideo, type VideoCheck, type VideoJob, type VideoRequest, videoBlockedError } from "./videos";
 
 /** The most `max_output_tokens` a call that isn't in the background may ask for: above it Google answers 400. */
 const MAX_OUTPUT_TOKENS = 65_536;
@@ -236,6 +237,8 @@ export function createGeminiProvider(
       }
     },
     generateImage: (request, { apiKey }) => geminiImages(http, request, apiKey),
+    startVideo: (request, { apiKey }) => geminiStartVideo(http, request, apiKey),
+    checkVideo: (jobId, { apiKey, signal }) => geminiCheckVideo(http, jobId, apiKey, signal),
   };
 }
 
@@ -336,6 +339,121 @@ async function geminiImages(http: typeof fetch, request: ImageRequest, apiKey: s
     }
   }
   return { images: made, ...(model ? { model } : {}), usage };
+}
+
+const INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions";
+
+/** An interaction's failure: Google's safety codes are a refusal, anything else keeps its words. */
+function interactionFailure(status: number | undefined, error: { code?: string; message?: string } | undefined) {
+  if (error?.code && BLOCKED.has(error.code)) return videoBlockedError(error.message);
+  return errorOf(status, error?.code, error?.message);
+}
+
+/**
+ * A clip handed to Gemini (ADR 0293) over the Interactions API in the background: the prompt and the pictures to start
+ * and end on as the input's items (two make an interpolation between them), a video `response_format` (shape,
+ * resolution, length as "8s"), `background` with `store` so the job outlives this call. Answers with the interaction's
+ * id; a prompt Google blocks is `videoBlockedError`.
+ */
+async function geminiStartVideo(http: typeof fetch, request: VideoRequest, apiKey: string): Promise<VideoJob> {
+  const frames = [request.firstFrame, request.lastFrame].filter((f) => f !== undefined);
+  let res: Response;
+  try {
+    res = await http(INTERACTIONS, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        model: request.model,
+        input: [
+          { type: "text", text: request.prompt },
+          ...frames.map((f) => ({ type: "image", mime_type: f.mediaType, data: f.data })),
+        ],
+        response_format: {
+          type: "video",
+          aspect_ratio: request.aspect,
+          resolution: request.resolution,
+          duration: `${request.seconds}s`,
+        },
+        background: true,
+        store: true,
+      }),
+      signal: request.signal,
+    });
+  } catch {
+    throw request.signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !answer) throw interactionFailure(res.status, answer?.error as { code?: string; message?: string });
+  const id = typeof answer.id === "string" ? answer.id : "";
+  if (!id) throw new ProviderError("the provider sent no job for the video", true);
+  return { jobId: id };
+}
+
+/** An interaction's video (its `model_output` steps' video items) and its words. */
+function videoOf(body: Record<string, unknown>): { data: string | null; text: string } {
+  let data: string | null = null;
+  let text = "";
+  for (const step of Array.isArray(body.steps) ? body.steps : []) {
+    if (!step || typeof step !== "object" || (step as Step).type !== "model_output") continue;
+    const content = (step as Step).content;
+    for (const item of Array.isArray(content) ? content : [content]) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (o.type === "video" && typeof o.data === "string" && !data) data = o.data;
+      else if (o.type === "text" && typeof o.text === "string") text += o.text;
+    }
+  }
+  return { data, text: text.trim() };
+}
+
+/**
+ * Where a clip's interaction stands at Gemini (`GET /v1beta/interactions/{id}`): working until it is `completed`, then
+ * its video (base64 in a `model_output` step), after which the stored interaction is deleted (Google keeps stored ones
+ * for weeks). An answer in words and no video is the model declining the prompt.
+ */
+async function geminiCheckVideo(
+  http: typeof fetch,
+  jobId: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<VideoCheck> {
+  const url = `${INTERACTIONS}/${encodeURIComponent(jobId)}`;
+  let res: Response;
+  try {
+    res = await http(url, { headers: { "x-goog-api-key": apiKey }, signal });
+  } catch {
+    throw signal?.aborted
+      ? new ProviderError("request aborted", false)
+      : new ProviderError("could not reach provider", true);
+  }
+  const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !answer) throw interactionFailure(res.status, answer?.error as { code?: string; message?: string });
+  const status = typeof answer.status === "string" ? answer.status : "";
+  if (status !== "completed" && status !== "failed" && status !== "cancelled") return { state: "working" };
+  const first = (Array.isArray(answer.errors) ? answer.errors[0] : undefined) as
+    | { code?: string; message?: string }
+    | undefined;
+  let check: VideoCheck;
+  if (status !== "completed") check = { state: "failed", error: interactionFailure(undefined, first) };
+  else {
+    const { data, text } = videoOf(answer);
+    if (data) {
+      try {
+        check = { state: "done", video: decodeVideo(data) };
+      } catch (error) {
+        check = {
+          state: "failed",
+          error:
+            error instanceof ProviderError ? error : new ProviderError("could not read the provider's video", false),
+        };
+      }
+    } else check = { state: "failed", error: text ? videoBlockedError(text) : interactionFailure(undefined, first) };
+  }
+  // Best effort: a stored interaction holds the video at Google until deleted.
+  await http(url, { method: "DELETE", headers: { "x-goog-api-key": apiKey } }).catch(() => undefined);
+  return check;
 }
 
 function toBody(request: ModelRequest) {

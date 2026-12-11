@@ -21,13 +21,14 @@ export interface SignInFlow {
 }
 
 /** A step after the e-mail: each is a screen of its own. */
-export type SignInStep = "password" | "social" | "noPassword" | "name" | "closed" | "expired" | "forgot";
+export type SignInStep = "password" | "social" | "noPassword" | "emailCode" | "name" | "closed" | "expired" | "forgot";
 
 /** Where each step's screen lives (`app/(auth)/(pages)/sign-in/*`). */
 export const SIGN_IN_STEP_PATH: Record<SignInStep, string> = {
   password: "/sign-in/password",
   social: "/sign-in/social",
   noPassword: "/sign-in/no-password",
+  emailCode: "/sign-in/email-code",
   name: "/sign-in/name",
   closed: "/sign-in/closed",
   expired: "/sign-in/expired",

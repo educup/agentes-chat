@@ -16,9 +16,10 @@ import { useTheme } from "../theme";
 /**
  * The sky's height under the status bar. One height whatever the keyboard does: these screens keep the keyboard up
  * from the first question to the last, so a sky that gave way to it would jump on every step. `low` for a question
- * that takes two lines (the workspace's name, the team's address).
+ * that takes two lines (the workspace's name, the team's address); `tall` for a band that is a portrait (the first
+ * agent met on the first run).
  */
-const SKY = { normal: 130, low: 88 } as const;
+const SKY = { normal: 130, low: 88, tall: 168 } as const;
 /** The agent over the sky's bottom edge, its feet on the text below. */
 const AGENT = 96;
 const AGENT_OVERLAP = 8;
@@ -82,8 +83,13 @@ export interface AuthScaffoldProps {
   expression?: Expression;
   /** Over the screen and outside the steps, so a step's change never remounts it (the bot check's WebView). */
   overlay?: ReactNode;
-  /** A lower sky, for a title that takes two lines. */
+  /** A lower sky, for a title that takes two lines; a taller one for a portrait. */
   sky?: keyof typeof SKY;
+  /**
+   * Drawn in the band instead of the pixel sky, filling it (the first agent's portrait wall, the team's night on the
+   * first run's plan step). What stands on the band (`hero`, the agent) stays on its edge.
+   */
+  scene?: ReactNode;
   /** The sky of this server (day on the Cloud, dusk on a team's own) instead of the app's: where a connection leads. */
   skyHost?: string;
   /**
@@ -120,6 +126,7 @@ export function AuthScaffold({
   skyHost,
   toolbar = false,
   hero,
+  scene,
 }: AuthScaffoldProps) {
   const { colors, reducedMotion } = useTheme();
   const { t } = useTranslation();
@@ -146,7 +153,9 @@ export function AuthScaffold({
           accessibilityLabel={t("mobile.auth.skyLabel")}
           accessibilityRole="image"
         >
-          {skyHost ? (
+          {scene ? (
+            <View style={skyStyle}>{scene}</View>
+          ) : skyHost ? (
             <WorkspaceSky host={skyHost} fade={0.55} style={skyStyle} />
           ) : (
             <Sky color="sky" depth={0.9} fade={0.55} style={skyStyle} />

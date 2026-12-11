@@ -34,7 +34,7 @@ test("the island's corner and the clip it grows and folds with are one value, pe
 
 test("boxes holding buttons take their corner from them: the button's plus the room around it", () => {
   expect(last(".ac-toast", "border-radius")).toBe("calc(var(--control-r-sm) + var(--toast-pad))");
-  expect(last(".noai-banner", "border-radius")).toBe("calc(var(--control-r-sm) + var(--space-2))");
+  expect(last(".ac-notice", "border-radius")).toBe("calc(var(--control-r-sm) + var(--space-2))");
   expect(last(".cmp-banner", "border-radius")).toBe("calc(var(--control-r-sm) + 10px)");
   // The toast's × sits 4 from its side and 12 from its top: no plate there can follow the corner.
   expect(last(".ac-toast>.ac-toast__close:hover", "background")).toBe("0 0");

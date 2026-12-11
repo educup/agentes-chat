@@ -16,6 +16,7 @@ import { ConflictError, ValidationError } from "../errors";
 import { composioUserId, orgOfComposioUser } from "../mail/accounts";
 import { notifyComposioLimit } from "../notification-producers";
 import { requirePermission } from "../organizations";
+import { place } from "../places";
 import { actionLevel, POSTING_ACTIONS } from "./classify";
 import {
   type ConnectOutcome,
@@ -386,7 +387,7 @@ export async function composioFailure(
     await markToReconnect(deps.db, connection, error.message);
     return fail(
       "connector.needs_reconnect",
-      `The ${connection.label} account stopped working (its sign-in expired or was removed). Someone who manages connectors must reconnect it in Settings › Connectors and MCPs.`,
+      `The ${connection.label} account stopped working (its sign-in expired or was removed). Someone who manages connectors must reconnect it in ${place("connectors")}.`,
     );
   }
   if (error instanceof ComposioKeyError) {

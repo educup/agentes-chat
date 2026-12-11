@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
+import { ne, schema } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -231,22 +231,32 @@ describe("listing a connection's tools", () => {
     const deps = depsOf(f, { connect: mcp.connect, judge });
     const server = await connectAds(f, deps);
     const by = new Map(server.tools.map((t) => [t.name, t]));
+    // The level it works at, then what the classifier said: a judge's answer is a guess, so it asks for approval and
+    // is marked new (ADR 0016 addendum of 2026-12-09).
     const row = (name: string) => {
       const t = by.get(name);
-      return [t?.level, t?.suggestionSource, t?.suggestionReason, t?.sensitive, t?.pending];
+      return [t?.access, t?.suggestedAccess, t?.suggestionSource, t?.suggestionReason, t?.sensitive, t?.pending];
     };
-    expect(row("campaign_list")).toEqual(["read", "verb", "verb_read", false, false]);
-    expect(row("campaign_budget_update")).toEqual(["write", "verb", "verb_write", false, false]);
-    expect(row("campaign_delete")).toEqual(["approval", "verb", "verb_sensitive", true, false]);
-    expect(row("report_export")).toEqual(["read", "annotation", "read_only_hint", false, false]);
-    expect(row("campaign_status_toggle")).toEqual(["approval", "annotation", "destructive_hint", false, false]);
-    expect(row("pixel_track")).toEqual(["write", "judge", "changes_undoable", false, true]);
-    expect(row("report_task_run")).toEqual(["read", "judge", "reads_only", false, true]);
-    // Subjects and readable parts come from the name; nothing is decided yet.
+    expect(row("campaign_list")).toEqual(["read", "read", "verb", "verb_read", false, false]);
+    expect(row("campaign_budget_update")).toEqual(["write", "write", "verb", "verb_write", false, false]);
+    expect(row("campaign_delete")).toEqual(["approval", "approval", "verb", "verb_sensitive", true, false]);
+    expect(row("report_export")).toEqual(["read", "read", "annotation", "read_only_hint", false, false]);
+    expect(row("campaign_status_toggle")).toEqual([
+      "approval",
+      "approval",
+      "annotation",
+      "destructive_hint",
+      false,
+      false,
+    ]);
+    expect(row("pixel_track")).toEqual(["approval", "write", "judge", "changes_undoable", false, true]);
+    expect(row("report_task_run")).toEqual(["approval", "read", "judge", "reads_only", false, true]);
+    // Subjects and readable parts come from the name; it works at its level already.
     expect(by.get("campaign_budget_update")).toMatchObject({
       subject: "campaign",
       nameParts: { verb: "update", words: ["campaign", "budget"] },
-      access: null,
+      access: "write",
+      level: "write",
       off: false,
     });
     // One request for both ambiguous tools; only their names and descriptions go in.
@@ -264,14 +274,15 @@ describe("listing a connection's tools", () => {
       "catalog_feed_refresh",
     ]);
     expect(again.tools.find((t) => t.name === "catalog_feed_refresh")).toMatchObject({
-      level: "write",
+      access: "approval",
+      suggestedAccess: "write",
       suggestionReason: "replaces_data",
       pending: true,
     });
     expect(again.tools.find((t) => t.name === "pixel_track")?.suggestionReason).toBe("changes_undoable");
   });
 
-  test("the judge fails (or there is none): approval, 'couldn't tell', still waiting; asked again next time", async () => {
+  test("the judge fails (or there is none): approval, 'couldn't tell', marked new; asked again next time", async () => {
     f = await setup();
     const mcp = adsMcp();
     let fail = true;
@@ -286,6 +297,7 @@ describe("listing a connection's tools", () => {
     const deps = depsOf(f, { connect: mcp.connect, judge });
     const server = await connectAds(f, deps);
     expect(server.tools.find((t) => t.name === "pixel_track")).toMatchObject({
+      access: "approval",
       level: "approval",
       suggestionSource: "judge_failed",
       suggestionReason: "unknown",
@@ -294,8 +306,10 @@ describe("listing a connection's tools", () => {
     });
     fail = false;
     const again = await refreshCustomServer(deps, f.owner.id, f.org.id, server.id);
+    // The judge's answer is a guess too: it keeps asking for approval, the suggestion now the judge's.
     expect(again.tools.find((t) => t.name === "pixel_track")).toMatchObject({
-      level: "write",
+      access: "approval",
+      suggestedAccess: "write",
       suggestionSource: "judge",
       pending: true,
     });
@@ -307,8 +321,9 @@ describe("listing a connection's tools", () => {
     });
     if (none.status !== "connected") throw new Error("expected connected");
     expect(none.server.tools.find((t) => t.name === "report_task_run")).toMatchObject({
-      level: "approval",
+      access: "approval",
       suggestionReason: "unknown",
+      pending: true,
     });
   });
 });
@@ -341,8 +356,8 @@ describe("the person's choices", () => {
       campaign_delete: "approval",
       report_export: "off",
       campaign_status_toggle: "off",
-      pixel_track: "approval", // decided by the person
-      report_task_run: "read", // the suggestion applies, but it still waits for a decision
+      pixel_track: "approval", // set by the person
+      report_task_run: "read", // a level applied without the person's say: still marked new
     };
     const saved = await saveCustomTools(deps, fx.owner.id, fx.org.id, server.id, {
       label: "Ads",
@@ -394,7 +409,7 @@ describe("the person's choices", () => {
       ["agent", fx.agent.id, "campaign_budget_update"],
     ]);
 
-    // Accepting the suggestions keeps decisions and doesn't confirm what still waits.
+    // Accepting the suggestions keeps the levels set and doesn't confirm what is still marked new.
     const accepted = await acceptCustomSuggestion(deps, fx.owner.id, fx.org.id, server.id);
     expect(accepted.server.tools.find((t) => t.name === "report_export")?.access).toBe("off");
     expect(accepted.server.tools.filter((t) => t.pending).map((t) => t.name)).toEqual(["report_task_run"]);
@@ -483,5 +498,99 @@ describe("the person's choices", () => {
     });
     expect(budget(saved.tools)).toEqual(["write", false]);
     expect(await relist()).toEqual(["write", false]);
+  });
+});
+
+describe("tools come in working (ADR 0016 addendum of 2026-12-09)", () => {
+  test("each at the classifier's level, approval when sensitive or a guess; agents use them with nobody saving", async () => {
+    f = await setup();
+    const fx = f;
+    const mcp = adsMcp();
+    const deps = depsOf(fx, { connect: mcp.connect, judge: adsJudge() });
+    const server = await connectAds(fx, deps);
+    expect(server.reviewedAt).toBeNull();
+    const levels = Object.fromEntries(server.tools.map((t) => [t.name, [t.access, t.pending]]));
+    expect(levels).toEqual({
+      campaign_budget_update: ["write", false], // the verb
+      campaign_delete: ["approval", false], // sensitive
+      campaign_list: ["read", false], // the verb
+      campaign_status_toggle: ["approval", false], // the server's warning
+      pixel_track: ["approval", true], // the judge said write: a guess
+      report_export: ["read", false], // the annotation
+      report_task_run: ["approval", true], // the judge said read: a guess
+    });
+
+    // A new connection is every agent's, whole: its tools reach the agent as they came in.
+    const gateway = createToolGateway({ sources: [createConnectorToolSource(deps)] });
+    const ctx = await runContext(fx);
+    expect((await gateway.list(ctx)).map((t) => t.name).sort()).toEqual([
+      "ads_campaign_budget_update",
+      "ads_campaign_delete",
+      "ads_campaign_list",
+      "ads_campaign_status_toggle",
+      "ads_pixel_track",
+      "ads_report_export",
+      "ads_report_task_run",
+    ]);
+    const call = (name: string, id: string, why?: string) =>
+      gateway.invoke(ctx, { toolUseId: id, name, input: why ? { id: 1, why } : { id: 1 } });
+    expect((await call("ads_campaign_list", "t1")).type).toBe("result");
+    expect((await call("ads_campaign_budget_update", "t2")).type).toBe("result");
+    // A guess asks a person, whatever the judge said: even its "read".
+    expect((await call("ads_report_task_run", "t3", WHY)).type).toBe("approval");
+    expect((await call("ads_pixel_track", "t4", WHY)).type).toBe("approval");
+    expect(mcp.state.calls).toEqual(["campaign_list", "campaign_budget_update"]);
+  });
+
+  test("one tool saved on its own: its level, no longer new; the others stay as they are", async () => {
+    f = await setup();
+    const fx = f;
+    const mcp = adsMcp();
+    const deps = depsOf(fx, { connect: mcp.connect, judge: adsJudge() });
+    const server = await connectAds(fx, deps);
+    // The same level it came in at: picking it confirms it.
+    const kept = await saveCustomTools(deps, fx.owner.id, fx.org.id, server.id, {
+      label: "Ads",
+      tools: [{ name: "pixel_track", access: "approval", label: "pixel_track" }],
+    });
+    expect(kept.tools.find((t) => t.name === "pixel_track")).toMatchObject({ access: "approval", pending: false });
+    expect(kept.tools.find((t) => t.name === "report_task_run")).toMatchObject({ access: "approval", pending: true });
+    const read = await saveCustomTools(deps, fx.owner.id, fx.org.id, server.id, {
+      label: "Ads",
+      tools: [{ name: "report_task_run", access: "read", label: "report_task_run" }],
+    });
+    expect(read.tools.find((t) => t.name === "report_task_run")).toMatchObject({ access: "read", pending: false });
+    expect(read.tools.filter((t) => t.pending)).toEqual([]);
+    // The rest kept the levels they came in at.
+    expect(read.tools.find((t) => t.name === "campaign_budget_update")?.access).toBe("write");
+    expect(read.tools.find((t) => t.name === "campaign_delete")?.access).toBe("approval");
+  });
+
+  test("a tool stored with no level (before levels came on arrival) takes one on the next listing; a level set stays", async () => {
+    f = await setup();
+    const fx = f;
+    const mcp = adsMcp();
+    const deps = depsOf(fx, { connect: mcp.connect, judge: adsJudge() });
+    const server = await connectAds(fx, deps);
+    await saveCustomTools(deps, fx.owner.id, fx.org.id, server.id, {
+      label: "Ads",
+      tools: [{ name: "campaign_list", access: "off", label: "campaign_list" }],
+    });
+    // As an earlier version stored every new tool: no level, hidden from agents.
+    await fx.db.update(schema.customTools).set({ access: null }).where(ne(schema.customTools.name, "campaign_list"));
+    const stored = await fx.db.select().from(schema.customTools);
+    expect(stored.filter((t) => t.access !== null).map((t) => t.name)).toEqual(["campaign_list"]);
+
+    const again = await refreshCustomServer(deps, fx.owner.id, fx.org.id, server.id);
+    expect(Object.fromEntries(again.tools.map((t) => [t.name, t.access]))).toEqual({
+      campaign_budget_update: "write",
+      campaign_delete: "approval",
+      campaign_list: "off",
+      campaign_status_toggle: "approval",
+      pixel_track: "approval",
+      report_export: "read",
+      report_task_run: "approval",
+    });
+    expect(again.tools.filter((t) => t.pending).map((t) => t.name)).toEqual(["pixel_track", "report_task_run"]);
   });
 });

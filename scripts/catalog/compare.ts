@@ -2,11 +2,15 @@
  * Compares a run's pictures with main's, by hash, and says whether the author listed what changed.
  *
  *   bun scripts/catalog/compare.ts --head <manifest> [--base <manifest>] [--again <manifest>] [--seen <manifest>]
+ *     [--files <file> [--main-app <manifest>] [--main-data <manifest>]]
  *     --out <dir> [--body <file>] [--kit true|false] [--suite web|phone]
  *
- * `--head`, `--base` and `--again` may each be given once per shard: the shards' manifests are read as one. `--again`
- * is a second take of the stories whose pictures differed from main's: a picture counts as changed only when the
- * second take repeats it. `--seen` (once per manifest) is an earlier run of main: a look main drew there is no change.
+ * `--head`, `--base`, `--again`, `--main-app` and `--main-data` may each be given once per shard: the shards' manifests
+ * are read as one. `--again` is a second take of the stories whose pictures differed from main's: a picture counts as
+ * changed only when the second take repeats it. `--seen` (once per manifest) is an earlier run of main: a look main drew
+ * there is no change. `--files` lists the paths a pull request changes, one a line. When they change the stories' sample
+ * data and not its list (`swapsCount` in sample-data.ts), `--main-app` and `--main-data` are the takes with it swapped
+ * (`Swapped`), also written to `<out>/main-app.json` and `<out>/main-data.json`.
  * `--body` is a pull request's description: without it the run is not a pull request's, and a pull request's run with no
  * pictures of main's to compare with is `not_compared`, never `none`. Writes `<out>/diff.json`, `<out>/summary.md` (text only) and `<out>/manifest.json` (the
  * head's shards as one, a picture the second take did not repeat recorded as unstable). Changed pictures never fail it.
@@ -17,6 +21,7 @@ import { parseArgs } from "node:util";
 import type { Manifest, Shot } from "./capture";
 import { matches, parseIntent } from "./intent";
 import type { Difference } from "./png";
+import { swapsCount } from "./sample-data";
 import { type Suite, suiteOf, WEB } from "./suites";
 
 export type Diff = {
@@ -31,7 +36,19 @@ export type Diff = {
   state: "none" | "listed" | "unlisted" | "needs_person" | "not_compared";
   /** Why a pull request's run was not compared, short enough for a commit status. */
   not_compared?: string;
+  /**
+   * When a pull request changes the stories' sample data: `only`, the pictures that only show new content, which are no
+   * change; then the changed stories by what the two sides of a picture show: both the new content (`before` is main's
+   * app with it), both main's (`after` is this pull request's app with it), or one each, as without the swap (`mixed`).
+   */
+  sample?: { only: { story: string; mode: string }[]; newContent: string[]; mainContent: string[]; mixed: string[] };
 };
+
+/**
+ * The changed stories once more, with the two sides' sample data swapped: main's app with the pull request's sample
+ * data, and the pull request's app with main's. Null when not taken.
+ */
+export type Swapped = { mainApp: Manifest | null; mainData: Manifest | null };
 
 /** Shards of one run as one manifest. */
 export function merge(parts: Manifest[]): Manifest {
@@ -71,6 +88,8 @@ export function incomparable(head: Manifest, base: Manifest | null) {
 const shotsOf = (manifest: Manifest | null) =>
   new Map(manifest?.stories.flatMap((s) => Object.entries(s.shots).map(([mode, shot]) => [`${s.id} ${mode}`, shot])));
 
+const hashOf = (shot: Shot | undefined) => (shot && "hash" in shot ? shot.hash : null);
+
 /** Every look main's earlier runs drew of each picture, by `<story> <mode>`. */
 function looksOf(seen: Manifest[]) {
   const looks = new Map<string, Set<string>>();
@@ -84,6 +103,13 @@ function looksOf(seen: Manifest[]) {
  * By hash. With `again`, a picture that differs from main's is changed only when the second take has the same hash: a
  * picture that does not repeat is unstable, main's look in the second take too, as is one that is unstable on main,
  * which is never compared, and one whose look an earlier run of main (`seen`) drew.
+ *
+ * With `swapped`, a picture that differs from main's is no change when the two apps draw both contents alike: main's app
+ * draws the pull request's as the pull request does, and the pull request's app draws main's as main did. The second is
+ * what no edit of the sample data gets around: a story can draw anything, or stop showing what the app changed, and
+ * there main's own stories are drawn. Otherwise both sides hold the same content where the takes allow: where main's app
+ * draws the new content differently, that picture is the `before`; where it draws it alike and the pull request's app
+ * draws main's differently, that one is the `after`.
  */
 export function compare(
   head: Manifest,
@@ -94,6 +120,7 @@ export function compare(
   seen: Manifest[] = [],
   /** A pull request's run: with no base it can compare with, it is `not_compared`; a push's stays `none`. */
   pr = false,
+  swapped?: Swapped,
 ): Diff {
   if (again && JSON.stringify(again.environment) !== JSON.stringify(head.environment)) {
     throw new Error("The second take comes from another environment than the first");
@@ -102,6 +129,12 @@ export function compare(
   const before = new Map<string, Shot>(comparable ? shotsOf(base) : []);
   const second = shotsOf(again ?? null);
   const looks = looksOf(seen);
+  const mainApp = shotsOf(swapped?.mainApp ?? null);
+  const mainData = shotsOf(swapped?.mainData ?? null);
+  const only: { story: string; mode: string }[] = [];
+  const newContent = new Set<string>();
+  const mainContent = new Set<string>();
+  const mixed = new Set<string>();
   const diff: Diff = {
     base_commit: base?.commit ?? null,
     changed: [],
@@ -122,15 +155,26 @@ export function compare(
       else if ("error" in shot) diff.errors.push({ story: s.id, mode, message: shot.error });
       else {
         const was = before.get(key);
-        const retake = second.get(key);
         if (was && "unstable" in was) diff.unstable.push({ story: s.id, mode });
         else if (!was || !("hash" in was)) diff.added.push({ story: s.id, mode, after: shot.hash });
         else if (was.hash === shot.hash) continue;
         else if (looks.get(key)?.has(shot.hash)) diff.unstable.push({ story: s.id, mode });
-        else if (again && !(retake && "hash" in retake && retake.hash === shot.hash)) {
-          diff.unstable.push({ story: s.id, mode });
-        } else {
-          diff.changed.push({ story: s.id, mode, before: was.hash, after: shot.hash });
+        else if (again && hashOf(second.get(key)) !== shot.hash) diff.unstable.push({ story: s.id, mode });
+        else {
+          const onMain = hashOf(mainApp.get(key));
+          const onData = hashOf(mainData.get(key));
+          if (onMain === shot.hash && onData === was.hash) {
+            only.push({ story: s.id, mode });
+            continue;
+          }
+          const [before, after, sides]: [string, string, Set<string>] =
+            onMain && onMain !== shot.hash
+              ? [onMain, shot.hash, newContent]
+              : onMain && onData
+                ? [was.hash, onData, mainContent]
+                : [was.hash, shot.hash, mixed];
+          sides.add(s.id);
+          diff.changed.push({ story: s.id, mode, before, after });
           if (!matches(listed ?? [], s)) diff.unlisted.push({ story: s.id, mode });
         }
       }
@@ -140,6 +184,15 @@ export function compare(
     if (pictured.has(key) || !("hash" in shot)) continue;
     const [story, mode] = key.split(" ") as [string, string];
     diff.removed.push({ story, mode, before: shot.hash });
+  }
+  if (swapped) {
+    const changed = new Set(diff.changed.map((x) => x.story));
+    diff.sample = {
+      only: only.filter((x) => !changed.has(x.story)),
+      newContent: [...newContent],
+      mainContent: [...mainContent],
+      mixed: [...mixed],
+    };
   }
   diff.state = !diff.changed.length ? "none" : kit ? "needs_person" : diff.unlisted.length ? "unlisted" : "listed";
   if (pr && !comparable) {
@@ -226,6 +279,10 @@ export function kept(
 /** How many stories a list of pictures is from. */
 export const storyCount = (list: { story: string }[]) => new Set(list.map((x) => x.story)).size;
 
+/** "12 stories only show new sample content", or nothing for none. */
+export const onlyContent = (stories: number) =>
+  stories ? `${stories} ${stories === 1 ? "story only shows" : "stories only show"} new sample content` : "";
+
 /** Up to `max` names, then how many more. */
 export function names(list: string[], max = 20) {
   const unique = [...new Set(list)];
@@ -252,8 +309,27 @@ export function details(diff: Diff, head: Manifest, reason?: (x: { story: string
   const title = (x: { story: string }) => titles.get(x.story) ?? x.story;
   const lines: string[] = [];
   if (diff.changed.length) lines.push("", "Changed:", ...names(diff.changed.map(title)));
+  for (const [stories = [], why] of [
+    [
+      diff.sample?.newContent,
+      "the picture before is main's app with this pull request's sample content, so only what the app changed differs",
+    ],
+    [
+      diff.sample?.mainContent,
+      "the picture after is this pull request's app with main's sample content, because the new content does not show what the app changed",
+    ],
+    [
+      diff.sample?.mixed,
+      "the picture before is main's own with main's sample content: swapping the sample data could not tell new content from a change of the app",
+    ],
+  ] as const) {
+    if (stories.length) lines.push("", `In ${stories.length} of these, ${why}.`);
+  }
   if (diff.unlisted.length && diff.listed)
     lines.push("", "Not listed by the author:", ...names(diff.unlisted.map(title)));
+  if (diff.sample?.only.length) {
+    lines.push("", "Only new sample content (not counted as changed):", ...names(diff.sample.only.map(title)));
+  }
   if (diff.unstable.length) {
     lines.push(
       "",
@@ -329,10 +405,11 @@ export function summary(
           needs_person: `${changed} changed in the shared components. A person looks at those.`,
           not_compared: `Not compared with main: ${diff.not_compared}.`,
         }[diff.state];
+  const content = onlyContent(storyCount(diff.sample?.only ?? []));
   return [
     `## ${suite.heading}`,
     "",
-    headline,
+    content ? `${headline} ${content}.` : headline,
     "",
     `${diff.changed.length} pictures changed, ${diff.added.length} added, ${diff.removed.length} removed, ${diff.unstable.length} unstable, ${diff.errors.length} broken, ${blankOf(head).length} blank.`,
     ...(why ? ["", why] : diff.base_commit ? ["", `Compared with main at \`${diff.base_commit.slice(0, 7)}\`.`] : []),
@@ -349,6 +426,9 @@ if (import.meta.main) {
       base: { type: "string", multiple: true },
       again: { type: "string", multiple: true },
       seen: { type: "string", multiple: true },
+      files: { type: "string" },
+      "main-app": { type: "string", multiple: true },
+      "main-data": { type: "string", multiple: true },
       out: { type: "string" },
       body: { type: "string" },
       kit: { type: "string" },
@@ -358,16 +438,21 @@ if (import.meta.main) {
   const suite = suiteOf(values.suite);
   if (!values.head?.length || !values.out) {
     throw new Error(
-      "Usage: compare.ts --head <manifest> [--base <manifest>] [--again <manifest>] [--seen <manifest>] --out <dir> [--body <file>] [--kit true|false]",
+      "Usage: compare.ts --head <manifest> [--base <manifest>] [--again <manifest>] [--seen <manifest>] [--files <file> [--main-app <manifest>] [--main-data <manifest>]] --out <dir> [--body <file>] [--kit true|false]",
     );
   }
   const read = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Manifest;
+  const merged = (files?: string[]) => (files?.length ? merge(files.map(read)) : null);
   const head = merge(values.head.map(read));
-  const base = values.base?.length ? merge(values.base.map(read)) : null;
+  const base = merged(values.base);
   const listed = parseIntent(values.body ? readFileSync(values.body, "utf8") : null);
-  const again = values.again?.length ? merge(values.again.map(read)) : undefined;
+  const again = merged(values.again) ?? undefined;
   const seen = (values.seen ?? []).map(read);
-  const diff = compare(head, base, listed, values.kit === "true", again, seen, values.body !== undefined);
+  const swapped =
+    values.files && swapsCount(readFileSync(values.files, "utf8").split("\n"))
+      ? { mainApp: merged(values["main-app"]), mainData: merged(values["main-data"]) }
+      : undefined;
+  const diff = compare(head, base, listed, values.kit === "true", again, seen, values.body !== undefined, swapped);
   const text = summary(diff, head, incomparable(head, base), {
     base,
     again,
@@ -382,6 +467,8 @@ if (import.meta.main) {
   // Read by the workflow, which fails the run on it.
   if (shaky) writeFileSync(join(values.out, "unstable.txt"), `${shaky.join("\n")}\n`);
   writeFileSync(join(values.out, "manifest.json"), `${JSON.stringify(kept(head, diff, base, again, seen), null, 2)}\n`);
+  if (swapped?.mainApp) writeFileSync(join(values.out, "main-app.json"), JSON.stringify(swapped.mainApp));
+  if (swapped?.mainData) writeFileSync(join(values.out, "main-data.json"), JSON.stringify(swapped.mainData));
   console.log(
     `${suite.heading}: ${diff.state}, ${diff.changed.length} changed, ${diff.added.length} added, ${diff.removed.length} removed, ${diff.unstable.length} unstable`,
   );

@@ -43,6 +43,10 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
 - Every part and every new state gets a story in `stories/<Component>.stories.tsx` (title `Kit/<Group>/<Name>`, CSF3,
   `component` in the meta, one export per state named in plain words, no network, fixed time, made-up names). The pull
   request lists the pictures it means to change: `Pictures: Kit/Actions/Button`. [advisory: the Catalog workflow reports]
+- A pull request that changes `src/` here or `packages/tokens` and a picture waits for a maintainer (its status
+  `Pictures` is pending). Never leave it with nobody watching: `gh pr checks <number> --watch --fail-fast --interval 60`
+  in the background; merge once `Pictures` says "Accepted by a maintainer.", or fix what the note says. How to read its
+  end: `tools/catalog/README.md`, "While a person looks". [advisory]
 - CI type-checks, builds and pictures every story. When a part's props change, its stories change in the same pull
   request. A part that takes its size from its parent gets a parent with the size the app gives it, or its picture is
   blank. How stories, pictures and the `Pictures:` line work: `tools/catalog/README.md`. [the Catalog check fails on a

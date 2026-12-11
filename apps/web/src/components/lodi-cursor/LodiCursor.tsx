@@ -1,6 +1,6 @@
 import { glidePoint } from "@agenteschat/client";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { gradientOf, prefersReducedMotion } from "@agenteschat/ui";
+import { actionTone, prefersReducedMotion } from "@agenteschat/ui";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CursorMark } from "@/components/browser/AgentCursor";
@@ -179,10 +179,10 @@ export function LodiCursor() {
   }, [state.waiting]);
 
   if (!lodi) return null;
-  const [, deep] = gradientOf(colorOf(lodi));
+  const tone = actionTone(colorOf(lodi));
   return createPortal(
     <div className="lodi-cursor" aria-hidden="true" data-shown={shown || undefined}>
-      <span ref={pointer} className="brw-cur lodi-cursor__cur" style={{ "--cursor": deep } as CSSProperties}>
+      <span ref={pointer} className="brw-cur lodi-cursor__cur" style={{ "--cursor": tone } as CSSProperties}>
         <CursorMark agentId={lodi.id} name={lodi.name} />
       </span>
     </div>,

@@ -170,7 +170,7 @@ export const RemoveGifKey: StoryObj = settingsScreen(settings("media"), {
   play: async () => {
     const buttons = await page().findAllByRole("button", { name: "Delete" }, { timeout: 5000 });
     await userEvent.click(buttons.at(-1) as HTMLElement);
-    await dialogOpen("Remove the GIPHY key?");
+    await dialogOpen("Delete the GIPHY key?");
   },
 });
 

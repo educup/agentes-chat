@@ -248,6 +248,7 @@ test("refused: bad shapes 400, unknown sender 404, wrong or operator token 401, 
     { externalId: SENDER, inboundId: "bad-4", voice: note },
     { externalId: SENDER, inboundId: "bad-5", files: Array.from({ length: 11 }, () => file) },
     { externalId: SENDER, inboundId: "bad-6", text: "hi", replyTo: "not-a-uuid" },
+    { externalId: SENDER, inboundId: "bad-7", text: "hi", nudge: "not-a-uuid" },
   ];
   for (const fields of shapes) {
     expect(await send(fields)).toMatchObject({ status: 400, code: "invalid_request" });
@@ -255,6 +256,11 @@ test("refused: bad shapes 400, unknown sender 404, wrong or operator token 401, 
   expect(await send({ externalId: "sender-nobody", inboundId: "x-1", text: "hi" })).toMatchObject({
     status: 404,
     code: "surface.unlinked",
+  });
+  // A nudge's summary goes to that nudge's place: one that is no nudge of this sender's takes nothing.
+  expect(await send({ externalId: SENDER, inboundId: "x-5", text: "hi", nudge: crypto.randomUUID() })).toMatchObject({
+    status: 409,
+    code: "surface.no_workspace",
   });
   expect((await send({ externalId: SENDER, inboundId: "x-2", text: "hi" }, OPERATOR)).status).toBe(401);
   expect((await send({ externalId: SENDER, inboundId: "x-3", text: "hi" }, "w".repeat(48))).status).toBe(401);

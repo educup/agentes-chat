@@ -177,7 +177,7 @@
     0 0 0 1px var(--line),
     var(--e1);
 }
-.drive-pv--sm .lf-cover--slides {
+.drive-pv:is(.drive-pv--sm, .drive-pv--xs) .lf-cover--slides {
   padding: 3px;
 }
 /* A canvas: its map, on its own dotted plane (`CanvasMini`). */

@@ -65,6 +65,7 @@ import {
   type StateTone,
 } from "./hub";
 import { openConnectAi } from "./NoAiCard";
+import { CreditsRow } from "./parts";
 
 /*
  * "Contas de IA" on the phone (the web's IA e uso › Contas de IA): every plan account of the workspace in one calm list
@@ -331,6 +332,12 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
           />
         ))}
       </GroupedList>
+      {a.kind === "codex" && !a.provider ? (
+        <>
+          <GroupedHeader> </GroupedHeader>
+          <CreditsRow target={{ accountId: a.id }} on={a.creditsOn === true} mine={a.mine} />
+        </>
+      ) : null}
     </SettingsPage>
   );
 }

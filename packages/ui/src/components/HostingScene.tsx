@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo } from "react";
 import { cx } from "../cx";
 import { useDawn } from "../hooks/useDawn";
-import { HOSTING_CAST, type Hosting, teamSky } from "../sky/team";
+import { HOSTING_CAST, type Hosting, teamGround, teamSky } from "../sky/team";
 import { Avatar } from "./Avatar";
 import { ComputerPortrait } from "./Computer";
 import { PixelSky } from "./PixelSky";
@@ -31,6 +31,7 @@ export function HostingScene({ hosting, shape = "band" }: { hosting: Hosting; sh
                 appearance={a.look}
                 size="lg"
                 framed={false}
+                ground={teamGround(day)}
                 state={cloud ? "idle" : "sleeping"}
                 expression={cloud ? "happy" : undefined}
               />

@@ -22,6 +22,7 @@ import {
   appHeldBy,
   grantsHash,
   lineHolds,
+  lineNarrows,
   replaceableGrants,
   setAgentAccess,
   undoneLine,
@@ -442,9 +443,13 @@ export async function proposalsWaitingFor(db: Database, actorId: string, orgId: 
 const isAgentSetting = (p: Pick<Proposal, "target">) =>
   p.target === "agent_role" || p.target === "agent_access" || p.target === "skill" || p.target === "agent_settings";
 
+/** A row that brings its archived agent back (`archive` to false). */
+const unarchives = (p: Pick<Proposal, "settings">) =>
+  (p.settings ?? []).some((l) => l.field === "archive" && l.to === false);
+
 /** The agent's owner decides it too: its instructions, or access that only goes away. */
 export const ownerDecides = (p: Pick<Proposal, "target" | "access">) =>
-  p.target === "agent_instructions" || (p.target === "agent_access" && !p.access?.some((l) => l.on));
+  p.target === "agent_instructions" || (p.target === "agent_access" && (p.access ?? []).every(lineNarrows));
 
 /**
  * Who edits the agent decides it (`editsAgent`, ADR 0085 addendum of 2026-11-17): its role, and a settings row of the
@@ -802,7 +807,7 @@ export async function decideProposal(
             .where(
               and(
                 eq(agents.id, p.agentId),
-                deletes(p) ? undefined : isNull(agents.archivedAt),
+                deletes(p) || unarchives(p) ? undefined : isNull(agents.archivedAt),
                 isNull(agents.deletedAt),
               ),
             )
@@ -1566,8 +1571,8 @@ export async function proposeChange(
       });
       const after = withAccessLines(grants, changing);
       const kept = changing.filter((l) => {
-        // While every tool is on, read only changes nothing, as off does nothing.
-        const via = l.on && !l.scopes ? null : appHeldBy(after, l.id);
+        // While every tool is on, read only changes nothing, as off does nothing; a tool turned off still is.
+        const via = (l.on && !l.scopes) || l.tools?.some((t) => !t.on) ? null : appHeldBy(after, l.id);
         if (via)
           skipped.push(
             `${who} would keep ${l.label} through ${via === ALL_TOOLS ? "every tool being on" : via}: that is changed on its Access tab.`,
@@ -1646,7 +1651,8 @@ export async function proposeSettings(
     [...new Set(input.targets.map((t) => t.agentId))],
     input.agentId,
     input.requesterId,
-    input.targets.every((t) => t.lines.every((l) => l.field === "delete")),
+    // Deleting for good, or bringing back from the archive, names an archived agent.
+    input.targets.every((t) => t.lines.every((l) => l.field === "delete" || (l.field === "archive" && l.to === false))),
   );
   const rows: (typeof contextProposals.$inferInsert)[] = [];
   const skipped: string[] = [];

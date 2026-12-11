@@ -164,6 +164,8 @@ export interface BrowserSocketData {
   browserOrder: number;
   /** Each agent's newest `browser.fps` and its number: a watch still in its checks when it came takes that rate. */
   browserFps: Map<string, { maxFps: number; order: number }>;
+  /** Agents whose computer this person opened (`browser.watch` with `open`): their closed browsers open. */
+  browserOpens: Set<string>;
 }
 
 /**
@@ -711,6 +713,7 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type === "browser.unwatch") {
       ws.data.browsers.get(agentId)?.();
       ws.data.browsers.delete(agentId);
+      ws.data.browserOpens.delete(agentId);
       // Its rate goes too, unless one came after the unwatch (for a watch again behind it).
       if ((ws.data.browserFps.get(agentId)?.order ?? order) < order) ws.data.browserFps.delete(agentId);
       // Unwatched for good: its frame socket goes too (a watch again keeps it).
@@ -720,6 +723,9 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type !== "browser.watch") return;
     const limit = await deps.rateLimiter.consume(`ws:${ws.data.connectionId}`, { limit: 60, windowMs: 10_000 });
     if (!limit.allowed) return send(ws, { type: "error", code: "rate_limited", agentId });
+    // The newest watch says it, also to one still starting.
+    if (frame.open) ws.data.browserOpens.add(agentId);
+    else ws.data.browserOpens.delete(agentId);
     const previous = ws.data.browsers.get(agentId);
     // Still starting: a second `browser.watch` meanwhile only changes the rate (the client sends no `browser.fps`
     // for it: a card opened while a thumbnail's watch starts asks the top rate this way).
@@ -816,6 +822,7 @@ export function createRealtime(deps: RealtimeDeps) {
           userId: user.id,
           // Backed up (a slow phone link): the pacer holds the newest frame until it drains (`deliver`), never skips.
           send: (message) => pacer.send(message),
+          open: () => ws.data.browserOpens.has(agentId),
           // The computer sends the next frame only while some viewer has room for it (ADR 0040 §7.1); a backed-up
           // socket has none, it would only wait. Nothing tells when it drains: the owed ack goes within
           // `BROWSER_VIEW.ackOwedMs` anyway.
@@ -913,6 +920,7 @@ export function createRealtime(deps: RealtimeDeps) {
         frameSockets: new Map(),
         browserOrder: 0,
         browserFps: new Map(),
+        browserOpens: new Set(),
       };
       return server.upgrade(req, { data }) ? undefined : new Response("WebSocket upgrade failed", { status: 400 });
     },

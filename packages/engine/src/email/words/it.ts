@@ -343,6 +343,19 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} è il tuo codice per accedere ad agentes.chat`,
+    preheader: "Inseriscilo nella pagina di accesso. Vale 10 minuti.",
+    headline: "Il tuo codice di accesso",
+    body: (email) => ["Inserisci questo codice nella pagina di accesso per entrare nell'account ", { b: email }, "."],
+    support: (address) => [
+      "Vale 10 minuti. Se non sei stato tu, non darlo a nessuno e scrivi a ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "Vale 10 minuti. Se non sei stato tu, non darlo a nessuno e avvisa chi gestisce questo server.",
+    why: "Ricevi questa email perché qualcuno ha chiesto un codice per accedere al tuo account agentes.chat.",
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} è il tuo codice per cambiare la tua email`,
@@ -734,6 +747,33 @@ export const words: EmailWords = {
       small: "Vale per 10 minuti. Se non sei stato tu, ignora questa email. Non viene creato nessun account.",
       why: (surface) =>
         `Ricevi questa email perché qualcuno su ${surface} ha scritto questo indirizzo per creare un account ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Scrivilo nella chat per collegare il tuo account. Vale per 10 minuti.",
+      body: (surface, display) => [
+        { b: display },
+        ` su ${surface} ha chiesto di parlare con il tuo assistente a nome tuo. Se sei tu, scrivi questo codice nella chat lì. Viene creato il tuo spazio di lavoro e la chat viene collegata a esso.`,
+      ],
+      onlyYou: "Non sei tu? Non dare questo codice a nessuno. Chi lo scrive parla con il tuo assistente a nome tuo.",
+      small: "Vale per 10 minuti. Se non sei stato tu, ignora questa email. Non viene collegato nulla.",
+      why: (surface) =>
+        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account agentes.chat.`,
+    },
+    unavailable: {
+      subject: (surface) => `Il tuo assistente non può ancora parlarti su ${surface}`,
+      preheader: "Non è stato collegato nulla. Un admin del tuo spazio di lavoro può cambiarlo.",
+      headline: (surface) => `${surface} non è stato collegato`,
+      body: (surface, display) => [
+        { b: display },
+        ` su ${surface} ha chiesto di parlare con il tuo assistente a nome tuo. Nei tuoi spazi di lavoro l'assistente non è aperto a te, quindi non è stato collegato nulla.`,
+      ],
+      askAdmin:
+        "Per usarlo, chiedi a un admin del tuo spazio di lavoro di lasciare che l'assistente ti parli. Poi chiedi di nuovo dalla chat.",
+      button: "Apri agentes.chat",
+      small: "Se non sei stato tu, ignora questa email.",
+      why: (surface) =>
+        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account agentes.chat.`,
+      picture: "Il tuo assistente, non ancora sul tuo telefono",
     },
   },
   supportReply: {

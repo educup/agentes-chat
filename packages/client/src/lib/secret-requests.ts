@@ -32,6 +32,10 @@ export function secretLabel(
   return target.kind === "file" ? t("secret.labelFile", { path: target.path }) : t("secret.labelKey", { agent });
 }
 
+/** Whether the card asks for the username too: a site's password the agent named no account for. */
+export const asksUsername = (r: Pick<SecretRequest, "site" | "target" | "username" | "codeDigits">) =>
+  r.target.kind !== "file" && Boolean(r.site || r.target.kind === "site") && !r.username && !r.codeDigits;
+
 /**
  * Where the value goes, in the person's words: into the agent's commands, a file in its folder, or only its browser's
  * typing on one site; and, while it is asked, that it replaces the key the agent holds under that name.

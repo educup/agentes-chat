@@ -1,5 +1,5 @@
 import { CURSOR_IDLE_MS, glideMs, glidePoint } from "@agenteschat/client";
-import { gradientOf, idlePose } from "@agenteschat/ui";
+import { actionTone, idlePose, useDarkTheme } from "@agenteschat/ui";
 import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { CursorMark } from "@/components/browser/AgentCursor";
@@ -48,10 +48,11 @@ export function CodeHomeAgent({
   const reduced = usePrefersReducedMotion();
   const canvas = useRef<HTMLCanvasElement>(null);
   const look = fullLook(lookOf(agent));
-  const shapeKey = `${look.color}|${look.eyes}|${look.accessory}`;
+  const dark = useDarkTheme();
+  const shapeKey = `${look.color}|${look.eyes}|${look.accessory}|${dark}`;
   const shape = useMemo(
-    () => agentCubes({ color: String(look.color), eyes: String(look.eyes), accessory: String(look.accessory) }),
-    [look.color, look.eyes, look.accessory],
+    () => agentCubes({ color: String(look.color), eyes: String(look.eyes), accessory: String(look.accessory) }, dark),
+    [look.color, look.eyes, look.accessory, dark],
   );
   // What it draws at rest, in the canvas's px: placed so its foot's middle is the anchor (this box's 0,0).
   const [ink, setInk] = useState<Box | null>(null);
@@ -132,12 +133,12 @@ export function CodeHomeAgent({
       }
     : null;
   const cursor = useCursorGlide(spot, reduced);
-  const [, deep] = gradientOf(look.color);
+  const tone = actionTone(look.color);
   const place: CSSProperties | undefined = ink
     ? { left: `${-Math.round((ink.left + ink.right) / 2)}px`, top: `${-Math.round(ink.bottom)}px` }
     : { visibility: "hidden" };
   return (
-    <div className="code-agent" aria-hidden="true" style={{ "--cursor": deep } as CSSProperties}>
+    <div className="code-agent" aria-hidden="true" style={{ "--cursor": tone } as CSSProperties}>
       {flat ? (
         <span className="code-agent__flat">
           <AgentAvatar agent={agent} agentId={agent.id} name={name} size="xl" state="idle" />

@@ -3,6 +3,7 @@ import {
   useApplyProposal,
   useCardProposals,
   useModelLabel,
+  useSavedForSecret,
   useSaveSecretToVault,
   useUndoProposal,
 } from "@agenteschat/client";
@@ -14,6 +15,7 @@ import { messagePath } from "@agenteschat/client/lib/message-links";
 import { appLabel, cardProposalIds, settingLineText } from "@agenteschat/client/lib/proposals";
 import { sealSecret, secretAad } from "@agenteschat/client/lib/secret-box";
 import {
+  asksUsername,
   latestSecret,
   secretClosedBy,
   secretLabel,
@@ -688,6 +690,7 @@ export function SecretCard({
   );
   const navigate = useNavigate();
   const [value, setValue] = useState("");
+  const [username, setUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
   // "Save to the Vault" (ADR 0144): a site's password or a variable, saved after it went to the computer.
   const [keep, setKeep] = useState(true);
@@ -715,8 +718,16 @@ export function SecretCard({
   const pending = current.status === "pending" && !expired;
   // It ended (an event, its deadline, a refusal): what was typed goes with the field.
   useEffect(() => {
-    if (!pending) setValue("");
+    if (pending) return;
+    setValue("");
+    setUsername("");
   }, [pending]);
+  const savable = mine && savesToVault(current);
+  // What they already keep in the Vault for it: shared in one press, before any field (ADR 0144 §6).
+  const { saved, loading: looking } = useSavedForSecret(org.id, current.id, savable && pending);
+  const [another, setAnother] = useState(false);
+  const typing = saved.length === 0 || another;
+  const withUsername = asksUsername(current);
   // Refused: the computer can't take it now and the card goes on, or the request ended and the card says how.
   const failed = async (err: unknown) => {
     const away = secretRefusalKey(err);
@@ -772,10 +783,11 @@ export function SecretCard({
   const deliver = useMutation({
     meta: { silent: true },
     gcTime: 0,
-    mutationFn: async ({ text }: { text: string; keep: boolean }) => {
+    mutationFn: async ({ text, user }: { text: string; user: string; keep: boolean }) => {
       if (!current.publicKey) throw Object.assign(new Error("closed"), { status: 409 });
       const aad = secretAad({ requestId: current.id, orgId: org.id, name: current.name, target: current.target });
-      return api.secrets.deliver(org.id, current.id, await sealSecret(current.publicKey, text, aad));
+      const box = await sealSecret(current.publicKey, text, aad);
+      return user ? api.secrets.deliver(org.id, current.id, box, user) : api.secrets.deliver(org.id, current.id, box);
     },
     onMutate: () => setError(null),
     onSuccess: (res, { text, keep }) => {
@@ -785,6 +797,16 @@ export function SecretCard({
     },
     onError: failed,
   });
+  const share = useMutation({
+    meta: { silent: true },
+    mutationFn: async (itemId: string) => {
+      if (!api.secrets.share) throw new Error("This server has no Vault");
+      return api.secrets.share(org.id, current.id, itemId);
+    },
+    onMutate: () => setError(null),
+    onSuccess: (res) => live.secretAnswered(res),
+    onError: failed,
+  });
   const decline = useMutation({
     meta: { silent: true },
     mutationFn: () => api.secrets.decline(org.id, current.id),
@@ -792,13 +814,15 @@ export function SecretCard({
     onSuccess: (res) => live.secretAnswered(res),
     onError: failed,
   });
-  const savable = mine && savesToVault(current);
+  const busy = deliver.isPending || share.isPending || decline.isPending;
   const submit = () => {
+    if (!typing || looking) return;
     const problem = secretValueProblem(value);
     if (problem) return setError(t(problem));
     if (codeDigits && value.length !== codeDigits) return setError(t("vault.card.codeShort", { count: codeDigits }));
     // Sent (or refused): the typed value leaves the mutation at once.
-    deliver.mutate({ text: value, keep: savable && keep }, { onSettled: () => deliver.reset() });
+    const user = withUsername ? username.trim() : "";
+    deliver.mutate({ text: value, user, keep: savable && keep }, { onSettled: () => deliver.reset() });
   };
   const label = secretLabel(t, current, agentName);
   // A request card; only the person asked gets the field (the whole card is its form). Closed, the same card: how it
@@ -854,44 +878,72 @@ export function SecretCard({
         body={
           mine && pending ? (
             <>
-              <div className="rq__field">
-                {codeDigits ? (
-                  // A verification code (ADR 0144): one box per digit, typed by the agent's browser, never saved.
-                  <CodeInput
-                    length={codeDigits}
-                    value={value}
-                    onChange={setValue}
-                    label={label}
-                    boxLabel={(n, total) => t("vault.card.codeBox", { n, total })}
-                    invalid={Boolean(error)}
-                    disabled={deliver.isPending}
+              {saved.length > 0 && (
+                <>
+                  <p className="rq__note">{t("vault.card.already", { agent: agentName })}</p>
+                  <RequestChoices
+                    choices={saved.map((s) => ({
+                      id: s.id,
+                      label: s.username || s.title,
+                      description: s.username && s.title !== host ? s.title : undefined,
+                      busy: share.isPending && share.variables === s.id,
+                    }))}
+                    onPick={(i) => saved[i] && share.mutate(saved[i].id)}
+                    disabled={busy}
+                    other={another ? undefined : { label: t("vault.card.another"), onClick: () => setAnother(true) }}
                   />
-                ) : (
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={value}
-                    placeholder={t("secret.placeholder")}
-                    aria-label={label}
-                    invalid={Boolean(error)}
-                    onChange={(e) => setValue(e.target.value)}
-                    data-1p-ignore
-                  />
-                )}
-              </div>
+                </>
+              )}
+              {typing && (
+                <div className="rq__field">
+                  {withUsername && (
+                    <Input
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={username}
+                      maxLength={200}
+                      placeholder={t("vault.field.usernamePlaceholder")}
+                      aria-label={t("vault.field.usernamePlaceholder")}
+                      disabled={looking}
+                      onChange={(e) => setUsername(e.target.value)}
+                      data-1p-ignore
+                    />
+                  )}
+                  {codeDigits ? (
+                    // A verification code (ADR 0144): one box per digit, typed by the agent's browser, never saved.
+                    <CodeInput
+                      length={codeDigits}
+                      value={value}
+                      onChange={setValue}
+                      label={label}
+                      boxLabel={(n, total) => t("vault.card.codeBox", { n, total })}
+                      invalid={Boolean(error)}
+                      disabled={deliver.isPending}
+                    />
+                  ) : (
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={value}
+                      placeholder={t(withUsername ? "vault.field.password" : "secret.placeholder")}
+                      aria-label={label}
+                      invalid={Boolean(error)}
+                      disabled={looking}
+                      onChange={(e) => setValue(e.target.value)}
+                      data-1p-ignore
+                    />
+                  )}
+                </div>
+              )}
               {error && (
                 <p className="rq__error" role="alert">
                   {error}
                 </p>
               )}
-              {savable && (
-                <VaultSaveLine
-                  request={current}
-                  checked={keep}
-                  onCheckedChange={setKeep}
-                  disabled={deliver.isPending}
-                />
+              {savable && typing && (
+                <VaultSaveLine request={current} checked={keep} onCheckedChange={setKeep} disabled={busy || looking} />
               )}
             </>
           ) : undefined
@@ -899,20 +951,22 @@ export function SecretCard({
         actions={
           mine && pending ? (
             <>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                loading={deliver.isPending}
-                disabled={decline.isPending}
-              >
-                {t("secret.send")}
-              </Button>
+              {typing && (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={deliver.isPending}
+                  disabled={decline.isPending || share.isPending || looking}
+                >
+                  {t("secret.send")}
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
                 loading={decline.isPending}
-                disabled={deliver.isPending}
+                disabled={deliver.isPending || share.isPending}
                 onClick={() => decline.mutate()}
               >
                 {t("secret.decline")}
@@ -922,7 +976,7 @@ export function SecretCard({
         }
         what={label}
         onSubmit={mine && pending ? submit : undefined}
-        locked={deliver.isPending || decline.isPending}
+        locked={busy}
       />
       {(vaultSave === "failed" || vaultSave === "dropped") && (
         <div className="vlt-save__failed">

@@ -53,7 +53,11 @@ describe("/conectar: confirm a computer's code", () => {
     expect(page.textContent).toContain("macOS · walter-mbp");
     expect(page.textContent).toContain("Perto de Curitiba, PR, Brasil");
     expect(page.textContent).toContain("Pediu agora");
-    expect(page.textContent).toContain("Só confirme se você acabou de abrir isso no seu computador.");
+    // A normal step's caution is one quiet line before the buttons, never a notice box.
+    const note = within(page).getByText("Só confirme se você acabou de abrir isso no seu computador.");
+    expect(note.closest(".ac-alert")).toBeNull();
+    expect(note.classList.contains("muted")).toBe(true);
+    expect(note.nextElementSibling?.classList.contains("connect-page__actions")).toBe(true);
     expect(within(page).getByRole("combobox", { name: "Workspace" }).textContent).toContain("Acme");
     const name = within(page).getByLabelText("Nome do computador") as HTMLInputElement;
     expect(name.value).toBe("MacBook do Walter");

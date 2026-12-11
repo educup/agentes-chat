@@ -184,7 +184,11 @@ export function useMessageCardFrame(): { style: StyleProp<ViewStyle>; fill: stri
   return useMemo(() => {
     if (part)
       return {
-        style: [{ backgroundColor: part.fill, borderWidth: 0 }, cardCorners, part.edge],
+        style: [
+          { backgroundColor: part.fill, ...(part.face ? { backgroundImage: part.face } : null), borderWidth: 0 },
+          cardCorners,
+          part.edge,
+        ],
         fill: part.fill,
         bubble: true,
       };
@@ -193,6 +197,17 @@ export function useMessageCardFrame(): { style: StyleProp<ViewStyle>; fill: stri
       : { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` };
     return { style: [style, cardCorners], fill: colors.raised, bubble: false };
   }, [part, inBody, cardCorners, colors.raised, colors.line2, shadows]);
+}
+
+/**
+ * The frame of a table or code card in a message's words (`TableCard`, `CodeCard`): in a conversation of bubbles a
+ * sheet in the page's color with a hairline, standing on the bubble (the sunken gray on the bubble's gray read as one
+ * gray inside another, ADR 0259); in the other looks the sunken plate on the page.
+ */
+export function useWordsCard(): { fill: string; edge: string } {
+  const { colors } = useTheme();
+  const bubbled = useRowLook().style === "bubbles";
+  return bubbled ? { fill: colors.bg, edge: colors.line2 } : { fill: colors.sunken, edge: colors.line };
 }
 
 /**

@@ -318,7 +318,8 @@ jobs:
   screens:
     if: ${{ inputs.screens }}
     runs-on: ${{ vars.CI_RUNNER_MACOS || 'xcode-27' }}
-    timeout-minutes: 45
+    # Each picture waits for the Simulator (20 to 60 s on this runner), and the walk for it.
+    timeout-minutes: 120
     permissions:
       contents: read
       actions: read
@@ -394,6 +395,16 @@ jobs:
             xcrun simctl boot "$udid" || true
             xcrun simctl bootstatus "$udid" -b > /dev/null
             xcrun simctl install "$udid" "$APP"
+            # Just booted, a picture took four minutes and the first tour lost its steps: wait (up to ten minutes)
+            # until one comes in a few seconds.
+            warm=$((SECONDS + 600))
+            while [ "$SECONDS" -lt "$warm" ]; do
+              took=$SECONDS
+              xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/warm.png" > /dev/null 2>&1 || true
+              [ $((SECONDS - took)) -le 5 ] && break
+              sleep 10
+            done
+            rm -f "$RUNNER_TEMP/warm.png"
             for look in light dark; do
               xcrun simctl ui "$udid" appearance "$look"
               for tour in $TOURS; do
@@ -405,11 +416,15 @@ jobs:
                 stream=$!
                 sleep 1
                 docs="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents"
-                rm -f "$docs/preview-step.txt" "$docs/preview-error.txt"
+                rm -f "$docs/preview-step.txt" "$docs/preview-error.txt" "$docs/preview-shot.txt"
+                # Each picture is answered (`preview-shot.txt`) and the walk waits for it (tour.ts `whenShot`): one
+                # took 20 to 60 s on this runner, and a walk that went on without it lost most of its steps.
+                mkdir -p "$docs" && touch "$docs/preview-wait"
                 xcrun simctl launch "$udid" "$bundle" -perfOpen "agenteschat://$tour" > /dev/null
                 seen=""
                 count=0
-                deadline=$((SECONDS + 180))
+                start=$SECONDS
+                deadline=$((start + 900))
                 # The app writes each step to a file of its own as it is done (src/features/preview/tour.ts): read at
                 # once, where the Simulator's log comes seconds late.
                 steps="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents/preview-step.txt"
@@ -423,9 +438,10 @@ jobs:
                     if [ "$step" = done ]; then break; fi
                     sleep 1.5
                     xcrun simctl io "$udid" screenshot "$out/$label-$(printf '%02d' "$count")-$step.png" > /dev/null 2>&1
+                    printf '%s' "$now" > "$docs/preview-shot.txt"
                   else
                     sleep 0.15
-                    if [ "$count" = 0 ] && [ "$SECONDS" -gt "$((deadline - 130))" ]; then
+                    if [ "$count" = 0 ] && [ "$SECONDS" -gt "$((start + 50))" ]; then
                       xcrun simctl io "$udid" screenshot "$out/$label-00-silent.png" > /dev/null 2>&1
                       break
                     fi

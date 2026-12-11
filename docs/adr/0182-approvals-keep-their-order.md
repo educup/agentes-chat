@@ -95,7 +95,8 @@ its actions should not overtake the ones asked before it that its run was told a
    workspace's level), or a connector's tool moves off "Pede sua aprovação" while its agent asks only for what is
    risky, the requests still waiting that would no longer ask are canceled, never approved on the person's behalf:
    their runs read that nobody needs to approve them any more and call them again, now without a card
-   (`releaseUnasked`).
+   (`releaseUnasked`). Not a write that text from outside the team asked for (`outsideWrite`): "Nunca perguntar"
+   refuses that call instead of running it, so its card stays for a person to decide, and approved it runs.
 6. **The apps.** An approved action that waits says what for, by name, linking to that request, with "Aprovar" and
    "Recusar" for it where the person may decide it and "Rodar este agora" where it is another run's ("Esperando …").
    The inbox and the phone's list of what waits decide every request of one agent at once ("Aprovar todos",

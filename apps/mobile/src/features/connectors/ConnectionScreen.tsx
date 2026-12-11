@@ -66,7 +66,7 @@ const openRename = (id: string) => router.push(connectorsHref("/rename", { id })
  * clear bar with a pen for renaming (its own screen), its title coming in once the name under the mark scrolls away
  * under it; its mark with the check, its name and its account under it; who uses
  * it (one row per agent, the level as its value, changed in place), what always asks as that group's footer; its
- * tools as one row (what waits on you under it, in amber; a screen of their own); the account (which, Reconectar,
+ * tools as one row (a screen of their own); the account (which, Reconectar,
  * another account of an MCP server, each in a sheet, and under them the request headers a server by address also
  * sends, by name); and Desconectar, alone in red, behind the system's confirmation. GitHub also lists its
  * repositories through the agentes.chat app, under who uses it. Connecting a new service stays in its sheet.
@@ -116,7 +116,6 @@ function Connection({ id }: { id: string }) {
         : item?.def
           ? t(`connectors.category.${item.def.category}`)
           : "";
-  const waiting = admin && item ? item.pending : 0;
   const actions = item ? accountActions(item) : [];
   const sent = item?.server?.headerNames ?? [];
   const toTeam = () =>
@@ -289,20 +288,11 @@ function Connection({ id }: { id: string }) {
               <>
                 <GroupedHeader>{t("connectors.tools")}</GroupedHeader>
                 <GroupedList>
-                  {/* One row: how many, and what waits on you under it, in the waiting color. */}
+                  {/* One row: how many, opening what each may do. */}
                   <GroupedRow
                     key="tools"
                     icon="bolt"
                     label={t("connectors.tools")}
-                    {...(waiting > 0
-                      ? {
-                          below: (
-                            <Text variant="footnote" style={[styles.bold, { color: c.amber }]}>
-                              {t("mobile.connectors.toolsWait", { count: waiting })}
-                            </Text>
-                          ),
-                        }
-                      : {})}
                     value={String(item.tools)}
                     chevron
                     onPress={() => openTools(id)}
@@ -449,7 +439,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   head: { alignItems: "center", gap: 8, paddingHorizontal: 24, paddingBottom: 6 },
   center: { textAlign: "center" },
-  bold: { fontWeight: "600" },
   // The pushed screens' 16-point margin (the connectors list and the settings screens use it too).
   body: { paddingHorizontal: 16 },
   problem: { gap: 12 },

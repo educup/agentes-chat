@@ -91,12 +91,18 @@ describe("search index (Postgres, hybrid)", () => {
     await post(f, f.general.id, "the deploy pipeline broke on staging");
     await drainOutbox(f.db, f.handlers);
     const textOnly = { db: f.db, search: f.search, gateway: f.gateway };
+    // Without vectors, the typo fallback (pg_trgm) finds what the words alone miss; unrelated words still find nothing.
     expect(
-      await searchVisible(textOnly, {
-        orgId: f.org.id,
-        text: "pipeline staging deploys",
-        visibleChannelIds: [f.general.id],
-      }),
+      (
+        await searchVisible(textOnly, {
+          orgId: f.org.id,
+          text: "pipeline staging deploys",
+          visibleChannelIds: [f.general.id],
+        })
+      ).map((h) => h.snippet),
+    ).toEqual(["the deploy pipeline broke on staging"]);
+    expect(
+      await searchVisible(textOnly, { orgId: f.org.id, text: "quarterly invoices", visibleChannelIds: [f.general.id] }),
     ).toEqual([]);
     expect(
       (await searchVisible(textOnly, { orgId: f.org.id, text: "pipeline staging", visibleChannelIds: [f.general.id] }))

@@ -266,6 +266,12 @@ describe("run policy table", () => {
     expect(toolPolicy(routine("act"), write, "risky", false)).toEqual({ action: "approve" });
     expect(toolPolicy(routine("act"), write, "always", true)).toEqual({ action: "approve" });
     expect(toolPolicy(reportWoke, write, "risky", true)).toEqual({ action: "approve" });
+    // Fed by a plain webhook's calls (anyone holding its address wrote them): a person approves first, or its own job.
+    const hooked: RunAuthority = { kind: "routine", personId: null, brief: { ...briefOf("act"), webhook: true } };
+    expect(toolPolicy(hooked, write, "risky", true)).toEqual({ action: "approve" });
+    expect(toolPolicy(hooked, app("github_get_issue", "github:issues.read"), "risky", true)).toEqual({
+      action: "allow",
+    });
   });
 
   test("connected tools with built-in names keep their external policy", () => {

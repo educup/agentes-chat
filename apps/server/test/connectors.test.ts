@@ -573,8 +573,9 @@ test("connector tools API: classified on listing (judge for ambiguous names), se
   const by = Object.fromEntries(started.server.tools.map((x) => [x.name, x]));
   expect(by.campaign_list).toMatchObject({ level: "read", sensitive: false, pending: false, subject: "campaign" });
   expect(by.campaign_delete).toMatchObject({ level: "approval", sensitive: true, pending: false });
+  // The judge's "write" is a guess: it comes in asking for approval, marked new (ADR 0016 addendum of 2026-12-09).
   expect(by.pixel_track).toMatchObject({
-    level: "write",
+    level: "approval",
     pending: true,
     suggestionReason: "changes_undoable",
     nameParts: { verb: "track", words: ["pixel"] },

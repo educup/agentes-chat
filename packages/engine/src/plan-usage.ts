@@ -11,7 +11,13 @@ import { modelLimitOf } from "@agenteschat/providers/plans";
 import { agentIdsWithDetails, canTalkTo, personalActivityVisibleSql, speakerFor } from "./audience";
 import { sha256 } from "./crypto";
 import { NotFoundError } from "./errors";
-import { isDefaultAccountLabel, LISTED_ACCOUNT_STATUSES, type PlanServes, servesOf } from "./machine-accounts";
+import {
+  isDefaultAccountLabel,
+  LISTED_ACCOUNT_STATUSES,
+  type PlanServes,
+  servesOf,
+  usageFor,
+} from "./machine-accounts";
 import { requirePermission } from "./organizations";
 import {
   canReadPlanQuota,
@@ -413,7 +419,7 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
         serves: null,
         seat: null,
       },
-      usage: machine.own[kind] ?? null,
+      usage: usageFor(machine.own[kind] ?? null, viewerId !== null && machine.pairer === viewerId),
       payerId: machine.pairer,
       loginIdentity: ownPlanIdentity(machine.executors, kind),
     };
@@ -445,7 +451,7 @@ function accountOf(ctx: Context, key: string, viewerId: string | null): FoundAcc
             ).slice(0, 24)
           : null,
     },
-    usage: row.usage ?? null,
+    usage: usageFor(row.usage ?? null, mine),
     payerId: row.createdBy,
     loginEmail: row.email,
   };

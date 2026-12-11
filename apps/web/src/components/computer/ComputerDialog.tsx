@@ -4,6 +4,7 @@ import {
   controlledBy,
   isWaitingHandoff,
   useBrowserHandoffMutations,
+  useDesktopPicture,
   useMachineOutages,
 } from "@agenteschat/client";
 import {
@@ -194,7 +195,7 @@ export function ComputerDialog({ agent, open, onClose }: { agent: Agent; open: b
   const toast = useToast();
   const actions = useBrowserHandoffMutations(org.id);
   const [poll, setPoll] = useState<number | false>(POLL_MS);
-  const view = useAgentComputer(agent, { poll: open ? poll : false, runs: true });
+  const view = useAgentComputer(agent, { poll: open ? poll : false, runs: true, wake: true });
   const surface = view.facts ? surfaceOf(view.facts) : null;
   useEffect(() => setPoll(surface === "screen" ? false : surface === "page" ? PAGE_POLL_MS : POLL_MS), [surface]);
   const [sub, setSub] = useState<HTMLElement | null>(null);
@@ -299,7 +300,7 @@ export function ComputerStage({
   agent: Agent;
   view: AgentComputerView;
   surface: ComputerSurface | null;
-  slots: Omit<DialogHeadSlots, "watching">;
+  slots: Omit<DialogHeadSlots, "watching" | "last">;
   /** Going to the agent's page from here closes the dialog. */
   onLeave: () => void;
 }) {
@@ -341,7 +342,10 @@ export function ComputerStage({
   useLayoutEffect(() => {
     if (surface !== "screen" && surface !== "page") kept.current = null;
   }, [surface, kept]);
-  const head: DialogHeadSlots = { ...slots, watching };
+  const picture = useDesktopPicture(org.id, agent.id, { enabled: view.ready && !view.forbidden, once: true });
+  const others = f?.handoff?.status === "active" && !mine;
+  const last = picture && !others && !view.forbidden ? `data:image/jpeg;base64,${picture.data}` : null;
+  const head: DialogHeadSlots = { ...slots, watching, last };
   const refused = (err: unknown) =>
     slots.say((err as { status?: number }).status === 409 ? t("browser.card.busy") : t("browser.card.openFailed"));
   const help = () => waiting && actions.takeControl.mutate(waiting.id, { onError: refused });
@@ -482,7 +486,15 @@ export function ComputerStage({
               // A computer with a screen whose browser alone this person drives: the page, labeled, not the screen.
               <Banner tone="info" text={t("desktop.browserOnly.title")} help={t(browserOnlyWhy(view.desktop), g)} />
             )}
-            <BrowserCard agentId={agent.id} name={agent.name} handoff={f.handoff} surface canTakeOver={canTakeOver} />
+            <BrowserCard
+              agentId={agent.id}
+              name={agent.name}
+              handoff={f.handoff}
+              surface
+              canTakeOver={canTakeOver}
+              opens={!f.held && !paused}
+              working={f.working}
+            />
           </>
         )}
       </>

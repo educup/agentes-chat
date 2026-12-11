@@ -1,14 +1,18 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
+import { REACH_COLUMNS } from "./audience";
+import { missionPrincipal, principalColumns, principalOfRun } from "./authority";
 import { runBrainOf } from "./brains/select";
-import { cancelRun, interruptRun } from "./cancel";
+import { cancelRun, interruptRun, mayStopRun, runRequester } from "./cancel";
 import { frontOfLine } from "./computer-queue";
+import { ForbiddenError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { type Judge, type SteerHandling, steerJudgment } from "./judge";
 import { deliverLive } from "./live-steer";
 import type { Message } from "./messages";
 import { missionOfThread } from "./missions";
+import type { Membership } from "./organizations";
 import { enqueue } from "./outbox";
 import { visibleMessageSql } from "./personal-agents/activity";
 import { holdsMessages } from "./run-hold";
@@ -18,7 +22,84 @@ import { sayNowApplies } from "./say-now";
 import type { Talker } from "./talker";
 import { onMessageWhileWaiting, type WaitMessageOutcome } from "./waits";
 
-const { agentRuns, channels, messages } = schema;
+const { agentRuns, agents, channels, messages } = schema;
+
+/**
+ * "Parar e mandar" where an agent's run at work in the conversation serves someone else (ADR 0053 §9, addendum of
+ * 2026-12-10): the message never goes into it, so the send stops it instead, for who may (`mayStopRun`), and the
+ * person's own turn starts clean. The agents it is for: those it names (`handles`), else, in a thread or a DM, those at
+ * work there. Checked before anything is posted: a run they may not stop refuses the send, so it never looks stopped
+ * when it isn't. Returns the runs to stop once the message is in (`stopOthersRuns`).
+ */
+export async function othersRunsToStop(
+  db: Database,
+  input: {
+    orgId: string;
+    userId: string;
+    membership: Membership;
+    channel: { id: string; kind: string };
+    threadId: string | null;
+    handles: string[];
+  },
+): Promise<string[]> {
+  const named =
+    input.handles.length > 0
+      ? (
+          await db
+            .select({ id: agents.id })
+            .from(agents)
+            .where(and(eq(agents.orgId, input.orgId), inArray(agents.handle, input.handles)))
+        ).map((a) => a.id)
+      : null;
+  if (named?.length === 0 || (!named && !input.threadId && input.channel.kind !== "dm")) return [];
+  const rows = await db
+    .select({
+      run: agentRuns,
+      ...principalColumns,
+      agent: REACH_COLUMNS,
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      requester: runRequester,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
+    .where(
+      and(
+        eq(agentRuns.orgId, input.orgId),
+        eq(agentRuns.channelId, input.channel.id),
+        inArray(agentRuns.status, ["queued", "running", "waiting_input"]),
+        eq(agentRuns.background, false),
+        // In a thread, the runs that answer there; at the top, the runs a top-level message started.
+        input.threadId
+          ? eq(agentRuns.threadRootId, input.threadId)
+          : sql`${agentRuns.threadRootId} = ${agentRuns.triggerMessageId}`,
+        named ? inArray(agentRuns.agentId, named) : undefined,
+      ),
+    );
+  const place = { channelId: input.channel.id, threadId: input.threadId };
+  const mine = (await missionPrincipal(db, input.orgId, place, input.userId)) ?? `person:${input.userId}`;
+  const out: string[] = [];
+  for (const row of rows) {
+    if ((await principalOfRun(db, input.orgId, row)) === mine) continue;
+    if (!(await mayStopRun(db, input.userId, input.membership, row)))
+      throw new ForbiddenError(
+        "This agent is working for someone else here: only who asked, the agent's owner or an admin can stop it",
+        "run.cancel_forbidden",
+      );
+    out.push(row.run.id);
+  }
+  return out;
+}
+
+/** Stops what `othersRunsToStop` found, now that the message that stops them is in; one that ended meanwhile is left. */
+export async function stopOthersRuns(
+  deps: { db: Database; pubsub?: PubSub },
+  input: { orgId: string; userId: string; messageId: string; runIds: string[] },
+) {
+  for (const runId of input.runIds)
+    await cancelRun(deps, input.userId, input.orgId, runId, { stopMessageId: input.messageId }).catch(() => null);
+}
 
 /**
  * Routes a message that went into an agent's task but was for someone else (`steerHandling` `elsewhere`, ADR 0112

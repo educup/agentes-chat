@@ -62,15 +62,18 @@ describe("headers: the native bar's, never one drawn in the content", () => {
     expect(sheet).not.toContain("subtitle=");
     expect(sheet).toContain("<PushedHeader title={title} solid={false} grouped />");
     // The first page: the night edge to edge behind the clear bar, stretching on a pull; its question in the page, which
-    // the bar takes as its title once it has gone under it.
-    expect(sheet).toContain("<ConnectScene y={y} height={barBottom + SCENE_HEIGHT} />");
+    // the bar takes as its title once it has gone under it. The cover is one (`CoverStep`), an agent's sign-in and key
+    // under it too.
+    expect(sheet).toContain("<CoverStep scene={(y, height) => <ConnectScene y={y} height={height} />}");
+    const cover = source("ai/CoverStep.tsx");
+    expect(cover).toContain("{scene(y, barBottom + COVER_SCENE)}");
     // Under the bar the navigator reports on Android (its 64-point bar), iOS's 44 under the clock there.
-    expect(sheet).toContain("const barBottom = ANDROID ? headerHeight : insets.top + BAR_HEIGHT;");
-    expect(sheet).toContain('<PushedHeader title={titled ? title : ""} plate solid={false} />');
-    expect(sheet).toContain('<Text variant="display2" accessibilityRole="header">');
+    expect(cover).toContain("const barBottom = ANDROID ? headerHeight : insets.top + BAR_HEIGHT;");
+    expect(cover).toContain('<PushedHeader title={titled ? title : ""} plate solid={false} />');
+    expect(cover).toContain('<Text variant="display2" accessibilityRole="header">');
     expect(source("ai/ConnectScene.tsx")).toContain("<CoverParallax y={y} style={StyleSheet.absoluteFill}>");
-    // What the question leaves open sits under it, 20 clear of the list, never glued to the list's top.
-    expect(sheet).toContain("intro: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 6 },");
+    // What the question leaves open sits under it, 24 clear of the list, never glued to the list's top.
+    expect(cover).toContain("intro: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 8 },");
     // Past it, where the flow stands and for whom, as a line at the top of the page.
     expect(sheet).toContain('style={[styles.step, view.page === "plan" ? styles.center : null]}');
     const steps = source("ai/ConnectAiSteps.tsx");
@@ -137,7 +140,8 @@ describe("rows and notes on the groups' edges", () => {
   });
 
   test("what sits in a grouped row keeps the rows' 16-point sides; a list without a header gets the settings' gap", () => {
-    expect(source("ai/AgentAiScreen.tsx")).toContain("meter: { paddingHorizontal: GROUPED_ROW.padX,");
+    // A change said under the accounts sits on the rows' sides.
+    expect(source("ai/AgentAiScreen.tsx")).toContain("change: { paddingHorizontal: GROUPED_ROW.padX,");
     // The effort dock floats on the screen's own sides.
     expect(source("ai/AgentAiScreen.tsx")).toContain('dock: { position: "absolute", left: SCREEN_X, right: SCREEN_X,');
     for (const file of ["ai/AgentAiScreen.tsx", "ai/AgentAdvancedScreen.tsx", "ai/AgentSetupScreen.tsx"])

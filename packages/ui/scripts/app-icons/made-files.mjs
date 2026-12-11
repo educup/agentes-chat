@@ -73,7 +73,12 @@ export function writeMadeIcons(dir) {
   /** One part of an icon's scene, for the iPhone (the 1024 scene as it is) or in Android's layer. */
   const part = (icon, which, android) => {
     const wears = !MADE_FACES.includes(icon.look);
-    const key = which === "back" ? icon.sky : which === "body" ? `${icon.color}|${wears}` : icon.look;
+    const key =
+      which === "back"
+        ? icon.sky
+        : which === "body"
+          ? `${icon.color}|${wears}`
+          : `${wears ? icon.sky : ""}|${icon.look}`;
     return once(`${which}|${android}|${icon.pose}|${key}`, () => {
       const scene = madeScene(icon);
       const layers =

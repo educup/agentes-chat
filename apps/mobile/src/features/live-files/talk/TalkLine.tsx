@@ -125,7 +125,17 @@ export function FileTalkLine({
         accessibilityHint={t("mobile.live.talk.openHint")}
         style={Platform.OS === "android" ? { borderRadius: TALK_LINE_H / 2, boxShadow: shadows.e1 } : undefined}
       >
-        <Glass liquid interactive={false} intensity={70} style={[styles.pill, { borderColor: c.line2 }]}>
+        <Glass
+          liquid
+          interactive={false}
+          intensity={70}
+          // Android's glass is an opaque near-white: its edge is a 1 dp outline, as Material marks one, or the pill
+          // vanished into the white page.
+          style={[
+            styles.pill,
+            Platform.OS === "android" ? { borderWidth: 1, borderColor: c.separator } : { borderColor: c.line2 },
+          ]}
+        >
           {people.length > 0 ? (
             <View style={styles.faces}>
               {people.map((p, i) => {

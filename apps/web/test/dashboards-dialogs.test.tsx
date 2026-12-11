@@ -320,9 +320,9 @@ describe("New widget (ADR 0135 §3)", () => {
       "Título · Ada sugere ao testar",
     );
     // The small card has no room for the hint beside the face and the bell: the field's own name, whole.
-    await pick(combo(dialog, "Tamanho"), /^Pequeno/);
+    await pick(combo(dialog, "Tamanho"), /^2 × 2/);
     expect((within(card(dialog)).getByLabelText("Título") as HTMLInputElement).placeholder).toBe("Título");
-    await pick(combo(dialog, "Tamanho"), /^Médio/);
+    await pick(combo(dialog, "Tamanho"), /^4 × 2/);
 
     // A suggestion fills the ask (and the alert's condition); the suggestions go once something is asked.
     await click(within(dialog).getByRole("button", { name: "PRs esperando revisão" }));
@@ -399,7 +399,7 @@ describe("New widget (ADR 0135 §3)", () => {
     // "Número", not "Números lado a lado".
     await pick(combo(dialog, "Formato"), /^Número(?!s)/);
     await pick(combo(dialog, "Atualiza"), "Todo dia às 8h");
-    await pick(combo(dialog, "Tamanho"), /^Grande/);
+    await pick(combo(dialog, "Tamanho"), /^4 × 4/);
     await settle(3);
 
     await click(button(dialog, "Testar") as HTMLElement);
@@ -414,7 +414,7 @@ describe("New widget (ADR 0135 §3)", () => {
         format: "kpi",
         schedule: "day",
         alert: { enabled: true, condition: "algum esperar mais de 2 dias" },
-        size: "l",
+        size: "4x4",
       },
     ]);
     // The draft, built with real data in the card itself; the ask folds into one line that opens it again.
@@ -446,7 +446,7 @@ describe("New widget (ADR 0135 §3)", () => {
       {
         dashboardId: "dash-m",
         title: "PRs parados",
-        size: "l",
+        size: "4x4",
         schedule: "hour",
         alert: { enabled: true, condition: "algum esperar mais de 2 dias" },
       },
@@ -471,7 +471,7 @@ describe("New widget (ADR 0135 §3)", () => {
     const sent = callOf(state, "dashboards.confirmWidget")?.args[2] as Record<string, unknown>;
     expect(sent).toEqual({
       dashboardId: "dash-m",
-      size: "m",
+      size: "4x2",
       schedule: "hour",
       alert: { enabled: true, condition: "" },
     });
@@ -643,14 +643,14 @@ describe("New widget (ADR 0135 §3)", () => {
       format: "auto",
       schedule: "manual",
       alert: { enabled: false, condition: "" },
-      size: "m",
+      size: "4x2",
     });
     const first = fake.drafts[0]?.id as string;
     expect(dialog.textContent).toContain("Sem rotina: atualiza quando você pedir");
     expect(button(dialog, "Criar widget")).toBeTruthy();
 
     // The size doesn't touch the test; another agent does (and back, it holds again).
-    await pick(combo(dialog, "Tamanho"), /^Pequeno/);
+    await pick(combo(dialog, "Tamanho"), /^2 × 2/);
     await settle(2);
     expect(button(dialog, "Criar widget")).toBeTruthy();
     await click(agentRow(await openAgents(dialog, "Ada"), "Atlas"));
@@ -796,6 +796,6 @@ describe("New widget (ADR 0135 §3)", () => {
     await settle(6);
     const call = callOf(state, "dashboards.pinWidget");
     expect(call?.args[1]).toBe("dash-m");
-    expect(call?.args[2]).toMatchObject({ messageId: "m-2", schedule: "manual", size: "m" });
+    expect(call?.args[2]).toMatchObject({ messageId: "m-2", schedule: "manual", size: "4x2" });
   });
 });

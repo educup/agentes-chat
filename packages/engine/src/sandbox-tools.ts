@@ -113,6 +113,7 @@ import {
 import { missionOfRun, type RunMission, runActsForMission } from "./mission-context";
 import { recordTaskFinished } from "./operator-events";
 import { enqueue } from "./outbox";
+import { place } from "./places";
 import { askedInOwnWords } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { machineScope, runSeatId, seatIdOf } from "./right-hand-seats";
@@ -159,6 +160,7 @@ import {
   restoreMadePassword,
   saveMadePassword,
   undoneText,
+  VAULT_APPROVED_CODE_MAX,
   type VaultDeps,
   VaultRefusal,
   vaultItemName,
@@ -314,8 +316,7 @@ export const ROUTINE_KEYS_REFUSAL =
  * A run a routine's work or report woke whose keys that routine doesn't list (ADR 0144 §2, amended 2026-11-16). It
  * says what a person sets up, once, so the agent stops retrying and stops asking for a go-ahead no message can give.
  */
-export const ROUTINE_KEYS_NOT_LENT =
-  "A routine's work started this run, so its commands get only the Vault keys that routine's creator listed for the routine. A go-ahead in the chat doesn't change it, and retrying won't either. Tell the person once what to set up: the routine's creator adds the key to the routine's Vault keys (they can ask the routine's agent to add it), and shares the key with you in Settings, Vault.";
+export const ROUTINE_KEYS_NOT_LENT = `A routine's work started this run, so its commands get only the Vault keys that routine's creator listed for the routine. A go-ahead in the chat doesn't change it, and retrying won't either. Tell the person once what to set up: the routine's creator adds the key to the routine's Vault keys (they can ask the routine's agent to add it), and shares the key with you in ${place("vault")}.`;
 
 /** A routine's own run whose keys nobody allowed (the gateway asks first, so this is the last line). */
 export const ROUTINE_KEYS_UNLISTED =
@@ -734,6 +735,7 @@ export function createSandboxToolSource(
     // Canceling the run stops the command (killed when the provider can).
     const request: ExecRequest = {
       ...given,
+      maxOutputBytes: SANDBOX_LIMITS.outputBytes,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
       ...(mergeRepos.length > 0 ? { mergeRepos } : {}),
     };
@@ -851,7 +853,7 @@ export function createSandboxToolSource(
    * feeds gets only the keys that routine's creator listed for it (ADR 0144 §2; ADR 0053 §3: a command holding a key
    * could send it anywhere, so no other key goes where what woke the run may come from outside).
    */
-  const vaultKeysFor = async (ctx: ToolContext, computer: ComputerHandle, names: string[]) => {
+  const vaultKeysFor = async (ctx: ToolContext, computer: ComputerHandle, names: string[], code: string) => {
     const vault = deps.vault;
     const hub = deps.machines?.hub;
     if (!vault || !hub) throw new Error("The Vault isn't available on this server.");
@@ -883,7 +885,10 @@ export function createSandboxToolSource(
       throw new Error(vaultUpdateText(status ?? { name: "computer" }, "use Vault keys"));
     }
     const run = { orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId };
-    const released = await releaseVaultKeys(vault, run, names);
+    // Set only by a person's approval on the card, never by a rule or a held command run the approved way.
+    const byCard = ctx.approvedBy !== undefined;
+    const approvedBy = byCard && code.length <= VAULT_APPROVED_CODE_MAX ? (ctx.approvedBy ?? null) : null;
+    const released = await releaseVaultKeys(vault, run, names, { approvedBy, byCard });
     // The computer opens a value as who it takes the agent for: the right hand's seat there (ADR 0175).
     const scope = await machineScope(hub, ctx, computer.machineId);
     const key = await requestVaultKey(hub, computer.machineId, scope, "use Vault keys", ctx.signal);
@@ -905,8 +910,10 @@ export function createSandboxToolSource(
       /** Each key's use, recorded once the computer took the command with them. */
       used: () =>
         Promise.all(
-          [...new Set(released.map((k) => k.itemId))].map((itemId) =>
-            recordVaultUse(vault, run, itemId, { action: "key" }).catch(() => undefined),
+          [...new Map(released.map((k) => [k.itemId, k.approvedBy])).entries()].map(([itemId, approvedBy]) =>
+            recordVaultUse(vault, run, itemId, { action: "key", ...(approvedBy ? { approvedBy } : {}) }).catch(
+              () => undefined,
+            ),
           ),
         ),
     };
@@ -1014,7 +1021,7 @@ export function createSandboxToolSource(
   ): ToolDefinition[] => [
     {
       name: "run_code",
-      description: `Run Python, Node.js or bash code. ${computerSentence(computerInfo)}${computerInfo.kind === "machine" && computerInfo.execAllowed && sessionId ? ` ${claudeCodeSentence(sessionId, tasksOn(computerInfo), computerInfo.managed)}` : ""}${computerInfo.kind === "machine" && computerInfo.execAllowed && !tasksOn(computerInfo) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: computerInfo.managed ? "managed" : null })}` : ""} Returns exit code, stdout and stderr. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`,
+      description: `Run Python, Node.js or bash code. ${computerSentence(computerInfo)}${computerInfo.kind === "machine" && computerInfo.execAllowed && sessionId ? ` ${claudeCodeSentence(sessionId, tasksOn(computerInfo), computerInfo.managed)}` : ""}${computerInfo.kind === "machine" && computerInfo.execAllowed && !tasksOn(computerInfo) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: computerInfo.managed ? "managed" : null })}` : ""} Returns exit code, stdout and stderr. Start a server or anything else that keeps running in the background with its output in a log file (\`cmd > app.log 2>&1 &\`)${tasksOn(computerInfo) ? ", or with start_task" : ""}: the call returns while it runs. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). Whatever such a command leaves running in the background is stopped when it ends. A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`,
       scope: SANDBOX_SCOPE,
       readsOutside: true,
       sensitive: requireApproval,
@@ -1044,8 +1051,13 @@ export function createSandboxToolSource(
       },
       describe: (input) => {
         const keys = runKeysOf(input.keys);
-        const named = Array.isArray(keys) && keys.length > 0 ? ` with ${keys.join(", ")}` : "";
-        return { title: `Run ${str(input.language)} code${named}`, detail: str(input.code).slice(0, 500) };
+        const keyed = Array.isArray(keys) && keys.length > 0;
+        const title = `Run ${str(input.language)} code${keyed ? ` with ${keys.join(", ")}` : ""}`;
+        const code = str(input.code);
+        if (!keyed || code.length > VAULT_APPROVED_CODE_MAX) return { title, detail: code.slice(0, 500) };
+        // Approving may lend the approver's own key (`releaseVaultKeys`): the card says so and shows the code whole.
+        const lends = `Approving puts your own personal Vault key in this one command for any of ${keys.join(", ")} this run has none of.`;
+        return { title, detail: `${lends}\n\n${code}` };
       },
       rememberCommand: (input) => (str(input.language) === "bash" ? str(input.code).trim() : null),
       async execute(input, ctx) {
@@ -1076,7 +1088,7 @@ export function createSandboxToolSource(
                   "Vault keys never go to someone else's device: its owner could read them. Run it without `keys` there, or on your own computer.",
                 );
               // Sealed right before the command: the computer's one-use key lives two minutes (ADR 0144).
-              const keys = names.length > 0 ? await vaultKeysFor(ctx, computer, names) : null;
+              const keys = names.length > 0 ? await vaultKeysFor(ctx, computer, names, str(input.code)) : null;
               let r: ExecResult;
               try {
                 // In a code session the command runs in the worktree, the script reached from there.

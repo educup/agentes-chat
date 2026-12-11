@@ -71,12 +71,25 @@ describe("back from a provider's sign-in that didn't connect", () => {
         for (const param of ["connector_error", "github_app_error"]) {
           const query = new URLSearchParams({ tab: "apps", [param]: code });
           expect(open(`${CONNECTORS}?${query}#mail`, lng)).toEqual({
-            shown: [[text, "error"]],
+            // A cancel at the provider is news, not an error: nothing changed.
+            shown: [[text, code === "cancelled" ? "info" : "error"]],
             left: `${CONNECTORS}?tab=apps#mail`,
           });
         }
       }
     }
+  });
+
+  test("a sign-in way cancelled at the provider while linking it says so as news, in the cancel's words", () => {
+    const back = `/org/${ORG_ID}/settings/account?signin_link_error=social&error=access_denied`;
+    expect(open(back)).toEqual({
+      shown: [["A conexão foi cancelada. Nada mudou.", "info"]],
+      left: `/org/${ORG_ID}/settings/account`,
+    });
+    // Better Auth's other codes stay errors.
+    expect(open(`/?signin_link_error=social&error=email_does_not_match`, "en").shown).toEqual([
+      ["That account uses another email address. Link one with this account's address.", "error"],
+    ]);
   });
 
   test("a connector account's own refusal comes back as its full code, apart from the browser's other account", () => {
@@ -166,6 +179,8 @@ describe("back from a provider's sign-in that didn't connect", () => {
     await renderApp(`/desktop/connector?org=${ORG_ID}&error=access_denied`, { api: createFakeApi(seedState()) });
     await settle(8);
     expect(document.querySelector(".ac-toast")?.textContent).toContain("A conexão foi cancelada. Nada mudou.");
+    // The person's own cancel: news, never the error's red.
+    expect(document.querySelector(".ac-toast")?.classList.contains("ac-toast--info")).toBe(true);
     cleanup();
     const api = createFakeApi(seedState());
     api.connectors.completeOAuth = async () => {

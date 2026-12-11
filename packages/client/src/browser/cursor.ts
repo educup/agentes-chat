@@ -6,32 +6,148 @@
 import { fitFrame } from "./input";
 import { type BrowserPointer, parseBrowserPointer } from "./live";
 
-/** The arrow, one character a pixel: `X` its edge, `o` its body in the agent's color. Its tip is the top left pixel. */
+/**
+ * The arrow, one character a pixel, drawn one CSS pixel (one point on the phone) a pixel: `X` its edge, `o` its body
+ * in the agent's color. Its tip is the top left pixel. 10×17 with its 1 px hard shadow 11×18, the size of the
+ * system's own arrow at 1x (macOS's measures 10×17 without its soft shadow), crisp at 2x and 3x.
+ */
 export const AGENT_ARROW = [
-  "X.......",
-  "XX......",
-  "XoX.....",
-  "XooX....",
-  "XoooX...",
-  "XooooX..",
-  "XoooooX.",
-  "XooooooX",
-  "XoooXXXX",
-  "XoXoX...",
-  "XX.XoX..",
-  "....XX..",
+  "X.........",
+  "XX........",
+  "XoX.......",
+  "XooX......",
+  "XoooX.....",
+  "XooooX....",
+  "XoooooX...",
+  "XooooooX..",
+  "XoooooooX.",
+  "XooooooooX",
+  "XoooooXXXX",
+  "XooXooX...",
+  "XoX.XooX..",
+  "XX..XooX..",
+  ".....XooX.",
+  ".....XooX.",
+  "......XX..",
 ] as const;
+
+/**
+ * What the arrow shows beside its head while a gesture goes on, drawn as the arrow is (`-` a faint body pixel): a text
+ * caret while it types, two chevrons in the way a page scrolls (drawn scrolling down), a spinner while it waits, an
+ * arrow on its way to a page.
+ */
+export const CURSOR_MARKS = {
+  caret: [
+    "XXXXXXX",
+    "XoooooX",
+    "XXXoXXX",
+    "..XoX..",
+    "..XoX..",
+    "..XoX..",
+    "..XoX..",
+    "..XoX..",
+    "..XoX..",
+    "XXXoXXX",
+    "XoooooX",
+    "XXXXXXX",
+  ],
+  scroll: [
+    ".XX.....XX.",
+    "XooX...XooX",
+    ".XooX.XooX.",
+    "..XooXooX..",
+    "...XoooX...",
+    ".XX.XXX.XX.",
+    "XooX...XooX",
+    ".XooX.XooX.",
+    "..XooXooX..",
+    "...XoooX...",
+    "....XXX....",
+  ],
+  spin: [
+    "....XXX....",
+    "..XX-ooXX..",
+    ".X---ooooX.",
+    ".X--XXXooX.",
+    "X--X...XooX",
+    "X--X...XooX",
+    "X--X...X--X",
+    ".X--XXX--X.",
+    ".X-------X.",
+    "..XX---XX..",
+    "....XXX....",
+  ],
+  open: [
+    ".....XX.....",
+    ".....XoX....",
+    ".....XooX...",
+    "XXXXXXoooX..",
+    "XoooooooooX.",
+    "XooooooooooX",
+    "XoooooooooX.",
+    "XXXXXXoooX..",
+    ".....XooX...",
+    ".....XoX....",
+    ".....XX.....",
+  ],
+} as const;
+export type CursorMarkKind = keyof typeof CURSOR_MARKS;
+
+/** The cells of a pixel grid that draw: `edge` (`X`), `body` (`o`) or a faint body (`-`). */
+export const pixelCells = (rows: readonly string[]) =>
+  rows.flatMap((row, y) =>
+    [...row].flatMap((c, x) => (c === "." ? [] : [{ x, y, kind: c === "X" ? "edge" : c === "o" ? "body" : "faint" }])),
+  ) as { x: number; y: number; kind: "edge" | "body" | "faint" }[];
+
+/** The words the bubble says for a gesture under way, under `browser.cursor` in every language. */
+export type CursorWords = "click" | "double" | "type" | "scroll" | "drag" | "wait" | "open";
+
+/**
+ * How the cursor looks for one gesture (`act`): rings a press leaves (two for a double click), the arrow held down
+ * while it drags, the mark beside its head turned `turn` degrees (a scroll's way), and the words in its bubble; null
+ * words show the agent's name, as a plain move and a cursor at rest do. Only the gesture's kind ever reaches the
+ * bubble, never what the page says or what is typed.
+ */
+export interface CursorLook {
+  presses: 0 | 1 | 2;
+  held: boolean;
+  mark: CursorMarkKind | null;
+  turn: 0 | 90 | 180 | 270;
+  words: CursorWords | null;
+}
+
+const LOOKS: Record<BrowserPointer["act"], CursorLook> = {
+  move: { presses: 0, held: false, mark: null, turn: 0, words: null },
+  click: { presses: 1, held: false, mark: null, turn: 0, words: "click" },
+  double: { presses: 2, held: false, mark: null, turn: 0, words: "double" },
+  type: { presses: 0, held: false, mark: "caret", turn: 0, words: "type" },
+  "scroll-down": { presses: 0, held: false, mark: "scroll", turn: 0, words: "scroll" },
+  "scroll-left": { presses: 0, held: false, mark: "scroll", turn: 90, words: "scroll" },
+  "scroll-up": { presses: 0, held: false, mark: "scroll", turn: 180, words: "scroll" },
+  "scroll-right": { presses: 0, held: false, mark: "scroll", turn: 270, words: "scroll" },
+  drag: { presses: 0, held: true, mark: null, turn: 0, words: "drag" },
+  wait: { presses: 0, held: false, mark: "spin", turn: 0, words: "wait" },
+  open: { presses: 0, held: false, mark: "open", turn: 0, words: "open" },
+};
+
+export const cursorLook = (act: BrowserPointer["act"]): CursorLook => LOOKS[act];
 
 /** After this long with no gesture the cursor rests where it was, dimmed; the next one brings it back to full strength. */
 export const CURSOR_IDLE_MS = 4000;
 /** The resting cursor's opacity: seen over the page, quiet enough to read through (web: `.brw-cur.is-idle`). */
 export const CURSOR_REST_OPACITY = 0.45;
-/** Past this share of the width the name opens to the arrow's left, so the picture's edge never cuts it. */
-export const CURSOR_FLIP_AT = 0.74;
-/** Points from the tip to the bottom of the name's tag hung below the arrow (its offset, height and shadow). */
-export const CURSOR_TAG_BELOW = 48;
+/**
+ * Points from the tip to the far side of the widest bubble (its offset, its face, its words up to their 110 and its
+ * padding): with less room than this to the box's right the bubble opens to the arrow's left.
+ */
+export const CURSOR_TAG_WIDE = 152;
+/** Points from the tip to the bottom of the bubble hung below the arrow (its offset, height and shadow). */
+export const CURSOR_TAG_BELOW = 38;
 
-/** Whether the name opens above the arrow: the tip `tipY` points down a box `boxHeight` tall leaves no room below. */
+/** Whether the bubble opens to the arrow's left: the tip at `tipX` leaves it no room before the box's right edge. */
+export const cursorTagFlips = (tipX: number, boxWidth: number) => boxWidth > 0 && tipX > boxWidth - CURSOR_TAG_WIDE;
+
+/** Whether the bubble opens above the arrow: the tip `tipY` points down a box `boxHeight` tall leaves no room below. */
 export const cursorTagLifts = (tipY: number, boxHeight: number) => boxHeight > 0 && tipY > boxHeight - CURSOR_TAG_BELOW;
 
 export type CursorSpot = { x: number; y: number };

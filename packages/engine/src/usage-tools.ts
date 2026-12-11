@@ -2,6 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { planState, planWindows, windowReadAt } from "@agenteschat/ui/plan-state";
 import { ago, zoneOf } from "./context";
 import { defaultAccountLabel } from "./machine-accounts";
+import { place } from "./places";
 import { type AgentPlanUsageView, type ApiAgentUsage, agentUsageFor, type PlanAccountUsage } from "./plan-usage";
 import { personBehindCall } from "./requester";
 import { describeWhen } from "./schedule";
@@ -46,7 +47,7 @@ function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date)
       return `- ${name}: ${w.used}% used when last read ${ago(new Date(windowReadAt(usage, w) ?? usage.at), at)}; it may have reset since.`;
     return `- ${name}: ${w.used}% used${resets}.${part === null ? "" : ` Your part: about ${part}%.`}`;
   });
-  const { state, until } = planState(usage, at);
+  const { state, until, paid } = planState(usage, at);
   return [
     head,
     lines.length > 0
@@ -54,9 +55,11 @@ function planText(a: PlanAccountUsage, agentId: string, zone: string, now: Date)
       : "",
     state === "limited"
       ? `At the limit${until ? ` until ${when(until)}` : " now"}.`
-      : state === "almost"
-        ? "Almost at the limit."
-        : "",
+      : paid
+        ? `At the limit of its windows. Its owner's own agents go on into ${paid === "credits" ? "its credits" : "its paid extra usage"}; on a plan lent to you, you wait for the reset.`
+        : state === "almost"
+          ? "Almost at the limit."
+          : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -112,7 +115,7 @@ export function createUsageToolSource(deps: { pubsub?: PubSub } = {}): ToolSourc
             : "No plan thinks for you right now.",
         tokensText(view),
         api && (onApi || view.sources.some((s) => s.type === "api")) ? budgetText(api, zone, now) : "",
-        "People see the same on your page's Usage tab and in Settings › Budget and usage (in Portuguese, Uso and Configurações › Orçamento e uso). Amounts in US$ are there too, for people allowed to see the workspace's costs, never here.",
+        `People see the same on your page, in ${place("agent_usage")}, and in ${place("ai")}. Amounts in US$ are there too, for people allowed to see the workspace's costs, never here.`,
       ];
       return { content: parts.filter(Boolean).join("\n\n") };
     },

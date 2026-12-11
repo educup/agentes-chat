@@ -190,6 +190,9 @@ function useScreenOptions() {
       "connect-ai/plan": connectAi,
       "connect-ai/key": connectAi,
       "connect-ai/makers": connectAi,
+      // An agent's own sign-in and API key: a night cover under a clear bar, on the grouped gray.
+      "agent-sign-in/[id]": connectAi,
+      "agent-key/[id]": connectAi,
       // Create an agent: its pushed screens on the grouped gray they draw on (no white flash in a push).
       ...Object.fromEntries(NEW_AGENT_ROUTES.map((name) => [name, connectAi])),
       // Código: its grouped screens on the gray they draw on, as the steps above (no white flash in a push).

@@ -327,6 +327,19 @@ export const ptBR: Words = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} é seu código para entrar no agentes.chat`,
+    preheader: "Digite na página de entrada. Vale por 10 minutos.",
+    headline: "Seu código para entrar",
+    body: (email) => ["Digite este código na página de entrada para entrar na conta ", { b: email }, "."],
+    support: (address) => [
+      "Vale por 10 minutos. Se não foi você, não passe para ninguém e escreva para ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "Vale por 10 minutos. Se não foi você, não passe para ninguém e avise quem cuida deste servidor.",
+    why: "Você recebeu este e-mail porque alguém pediu um código para entrar na sua conta do agentes.chat.",
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} é seu código para mudar seu e-mail`,
@@ -711,6 +724,33 @@ export const ptBR: Words = {
       small: "Vale por 10 minutos. Se não foi você, ignore este e-mail. Nenhuma conta é criada.",
       why: (surface) =>
         `Você recebeu este e-mail porque alguém no ${surface} digitou este endereço para criar uma conta do ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Digite na conversa para vincular sua conta. Vale por 10 minutos.",
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} pediu para falar com seu assistente como você. Se é você, digite este código na conversa de lá. Seu workspace é criado e a conversa fica vinculada a ele.`,
+      ],
+      onlyYou: "Não foi você? Não passe este código para ninguém. Quem digitar fala com seu assistente como você.",
+      small: "Vale por 10 minutos. Se não foi você, ignore este e-mail. Nada é vinculado.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+    },
+    unavailable: {
+      subject: (surface) => `Seu assistente ainda não pode falar com você no ${surface}`,
+      preheader: "Nada foi vinculado. Um admin do seu workspace pode mudar isso.",
+      headline: (surface) => `O ${surface} não foi vinculado`,
+      body: (surface, display) => [
+        { b: display },
+        ` no ${surface} pediu para falar com seu assistente como você. Nos seus workspaces, o assistente não está liberado para você, então nada foi vinculado.`,
+      ],
+      askAdmin:
+        "Para usar, peça a um admin do seu workspace para deixar o assistente falar com você. Depois peça de novo na conversa.",
+      button: "Abrir o agentes.chat",
+      small: "Se não foi você, ignore este e-mail.",
+      why: (surface) =>
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+      picture: "Seu assistente, ainda não no seu celular",
     },
   },
   supportReply: {

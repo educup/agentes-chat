@@ -4,6 +4,7 @@ import {
   EGRESS_SHARE,
   EGRESS_SHARE_PROTOCOL,
   lenderCarries,
+  type PubSub,
   parseStreamControl,
   STREAM_CLOSE,
   type StreamHello,
@@ -11,6 +12,7 @@ import {
 import { and, type Database, desc, eq, gte, isNull, schema, sql } from "@agenteschat/db";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { borrowsInternet, EGRESS_VIA_SHOWN_MS, getMachineById, serverLending, usesOnlyLent } from "./machines";
+import { resumeRunsWaitingForMachine } from "./run-resume";
 import { runByApp } from "./runner-update";
 import type { ClaimedStream, StreamSocket } from "./streams";
 
@@ -44,6 +46,14 @@ const RESUME = JSON.stringify({ type: "resume" });
 const DIAL_MS = EGRESS_SHARE.connectMs + 5_000;
 /** Who may lend in a workspace, read again at most this often. */
 const CANDIDATES_MS = 5_000;
+/**
+ * A lent computer online that doesn't carry (its network drops what it is asked to reach, its data socket never
+ * comes) is passed over like an offline one: after `STALL_AFTER` failed connections in a row, to more than one
+ * destination (one site down says nothing of the computer), for `STALL_MS`. Then one connection tries it again, and
+ * the first it carries ends it.
+ */
+const STALL_AFTER = 3;
+const STALL_MS = 60_000;
 
 /**
  * The computers of a workspace that lend it their internet now (ADR 0237): people's own (`connected`), with the
@@ -155,6 +165,7 @@ const newLeg = (socket: StreamSocket, peer: Leg | null = null): Leg => ({
 export function createEgressRelay(deps: {
   db: Database;
   hub: Pick<MachineCaller, "call" | "status">;
+  pubsub?: PubSub;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
   now?: () => number;
 }) {
@@ -165,6 +176,66 @@ export function createEgressRelay(deps: {
   const candidates = new Map<string, { at: number; rows: Promise<Awaited<ReturnType<typeof lendingComputers>>> }>();
   const viaWritten = new Map<string, { deviceId: string; at: number }>();
   const lentWritten = new Map<string, number>();
+  /**
+   * Failed connections since the last carried, by lent computer (the stall people see, `egress_stalled_at`) and by
+   * computer and port (`portKey`): a network that drops one port (DNS over TLS) while it carries the web passes over
+   * that port alone, which the web it carries never clears.
+   */
+  const failing = new Map<string, { count: number; targets: Set<string>; until: number; probing: boolean }>();
+  const clearLooked = new Map<string, number>();
+  const portKey = (id: string, port: number) => `${id}:${port}`;
+
+  const stalled = (key: string) => {
+    const f = failing.get(key);
+    return f !== undefined && f.count >= STALL_AFTER && f.targets.size > 1;
+  };
+  const passedOver = (key: string) => {
+    const f = failing.get(key);
+    return f !== undefined && stalled(key) && (f.until > now() || f.probing);
+  };
+
+  /** One more failure under `key`: true when it starts a pass-over. */
+  const count = (key: string, target: { host: string; port: number }) => {
+    const f = failing.get(key) ?? { count: 0, targets: new Set<string>(), until: 0, probing: false };
+    failing.set(key, f);
+    f.count++;
+    if (f.targets.size < STALL_AFTER) f.targets.add(`${target.host}:${target.port}`);
+    f.probing = false;
+    if (!stalled(key) || f.until > now()) return false;
+    f.until = now() + STALL_MS;
+    return true;
+  };
+
+  /** A connection `deviceId` didn't carry: past the line, it is passed over a while (`egress_stalled_at` says since). */
+  async function failed(deviceId: string, target: { host: string; port: number }) {
+    count(portKey(deviceId, target.port), target);
+    if (!count(deviceId, target)) return;
+    deps.log?.warn("lent computer doesn't carry", { machineId: deviceId, failed: failing.get(deviceId)?.count });
+    await deps.db
+      .update(machines)
+      .set({
+        egressStalledAt: sql`coalesce(${machines.egressStalledAt}, ${new Date(now()).toISOString()}::timestamptz)`,
+      })
+      .where(eq(machines.id, deviceId));
+  }
+
+  /**
+   * A connection `deviceId` carried on `port`: a stall ends, and runs that waited for its internet go on. Another
+   * server process may have seen the stall: its mark is looked at too, at most once a minute.
+   */
+  async function carried(deviceId: string, port: number) {
+    failing.delete(portKey(deviceId, port));
+    const was = stalled(deviceId);
+    failing.delete(deviceId);
+    if (!was && now() - (clearLooked.get(deviceId) ?? Number.NEGATIVE_INFINITY) < VIA_WRITE_MS) return;
+    clearLooked.set(deviceId, now());
+    const [row] = await deps.db
+      .update(machines)
+      .set({ egressStalledAt: null })
+      .where(and(eq(machines.id, deviceId), sql`${machines.egressStalledAt} is not null`))
+      .returning({ id: machines.id });
+    if (row) await resumeRunsWaitingForMachine(deps.db, deviceId, { pubsub: deps.pubsub });
+  }
 
   const end = (leg: Leg, code: number = STREAM_CLOSE.normal, reason = "") => {
     if (leg.closed) return;
@@ -223,14 +294,20 @@ export function createEgressRelay(deps: {
    */
   async function pick(orgId: string, borrowerId: string | null, port: number | null) {
     let older = false;
+    /** One online was passed over for not carrying (`failed`). */
+    let notCarrying = false;
     const { rows, only } = carriers(await lenders(orgId));
     for (const row of rows) {
       if (row.id === borrowerId || (full.get(row.id) ?? 0) > now()) continue;
       if (!(await deps.hub.status(row.id).catch(() => null))?.online) continue;
-      if (port === null || lenderCarries(row.protocol, port)) return { device: row, older, only };
+      if (passedOver(row.id) || (port !== null && passedOver(portKey(row.id, port)))) {
+        notCarrying = true;
+        continue;
+      }
+      if (port === null || lenderCarries(row.protocol, port)) return { device: row, older, only, notCarrying };
       older = true;
     }
-    return { device: null, older, only };
+    return { device: null, older, only, notCarrying };
   }
 
   /** Who carried the last connection, on the borrower's row (the server itself has none), and when, on the lender's. */
@@ -265,30 +342,58 @@ export function createEgressRelay(deps: {
     borrower: { orgId: string; machineId: string | null },
     target: { host: string; port: number },
   ) {
-    const { device, older, only } = await pick(borrower.orgId, borrower.machineId, target.port);
+    const { device, older, only, notCarrying } = await pick(borrower.orgId, borrower.machineId, target.port);
     if (leg.closed) return;
     // Not "none lends": that would send the borrower its usual way, which a workspace lent "only" never takes.
-    if (!device && only && !older) return end(leg, STREAM_CLOSE.notFound, `${only.name} is offline`);
+    if (!device && only && !older)
+      return end(
+        leg,
+        STREAM_CLOSE.notFound,
+        `${only.name} ${notCarrying ? "doesn't pass its connection on" : "is offline"}`,
+      );
     // Not "none lends": the borrower keeps asking for its web connections, which that computer carries.
     if (!device && older) return end(leg, STREAM_CLOSE.refused, "the lending computer carries the web only");
     if (!device) return end(leg, STREAM_CLOSE.unreachable, "no computer lends its internet now");
     const streamId = randomBytes(32).toString("base64url");
     pending.set(streamId, { deviceId: device.id, leg });
+    // A stall's next try: the others still pass it over until this one is back.
+    const probes = [device.id, portKey(device.id, target.port)].flatMap((k) => {
+      const f = failing.get(k);
+      return f && stalled(k) ? [f] : [];
+    });
+    for (const p of probes) p.probing = true;
+    const noteFailed = () =>
+      failed(device.id, target).catch((error) =>
+        deps.log?.warn("egress stall write failed", { machineId: device.id, error: String(error) }),
+      );
     try {
       await deps.hub.call(device.id, { op: "egress.dial", streamId, ...target }, { timeoutMs: DIAL_MS });
     } catch (error) {
-      if (error instanceof MachineRequestError && PASS_OVER.has(error.code)) full.set(device.id, now() + FULL_MS);
+      const code = error instanceof MachineRequestError ? error.code : null;
+      if (code && PASS_OVER.has(code)) full.set(device.id, now() + FULL_MS);
+      for (const p of probes) p.probing = false;
+      // Full, paused, or a refusal of ours (a private address, a bad request): nothing said of whether it carries.
+      if (code !== "no_slot" && code !== "paused" && closeCodeFor(error) !== STREAM_CLOSE.refused) await noteFailed();
       end(leg, only ? STREAM_CLOSE.notFound : closeCodeFor(error), "the lent connection didn't open");
       return;
     } finally {
       pending.delete(streamId);
     }
     // Answered once its data socket was ready: no pair by now means none is coming.
-    if (!leg.peer)
+    if (!leg.peer) {
+      // The borrower gave up first (its own timeout): nothing said of the lent computer.
+      if (leg.closed) for (const p of probes) p.probing = false;
+      else await noteFailed();
       return end(leg, only ? STREAM_CLOSE.notFound : STREAM_CLOSE.unreachable, "the lent connection didn't open");
-    await noteVia(borrower.machineId, device.id).catch((error) =>
-      deps.log?.warn("egress via write failed", { machineId: borrower.machineId, error: String(error) }),
-    );
+    }
+    await Promise.all([
+      noteVia(borrower.machineId, device.id).catch((error) =>
+        deps.log?.warn("egress via write failed", { machineId: borrower.machineId, error: String(error) }),
+      ),
+      carried(device.id, target.port).catch((error) =>
+        deps.log?.warn("egress stall clear failed", { machineId: device.id, error: String(error) }),
+      ),
+    ]);
   }
 
   /** A borrowing computer's request: only one that borrows (`borrowsInternet`) gets a lent connection. */
@@ -344,8 +449,11 @@ export function createEgressRelay(deps: {
      * uses only the internet of (`carriers`), which then never goes the usual way.
      */
     lending: async (orgId: string) => {
-      const { device, only } = await pick(orgId, null, null);
-      return { lent: device !== null, only: only ? { machineId: only.id, name: only.name } : null };
+      const { device, only, notCarrying } = await pick(orgId, null, null);
+      return {
+        lent: device !== null,
+        only: only ? { machineId: only.id, name: only.name, stalled: device === null && notCarrying } : null,
+      };
     },
   };
 }

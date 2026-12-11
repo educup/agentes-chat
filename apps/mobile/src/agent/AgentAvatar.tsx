@@ -6,6 +6,7 @@ import {
   drawSleep,
   type Expression,
   EYE_COLOR,
+  sleepCells,
 } from "@agenteschat/ui/agent/engine";
 import { avatarSkyCell, avatarSkyCells, avatarSkyTones } from "@agenteschat/ui/sky/avatar";
 import { Canvas, createPicture, Picture, type SkPicture } from "@shopify/react-native-skia";
@@ -47,6 +48,12 @@ export interface AgentAvatarProps {
   bodyless?: boolean;
   /** The tile's corner (framed only). Default 30% of the side; `size / 2` inside a fully round pill. */
   radius?: number;
+  /**
+   * Unframed, what it stands on when that is not the screen: a ground of its own that stays dark in the light theme
+   * (the team's night) or light in the dark one. The ink beside its body follows it: the headset's band, a sleeping
+   * agent's zz. Left out: the screen's theme (the web's `Avatar` `ground`).
+   */
+  ground?: "light" | "dark";
 }
 
 /** Up or down the screen. */
@@ -93,17 +100,22 @@ export function agentFrame(
     cells: box.cells,
     pose: expression ? { ...looked, expression, blink: false } : looked,
     after: (ctx, side, body) => {
-      if (box.withAccessory && accessory) drawAccessory(ctx, side, accessory, body, t, mode === "run");
-      // A sleeping agent's zz: the body's darkest tone on a light page, white on a dark one.
-      if (mode === "sleep")
-        drawSleep(
+      // A still frame shows both z's.
+      const zt = reduced || t === STILL_T ? undefined : t;
+      // A sleeping agent's zz: the body's darkest tone on a light ground, white on a dark one.
+      const ink = mode === "sleep" ? (dark ? EYE_COLOR : (bodyTones(agent.color)[0] ?? EYE_COLOR)) : "";
+      if (box.withAccessory && accessory)
+        drawAccessory(
           ctx,
           side,
+          accessory,
           body,
-          dark ? EYE_COLOR : (bodyTones(agent.color)[0] ?? EYE_COLOR),
-          // A still frame shows both z's.
-          reduced || t === STILL_T ? undefined : t,
+          t,
+          mode === "run",
+          dark,
+          mode === "sleep" ? { cells: sleepCells(zt), ink } : undefined,
         );
+      if (mode === "sleep") drawSleep(ctx, side, body, ink, zt);
     },
   });
   rec.restore();
@@ -161,11 +173,14 @@ function AgentAvatarView({
   gaze,
   bodyless = false,
   radius,
+  ground,
 }: AgentAvatarProps) {
   const reduced = useReducedMotion();
   const { scheme, colors: c } = useTheme();
   const tile = framed ?? framedByDefault(size);
   const dark = scheme === "dark";
+  // The ink beside the body: in a tile, its sky's (the theme's), standing on its own, its ground's if it has one.
+  const onDark = !tile && ground ? ground === "dark" : dark;
   const { t: tr } = useTranslation();
   const { color, eyes, accessory, id } = agent;
   const seed = useMemo(() => seedOf(id ?? `${color}:${eyes}:${accessory ?? ""}`), [id, color, eyes, accessory]);
@@ -201,12 +216,12 @@ function AgentAvatarView({
         reduced,
         tile ? { dark } : undefined,
         expression,
-        dark,
+        onDark,
         { gaze, bodyless, sky: false, px },
       );
       return createPicture((canvas) => replay(canvas, frame), { width: size, height: size });
     },
-    [color, eyes, accessory, size, mode, seed, reduced, tile, dark, expression, gaze, bodyless, px],
+    [color, eyes, accessory, size, mode, seed, reduced, tile, dark, expression, onDark, gaze, bodyless, px],
   );
   // What shapes the face but the moment: its still frame, and each living frame with the moment.
   const faceKey = [
@@ -219,6 +234,7 @@ function AgentAvatarView({
     reduced,
     tile,
     dark,
+    onDark,
     expression ?? "",
     gaze ?? "",
     bodyless,
@@ -307,6 +323,7 @@ export const AgentAvatar = memo(
     a.gaze === b.gaze &&
     a.bodyless === b.bodyless &&
     a.radius === b.radius &&
+    a.ground === b.ground &&
     a.agent.color === b.agent.color &&
     a.agent.eyes === b.agent.eyes &&
     a.agent.accessory === b.agent.accessory &&

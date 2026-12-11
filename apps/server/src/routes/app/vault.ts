@@ -69,9 +69,9 @@ const Title = z.string().trim().max(120).openapi({
 });
 const Description = z.string().trim().max(300);
 const Website = z.string().trim().min(1).max(2048);
-const Username = z.string().trim().max(200);
+export const Username = z.string().trim().max(200);
 /** Never trimmed: a password may start or end with a space. */
-const SecretValue = z.string().min(1).max(MAX_SECRET_BYTES);
+export const SecretValue = z.string().min(1).max(MAX_SECRET_BYTES);
 /** Its format is the engine's check (400 `vault.key_name_invalid`), a code the apps say in the person's words. */
 const KeyName = z
   .string()

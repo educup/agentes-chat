@@ -162,17 +162,19 @@ export function hookGroupByOf(raw: string | null | undefined): string | null {
 /**
  * Gives a webhook routine its address when it has none. A routine keeps its address while its trigger changes, so
  * turning it back into a webhook routine (or undoing a change) brings the same one back. `methods`: the ones it
- * answers from now on, `groupBy` its calls' grouping (left out, what it had; `groupBy` null: one line).
+ * answers from now on, `groupBy` its calls' grouping, `trusted` whether the workspace's own systems call it (left out,
+ * what it had; `groupBy` null: one line).
  */
 export async function ensureRoutineHook(
   db: Executor,
   hooks: RoutineHookConfig,
   routine: { id: string; orgId: string },
-  chosen: { methods?: readonly string[]; groupBy?: string | null } = {},
+  chosen: { methods?: readonly string[]; groupBy?: string | null; trusted?: boolean } = {},
 ) {
   const set = {
     ...(chosen.methods ? { methods: hookMethodsOf(chosen.methods) } : {}),
     ...(chosen.groupBy !== undefined ? { groupBy: hookGroupByOf(chosen.groupBy) } : {}),
+    ...(chosen.trusted !== undefined ? { trusted: chosen.trusted } : {}),
   };
   const insert = db
     .insert(routineHooks)
@@ -196,6 +198,7 @@ export async function routineHookKeys(db: Executor, routineIds: string[]) {
             source: routineHooks.source,
             methods: routineHooks.methods,
             groupBy: routineHooks.groupBy,
+            trusted: routineHooks.trusted,
           })
           .from(routineHooks)
           .where(inArray(routineHooks.routineId, routineIds));
@@ -232,6 +235,8 @@ export interface RoutineHookView {
   methods: HookMethod[];
   /** "Group calls by" (null: one line for every call). */
   groupBy: string | null;
+  /** The workspace's own systems call it (ADR 0106 addendum). */
+  trusted: boolean;
   calls: RoutineHookCallView[];
 }
 
@@ -260,6 +265,7 @@ export async function routineHookView(
     signed: row.secretCiphertext !== null,
     methods: hookMethodsOf(row.methods),
     groupBy: row.groupBy,
+    trusted: row.trusted,
     calls: calls.map((c) => ({
       id: c.id,
       at: c.createdAt.toISOString(),
@@ -344,6 +350,45 @@ export async function removeRoutineHookSecret(deps: RoutineHookDeps, actorId: st
     .returning({ id: routineHooks.routineId });
   if (removed.length > 0) await auditChange(deps.db, actorId, routine, "secret_removed");
   return routineHookView(deps, routine);
+}
+
+/**
+ * The operator's switch (ADR 0106 addendum): marks whether the workspace's own systems call a webhook routine, for a
+ * workspace that asked through support. Recorded in the workspace's audit log as the operator's. Null: no webhook
+ * routine with this id in this workspace.
+ */
+export async function setRoutineHookTrusted(db: Database, orgId: string, routineId: string, trusted: boolean) {
+  const [routine] = await db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, routineId),
+        eq(routines.orgId, orgId),
+        eq(routines.event, WEBHOOK_EVENT),
+        isNull(routines.deletedAt),
+      ),
+    );
+  if (!routine) return null;
+  const [before] = await db
+    .select({ trusted: routineHooks.trusted })
+    .from(routineHooks)
+    .where(and(eq(routineHooks.routineId, routineId), eq(routineHooks.orgId, orgId)));
+  if (!before) return null;
+  if (before.trusted !== trusted) {
+    await db
+      .update(routineHooks)
+      .set({ trusted, updatedAt: new Date() })
+      .where(and(eq(routineHooks.routineId, routineId), eq(routineHooks.orgId, orgId)));
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "system", id: null },
+      action: "operator.routine_trusted_changed",
+      target: { type: "routine", id: routineId },
+      details: { from: before.trusted, to: trusted },
+    });
+  }
+  return { routineId, trusted };
 }
 
 /** What "Testar" sends. */

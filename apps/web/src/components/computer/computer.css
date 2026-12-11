@@ -323,7 +323,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 20px;
+  /* Named so a foot that spans it from side to side (the Code page's sections) reaches through the same 20 px. */
+  --cmp-pad: 20px;
+  padding: var(--cmp-pad);
   overflow-y: auto;
 }
 /*

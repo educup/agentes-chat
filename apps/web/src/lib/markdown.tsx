@@ -15,6 +15,7 @@ import { splitPhones } from "@agenteschat/client/lib/phones";
 import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
 import { BoundedMap } from "@agenteschat/ui";
 import { type ReactNode, useMemo } from "react";
+import { AppLink } from "@/chat/AppLink";
 import { FileRef } from "@/chat/FileRef";
 import { LinkPill, SitePill } from "@/chat/LinkPill";
 import { MessageRef } from "@/chat/MessageRef";
@@ -23,6 +24,7 @@ import { ChartOrCode } from "@/components/ChartBlock";
 import { CodeBlock } from "@/components/CodeBlock";
 import { TableCard } from "@/components/TableCard";
 import { ownOrigins } from "@/lib/public-origin";
+import { inAppPath } from "@/lib/web-push";
 
 /**
  * A small, safe Markdown renderer for chat messages and artifact documents
@@ -164,9 +166,9 @@ function withRuns(text: string, key: string): ReactNode[] {
 }
 
 /**
- * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, opening
- * in the app. `bare`: an
- * address written as it is, shown as its service's pill when its shape is known (`linkPill`).
+ * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, and any
+ * other page here (`AppLink`) opens in this tab, both in the app. `bare`: an address written as it is, shown as its
+ * service's pill when its shape is known (`linkPill`).
  */
 function link(href: string, key: string, children: ReactNode, bare = false) {
   const message = parseMessageLink(href, ownOrigins());
@@ -178,6 +180,13 @@ function link(href: string, key: string, children: ReactNode, bare = false) {
   // Any other site written bare: its icon and a few words, as a known service's pill.
   const site = bare && !ownOrigins().some((o) => href.startsWith(o)) ? sitePill(href) : null;
   if (site) return <SitePill key={key} href={href} pill={site} />;
+  const own = inAppPath(href, ownOrigins());
+  if (own)
+    return (
+      <AppLink key={key} path={own} className="ac-link">
+        {children}
+      </AppLink>
+    );
   return (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="ac-link">
       {children}

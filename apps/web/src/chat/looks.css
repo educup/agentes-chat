@@ -29,10 +29,15 @@
   --msg-bubble: var(--own-bubble);
   /* How much of its color my light bubble takes. */
   --msg-mine-mix: 20%;
+  /* How far a bubble's face goes toward white at its top left and toward black at its bottom right (ADR 0259). */
+  --face-up: 35%;
+  --face-down: 2.5%;
 }
 [data-theme="dark"] {
   --msg-bubble: var(--own-bubble);
   --msg-mine-mix: 30%;
+  --face-up: 5%;
+  --face-down: 8%;
 }
 /* Quiet rows (an event pill, a thread's line) on the text's column: the messages' side padding, the face and gap. */
 .channel__messages {
@@ -52,12 +57,17 @@
 .ac-msg[data-look="bubbles"] {
   --msg-inline: 8px;
   --own-bubble: color-mix(in srgb, var(--msg-mine) var(--msg-mine-mix), var(--bg));
+  /* The color a bubble's face is made from: someone else's bubble here, mine below. */
+  --face-base: var(--msg-bubble);
   /* The room the last line keeps before the time's own words (`.ac-msg__stamp`, `--stamp-text`). */
   --stamp-room: 20px;
   gap: 8px;
 }
 .ac-msg[data-look="bubbles"][data-tone="strong"] {
   --own-bubble: color-mix(in oklab, var(--msg-mine) 82%, black);
+  /* A solid bubble's face moves less, so its light words keep their contrast. */
+  --face-up: 8%;
+  --face-down: 6%;
   --stamp-ink: var(--on-dark);
 }
 /* With the receipt's mark too, from the first paint (a row of mine gets its slot once sent): the mark arriving later
@@ -90,7 +100,12 @@
 .ac-msg[data-look="bubbles"] .ac-msg__gutter-time {
   display: none;
 }
-/* Everyone's words in a bubble, as wide as what they say, up to 76% of the column; cards stay out, on its left edge. */
+/*
+ * Everyone's words in a bubble, as wide as what they say, up to 76% of the column; cards stay out, on its left edge.
+ * Its face (ADR 0259): the bubble's color a step lighter at the top left and a step darker at the bottom right, a light
+ * falling on it, never as far as white (the phone's `bubbleFace`). A mention's amber stays flat: its `background` below
+ * takes the face off.
+ */
 .ac-msg[data-look="bubbles"] .ac-msg__text {
   --bubble-w: min(76%, 680px);
   position: relative;
@@ -98,6 +113,11 @@
   box-sizing: border-box;
   --surface-sunken: var(--bg);
   --sunken: var(--bg);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--face-base), #fff var(--face-up)),
+    color-mix(in srgb, var(--face-base), #000 var(--face-down))
+  );
 }
 .ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text {
   width: fit-content;
@@ -105,7 +125,16 @@
   padding: 7px 14px 8px;
   border-radius: 18px;
   background: var(--msg-bubble);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--face-base), #fff var(--face-up)),
+    color-mix(in srgb, var(--face-base), #000 var(--face-down))
+  );
   transition: filter 0.12s;
+}
+/* An address on a bubble reads on it, with no plate: the page's color there made a third tone on the bubble's. */
+.ac-msg[data-look="bubbles"] .ac-msg__text .link-pill {
+  background: none;
 }
 /* A table or code takes the whole bubble; a wider one scrolls inside it. */
 .ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text:has(.md__table, .code-card) {
@@ -146,6 +175,7 @@
 /* Mine: on the right in the tint or the solid color, its width the same as anyone's. */
 .ac-msg--own[data-look="bubbles"] {
   padding-inline: var(--msg-inline);
+  --face-base: var(--own-bubble);
 }
 .ac-msg--own[data-look="bubbles"] > .ac-msg__body,
 .ac-msg--own.ac-msg--wide[data-look="bubbles"] > .ac-msg__body {
@@ -255,11 +285,13 @@
 .ac-msg[data-look="bubbles"]:not(.ac-msg--streaming) .ac-msg__text .md > p:last-child::after,
 .ac-msg[data-look="bubbles"]:not(.ac-msg--streaming) .ac-msg__text .md > :is(ul, ol):last-child > li:last-child::after {
   /* The time's own words, unseen, in the time's type: as wide as "23:43", "11:43 PM" or "오후 11:43" is drawn. A time
-     that isn't plain words keeps the widest clock's room. */
+     that isn't plain words keeps the widest clock's room. A float, not an inline-block: WebKit maps a point under the
+     last line to its line's last box, and generated content there maps to the paragraph's start (a drag that lets go
+     in the bubble's padding selected nothing of it). */
   content: var(--stamp-text, "00:00 PM");
-  display: inline-block;
+  float: right;
   box-sizing: content-box;
-  height: 1px;
+  height: var(--msg-line);
   padding-inline-start: var(--stamp-room);
   overflow: hidden;
   font-size: 11px;

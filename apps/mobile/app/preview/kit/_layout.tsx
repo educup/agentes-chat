@@ -57,6 +57,7 @@ function KitStack() {
         <Stack.Screen name="widget" options={grouped} />
         <Stack.Screen name="header" options={page} />
         <Stack.Screen name="approval" options={page} />
+        <Stack.Screen name="thread" options={page} />
         <Stack.Screen name="team-week" options={page} />
         <Stack.Screen name="rows" options={page} />
         <Stack.Screen name="me" options={cover} />

@@ -72,14 +72,80 @@ const askFirst = () =>
     .set({ autonomyBrakes: { costly: "ask" } })
     .where(eq(schema.agents.id, f.agent.id));
 
-/** An agent's message nobody asked for (no run, no person at its root): a routine's or an alert's. */
-const alert = (agentId: string, body: string) =>
+/**
+ * An agent's message nobody asked for (no person at its root): an alert. `from`: the routine's background run that
+ * posts it (`routineSource`); none, the agent's own, each top-level one its own conversation.
+ */
+const alert = (agentId: string, body: string, from: string | null = null) =>
   insertMessage(f.db, {
     orgId: f.org.id,
     channelId: f.general.id,
-    author: { type: "agent", agentId, runId: null, hop: 1, stretchId: null },
+    author: { type: "agent", agentId, runId: from, hop: 1, stretchId: null },
     body,
   });
+
+/** A monitoring routine's background run of `agentId`: the alerts it posts are all for that routine. */
+async function routineSource(agentId: string) {
+  const [routine] = await f.db
+    .insert(schema.routines)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      name: "Error monitor",
+      prompt: "Report new errors.",
+      target: { type: "channel", channelId: f.general.id },
+      triggerType: "event",
+      createdByUserId: f.owner.id,
+    })
+    .returning();
+  if (!routine) throw new Error("no routine");
+  const [fired] = await f.db
+    .insert(schema.routineRuns)
+    .values({
+      orgId: f.org.id,
+      routineId: routine.id,
+      at: new Date(),
+      trigger: "event",
+      event: { type: "webhook.received" },
+    })
+    .returning();
+  if (!fired) throw new Error("no routine run");
+  const routineBrief = {
+    routineId: routine.id,
+    routineRunId: fired.id,
+    name: "Error monitor",
+    creatorUserId: f.owner.id,
+    deliverTo: { channelId: f.general.id, threadId: null },
+    access: "act",
+    report: "when_new",
+    trigger: "event",
+    webhook: true,
+    dueAt: new Date().toISOString(),
+  };
+  const brief = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Error monitor",
+    meta: { routineBrief, background: true },
+  });
+  const [run] = await f.db
+    .insert(agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId,
+      channelId: f.general.id,
+      threadRootId: brief.id,
+      triggerMessageId: brief.id,
+      trigger: "mention",
+      hop: 1,
+      background: true,
+      status: "done",
+    })
+    .returning();
+  if (!run) throw new Error("no run");
+  return run.id;
+}
 
 /** A run of `agentId` working on `trigger`. */
 async function working(agentId: string, triggerId: string, status: "running" | "done" = "running") {
@@ -515,12 +581,14 @@ describe("one item is worked once, noise waits for a digest, repeats stop (ยง4โ€
     f = await setup();
     const ada = await agentOf("Ada", "ada");
     const body = "Sentry: TypeError em checkout https://sentry.example.com/issues/42/?ref=1";
-    const one = await alert(f.agent.id, body);
+    const monitor = await routineSource(f.agent.id);
+    const one = await alert(f.agent.id, body, monitor);
     expect((await brakeWakes({ db: f.db, judge: fakeJudge(0) }, one, [ada.id])).wake).toEqual([ada.id]);
     const run = await working(ada.id, one.id);
     const again = await alert(
       f.agent.id,
       "Sentry: TypeError em checkout (3 events) https://sentry.example.com/issues/42",
+      monitor,
     );
     const out = await brakeWakes({ db: f.db, judge: fakeJudge(0) }, again, [ada.id]);
     expect(out.held.get(ada.id)).toBe("linked");
@@ -534,7 +602,8 @@ describe("one item is worked once, noise waits for a digest, repeats stop (ยง4โ€
     f = await setup();
     const ada = await agentOf("Ada", "ada");
     const body = "Sentry: TypeError em checkout https://sentry.example.com/issues/42/";
-    const burst = await Promise.all([1, 2, 3].map(() => alert(f.agent.id, body)));
+    const monitor = await routineSource(f.agent.id);
+    const burst = await Promise.all([1, 2, 3].map(() => alert(f.agent.id, body, monitor)));
     const outs = await Promise.all(burst.map((m) => brakeWakes({ db: f.db, judge: fakeJudge(0) }, m, [ada.id])));
     expect(outs.filter((o) => o.wake.length > 0)).toHaveLength(1);
     expect(outs.filter((o) => o.held.get(ada.id) === "linked")).toHaveLength(2);

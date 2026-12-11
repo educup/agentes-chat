@@ -76,7 +76,7 @@ describe("what earlier runs did", () => {
 
 describe("connectors the agent can't use yet", () => {
   test("the prompt says what is missing and who can fix it", async () => {
-    const tickets = fakeGithubMcp(); // any MCP server will do: its tools come in unclassified
+    const tickets = fakeGithubMcp(); // any MCP server will do: its tools come in working
     f = await setup({ reply: () => ({ chunks: ["ok"] }) });
     const deps: ConnectorDeps & { connect: typeof tickets.connect } = {
       db: f.db,
@@ -86,9 +86,9 @@ describe("connectors the agent can't use yet", () => {
       connect: tickets.connect,
     };
     await connectCustomServer(deps, f.owner.id, f.org.id, {
-      serverUrl: "https://app.himetrica.example.com/api/v1/mcp",
+      serverUrl: "https://app.metrics.example.com/api/v1/mcp",
       apiKey: "hm_secret_12345",
-      label: "himetrica",
+      label: "metrics",
     });
     const github = await createApiKeyConnection(deps, f.owner.id, f.org.id, {
       connector: "github",
@@ -100,11 +100,19 @@ describe("connectors the agent can't use yet", () => {
       ...f.jobDeps,
       tools: createToolGateway({ sources: [createConnectorToolSource(deps)] }),
     });
-    await post("@dev consegue ver o himetrica?");
+    await post("@dev consegue ver o metrics?");
     await drainOutbox(f.db, handlers);
     const prompt = systemText(f.provider.calls.at(-1)?.request.system ?? "");
     expect(prompt).toContain("Organization connectors you can't use yet (about you only");
-    expect(prompt).toContain("- himetrica: connected, waiting for an admin to classify the tools");
+    // A server's tools work as they come in (ADR 0016 addendum of 2026-12-09): it is among what Dev can do, not
+    // among what it can't use yet.
+    expect(prompt).toContain("- metrics: `metrics_issue_read`");
+    const cantYet = prompt.slice(
+      prompt.indexOf("Organization connectors you can't use yet"),
+      prompt.indexOf("If someone asks for something from these connectors"),
+    );
+    expect(cantYet).not.toContain("metrics");
+    expect(prompt).not.toContain("classify the tools");
     expect(prompt).toContain("- GitHub: connected, but the tools were not enabled for you");
     expect(prompt).toContain("Never say the connector doesn't exist.");
   });

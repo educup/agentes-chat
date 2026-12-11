@@ -16,6 +16,7 @@ import {
   isSensitive,
   listApprovals,
   listMessages,
+  localizePlaces,
   postPersonMessage,
   setAgentScopes,
   type ToolContext,
@@ -111,8 +112,11 @@ describe("Tool Gateway", () => {
     expect(await call("github_merge_pr", { repo: "a/b", pr: 1 })).toEqual({
       type: "result",
       output: {
-        content:
-          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in Tools and access (in Portuguese, Ferramentas e acesso): say so, never ask the person to try again",
+        content: localizePlaces(
+          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in [Tools and access](/agents/{agentId}?tab=access): say so, never ask the person to try again",
+          "pt-BR",
+          ctx,
+        ),
         isError: true,
         data: { refusal: "noAccess" },
       },
@@ -458,6 +462,59 @@ describe("approval flow (end to end)", () => {
         { name: "acme_find_orders", connector: "Acme", serviceIcon: icon },
       ],
     });
+  });
+
+  test("reads of one turn run side by side, a change alone after them; results go back in the model's order", async () => {
+    const running = new Set<string>();
+    const beside: Record<string, string[]> = {};
+    const spans: Record<string, { from: number; to: number }> = {};
+    const tool = (name: string, scope: string, ms: number): ToolDefinition => ({
+      name,
+      description: `${name} (fake)`,
+      scope,
+      inputSchema: { type: "object" },
+      execute: async () => {
+        beside[name] = [...running];
+        running.add(name);
+        const from = performance.now();
+        await Bun.sleep(ms);
+        spans[name] = { from, to: performance.now() };
+        running.delete(name);
+        return { content: `${name} ok` };
+      },
+    });
+    const tools = [
+      tool("orders_slow", "orders:list.read", 300),
+      tool("orders_quick", "orders:list.read", 250),
+      tool("orders_write", "orders:list.write", 10),
+    ];
+    let results: string[] = [];
+    f = await setup({
+      toolSources: [{ name: "fake-orders", tools: async () => tools }],
+      reply: (req) => {
+        const last = req.messages.at(-1);
+        if (typeof last?.content !== "string" && last?.content.some((b) => b.type === "tool_result")) {
+          results = last.content.flatMap((b) => (b.type === "tool_result" ? [b.content] : []));
+          return { chunks: ["Done."] };
+        }
+        return { chunks: ["Looking."], toolUses: tools.map((t) => ({ name: t.name, input: {} })) };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope: "orders:list.read" },
+      { connectionId: null, scope: "orders:list.write" },
+    ]);
+    await post(f, "@dev any news?");
+    await drainOutbox(f.db, f.handlers);
+    expect(beside.orders_quick).toEqual(["orders_slow"]);
+    expect(beside.orders_write).toEqual([]);
+    // Both reads take about the slow one's time (300 ms), not their sum (550 ms).
+    const { orders_slow: slow, orders_quick: quick } = spans;
+    expect(Math.max(slow?.to ?? 0, quick?.to ?? 0) - Math.min(slow?.from ?? 0, quick?.from ?? 0)).toBeLessThan(450);
+    // The quick read ended first; the model still reads the results in the order it called them.
+    expect(results).toEqual(["orders_slow ok", "orders_quick ok", "orders_write ok"]);
+    const steps = await f.db.select().from(schema.agentRunSteps);
+    expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(3);
   });
 
   test("meta.work names each app once: a connector's many tools or the browser's leave room for the next apps", async () => {

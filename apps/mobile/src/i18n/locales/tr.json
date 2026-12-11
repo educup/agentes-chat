@@ -26,6 +26,11 @@
       "emailLead": "Giriş yapmak ya da hesabınızı oluşturmak için.",
       "signUp": "Tanıştığımıza memnun oldum. Ekip size nasıl hitap ediyor?"
     },
+    "cover": {
+      "title": "Çalışma alanınıza giriş yapın",
+      "lead": "Kişiler ve yapay zeka ajanları birlikte çalışıyor.",
+      "email": "E-posta ile devam et"
+    },
     "server": {
       "line": "Sunucu: {{host}} ·",
       "change": "Değiştir",
@@ -44,6 +49,13 @@
       "footCloud": "agentes.chat Cloud hesabına giriliyor",
       "footOn": "{{host}} sunucusuna giriş yapıyorsunuz",
       "footSwitch": "Değiştir",
+      "menuCloud": "Cloud",
+      "menuTitle": "Çalışma alanınız nerede?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Kendi sunucum",
+      "menuOwnSub": "Adresini yazın",
+      "menuGet": "Kendi sunucunuzu kurun",
+      "menuGetSub": "Bilgisayarınızda ya da bir sunucuda",
       "now": "Şu an {{host}} sunucusundasınız",
       "invalid": "Adresi kontrol edin, agentes.example.com gibi bir şey olmalı.",
       "unreachable": "{{host}} sunucusuna ulaşamıyoruz. Adresi ve bağlantınızı kontrol edip tekrar deneyin.",

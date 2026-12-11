@@ -13,6 +13,9 @@ const text: PlanMeterText = {
   resets: (iso) => `resets at ${hm(iso)}`,
   almost: "Almost at the limit",
   limited: (until) => (until ? `At the limit until ${hm(until)}` : "At the limit"),
+  paid: (by) => (by === "credits" ? "Using credits" : "Using extra usage"),
+  credits: (c) =>
+    c.left ? { name: "Credits", amount: c.unlimited ? "Unlimited" : String(c.balance ?? "Available") } : null,
   updated: (iso) => `Updated at ${hm(iso)}`,
   ago: (iso) => `updated at ${hm(iso)}`,
   stale: (iso) => `out of date, from ${hm(iso)}`,
@@ -54,6 +57,17 @@ export const Almost: Story = {
       { kind: "five_hour", usedPercent: 84, resetsAt: at(HOUR) },
       { kind: "seven_day", usedPercent: 41, resetsAt: at(48 * HOUR) },
     ]),
+  },
+};
+export const Credits: Story = {
+  args: {
+    usage: usage(
+      [
+        { kind: "seven_day", usedPercent: 100, resetsAt: at(48 * HOUR) },
+        { kind: "five_hour", usedPercent: 12, resetsAt: at(HOUR) },
+      ],
+      { credits: { left: true, balance: 1250 }, creditsOn: true },
+    ),
   },
 };
 export const Critical: Story = {

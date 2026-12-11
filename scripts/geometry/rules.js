@@ -1462,11 +1462,11 @@
      * Rounded inside rounded: a plate or a face near a corner of the box it sits on, with room between them, has that
      * box's corner less the room (`outer - gap`). In a fully round pill that makes what sits at its ends fully round. A
      * thing flush with the edge is `corner`'s. Percent corners resolve against the box, every corner clamps to half the
-     * shorter side, as the browser draws them. Only on the surfaces built to it (the notice island, toasts, the banners
-     * over the composer and the computer's stage): elsewhere a card's buttons keep the kit's own corner.
+     * shorter side, as the browser draws them. Only on the surfaces built to it (the notice island, toasts, the kit's
+     * notices and the computer's stage): elsewhere a card's buttons keep the kit's own corner.
      */
     nest(out) {
-      const NESTED = ".ni,.ac-toast,.noai-banner,.cmp-banner";
+      const NESTED = ".ni,.ac-toast,.ac-notice,.cmp-banner";
       const CORNERS = [
         ["TopLeft", "Top", "Left"],
         ["TopRight", "Top", "Right"],
@@ -2037,7 +2037,8 @@
           for (let n = walker.nextNode(); n; n = walker.nextNode())
             if (n.textContent.trim() && seen(n.parentElement)) beside.push(...textRects(n));
         }
-        if (lineCount(beside.filter((t) => t.left >= p.right - 1)) < 2) continue;
+        // Beside it is right of it and level with it: a line under it at the row's width (a MediaRow's facts) is not.
+        if (lineCount(beside.filter((t) => t.left >= p.right - 1 && t.top < p.bottom - 1)) < 2) continue;
         const line = textRects(text)[0];
         const tail = [...row.querySelectorAll(":scope > .ac-captail")];
         const pills = nodes
@@ -2225,6 +2226,36 @@
             box: sig(box),
             share: +(width / inside).toFixed(2),
             text: words(only),
+          });
+      }
+    },
+    /**
+     * On a phone a notice's action (the kit's `Notice`) goes under its words, never beside them where it squeezes them
+     * into a column, and its lone plated button takes 90% or more of the notice's width inside its padding, the one a
+     * group of actions holds too. A ghost keeps its own width. Phone widths only (`PHONE_ONLY` in check.ts).
+     */
+    noticeact(out) {
+      if (innerWidth >= 640) return;
+      for (const box of document.querySelectorAll(".ac-notice")) {
+        if (!seen(box)) continue;
+        const [text, ...acts] = flow(box);
+        if (!text || !acts.length) continue;
+        const under = text.getBoundingClientRect().bottom - 1;
+        const beside = acts.find((a) => a.getBoundingClientRect().top < under);
+        const lone = acts.length === 1 && acts[0].matches(".ac-acts") ? flow(acts[0]) : acts;
+        const only = lone.length === 1 && lone[0].matches(".ac-btn:not(.ac-btn--ghost)") ? lone[0] : null;
+        const s = style(box);
+        const inside = box.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        const share = only ? only.getBoundingClientRect().width / inside : 1;
+        const narrow = share < 0.9;
+        if (beside || narrow)
+          out.push({
+            rule: "noticeact",
+            node: beside ?? only,
+            el: sig(beside ?? only),
+            box: sig(box),
+            ...(beside ? { beside: true } : { share: +share.toFixed(2) }),
+            text: words(beside ?? only),
           });
       }
     },
@@ -2555,6 +2586,72 @@
       }
     },
     /**
+     * No empty band in a column: a box in a flex column is as tall as what it holds. A flex basis in a column is a
+     * height, so a row's `flex: 1 1 200px` (`.list-col`) reused under an app's mark made a 200px box under a two-line
+     * title, a band of empty card before what came next; a row that turns into a column on a phone does the same to
+     * each of its items. A box that fills its column's free room (as tall with no basis), one with a surface of its own
+     * (a banner, a well) and one that scrolls are its layout's choice.
+     */
+    band(out) {
+      const BAND_MIN = 16;
+      for (const el of document.body.querySelectorAll("*")) {
+        const parent = layoutParent(el);
+        if (!parent || !seen(el)) continue;
+        const ps = style(parent);
+        if (!ps.display.includes("flex") || ps.flexDirection !== "column") continue;
+        const s = style(el);
+        if (!/px$/.test(s.flexBasis) || !(parseFloat(s.flexBasis) > BAND_MIN)) continue;
+        if (hasSurface(s) || /auto|scroll/.test(s.overflowY) || ["absolute", "fixed"].includes(s.position)) continue;
+        if (el.matches("img,canvas,video,svg,iframe,picture,input,textarea,select,button")) continue;
+        // Its height with the basis left to its content: what the basis added is the band.
+        const tall = el.getBoundingClientRect().height;
+        const kept = [el.style.getPropertyValue("flex-basis"), el.style.getPropertyPriority("flex-basis")];
+        el.style.setProperty("flex-basis", "auto", "important");
+        const natural = el.getBoundingClientRect().height;
+        if (kept[0]) el.style.setProperty("flex-basis", kept[0], kept[1]);
+        else el.style.removeProperty("flex-basis");
+        const px = tall - natural;
+        if (px >= BAND_MIN)
+          out.push({ rule: "band", node: el, el: sig(el), box: sig(parent), px: +px.toFixed(1), text: words(el) });
+      }
+    },
+    /**
+     * One height for the rows of one option list (`OptionList`, `OptionLinks`): a row of one line of title, with no
+     * description, side words, tree guide or foot, is as tall as every other such row of its list, the chosen one in
+     * its attached card (`.ac-optcard`) too. A list-wide height that misses a row, or that beats a layout's own, shows
+     * as one row a step off the rest. Tiles, cards and flat links size to what they hold.
+     */
+    optheight(out) {
+      for (const list of document.querySelectorAll(".ac-optlist")) {
+        if (!seen(list) || list.matches(".ac-optlist--tiles,.ac-optlist--cards,.ac-optlinks--flat")) continue;
+        const rows = [...list.querySelectorAll(":scope > .ac-optrow, :scope > .ac-optcard > .ac-optrow")].filter(
+          (row) => {
+            if (!seen(row)) return false;
+            if (row.querySelector(".ac-optrow__desc,.ac-optrow__side,.ac-optrow__guide,.ac-optrow__foot")) return false;
+            const title = row.querySelector(".ac-optrow__title");
+            return Boolean(title && seen(title) && lineCount(textRects(title)) === 1);
+          },
+        );
+        if (rows.length < 2) continue;
+        const heights = rows.map((row) => row.getBoundingClientRect().height);
+        // The height most of them have (the shorter on a tie): the rows off it are the findings.
+        const count = new Map();
+        for (const h of heights) count.set(Math.round(h), (count.get(Math.round(h)) ?? 0) + 1);
+        const [want] = [...count].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+        for (const [i, row] of rows.entries())
+          if (Math.abs(heights[i] - want) > 1)
+            out.push({
+              rule: "optheight",
+              node: row,
+              el: sig(row),
+              box: sig(list),
+              px: +heights[i].toFixed(1),
+              want,
+              text: words(row),
+            });
+      }
+    },
+    /**
      * A picture whose box waits for the picture: an `<img>` with no width and height, no aspect-ratio and no size from
      * its CSS is 0 tall until it loads, then pushes everything under it down. Seen on a screen where pictures don't
      * load: such a box has no height.
@@ -2829,6 +2926,70 @@
               px: +(k.left - start).toFixed(1),
               text: words(kid),
             });
+        }
+      }
+    },
+    /**
+     * A strip of tabs or sections (a tab list, a nav) wider than its box shows that it goes on where it cuts a word: it
+     * fades on that side. A word cut at its edge with no fade, or under something pinned to its end (which the strip's
+     * fade never reaches), reads as broken. A captured screen ran no script, so a strip whose script keeps its fade from
+     * its scroll (`useScrollEdges`' `data-fade-*`, `useScrollSides`' `data-more`) is measured with the flags that script
+     * would set there.
+     */
+    stripcut(out) {
+      for (const strip of document.body.querySelectorAll('[role="tablist"],nav')) {
+        const ss = style(strip);
+        const row = ss.display.includes("flex") && ss.flexDirection.startsWith("row") && ss.flexWrap === "nowrap";
+        if (!row || ss.overflowX === "visible" || !seen(strip) || inFloat(strip)) continue;
+        const more = {
+          start: strip.scrollLeft > 1,
+          end: strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1,
+        };
+        if (!more.start && !more.end) continue;
+        const r = strip.getBoundingClientRect();
+        const edge = { start: r.left + strip.clientLeft, end: r.left + strip.clientLeft + strip.clientWidth };
+        const pinned = { start: false, end: false };
+        // Pinned to an end (sticky, inside the strip's padding): what slides under it ends at its edge.
+        const pins = [...strip.children].filter((kid) => seen(kid) && style(kid).position === "sticky");
+        for (const pin of pins) {
+          const p = pin.getBoundingClientRect();
+          if (style(pin).right !== "auto" && p.left < edge.end) {
+            edge.end = Math.min(edge.end, p.left);
+            pinned.end = true;
+          } else if (style(pin).left !== "auto" && p.right > edge.start) {
+            edge.start = Math.max(edge.start, p.right);
+            pinned.start = true;
+          }
+        }
+        // Words a box of their own cuts first (a label with its "…") are that box's, not the strip's.
+        const clipper = (el) => {
+          for (let p = el; p !== strip; p = p.parentElement) if (style(p).overflowX !== "visible") return p;
+          return strip;
+        };
+        const cut = { start: null, end: null };
+        for (const el of strip.querySelectorAll("*")) {
+          if (!ownText(el) || !seen(el) || pins.some((pin) => pin.contains(el)) || clipper(el) !== strip) continue;
+          for (const n of el.childNodes) {
+            if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+            for (const t of textRange(n).getClientRects()) {
+              if (t.width <= 0) continue;
+              if (!cut.start && t.left < edge.start - 1 && t.right > edge.start + 1) cut.start = el;
+              if (!cut.end && t.left < edge.end - 1 && t.right > edge.end + 1) cut.end = el;
+            }
+          }
+        }
+        if (!cut.start && !cut.end) continue;
+        // The flags as the strip's script would set them, then put back.
+        const flags = ["data-fade-start", "data-fade-end", "data-more"].map((a) => [a, strip.getAttribute(a)]);
+        strip.setAttribute("data-fade-start", String(more.start));
+        strip.setAttribute("data-fade-end", String(more.end));
+        strip.setAttribute("data-more", more.start && more.end ? "both" : more.start ? "start" : "end");
+        const faded = (ss.maskImage || ss.webkitMaskImage || "none") !== "none";
+        for (const [a, v] of flags) v === null ? strip.removeAttribute(a) : strip.setAttribute(a, v);
+        for (const side of ["start", "end"]) {
+          const el = cut[side];
+          if (el && (pinned[side] || !faded))
+            out.push({ rule: "stripcut", node: el, el: sig(el), box: sig(strip), side, text: words(el) });
         }
       }
     },

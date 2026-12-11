@@ -6,13 +6,15 @@ import {
   useDecideDashboardProposal,
   type WidgetFormat,
   type WidgetSchedule,
+  widgetSizeHint,
   withEditRoles,
 } from "@agenteschat/client";
-import { WIDGET_SCHEDULES, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
+import { isWidgetSize, sizeText, WIDGET_SCHEDULES, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { Canvas } from "@shopify/react-native-skia";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle, withSpring } from "react-native-reanimated";
 import Svg, { Path, Rect } from "react-native-svg";
 import {
   Button,
@@ -34,6 +36,7 @@ import {
   SkeletonList,
   Text,
   textLineOf,
+  useReducedMotion,
   useTheme,
   useToast,
 } from "@/ui";
@@ -46,6 +49,7 @@ import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { pickOne } from "../shared/PickerSheet";
 import { PushedHeader, successHaptic, useSurface } from "../shared/parts";
 import { DitherShape } from "./Dither";
 import { closeEditRoles, openEditRoles } from "./edit-roles";
@@ -63,6 +67,7 @@ import {
 } from "./logic";
 import { usePickMenu } from "./menu";
 import { closeOptionPick, openOptionPick } from "./option-pick";
+import { footprint } from "./organize-logic";
 
 /** Pieces the dashboards' screens share (ADR 0135). */
 
@@ -405,18 +410,65 @@ export function ScheduleChoice({
   );
 }
 
-/** A widget's size: S (half a row on the phone), M (the row), L (the row, drawn big), with what each means under it. */
-export function SizeChoice({ value, onChange }: { value: WidgetSize; onChange: (size: WidgetSize) => void }) {
+/**
+ * A widget's size in the app's picker (ADR 0135 §23): the nine sizes, each as its cells ("4 × 3"), what it takes in
+ * words ("Half the width · 3 rows") and drawn small as the room it takes on the board, the one in use checked. No
+ * search: nine read at a glance. `onChange` hears only a different size.
+ */
+export function useSizePick() {
   const { t } = useTranslation();
+  return (value: WidgetSize, onChange: (size: WidgetSize) => void) => {
+    void pickOne({
+      title: t("widgets.sizes.label"),
+      value,
+      search: false,
+      options: WIDGET_SIZES.map((s) => ({
+        key: s,
+        label: sizeText(s),
+        sub: widgetSizeHint(t, s),
+        leading: { kind: "node" as const, node: <SizeFootprint size={s} /> },
+      })),
+    }).then((key) => {
+      if (isWidgetSize(key) && key !== value) onChange(key);
+    });
+  };
+}
+
+/** A widget's size as a row of a form: "Size" and its cells at the end ("4 × 3"), opening the picker. */
+export function SizeRow({ value, onChange }: { value: WidgetSize; onChange: (size: WidgetSize) => void }) {
+  const { t } = useTranslation();
+  const pick = useSizePick();
   return (
-    <>
-      <Segmented
-        items={WIDGET_SIZES.map((s) => ({ key: s, label: t(`widgets.sizes.${s}`) }))}
-        value={value}
-        onChange={(k) => onChange(k as WidgetSize)}
-      />
-      <GroupedFooter>{t(`mobile.dashboards.sizeHint.${value}`)}</GroupedFooter>
-    </>
+    <GroupedRow label={t("widgets.sizes.label")} value={sizeText(value)} menu onPress={() => pick(value, onChange)} />
+  );
+}
+
+/** The size's small drawing: the whole board (its 8 columns, a widget's 4 rows at the most) as a square this big. */
+const FOOT = 22;
+/** The square's frame around the drawing. */
+const FOOT_RIM = 2;
+/** A size's drawing settling: a reposition, no overshoot past it. */
+const FOOT_SPRING = { duration: 400, dampingRatio: 0.8 };
+
+/** The room a size takes on the board, drawn small (`footprint`); it grows and shrinks as the size changes. */
+export function SizeFootprint({ size }: { size: WidgetSize }) {
+  const { colors: c } = useTheme();
+  const reduced = useReducedMotion();
+  const { wide, tall } = footprint(size);
+  const width = Math.round(wide * FOOT);
+  const height = Math.round(tall * FOOT);
+  const fill = useAnimatedStyle(() => ({
+    width: reduced ? width : withSpring(width, FOOT_SPRING),
+    height: reduced ? height : withSpring(height, FOOT_SPRING),
+  }));
+  return (
+    <View
+      style={[styles.foot, { backgroundColor: c.sunken, borderColor: c.sunken }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Animated.View style={[styles.footFill, { backgroundColor: c.faint }, fill]} />
+    </View>
   );
 }
 
@@ -588,4 +640,12 @@ const styles = StyleSheet.create({
   // From the card's edge, as the face and the words above them (the web's row drops them under at its start too).
   proposalActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   segments: { paddingHorizontal: 16 },
+  foot: {
+    width: FOOT + FOOT_RIM * 2,
+    height: FOOT + FOOT_RIM * 2,
+    borderWidth: FOOT_RIM,
+    borderRadius: 6,
+    borderBottomLeftRadius: 2,
+  },
+  footFill: { borderRadius: 3, borderBottomLeftRadius: 1, opacity: 0.55 },
 });

@@ -2,6 +2,7 @@ import type { WorkspaceMode } from "@agenteschat/client";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { platformZoneName } from "@agenteschat/client/lib/routines";
 import { webmailOf } from "@agenteschat/client/lib/text";
+import { formatList } from "@agenteschat/i18n/format";
 import type { TFunction } from "i18next";
 
 /**
@@ -89,3 +90,12 @@ export function orgNameFromEmail(email: string): string | null {
     .map((w) => w.charAt(0).toLocaleUpperCase() + w.slice(1))
     .join(" ");
 }
+
+/**
+ * "Gmail e Zendesk conectados", or that the apps come later. The names joined by `formatList`: Hermes has no
+ * Intl.ListFormat, and constructing one threw as the plan step drew.
+ */
+export const appsLine = (t: TFunction, locale: string, connected: readonly string[]) =>
+  connected.length > 0
+    ? t("mobile.onb.appsOn", { count: connected.length, apps: formatList(locale, connected) })
+    : t("mobile.onb.appsLater");

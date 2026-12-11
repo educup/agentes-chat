@@ -16,7 +16,7 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
-import { agentCoverOptions, facePool } from "@/components/Sky";
+import { agentCoverGround, agentCoverOptions, facePool } from "@/components/Sky";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
 import "./new-agent-card.css";
 
@@ -139,16 +139,11 @@ export function SetupBand({
           name={agent.name}
           size="xl"
           framed={false}
+          // Its night is dark in either theme.
+          ground={thinks ? agentCoverGround(color) : "dark"}
           state={thinks ? undefined : "sleeping"}
           reactionKey={reactKey}
         />
-        {!thinks && (
-          <span className="nac-band__zz" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-        )}
       </span>
       <span className="nac-band__path" aria-hidden="true" ref={path}>
         {slots.map((s) => (

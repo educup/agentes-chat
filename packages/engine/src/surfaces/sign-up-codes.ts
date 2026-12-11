@@ -37,7 +37,15 @@ export async function surfaceSignUpOpen(db: Database, email: string, policy: Sig
  */
 export async function sendSignUpCode(
   deps: { db: Database; rateLimiter: RateLimiter; publicUrl: string },
-  input: { externalId: string; email: string; surface: string; display: string; locale: string | null },
+  input: {
+    externalId: string;
+    email: string;
+    surface: string;
+    display: string;
+    locale: string | null;
+    /** The address has an account, with no workspace: the email says the code links it. */
+    account?: boolean;
+  },
   emails: { key: string; limit: number; windowMs: number },
   now: Date,
 ): Promise<boolean> {
@@ -74,6 +82,7 @@ export async function sendSignUpCode(
         display: input.display,
         code,
         url: deps.publicUrl,
+        ...(input.account ? { account: true as const } : {}),
       },
       maxAttempts: 3,
       runAt: now,

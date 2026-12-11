@@ -387,8 +387,6 @@
     "threadWith": "Hilo con {{name}}",
     "closedThreadWith": "Hilo cerrado con {{name}}",
     "missionWith": "Misión con {{name}}",
-    "startedIn": "Empezó en #{{channel}}",
-    "startedWith": "Empezó en la conversación con {{name}}",
     "replies_one": "{{count}} respuesta",
     "replies_many": "{{count}} respuestas",
     "replies_other": "{{count}} respuestas",
@@ -624,7 +622,20 @@
     "summary": "Resumir el chat",
     "summaryHint": "Lo que pasó mientras no estabas",
     "remind": "Recuérdamelo más tarde",
-    "remindHint": "Un agente te lo recuerda aquí"
+    "remindHint": "Un agente te lo recuerda aquí",
+    "allPhotos": "Todas las fotos",
+    "addPhotos_one": "Añadir {{count}} foto",
+    "addPhotos_many": "Añadir {{count}} fotos",
+    "addPhotos_other": "Añadir {{count}} fotos",
+    "photo": "Foto",
+    "noPhotos": "Sin acceso a tus fotos. Permítelo en la Configuración del teléfono.",
+    "photosEmpty": "Aún no hay fotos en este teléfono.",
+    "shutter": "Tomar foto",
+    "cameraOptions": "Opciones de la cámara",
+    "hideOptions": "Ocultar opciones de la cámara",
+    "flip": "Cambiar de cámara",
+    "flashOn": "Activar el flash",
+    "flashOff": "Desactivar el flash"
   },
   "remind": {
     "title": "Recordarme",
@@ -848,7 +859,6 @@
     "teamSectionPersonal": "Tus agentes",
     "managerQuiet": "Nada en curso",
     "state": {
-      "waitsYou": "esperándote",
       "noAi": "Sin IA conectada",
       "connect": "Conectar",
       "archived": "Archivado",
@@ -1207,7 +1217,7 @@
       "usage": "costos, gastos, plan, tokens, presupuesto",
       "connectors": "integraciones, MCP, servicios",
       "skills": "habilidades",
-      "vault": "contraseñas, claves, inicios de sesión, secretos",
+      "vault": "contraseñas, claves, inicios de sesión, secretos, accesos, vault, cofre, password, login, key, senha",
       "access": "permisos, acceso de los agentes",
       "apps": "apps de IA, MCP",
       "external": "agentes externos, ChatGPT, Grok, webhook",
@@ -1235,10 +1245,10 @@
   "me": {
     "title": "Tú",
     "role": {
-      "owner": "propietario",
-      "member": "miembro",
-      "ownerPersonal": "tu espacio personal",
-      "memberPersonal": "un espacio personal compartido contigo"
+      "owner": "Propietario",
+      "member": "Miembro",
+      "ownerPersonal": "Tu espacio personal",
+      "memberPersonal": "Un espacio personal compartido contigo"
     },
     "appearance": "Apariencia",
     "notifications": "Notificaciones",
@@ -2017,8 +2027,6 @@
       "page": "La página del navegador. Toca para hacer clic.",
       "graceF": "Si sales, {{name}} espera 2 min.",
       "graceM": "Si sales, {{name}} espera 2 min.",
-      "closedHelpF": "Los inicios de sesión quedan guardados para la próxima vez.",
-      "closedHelpM": "Los inicios de sesión quedan guardados para la próxima vez.",
       "stuckHelpF": "Reintentar reinicia el navegador. Los inicios de sesión quedan guardados.",
       "stuckHelpM": "Reintentar reinicia el navegador. Los inicios de sesión quedan guardados.",
       "key": {
@@ -2040,12 +2048,8 @@
         "no_computerM": "{{name}} no tiene computadora.",
         "unavailableF": "El navegador de {{name}} no está disponible ahora.",
         "unavailableM": "El navegador de {{name}} no está disponible ahora.",
-        "endedF": "El navegador de {{name}} se cerró.",
-        "endedM": "El navegador de {{name}} se cerró.",
         "forbiddenF": "No puedes ver este navegador.",
         "forbiddenM": "No puedes ver este navegador.",
-        "closedF": "El navegador de {{name}} está cerrado.",
-        "closedM": "El navegador de {{name}} está cerrado.",
         "offlineCloudF": "La computadora de {{name}} no responde ahora.",
         "offlineCloudM": "La computadora de {{name}} no responde ahora.",
         "stuckF": "No se pudo abrir el navegador de {{name}}.",
@@ -2348,10 +2352,6 @@
     "mcps": "MCP",
     "mcpsNone": "Aquí aparecen los servidores MCP que conectes por su dirección.",
     "addMcp": "Agregar MCP",
-    "waitLine_one": "{{count}} herramienta te necesita",
-    "waitLine_other": "{{count}} herramientas te necesitan",
-    "toolsWait_one": "{{count}} te necesita",
-    "toolsWait_other": "{{count}} te necesitan",
     "connectedState": "Conectada",
     "connected": "Conectados",
     "seeAll": "Ver todos",
@@ -2438,11 +2438,13 @@
     },
     "review": {
       "stepAbout": "Lo que puede hacer",
-      "saving": "Guardando…",
       "saveFailed": "No se pudieron guardar las herramientas de {{name}}. Inténtalo de nuevo.",
       "refreshing": "Buscando…",
       "refreshFailed": "No se pudieron volver a buscar las herramientas. Inténtalo de nuevo.",
-      "waiting": "Un admin tiene que revisar las herramientas de este servidor antes de que los agentes las usen."
+      "all": "Todas",
+      "newHelp": "Las nuevas piden aprobación hasta que elijas.",
+      "instructionsOn": "Activadas",
+      "instructionsOff": "Desactivadas"
     }
   },
   "invite": {
@@ -2505,7 +2507,6 @@
     "save": "Guardar e iniciar sesión",
     "done": "Contraseña cambiada.",
     "expired": "Este enlace venció",
-    "expiredLead": "Los enlaces de contraseña duran 1 hora.",
     "toSignIn": "Ir a iniciar sesión"
   },
   "entering": {
@@ -2532,7 +2533,24 @@
     "create": "Crear",
     "enter": "Entrar al espacio de trabajo",
     "shareMessage": "Únete a {{org}} en agentes.chat: {{url}}",
-    "failed": "No se pudo guardar. Inténtalo de nuevo."
+    "failed": "No se pudo guardar. Inténtalo de nuevo.",
+    "purposeLead": "Hola, {{first}}. Puedes cambiarlo después sin perder nada.",
+    "nameFrom": "El nombre viene de tu correo, {{domain}}.",
+    "nameSeen": "Todo el equipo ve el nombre y el logo.",
+    "logoFailed": "El logo no se pudo subir. Puedes cambiarlo en Configuración.",
+    "orPick": "O elige un trabajo",
+    "askTitle": "Pídeselo a {{app}}",
+    "askOpen": "Abrir {{app}}",
+    "guideOpen": "Abrir",
+    "appsOn_one": "{{apps}} conectado",
+    "appsOn_many": "{{apps}} conectados",
+    "appsOn_other": "{{apps}} conectados",
+    "appsLater": "Las apps pueden esperar",
+    "sleeping": "Durmiendo hasta tener un plan",
+    "sleepingLine": "Solo le falta un plan de agentes.chat para empezar.",
+    "sleepingLine_female": "Solo le falta un plan de agentes.chat para empezar.",
+    "wakes": "Cuando el plan se active, {{name}} despierta y te aviso aquí.",
+    "wakes_female": "Cuando el plan se active, {{name}} despierta y te aviso aquí."
   },
   "ai": {
     "dontRunTitle": "¿No ejecutar este pedido?",
@@ -2563,12 +2581,17 @@
     "another": "Otra IA",
     "question": "¿Cómo va a pensar {{name}}?",
     "questionAny": "¿Cómo van a pensar los agentes?",
-    "questionLead": "Puedes cambiarlo después, en el perfil.",
     "planRow": "Mi plan de IA",
     "planRowSub": "Inicia sesión en la computadora del agente, sin clave",
     "keyRow": "Una clave",
     "keyRowSub": "Pagas por uso, directo al proveedor",
-    "stepOf": "{{step}} de {{total}}"
+    "stepOf": "{{step}} de {{total}}",
+    "forAgent": "{{name}} pensará con ella. La cuenta se queda en {{computer}}.",
+    "forAgent_female": "{{name}} pensará con ella. La cuenta se queda en {{computer}}.",
+    "forAgentKey": "{{name}} pensará con ella. Pagas por uso, directo al proveedor.",
+    "forAgentKey_female": "{{name}} pensará con ella. Pagas por uso, directo al proveedor.",
+    "useOn": "Usar en {{name}}",
+    "useOn_female": "Usar en {{name}}"
   },
   "crash": {
     "text": "Vuelve a intentarlo para continuar.",
@@ -3059,11 +3082,6 @@
     },
     "pinned": "Fijado arriba",
     "unpinned": "Ya no está fijado",
-    "sizeHint": {
-      "s": "Media fila en el teléfono, un cuarto del panel en la web.",
-      "m": "La fila entera en el teléfono, la mitad del panel en la web.",
-      "l": "La fila entera, en grande. La mitad del panel y el doble de alto en la web."
-    },
     "widget": {
       "caresFor": "{{name}} lo cuida",
       "refreshing": "{{name}} lo está actualizando.",
@@ -3575,5 +3593,57 @@
     "codeText": "Envía el mensaje que se abre allí y vuelve aquí.",
     "openFailed": "No se pudo abrir {{surface}} en este teléfono. Envíale el código de abajo.",
     "orType": "O envía este código allí"
+  },
+  "arrival": {
+    "ai": {
+      "more": "Más opciones",
+      "moreLine": "Cursor, planes de programación o una clave de API"
+    },
+    "perm": {
+      "why": "Para que la app funcione bien en tu teléfono",
+      "whyCount": "{{n}} de {{total}} · Para que la app funcione bien en tu teléfono",
+      "footIos": "Puedes cambiarlo cuando quieras en Ajustes del iPhone.",
+      "footAndroid": "Puedes cambiarlo cuando quieras en la Configuración de Android.",
+      "mic": {
+        "title": "Habla con el equipo",
+        "text": "Envía mensajes de voz a los agentes y a las personas. El micrófono solo graba mientras mantienes presionado el botón.",
+        "row": "Mensajes de voz",
+        "rowLine": "En las conversaciones y en las respuestas a los agentes"
+      },
+      "photos": {
+        "title": "Muestra en vez de explicar",
+        "text": "Envía capturas y fotos en las conversaciones, directo desde tu fototeca.",
+        "row": "Enviar fotos y capturas",
+        "rowLine": "Tú eliges cuáles, una por una"
+      },
+      "location": {
+        "title": "Cuando un agente necesite saber dónde estás",
+        "text": "Te lo pide en la conversación, y tu ubicación solo se envía cuando tocas Compartir.",
+        "row": "Solo cuando compartes",
+        "rowLine": "Nunca en segundo plano"
+      }
+    },
+    "tour": {
+      "computerText": "Abren sitios, usan apps y ejecutan código por su cuenta. En el iPhone sigues todo en la Dynamic Island y en la pantalla bloqueada, miras en vivo o tomas el control.",
+      "computerTextAndroid": "Abren sitios, usan apps y ejecutan código por su cuenta. En tu teléfono sigues todo en la notificación, miras en vivo o tomas el control.",
+      "doing": "Respondiendo al cliente",
+      "live": "En vivo",
+      "lines": {
+        "a": "¿Alguien vio la nueva propuesta?",
+        "c": "El resumen del mes está listo.",
+        "d": "El nuevo sitio sale el viernes."
+      },
+      "linesPersonal": {
+        "a": "La limpieza pasó al jueves.",
+        "c": "Los vuelos bajaron de precio.",
+        "d": "Cita agendada para el martes."
+      },
+      "wrote": "{{name}} escribió hoy: “¿Retraso? Ofrece envío gratis.”",
+      "wrotePersonal": "{{name}} escribió hoy: “La cuenta de luz vence el día 10.”",
+      "savedToday": "{{name}} lo guardó hoy",
+      "savedYesterday": "{{name}} lo guardó ayer",
+      "savedMonday": "{{name}} lo guardó el lunes",
+      "now": "ahora"
+    }
   }
 }

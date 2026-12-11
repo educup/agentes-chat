@@ -18,7 +18,7 @@ const card = (spec: WidgetSpec | null, over: Partial<Parameters<typeof WidgetCar
       spec={spec}
       status="ok"
       color="green"
-      size={{ w: 2, h: 1 }}
+      size={{ w: 4, h: 2 }}
       locale="en"
       agent={{ face: <span>R</span>, name: "Rui" }}
       onOpen={() => {}}
@@ -80,7 +80,9 @@ describe("a widget on a board", () => {
         board: labels,
         organize: {
           sizeLabel: "Size",
-          sizeText: "M",
+          size: "4x2",
+          sizeText: "4 × 2",
+          sizes: [{ value: "4x2", label: "4 × 2", w: 4, h: 2 }],
           removeLabel: "Remove",
           dragLabel: "Drag",
           onSize: () => {},

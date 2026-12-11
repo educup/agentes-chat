@@ -47,7 +47,7 @@ import {
 import { MachineOfflineError, type MachineRow, shownOnline } from "./machines";
 import { insertMessage, type Message, messageView } from "./messages";
 import { missionAllowRules, pendingCommandCounts, pendingCommandsSql } from "./mission-command-rules";
-import { MISSION_LIMITS } from "./mission-limits";
+import { MISSION_LIMITS, OPEN_MISSION_STATUSES as OPEN_STATUSES } from "./mission-limits";
 import { MISSION_RULES } from "./mission-rules";
 import {
   closeMissionWorktree,
@@ -210,8 +210,7 @@ export const MISSION_STUCK = { failures: 3, idleWakeups: 5 } as const;
 
 /** The mission's branches start with this (the runner lets its executor push only these). */
 export const missionBranchPrefix = (missionId: string) => `agentes/${missionId.replace(/-/g, "").slice(-8)}/`;
-/** Open: work may still happen (`awaiting_close` waits for its owner to conclude it). */
-export const OPEN_MISSION_STATUSES: MissionStatus[] = ["proposed", "active", "paused", "awaiting_close"];
+export const OPEN_MISSION_STATUSES: MissionStatus[] = [...OPEN_STATUSES];
 const OPEN = OPEN_MISSION_STATUSES;
 
 export interface MissionDeps {

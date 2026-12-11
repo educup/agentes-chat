@@ -2,6 +2,7 @@ import {
   ACCESSORY_PALETTE,
   ACCESSORY_REACH,
   type AgentColorName,
+  accessoryInk,
   bodyTones,
   drawAccessory,
   drawAgent,
@@ -77,7 +78,7 @@ interface Ink {
 }
 
 /** Ten tones per ramp: the body's five (the avatar's own) with two deeper and three lighter; the eyes; the accessory. */
-function rampsOf(color: string) {
+function rampsOf(color: string, night: boolean) {
   const T = bodyTones(color as AgentColorName);
   const dark = (hex: string, k: number) => mixHex(hex, "#000000", k);
   const light = (hex: string, k: number) => mixHex(hex, "#ffffff", k);
@@ -120,12 +121,14 @@ function rampsOf(color: string) {
     { hex: K, ramp: 2, level: 3 },
     { hex: k, ramp: 2, level: 5 },
     { hex: R, ramp: 3, level: 5 },
+    // The headset's band on a dark page, in the eyes' greys.
+    ...(night ? [{ hex: accessoryInk("H", true), ramp: 1, level: 3 }] : []),
   ];
   return { ramps, inks };
 }
 
 /** The avatar as the engine draws it, cell by cell (x across the body, y from the accessory's top down): its inks. */
-function sample(look: AgentShape, inks: Ink[], blink: boolean) {
+function sample(look: AgentShape, inks: Ink[], blink: boolean, night: boolean) {
   const R = ACCESSORY_REACH;
   const ox = R.left * N;
   const oy = R.top * N;
@@ -140,7 +143,7 @@ function sample(look: AgentShape, inks: Ink[], blink: boolean) {
     eyes: look.eyes as EyeStyle,
     pose: { turn: [0, 0], squash: 0, blink },
     cells: N,
-    after: (g, side, frame) => drawAccessory(g, side, look.accessory, frame),
+    after: (g, side, frame) => drawAccessory(g, side, look.accessory, frame, 0, false, night),
   });
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const rgb = inks.map((ink) => rgbOf(ink.hex));
@@ -165,10 +168,12 @@ function sample(look: AgentShape, inks: Ink[], blink: boolean) {
  * The agent's cubes, its tones and its height (cells, from its foot to its accessory's top). Its eyes are sampled
  * open and shut: a pixel that differs between them shows with one or the other.
  */
-export function agentCubes(look: AgentShape) {
-  const { ramps, inks } = rampsOf(look.color);
-  const open = sample(look, inks, false);
-  const shut = sample(look, inks, true);
+export function agentCubes(look: AgentShape, dark = false) {
+  // Only for the headset: another look's cells never count as its band.
+  const night = dark && look.accessory === "headset";
+  const { ramps, inks } = rampsOf(look.color, night);
+  const open = sample(look, inks, false, night);
+  const shut = sample(look, inks, true, night);
   const cubes: Cube[] = [];
   const add = (key: string, ink: Ink, show: Cube["show"]) => {
     const [x = 0, y = 0] = key.split(",").map(Number);

@@ -34,6 +34,7 @@ import {
   whereItRuns,
 } from "@agenteschat/client/lib/routine-view";
 import { runCallText } from "@agenteschat/client/lib/routine-webhooks";
+import { hookAccessKey } from "@agenteschat/client/lib/routines";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -438,7 +439,7 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
               <>
                 <GroupedHeader>{t("routines.form.kind.webhook")}</GroupedHeader>
                 <GroupedFooter>
-                  {t("common.joinSentences", { a: t("routines.webhook.hidden"), b: t("routines.webhook.nobody") })}
+                  {t("common.joinSentences", { a: t("routines.webhook.hidden"), b: t(hookAccessKey(r)) })}
                 </GroupedFooter>
               </>
             )

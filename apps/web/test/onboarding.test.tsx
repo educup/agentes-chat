@@ -556,6 +556,9 @@ describe("the work its first agent does (ADR 0264)", () => {
     expect(box().querySelector(".onb-other, .onbx__pinned")).toBeNull();
     // The faces on the cover are the works' agents, never the right hand.
     expect(box().querySelector(".onb-wall [data-accessory='headset']")).toBeNull();
+    // A catalog with fewer marks than a row holds fills one row: never a face alone on a row under it.
+    const wallRows = [...box().querySelectorAll(".onb-wall__row")];
+    expect(wallRows.every((row) => row.querySelector(".onb-wall__tile:not(.onb-wall__tile--agent)"))).toBe(true);
     // One tap goes on: no button of the step's own.
     expect(footActs()).toEqual([]);
   });
@@ -1098,8 +1101,9 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     await renderApp(`/onboarding?connected=custom:${made.server.id}&outcome=connected`, { api });
     await settle(20);
     expect(heading()).toBe("Caio, do financeiro");
-    // The connect flow reopens on that server's confirmation.
-    expect(screen().getByRole("dialog", { name: "Stripe conectado" })).toBeTruthy();
+    // The connect flow reopens on that server's confirmation; its tools came in working, so it ends on Pronto.
+    const done = screen().getByRole("dialog", { name: "Stripe conectado" });
+    await click(within(done).getByRole("button", { name: "Pronto" }));
     // Its row says Connected, as for a catalog connection.
     expect(appRows()[0]).toMatchObject({ name: "Stripe", end: "Conectado" });
     expect(continueOff()).toBe(false);

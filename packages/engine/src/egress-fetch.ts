@@ -108,7 +108,7 @@ export function createEgressFetch(relay: Pick<EgressRelay, "connect" | "lending"
       if (now?.only && !now.lent) {
         const name = now.only.name;
         return {
-          fetch: (() => Promise.reject(new Error(lentOfflineText(name)))) as unknown as typeof fetch,
+          fetch: (() => Promise.reject(new Error(lentOfflineText(name, now.only?.stalled)))) as unknown as typeof fetch,
           only: true,
         };
       }

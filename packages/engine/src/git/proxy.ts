@@ -9,6 +9,7 @@ import { recordAudit } from "../audit";
 import { recordCodeSessionPush } from "../code-sessions";
 import { connectorScope } from "../connectors/catalog";
 import { type ConnectorDeps, GITHUB_APP_AUTH } from "../connectors/connections";
+import { place } from "../places";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
@@ -408,8 +409,8 @@ async function proxyGit(
         connection.authType === GITHUB_APP_AUTH
           ? appMissMessage(repoName, "refused")
           : write && res.status === 403
-            ? `${host.label} refused the workspace's credential for pushing to ${repoName}: the account connected in Settings › Connectors can't write there. Push the branch to a fork that account can write and open the ${host.request} from there.`
-            : `${host.label} refused the workspace's credential for ${repoName}: the account connected in Settings › Connectors can't reach it, or its sign-in ended. Tell the person: an admin reconnects ${host.label} there with an account that has access to ${repoName}.`;
+            ? `${host.label} refused the workspace's credential for pushing to ${repoName}: the account connected in ${place("connectors")} can't write there. Push the branch to a fork that account can write and open the ${host.request} from there.`
+            : `${host.label} refused the workspace's credential for ${repoName}: the account connected in ${place("connectors")} can't reach it, or its sign-in ended. Tell the person: an admin reconnects ${host.label} there with an account that has access to ${repoName}.`;
       return text(403, `agentes: ${why}`);
     }
     const headers: Record<string, string> = { "cache-control": "no-cache" };

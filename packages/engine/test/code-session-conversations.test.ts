@@ -2,9 +2,11 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { userTopic } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
+  CODE_CONVERSATION_TITLE_MAX,
   CODE_SESSION_CONVERSATIONS_MAX,
   claimCodeSessionWrite,
   codeSessionBrief,
+  codeSessionCommands,
   codeSessionConversations,
   codeSessionOf,
   createCodeConversation,
@@ -14,6 +16,8 @@ import {
   insertMessage,
   queueGitHubAppEvent,
   recordCodeSessionPush,
+  renameCodeConversation,
+  setCodeConversationClosed,
 } from "../src";
 import {
   agentOn,
@@ -195,6 +199,147 @@ describe("the session's conversations", () => {
     expect(second).not.toContain(INSTALL);
     // 1 or less is the main one.
     expect(await brief({ conversation: 1 })).not.toContain("opened beside its main one");
+  });
+});
+
+describe("a conversation's name, closing it", () => {
+  test("named by its title, else its first message from a person; a person names it, or gives the name back", async () => {
+    const { row } = await session();
+    const second = await conversationRoot(f, row, 2);
+    const named = async () =>
+      (await codeSessionConversations(f.db, row, f.owner.id)).map((c) => [c.n, c.title, c.firstLine, c.closed]);
+    expect(await named()).toEqual([
+      [1, null, null, false],
+      [2, null, null, false],
+    ]);
+    // Its first message from a person, as one line; the agent's never.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: row.channelId,
+      threadId: second,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 0, stretchId: null },
+      body: "On it",
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: row.channelId,
+      threadId: second,
+      author: { type: "person", userId: f.owner.id },
+      body: "Make the   login\nbutton blue",
+    });
+    expect((await named())[1]).toEqual([2, null, "Make the login button blue", false]);
+
+    const published = f.listen(row.channelId);
+    const heard: unknown[] = [];
+    f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => heard.push(e));
+    await renameCodeConversation(deps(), f.owner.id, f.org.id, row.id, second, "  Login   colors ");
+    expect((await named())[1]).toEqual([2, "Login colors", "Make the login button blue", false]);
+    expect(published.filter((e) => e.type === "thread.updated")).toEqual([
+      expect.objectContaining({ channelId: row.channelId, threadId: second, change: "title" }),
+    ]);
+    expect(heard).toContainEqual({ type: "code_session.updated", sessionId: row.id });
+    const [thread] = await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, second));
+    // A person's name: the thread's assessment never writes over it.
+    expect(thread).toMatchObject({ title: "Login colors", titleAuto: false });
+    // The main one too; an empty name gives the first line back.
+    await renameCodeConversation(deps(), f.owner.id, f.org.id, row.id, row.rootMessageId, "Main work");
+    await renameCodeConversation(deps(), f.owner.id, f.org.id, row.id, second, "   ");
+    expect((await named()).map((c) => c[1])).toEqual(["Main work", null]);
+    await expect(
+      renameCodeConversation(deps(), f.owner.id, f.org.id, row.id, second, "x".repeat(CODE_CONVERSATION_TITLE_MAX + 1)),
+    ).rejects.toMatchObject({ code: "thread.title_too_long" });
+    // Not one of the session's conversations: a reply, another channel's message.
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: row.channelId,
+      threadId: second,
+      author: { type: "person", userId: f.owner.id },
+      body: "a reply",
+    });
+    await expect(renameCodeConversation(deps(), f.owner.id, f.org.id, row.id, reply.id, "x")).rejects.toMatchObject({
+      name: "NotFoundError",
+    });
+  });
+
+  test("closed off the tabs and opened again; never the main one, nor with its agent at work unless stopped", async () => {
+    const { row } = await session();
+    const second = await conversationRoot(f, row, 2);
+    const closedOf = async () => (await codeSessionConversations(f.db, row, f.owner.id)).map((c) => c.closed);
+    await expect(
+      setCodeConversationClosed(deps(), f.owner.id, f.org.id, row.id, row.rootMessageId, true),
+    ).rejects.toMatchObject({ code: "code_session.main_conversation" });
+
+    const run = await sessionRun(f, row, second, "running");
+    await expect(setCodeConversationClosed(deps(), f.owner.id, f.org.id, row.id, second, true)).rejects.toMatchObject({
+      code: "code_session.conversation_working",
+    });
+    expect(await closedOf()).toEqual([false, false]);
+    const published = f.listen(row.channelId);
+    await setCodeConversationClosed(deps(), f.owner.id, f.org.id, row.id, second, true, { stop: true });
+    const [stopped] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+    expect(stopped?.status).toBe("canceled");
+    expect(await closedOf()).toEqual([false, true]);
+    expect(published.filter((e) => e.type === "thread.updated")).toEqual([
+      expect.objectContaining({ threadId: second, change: "closed", state: "closed" }),
+    ]);
+    const [thread] = await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, second));
+    expect(thread).toMatchObject({ state: "closed", closedBy: f.owner.id });
+
+    await setCodeConversationClosed(deps(), f.owner.id, f.org.id, row.id, second, false);
+    expect(await closedOf()).toEqual([false, false]);
+    // Only whoever may post in the session.
+    const reader = await addMember(f.db, f.org.id, "member", "Rafa");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: row.channelId, userId: reader.id });
+    await everyoneWithout(f.db, f.org.id, "post");
+    await expect(setCodeConversationClosed(deps(), reader.id, f.org.id, row.id, second, true)).rejects.toThrow();
+    expect(await closedOf()).toEqual([false, false]);
+  });
+});
+
+describe("the agent's commands", () => {
+  test("its CLI's commands in every conversation of the session, oldest first, with what each printed", async () => {
+    const { mac, row } = await session();
+    const second = await conversationRoot(f, row, 2);
+    const main = await sessionRun(f, row, row.rootMessageId, "done");
+    const beside = await sessionRun(f, row, second, "done");
+    const other = await codeSession(f, { machineId: mac, title: "Another" });
+    const elsewhere = await sessionRun(f, other, other.rootMessageId, "done");
+    let seq = 0;
+    const step = (runId: string, cliTool: Record<string, unknown>, at: number) =>
+      f.db.insert(schema.agentRunSteps).values({
+        orgId: f.org.id,
+        runId,
+        seq: seq++,
+        kind: "context",
+        data: { cliTool },
+        createdAt: new Date(Date.now() - 60_000 + at * 1000),
+      });
+    await step(
+      main.id,
+      {
+        id: "c1",
+        name: "Bash",
+        verb: "run",
+        target: "bun test",
+        ok: false,
+        output: "1 fail",
+        meta: { passed: 3, failed: 1 },
+        ms: 2400,
+      },
+      1,
+    );
+    await step(main.id, { id: "c2", name: "Read", verb: "read", target: "src/app.ts", ok: true }, 2);
+    await step(beside.id, { id: "c3", name: "shell", verb: "run", target: "git status", ok: true, output: "clean" }, 3);
+    await step(elsewhere.id, { id: "c4", name: "Bash", verb: "run", target: "ls", ok: true }, 4);
+    const { commands } = await codeSessionCommands(f.db, f.owner.id, f.org.id, row.id);
+    expect(commands.map((c) => [c.id, c.command, c.threadId, c.ok])).toEqual([
+      ["c1", "bun test", row.rootMessageId, false],
+      ["c3", "git status", second, true],
+    ]);
+    expect(commands[0]).toMatchObject({ runId: main.id, output: "1 fail", meta: { passed: 3, failed: 1 }, ms: 2400 });
+    // Whoever doesn't read the session reads none of it.
+    const outsider = await addMember(f.db, f.org.id, "member", "Bia");
+    await expect(codeSessionCommands(f.db, outsider.id, f.org.id, row.id)).rejects.toThrow();
   });
 });
 

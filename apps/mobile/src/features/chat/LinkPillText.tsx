@@ -9,7 +9,17 @@ import { brandOf, iconUri } from "../connectors/logic";
 import { openLink } from "../links/open-link";
 import { useColors } from "../shared/hooks";
 import { SiteIcon } from "../shared/SiteIcon";
+import { useRowLook } from "./look";
 import { useRowEnv } from "./row-env";
+
+/**
+ * The plate behind a pill: none on a bubble, where the sunken gray made a third gray on the bubble's (ADR 0259), but
+ * on a solid bubble, whose dark words a pill keeps on its plate; the plate everywhere else.
+ */
+function usePillPlate(sunken: string): string {
+  const look = useRowLook();
+  return look.style === "bubbles" && look.tone !== "strong" ? "transparent" : sunken;
+}
 
 const KIND_ICON: Record<NonNullable<LinkPill["kind"]>, IconName> = {
   pull: "gitPull",
@@ -25,13 +35,14 @@ export function LinkPillText({ href, pill }: { href: string; pill: LinkPill }) {
   const { t } = useRowEnv();
   const c = useColors();
   const uri = iconUri(serverUrl(), pill.iconUrl);
+  const plate = usePillPlate(c.sunken);
   return (
     <RNText
       accessibilityRole="link"
       accessibilityLabel={linkPillLabel(t, pill)}
       accessibilityHint={href}
       onPress={() => openLink(href)}
-      style={[styles.pill, { backgroundColor: c.sunken, color: c.ink }]}
+      style={[styles.pill, { backgroundColor: plate, color: c.ink }]}
     >
       {uri ? (
         <Image
@@ -61,13 +72,14 @@ export function LinkPillText({ href, pill }: { href: string; pill: LinkPill }) {
  */
 export function SitePillText({ href, pill }: { href: string; pill: SitePill }) {
   const c = useColors();
+  const plate = usePillPlate(c.sunken);
   return (
     <RNText
       accessibilityRole="link"
       accessibilityLabel={pill.text}
       accessibilityHint={href}
       onPress={() => openLink(href)}
-      style={[styles.pill, styles.site, { backgroundColor: c.sunken, color: c.ink }]}
+      style={[styles.pill, styles.site, { backgroundColor: plate, color: c.ink }]}
     >
       <SiteIcon host={new URL(href).hostname} size={14} fallback={<Icon name="globe" size={14} color={c.muted} />} />{" "}
       {pill.text}

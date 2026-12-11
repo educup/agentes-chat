@@ -40,6 +40,7 @@ import {
   DRIVE_TYPES,
   type DriveDaySection,
   type DriveType,
+  driveBare,
   driveListFilters,
   driveSections,
   driveView,
@@ -196,11 +197,12 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
       }
     : null;
   const toolbarSearch = useContext(SearchSlot) !== null;
+  const bare = driveBare(view, subfolders.length);
   const content = (
     <>
       {here ? <FolderPath trail={trail} /> : null}
       {/* At the root on the iPhone's toolbar its search field is the toolbar's (`SearchSlot`): no second field here. */}
-      {toolbarSearch ? null : (
+      {toolbarSearch || bare ? null : (
         <View style={styles.search}>
           <SearchField
             value={q}
@@ -211,14 +213,16 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
           />
         </View>
       )}
-      <Filters
-        items={DRIVE_TYPES.map((k) => ({ key: k, label: t(`mobile.drive.type.${k}`) }))}
-        value={type}
-        onChange={(k) => {
-          setType(k as DriveType);
-          setShown(PAGE);
-        }}
-      />
+      {bare ? null : (
+        <Filters
+          items={DRIVE_TYPES.map((k) => ({ key: k, label: t(`mobile.drive.type.${k}`) }))}
+          value={type}
+          onChange={(k) => {
+            setType(k as DriveType);
+            setShown(PAGE);
+          }}
+        />
+      )}
       <FolderRows folders={subfolders} onMenu={(f) => arrange.folderMenu(f, mayUpload)} more={mayUpload} />
       {view === "loading" ? (
         // Loading, or still looking for files of the type: the rows' own shape, never a spinner.
@@ -233,12 +237,13 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
         />
       ) : view === "empty" && (folderId || subfolders.length > 0) ? (
         subfolders.length > 0 ? null : (
+          // The Drive's own empty state, a folder's quiet mark over it: its one way in is the same primary.
           <EmptyState
-            size="inline"
+            icon="drive"
             title={t("drive.folderEmptyTitle")}
             action={
               mayUpload ? (
-                <Button variant="secondary" size="sm" label={t("files.upload")} onPress={uploader.pick} />
+                <Button variant="primary" label={t("files.upload")} loading={uploader.busy} onPress={uploader.pick} />
               ) : undefined
             }
           />

@@ -354,6 +354,19 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code}, agentes.chat'e giriş kodun`,
+    preheader: "Giriş sayfasına yaz. 10 dakika geçerli.",
+    headline: "Giriş kodun",
+    body: (email) => ["Bu kodu giriş sayfasına yazarak ", { b: email }, " hesabına giriş yap."],
+    support: (address) => [
+      "10 dakika geçerli. Sen değilsen kimseyle paylaşma ve şu adrese yaz: ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "10 dakika geçerli. Sen değilsen kimseyle paylaşma ve bu sunucuyu yönetenlere haber ver.",
+    why: "Bu e-postayı, biri agentes.chat hesabına kodla giriş yapmak istediği için aldın.",
+  },
   emailChange: {
     code: {
       subject: (code) => `E-posta adresinizi değiştirme kodunuz: ${code}`,
@@ -729,6 +742,31 @@ export const words: EmailWords = {
       small: "10 dakika geçerli. Sen değilsen bu e-postayı yok say. Hiçbir hesap oluşturulmaz.",
       why: (surface) =>
         `Bu e-postayı, biri ${surface} üzerinden ${brand.name} hesabı oluşturmak için bu adresi yazdığı için aldın.`,
+    },
+    codeAccount: {
+      preheader: "Hesabını bağlamak için sohbete yaz. 10 dakika geçerli.",
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) senin adına asistanınla konuşmak istedi. Bu sensen kodu oradaki sohbete yaz. Çalışma alanın oluşturulur ve sohbet ona bağlanır.`,
+      ],
+      onlyYou: "Sen değil misin? Bu kodu kimseye verme. Kodu yazan kişi senin adına asistanınla konuşur.",
+      small: "10 dakika geçerli. Sen değilsen bu e-postayı yok say. Hiçbir şey bağlanmaz.",
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+    },
+    unavailable: {
+      subject: (surface) => `Asistanın henüz ${surface} üzerinden seninle konuşamıyor`,
+      preheader: "Hiçbir şey bağlanmadı. Çalışma alanının bir yöneticisi bunu değiştirebilir.",
+      headline: (surface) => `${surface} bağlanmadı`,
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) senin adına asistanınla konuşmak istedi. Çalışma alanlarında asistan sana açık değil, bu yüzden hiçbir şey bağlanmadı.`,
+      ],
+      askAdmin:
+        "Kullanmak için çalışma alanının bir yöneticisinden asistanın seninle konuşmasına izin vermesini iste. Sonra sohbetten yeniden iste.",
+      button: "agentes.chat'i aç",
+      small: "Sen değilsen bu e-postayı yok say.",
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+      picture: "Asistanın, henüz telefonunda değil",
     },
   },
   supportReply: {

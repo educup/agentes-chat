@@ -130,6 +130,9 @@ describe("a click on a notification opens the app's own page", () => {
 
   test("never another site, the API, or something that isn't an address", () => {
     expect(inAppPath("//evil.example/x", origin)).toBeNull();
+    expect(inAppPath("/\\evil.example/x", origin)).toBeNull();
+    expect(inAppPath("https://app.example//evil.example/x", origin)).toBeNull();
+    expect(inAppPath("https://app.example/\\evil.example/x", origin)).toBeNull();
     expect(inAppPath("https://evil.example/org/o1", origin)).toBeNull();
     expect(inAppPath("/api/app/push/web", origin)).toBeNull();
     expect(inAppPath("https://app.example/api/app/me", origin)).toBeNull();

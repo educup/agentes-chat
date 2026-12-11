@@ -100,7 +100,7 @@ describe("Criar agente: steps", () => {
     expect(screen().getByRole("link", { name: "Cancelar" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
     // One short lead under the title.
     expect(document.querySelector(".onb__lead")?.textContent).toBe(
-      "Escolha um ponto de partida: o resto a gente preenche.",
+      "Escolha um ponto de partida. O resto a gente preenche.",
     );
   });
 

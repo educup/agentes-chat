@@ -64,12 +64,12 @@ describe("the kit on Android and iOS alike", () => {
     expect(row).toContain(
       "style={ANDROID && radius !== undefined ? [style, { borderRadius: radius }, styles.clip] : style}",
     );
-    // A button's ripple is its words' color; disabled, Material's colors instead of a fade.
+    // A button's ripple is its words' color; disabled, the web's faint words on a plate instead of a fade.
     const button = src("ui/Button.tsx");
     expect(button).toContain(
       "ripple={{ color: textColor === colors.ink ? colors.ripple : withAlpha(textColor, RIPPLE_ALPHA) }}",
     );
-    expect(button).toContain("return { fill: withAlpha(colors.ink, 0.1), text: withAlpha(colors.ink, 0.38) };");
+    expect(button).toContain("return { fill: colors.plate, text: colors.faint };");
     expect(button).toContain("opacity: disabled && !ANDROID ? 0.5 : 1,");
     // A text button's 12 at its sides, pulled back outside so its words stay where the text above starts.
     expect(button).toContain("const TEXT_PAD = 12;");

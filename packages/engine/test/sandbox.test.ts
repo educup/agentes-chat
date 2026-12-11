@@ -26,6 +26,7 @@ import {
   grantScopes,
   importSkillZip,
   KILLED_NOTE,
+  localizePlaces,
   NO_COMPUTER_MESSAGE,
   NotFoundError,
   notAllowedMessage,
@@ -158,9 +159,14 @@ describe("access", () => {
     await grantScopes(f.db, f.org.id, f.agent.id, SANDBOX);
     expect((await f.tools?.list(ctx))?.map((t) => t.name)).toContain("run_code");
     // Granted, but no computer was chosen for it: computer_status says so.
-    expect(await call(ctx, "computer_status", {})).toMatchObject({ isError: true, content: NO_COMPUTER_MESSAGE });
+    expect(await call(ctx, "computer_status", {})).toMatchObject({
+      isError: true,
+      content: localizePlaces(NO_COMPUTER_MESSAGE, "pt-BR", ctx),
+    });
     // Where people connect their own, that is what to do.
-    expect(NO_COMPUTER_MESSAGE).toContain("Ask an admin or your owner to connect one (Settings › Devices).");
+    expect(NO_COMPUTER_MESSAGE).toContain(
+      "Ask an admin or your owner to connect one ([Settings › Devices](/settings/devices)).",
+    );
     expect(REMOVED_COMPUTER_MESSAGE).toContain("Ask an admin or your owner to choose another one.");
   });
 });

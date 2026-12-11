@@ -25,12 +25,12 @@ export interface ReviewTool {
   description: string;
   subject: string;
   level: ToolDecision;
-  /** Our suggestion (what "OK" and "Aceitar as sugestões" keep). */
+  /** What the classifier said. */
   suggested: ToolAccess;
-  /** Why (pending tools): `toolReview.reason.*`. */
+  /** Why the classifier said it: `toolReview.reason.*` (a "Nova" tool's hover). */
   reason: string | null;
   sensitive: boolean;
-  /** Waits in "Precisam da sua decisão". */
+  /** Its level was a guess and no one picked one: "Nova" until someone does (ADR 0016 addendum of 2026-12-09). */
   pending: boolean;
   /** The label people had (approval cards); saved back as is. */
   savedLabel: string;
@@ -273,7 +273,7 @@ export function matchTool(tool: { label: string; name: string }, query: string):
   return { ok: false, tech: false };
 }
 
-/** The `PUT …/tools` body: each tool's level; pending ones the person didn't decide stay pending. */
+/** The `PUT …/tools` body: each tool's level; "Nova" ones the person didn't set stay "Nova". */
 export function reviewDecisions(tools: ReviewTool[], levels: Record<string, ToolDecision>, decided: Set<string>) {
   return tools.map((x) => ({
     name: x.name,

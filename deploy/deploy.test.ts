@@ -359,7 +359,7 @@ describe("deploy/backup/backup.sh", () => {
   });
 
   // One dump right away, with stand-ins for pg_dump, age and the bucket: what went up, and under which name.
-  function once(recipient?: string) {
+  function once(env: Record<string, string> = {}) {
     const state = mkdtempSync(join(dir, "once-"));
     const own = join(dir, "once-bin");
     stub(
@@ -371,7 +371,7 @@ describe("deploy/backup/backup.sh", () => {
     stub(
       own,
       "rclone",
-      `#!/bin/sh\nprintf '%s\\n' "$*" >>"$STUB_STATE/rclone"\ncase "$1" in copyto) cat "$2" >"$STUB_STATE/uploaded" ;; esac\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >>"$STUB_STATE/rclone"\ncase "$1" in copyto) shift $(($# - 2)); cat "$1" >"$STUB_STATE/uploaded" ;; esac\n`,
     );
     const run = Bun.spawnSync(["sh", join(dir, "backup.sh"), "now"], {
       env: {
@@ -379,7 +379,7 @@ describe("deploy/backup/backup.sh", () => {
         STUB_STATE: state,
         DATABASE_URL: "postgres://test",
         S3_BACKUP_BUCKET: "backups",
-        ...(recipient === undefined ? {} : { BACKUP_AGE_RECIPIENT: recipient }),
+        ...env,
       },
       timeout: 10_000,
     });
@@ -397,13 +397,15 @@ describe("deploy/backup/backup.sh", () => {
   }
 
   test("BACKUP_AGE_RECIPIENT encrypts the dump to that public key and uploads it as .dump.age", () => {
-    const run = once("age1test");
+    const run = once({ BACKUP_AGE_RECIPIENT: "age1test" });
     expect({ code: run.code, age: run.age, uploaded: run.uploaded }).toEqual({
       code: 0,
       age: "--encrypt --recipient age1test",
       uploaded: "encrypted\nplain\n",
     });
-    expect(run.copyto).toMatch(/^copyto \/tmp\/agentes\.dump\.age :s3:backups\/agentes-\d{8}-\d{6}\.dump\.age$/);
+    expect(run.copyto).toMatch(
+      /^copyto --s3-chunk-size 32M \/tmp\/agentes\.dump\.age :s3:backups\/agentes-\d{8}-\d{6}\.dump\.age$/,
+    );
     expect(run.out).toMatch(/agentes-\d{8}-\d{6}\.dump\.age uploaded/);
     expect(run.retention).toContain("--include agentes-*.dump.age");
   });
@@ -415,8 +417,17 @@ describe("deploy/backup/backup.sh", () => {
       age: "",
       uploaded: "plain\n",
     });
-    expect(run.copyto).toMatch(/^copyto \/tmp\/agentes\.dump :s3:backups\/agentes-\d{8}-\d{6}\.dump$/);
+    expect(run.copyto).toMatch(
+      /^copyto --s3-chunk-size 32M \/tmp\/agentes\.dump :s3:backups\/agentes-\d{8}-\d{6}\.dump$/,
+    );
     expect(run.out).toMatch(/agentes-\d{8}-\d{6}\.dump uploaded/);
     expect(run.retention).toContain("--include agentes-*.dump ");
+  });
+
+  test("the dump goes up in 32 MiB parts unless BACKUP_PART_SIZE sets another size", () => {
+    expect(once().copyto).toStartWith("copyto --s3-chunk-size 32M /tmp/agentes.dump ");
+    const run = once({ BACKUP_PART_SIZE: "64M" });
+    expect({ code: run.code, uploaded: run.uploaded }).toEqual({ code: 0, uploaded: "plain\n" });
+    expect(run.copyto).toStartWith("copyto --s3-chunk-size 64M /tmp/agentes.dump ");
   });
 });

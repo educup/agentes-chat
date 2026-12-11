@@ -614,7 +614,15 @@ export function InviteYou() {
  * Under the code: how long until another may go, then "Resend code" (unless `hidden`). Its own clock, so only this
  * line repaints each second while it counts down, never the step's field.
  */
-function ResendLine({ resendAt, hidden, onResend }: { resendAt: number; hidden: boolean; onResend: () => void }) {
+export function ResendLine({
+  resendAt,
+  hidden,
+  onResend,
+}: {
+  resendAt: number;
+  hidden: boolean;
+  onResend: () => void;
+}) {
   const { t } = useTranslation();
   const left = Math.max(0, resendAt - Date.now());
   // A repaint every second while it counts down; the time itself is read just above.

@@ -4,6 +4,7 @@ import {
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
+  type AudienceMode,
   type CalendarProposal,
   type CardDelegate,
   type CostKind,
@@ -523,8 +524,8 @@ export type LineGiver = { who: "admin" } | { who: "person"; userId: string };
  */
 export interface ProposalLine {
   key: string;
-  kind: "channel" | "app" | "mail" | "routine";
-  /** The channel's, connection's or mailbox's id (the routine: its name). */
+  kind: "channel" | "app" | "mail" | "routine" | "setting" | "approvals";
+  /** The channel's, connection's or mailbox's id (the routine: its name; a setting: `settingKey`). */
   id: string;
   level?: "read" | "write";
   given: boolean | null;
@@ -536,6 +537,7 @@ export function proposalLines(card: AgentProposalCard, viewer: { userId: string;
   const { draft } = card.params;
   const status = proposalStatus(card);
   const applied = status === "created" ? card.applied : undefined;
+  const settings = applied && (applied.settings ?? []);
   const admin: LineGiver = { who: "admin" };
   const line = (
     kind: ProposalLine["kind"],
@@ -564,8 +566,36 @@ export function proposalLines(card: AgentProposalCard, viewer: { userId: string;
       ),
     ),
     ...(draft.routine ? [routineLine(card, draft.routine, status, viewer.admin)] : []),
+    // Its creator sets these (who talks to it, its skills…); a line refused when it was made waits for an admin, but
+    // an AI account for its owner alone: the person it was proposed for (`propose_agent` takes no one else's).
+    ...(draft.settings ?? []).map((l) =>
+      l.field === "ai_account" && card.forUserId
+        ? line(
+            "setting",
+            settingKey(l),
+            settings,
+            { who: "person", userId: card.forUserId },
+            card.forUserId === viewer.userId,
+          )
+        : line("setting", settingKey(l), settings, admin, true),
+    ),
+    ...(draft.approvals ? [line("approvals", "approvals", settings, admin, viewer.admin)] : []),
   ];
 }
+
+/** Who a proposal says may talk to its agent, as "Criar agente" sends it; null: it didn't say. */
+export function proposedAudience(
+  draft: AgentDraft | undefined,
+): { mode: AudienceMode; userIds: string[]; roleIds: string[] } | null {
+  const to = draft?.settings?.find((l) => l.field === "audience")?.to as
+    | { mode?: AudienceMode; userIds?: string[]; roleIds?: string[] }
+    | undefined;
+  return to?.mode ? { mode: to.mode, userIds: to.userIds ?? [], roleIds: to.roleIds ?? [] } : null;
+}
+
+/** One settings line of a draft, told apart from the others of its field; mirrors the server's `settingKey`. */
+export const settingKey = (l: { field: string; channelId?: string; skillId?: string }) =>
+  `${l.field}:${l.channelId ?? l.skillId ?? ""}`;
 
 /** Its routine waits for whoever puts the agent in the channel it reports in (an admin), when nobody did yet. */
 function routineLine(

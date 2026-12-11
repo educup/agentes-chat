@@ -248,6 +248,46 @@ export function Alert({
   );
 }
 
+/**
+ * A notice with its way out, over a conversation or above its composer: a failure and Try again, an agent with no AI
+ * and Connect. The icon stays on the words' first line, a bold `title` leads them. The action sits beside the words
+ * while they fit on one line, else under them; on a phone always under them, a lone button as wide as the notice.
+ */
+export function Notice({
+  tone = "neutral",
+  icon,
+  title,
+  action,
+  children,
+  className,
+}: {
+  tone?: "neutral" | "warn" | "danger";
+  /** None where a sign beside the notice says its state already (a status pill). */
+  icon?: IconName;
+  title?: ReactNode;
+  /** One button, or a group of them in an `.ac-acts`. */
+  action?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      role={tone === "danger" ? "alert" : "status"}
+      className={cx("ac-notice ac-actline", tone !== "neutral" && `ac-notice--${tone}`, className)}
+    >
+      <p className={cx("ac-notice__text", icon && "ac-iconline")}>
+        {icon && <Icon name={icon} size={16} />}
+        <span>
+          {title && <b>{title}</b>}
+          {title && children ? " " : null}
+          {children}
+        </span>
+      </p>
+      {action}
+    </div>
+  );
+}
+
 /** Usage meter (budget). The bar is ink unless a plan meter sets `--meter-fill` (`.ac-planmeter`). */
 export function Meter({
   value,

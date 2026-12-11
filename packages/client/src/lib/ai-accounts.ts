@@ -454,6 +454,15 @@ export function existingAi<A extends MachineAccount>(
   return [...accounts, ...live].sort((x, y) => rank(x) - rank(y));
 }
 
+/**
+ * Rows of what the person has that give the agent someone else's plan (`use`): not the viewer's, nor the agent's owner's
+ * (`ownerId`). Its owner hears it and may take it back, which the rows say under them.
+ */
+export const lendsOthersPlan = (rows: readonly ExistingAi[], ownerId: string | null | undefined) =>
+  rows.some(
+    (r) => r.kind === "account" && !r.choice.login.mine && r.choice.login.ownerId !== ownerId && r.act === "use",
+  );
+
 /** A row of what the person has that is an account. */
 export type ExistingAccount<A extends MachineAccount = MachineAccount> = Extract<ExistingAi<A>, { kind: "account" }>;
 

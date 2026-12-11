@@ -6,6 +6,7 @@ import { BROWSER_SCOPE, DESKTOP_SCOPE } from "./browser/types";
 import { ForbiddenError, NotFoundError } from "./errors";
 import type { MachineCaller } from "./machine-hub";
 import { can, getMembership } from "./organizations";
+import { place } from "./places";
 import { personBehindCall } from "./requester";
 import { isRightHand, isRightHandId, RIGHT_HAND, rightHandReader, soleReader } from "./right-hand";
 import { SANDBOX_SCOPE } from "./sandbox-scope";
@@ -54,8 +55,7 @@ export const NO_SEAT_MESSAGE =
   "You have no computer for this: the person behind it is not a member of this workspace, or the call belongs to no conversation. Hand this to an agent that has a computer (ask_agent, tell_agent, or create_issue assigned to it), and never ask the person to try again here.";
 
 /** The workspace has no computer of its own connected: the right hand has none either. */
-export const NO_HOME_MESSAGE =
-  'You have no computer here: this workspace has no computer of its own connected. An admin connects one in Settings, under Computers, or makes one an admin connected there the workspace\'s own: on its page, "Belongs to the workspace" on and open to everyone in the workspace. Say so. Until then hand this to an agent that has a computer (ask_agent, tell_agent, or create_issue assigned to it) when one does, and never ask the person to try again.';
+export const NO_HOME_MESSAGE = `You have no computer here: this workspace has no computer of its own connected. An admin connects one in ${place("devices")}, or makes one an admin connected there the workspace's own: on its page, "Belongs to the workspace" on and open to everyone in the workspace. Say so. Until then hand this to an agent that has a computer (ask_agent, tell_agent, or create_issue assigned to it) when one does, and never ask the person to try again.`;
 
 /** Another computer of the workspace (one a person brought, a phone's host): the right hand has no seat there. */
 export const notHomeMessage = (computer: string) =>

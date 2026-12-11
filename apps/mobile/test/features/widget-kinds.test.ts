@@ -141,22 +141,24 @@ describe("the newer widget kinds on the phone (ADR 0135)", () => {
 
   test("the mosaic: half widgets in two columns in order, a wide one closing the run and taking its row", () => {
     const runs = mosaicRuns([
-      { id: "a", w: 1 },
-      { id: "b", w: 1 },
-      { id: "c", w: 1 },
-      { id: "d", w: 2 },
-      { id: "e", w: 1 },
+      { id: "a", w: 2 },
+      { id: "b", w: 2 },
+      { id: "c", w: 2 },
+      { id: "d", w: 4 },
+      { id: "e", w: 2 },
+      { id: "f", w: 8 },
     ]);
     expect(runs).toEqual([
       {
         left: [
-          { id: "a", w: 1 },
-          { id: "c", w: 1 },
+          { id: "a", w: 2 },
+          { id: "c", w: 2 },
         ],
-        right: [{ id: "b", w: 1 }],
+        right: [{ id: "b", w: 2 }],
       },
-      { wide: { id: "d", w: 2 } },
-      { left: [{ id: "e", w: 1 }], right: [] },
+      { wide: { id: "d", w: 4 } },
+      { left: [{ id: "e", w: 2 }], right: [] },
+      { wide: { id: "f", w: 8 } },
     ]);
   });
 });
@@ -198,8 +200,12 @@ describe("the card's new parts", () => {
     const rest = fn("RestFoot");
     expect(style("rest")).not.toContain("borderTop");
     expect(style("balloon")).not.toContain("borderTop");
-    // What it says, the note or the call it is in while it works, in the balloon; nothing while it waits or failed.
-    expect(view).toContain('!agentFoot || waits || status === "failed"');
+    // What it says, the note or the call it is in while it works, in the balloon; after a failure only that it
+    // couldn't update (or needs an AI), never the reason's paragraph: its screen's history says why. Nothing while it
+    // waits.
+    expect(view).toContain('const couldnt = t(w.needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");');
+    expect(view).toContain('!agentFoot || waits\n      ? ""\n      : status === "failed"\n        ? couldnt\n');
+    expect(view).not.toContain("words.failure(");
     expect(view).toContain(": noteOf(w.spec);");
     // The balloon: the framed 16 face inside (its aura while it works) on the words' first line, the words with no
     // name, on one line ("…" past it; whole on its own screen).
@@ -258,12 +264,12 @@ describe("the card's new parts", () => {
     expect(style("rest")).toContain("paddingTop: REST_TOP,");
     expect(style("rest")).toContain("paddingBottom: PAD_Y,");
     expect(view).toContain("const REST_TOP = 6;");
-    // What it waits for, or why it failed, in the same place, on one line ("…" past it; whole on its screen).
+    // What it waits for in the same place, on one line ("…" past it; whole on its screen); a failure is never the
+    // foot's: the balloon says it.
     expect(view).not.toContain("numberOfLines={whole ? undefined : 2}");
     expect(rest).toContain('<Text variant="caption" tone="muted" numberOfLines={lines} style={styles.grow}>');
-    expect(rest).toContain(
-      '<LineIcon variant="caption" name={w.needsAi ? "bolt" : "info"} size={13} color={c.warn} />',
-    );
+    expect(rest).not.toContain("c.warn");
+    expect(rest).not.toContain("failed");
     // On the strip, with nothing to say, the foot says when the data was read, and the title line leaves it out.
     expect(view).toContain(
       'agentFoot && compact && !working && !waits && status === "ok" && w.refreshedAt && !noteOf(w.spec)',

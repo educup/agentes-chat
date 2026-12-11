@@ -25,9 +25,10 @@ export const BUDGET = {
   /**
    * Any one script of the app, a page's or a library's (not the diagram frame's own files; 230: the legal pages' text in
    * every language, loaded by `/terms` and `/privacy` alone, with the Privacy Policy's product analytics, ADR 0274; 233:
-   * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses).
+   * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses;
+   * 247: and the Privacy Policy's WhatsApp lines, what the WhatsApp number receives and keeps, ADR 0187).
    */
-  chunk: 237,
+  chunk: 247,
   /** One shipped language's words, loaded alongside the app. Spanish measured 316 KiB gzip. */
   locale: 325,
 } as const;

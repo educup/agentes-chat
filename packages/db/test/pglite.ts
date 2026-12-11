@@ -3,19 +3,19 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { vector } from "@electric-sql/pglite-pgvector";
 import { sql } from "drizzle-orm";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { type Database, migrateInSteps, migrationsFolder } from "../src/client";
+import { PGLITE_EXTENSIONS } from "../src/pglite";
 import * as schema from "../src/schema";
 import { tracingLogger, trackTransactions } from "../src/trace";
 
 /**
  * Fresh database with all migrations applied, for tests.
  *
- * - Default: in-memory PGlite (with pgvector) inside the test process; nothing to install.
+ * - Default: in-memory PGlite (with pgvector, unaccent and pg_trgm) inside the test process; nothing to install.
  * - With `TEST_DATABASE_URL` set: a throw-away database on a real PostgreSQL
  *   server, created per call and dropped on close (docs/adr/0003-testing-with-pglite.md).
  *
@@ -25,7 +25,7 @@ export async function createTestDatabase(): Promise<{ db: Database; close: () =>
   const serverUrl = process.env.TEST_DATABASE_URL;
   if (serverUrl) return createOnServer(serverUrl);
 
-  const client = new PGlite({ extensions: { vector }, loadDataDir: await migratedTemplate() });
+  const client = new PGlite({ extensions: PGLITE_EXTENSIONS, loadDataDir: await migratedTemplate() });
   const db = trackTransactions(drizzlePglite(client, { schema, casing: "snake_case", logger: tracingLogger }));
   return { db: db as unknown as Database, close: () => client.close(), pglite: client };
 }
@@ -50,7 +50,7 @@ async function loadTemplate(): Promise<Blob> {
   const file = join(tmpdir(), `agenteschat-test-template-${templateKey()}.tar`);
   if (existsSync(file)) return new Blob([readFileSync(file)]);
 
-  const client = new PGlite({ extensions: { vector } });
+  const client = new PGlite({ extensions: PGLITE_EXTENSIONS });
   const template = drizzlePglite(client, { schema, casing: "snake_case" });
   await migrateInSteps(template, migrationsFolder);
   const dump = await client.dumpDataDir("none");

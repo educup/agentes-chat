@@ -31,7 +31,7 @@ export function useOpenBilling(orgId: string, from: BillingFrom, plan?: string) 
  * The link with the theme the app is drawn in now (`theme=light|dark`), for the billing service's pages to open in
  * instead of the system's. A look, never a claim: it rides outside the signed token, and a link without it still opens.
  */
-function withTheme(url: string) {
+export function withTheme(url: string) {
   const theme = document.documentElement.dataset.theme;
   if (theme !== "light" && theme !== "dark") return url;
   const link = new URL(url);

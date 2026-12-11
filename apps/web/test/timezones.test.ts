@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { timezoneName, zoneDisplayName } from "@agenteschat/client/lib/routines";
 import { filterZones, offsetLabel, parseOffsetQuery, zoneOption, zoneOptions } from "@agenteschat/ui";
 
 const at = new Date("2026-10-15T12:00:00Z");
@@ -73,5 +73,11 @@ describe("time zone groups", () => {
   test("pt-BR and English names", () => {
     expect(zoneDisplayName("America/Sao_Paulo", "pt-BR")).toBe("Horário de Brasília");
     expect(zoneDisplayName("America/Sao_Paulo", "en")).toBe("Brasília time");
+  });
+  test("a zone's words keep a place's capital in every language", () => {
+    expect(timezoneName("America/Sao_Paulo", "en")).toBe("Brasília time");
+    expect(timezoneName("America/Sao_Paulo", "pt-BR")).toBe("horário de Brasília");
+    expect(timezoneName("Europe/Berlin", "pt-BR")).toBe("Berlim");
+    expect(timezoneName("America/New_York", "pt-BR")).toBe("Nova York (Leste dos EUA)");
   });
 });

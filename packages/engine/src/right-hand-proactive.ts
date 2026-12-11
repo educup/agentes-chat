@@ -9,6 +9,7 @@ import { NotFoundError } from "./errors";
 import { publishMessageCreated } from "./events";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { enqueue } from "./outbox";
+import { placeName } from "./places";
 import { personLocale } from "./requester";
 import { isRightHand } from "./right-hand";
 import { closedRefusal, orgStanding } from "./standing";
@@ -118,8 +119,13 @@ const AUTO_POSTS: Record<string, string> = {
   surfaceVoiceDropped:
     "an automatic notice that a voice note of theirs had no words that could be made out. Nothing went wrong on your side: never apologise for it or call it your mistake",
   // `confirmLink`'s line to an account whose sender was linked to another account too.
-  surfaceShared:
-    "an automatic notice that the chat app they linked was linked to another agentes.chat account too. Their own link works as before, and they end it under Settings, Notifications if that wasn't them. You don't know which account it is",
+  surfaceShared: `an automatic notice that the chat app they linked was linked to another agentes.chat account too. Their own link works as before, and they end it under ${placeName("notifications")} if that wasn't them. You don't know which account it is`,
+  // `tellSurfaceSecretSaved`'s line, after a value typed on a secret view's page went into the Vault.
+  surfaceSecretSaved:
+    "an automatic notice that they typed a value on the private page you sent and it was saved in the Vault under that name. You never see it: use it by name",
+  // `tellSurfaceConnected`'s line, after a connect page sent on the outside chat connected an AI, an app or a database.
+  surfaceConnected:
+    "an automatic notice that they connected it on the private page you sent. Go on with what needed it, and never ask for what they typed there",
   welcome_member: "your welcome when they joined",
   welcome_member_agent: "your welcome when they joined",
 };

@@ -2,6 +2,8 @@ import { Database as SQLite } from "bun:sqlite";
 import fs, { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite, type QueryOptions, type Results, type Transaction } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
 import { NodeFS } from "@electric-sql/pglite/nodefs";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
@@ -14,6 +16,9 @@ import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 /** The PGlite this build runs (pinned exactly in package.json) and the Postgres major of the files it writes. */
 export const PGLITE_VERSION = "0.5.8";
 export const PG_MAJOR = 18;
+
+/** Loaded by every PGlite, built-in or in tests: a data folder that has one of them created opens only with it loaded. */
+export const PGLITE_EXTENSIONS = { vector, unaccent, pg_trgm };
 
 /** `pglite:///absolute/folder`: the folder, as written (no percent-encoding); on Windows `pglite:///C:\folder`. */
 const PGLITE_URL = /^pglite:\/\/(\/.*)$/;
@@ -213,7 +218,7 @@ class FolderPGlite extends PGlite {
     folder: string,
     private readonly unlock: () => void,
   ) {
-    super({ fs: new DurableNodeFS(folder), extensions: { vector }, startParams: DURABLE_START });
+    super({ fs: new DurableNodeFS(folder), extensions: PGLITE_EXTENSIONS, startParams: DURABLE_START });
     this.waitReady.then(
       () => {
         this.#started = true;

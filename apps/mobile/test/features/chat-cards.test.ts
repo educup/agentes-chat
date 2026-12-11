@@ -469,7 +469,7 @@ describe("the secret card on the phone", () => {
     expect(failed).toContain("secretClosedBy(err, r, fresh)");
     expect(failed).toContain("done(closed)");
     expect(failed).toContain('t(fresh ? "secret.changed" : "secret.failed", { agent: agentName })');
-    expect(card).toContain('if (!pending) setValue("");');
+    expect(card).toContain('if (pending) return;\n    setValue("");\n    setUsername("");');
     expect(card).toContain('t("secret.seeNewer")');
   });
 

@@ -173,6 +173,8 @@ export async function acceptVoiceClip(
     attachments?: string[] | null;
     /** Where it came from when not an app (an outside chat surface): posted as the message's `meta.via`. */
     via?: Record<string, unknown> | null;
+    /** A key taken out of the typed text (ADR 0187): kept in the clip's `via`, posted as `meta.keyHidden`. */
+    keyHidden?: { name: string } | null;
     /** In a live file's conversation (ADR 0199): what was selected in the file, checked as a typed message's. */
     liveRef?: { artifactId: string; selection?: LiveAskSelection } | null;
     /** Sent from the thread panel ("Responder"), as a typed message's `openThread`. */
@@ -244,7 +246,7 @@ export async function acceptVoiceClip(
         language: input.language?.slice(0, 8) ?? null,
         text,
         attachments,
-        via: input.via ?? null,
+        via: input.via ? { ...input.via, ...(input.keyHidden ? { keyHidden: input.keyHidden } : {}) } : null,
         liveRef,
         openThread: Boolean(input.openThread && input.threadId),
       })
@@ -408,6 +410,7 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
   // The typed text may use the whole length a message has: the words then keep what is left of it.
   const spoken = words ? words.text : noEngine ? VOICE_NO_ENGINE_BODY : VOICE_NO_WORDS_BODY;
   const said = typed ? spoken.slice(0, Math.max(0, MAX_MESSAGE_LENGTH - typed.length - 2)) : spoken;
+  const { keyHidden, ...via } = clip.via ?? {};
   let message: Awaited<ReturnType<typeof postPersonMessage>>;
   try {
     message = await postPersonMessage(
@@ -427,7 +430,7 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
         origin: clip.via ? "surface" : "app",
         meta: {
           voice,
-          ...(clip.via ? { via: clip.via, ...surfaceWordsMeta(clip.via) } : {}),
+          ...(clip.via ? { via, ...surfaceWordsMeta(via), ...(keyHidden ? { keyHidden } : {}) } : {}),
         },
       },
     );

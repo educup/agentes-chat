@@ -26,7 +26,9 @@ import {
   kpiText,
   phoneSpan,
   sizeToLayout,
+  type WidgetHeight,
   type WidgetSize,
+  type WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
 
 /**
@@ -157,8 +159,9 @@ export function roundRectPath(x: number, y: number, w: number, h: number, r: num
 // ── The board on the phone ───────────────────────────────────────────────────
 
 /**
- * The 2-column board: in order, a 2-wide widget takes a row of its own; 1-wide ones pair up, and one left alone
- * (its next is 2-wide, or it is the last) takes half a row. Heights follow the content.
+ * The 2-column board: in order, a widget half the board wide or more (`phoneSpan`) takes a row of its own; the ones a
+ * quarter wide pair up, and one left alone (its next is wider, or it is the last) takes half a row. Heights follow the
+ * content.
  */
 export function phoneRows<T extends { w: number }>(items: readonly T[]): T[][] {
   const rows: T[][] = [];
@@ -183,8 +186,8 @@ export const widgetsInOrder = <T extends { layout: { position: number } }>(widge
   [...widgets].sort((a, b) => a.layout.position - b.layout.position);
 
 /**
- * A board's thumbnail: its first widgets as small tiles on a 2-column grid (`w` 2 takes the row), rows `rowH` tall,
- * in a `width` × `height` box with `pad` around and `gap` between. Tiles past the box are left out.
+ * A board's thumbnail: its first widgets as small tiles on a 2-column grid (`w` 4 or more takes the row), rows `rowH`
+ * tall, in a `width` × `height` box with `pad` around and `gap` between. Tiles past the box are left out.
  */
 export function thumbRects<T extends { agentId: string; w: number }>(
   thumbs: readonly T[],
@@ -315,8 +318,8 @@ export function layoutChanged(
   return key(before) !== key(after);
 }
 
-/** A tall (2-high, L) widget on the phone draws its data big, and stands taller. */
-export const isTall = (h: number) => h >= 2;
+/** A widget 4 rows tall on the board (ADR 0135 §23) draws its data big on the phone, and stands taller. */
+export const isTall = (h: number) => h >= 4;
 
 /** What a board's "…" offers (ADR 0135). */
 export type BoardMenuKey = "home" | "unhome" | "organize" | "share" | "edit" | "pin" | "unpin" | "delete";
@@ -393,7 +396,7 @@ export function shownWidgetTitle(
   return kind && kind !== "auto" ? say(`widgets.kinds.${kind}`) : say("dashboards.newWidget.title");
 }
 
-/** A new widget's size: the one picked, else the web's default for its kind (S for a number or a goal, else M). */
+/** A new widget's size: the one picked, else the web's default for its kind (`defaultSize`). */
 export const sizeFor = (kind: WidgetKind, picked: WidgetSize | null): WidgetSize => picked ?? defaultSize(kind);
 
 /**
@@ -407,7 +410,7 @@ export function widgetPreview(
   suggested: WidgetKind | null,
   words: ExampleWords,
   size: WidgetSize | null = null,
-): { kind: WidgetKind; spec: WidgetSpec; size: WidgetSize; w: 1 | 2; h: 1 | 2 } | null {
+): { kind: WidgetKind; spec: WidgetSpec; size: WidgetSize; w: WidgetWidth; h: WidgetHeight } | null {
   if (!text.trim()) return null;
   const kind = previewKind(format, suggested);
   const picked = sizeFor(kind, size);

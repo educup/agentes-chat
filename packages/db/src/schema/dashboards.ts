@@ -18,12 +18,15 @@ import { users } from "./auth";
 import { organizations } from "./tenancy";
 import { routines } from "./work";
 
-/** A fixed tile of a person's home board, placed among its widgets (ADR 0135 §9). */
+/**
+ * A fixed tile of a person's home board, placed among its widgets (ADR 0135 §9), sized in the board's cells as a widget
+ * is (§23): 2, 4 or 8 wide, 2 to 4 rows tall.
+ */
 export interface DashboardHomeTile {
   key: "waiting" | "working";
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: 2 | 4 | 8;
+  h: 2 | 3 | 4;
 }
 
 /**
@@ -130,8 +133,9 @@ export const dashboardWidgets = pgTable(
     sources: text().array().notNull().default(sql`'{}'::text[]`),
     /** Order on its board, lowest first. */
     position: doublePrecision().notNull().default(0),
-    w: integer().notNull().default(1),
-    h: integer().notNull().default(1),
+    /** Its size in the board's cells (ADR 0135 §23): 2, 4 or 8 wide (of 8), 2 to 4 rows tall. */
+    w: integer().notNull().default(2),
+    h: integer().notNull().default(2),
     /** `half` | `hour` | `day` | `week` | `manual`. */
     schedule: text().notNull().default("manual"),
     alertEnabled: boolean().notNull().default(false),

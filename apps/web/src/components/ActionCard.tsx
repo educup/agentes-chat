@@ -1,4 +1,4 @@
-import type { AgentDraft, AgentProposalCard, Message, SkillSourceUpdate } from "@agenteschat/client";
+import type { AgentDraft, AgentProposalCard, AudienceMode, Message, SkillSourceUpdate } from "@agenteschat/client";
 import {
   proxyTestLine,
   useAgentProxyMutations,
@@ -14,6 +14,7 @@ import {
   useDenyAgentProposal,
   useMailAccounts,
   useMembers,
+  useModelLabel,
   useRoles,
   useSkillAction,
   useSkills,
@@ -35,6 +36,7 @@ import {
   proposalLines,
   proposalStatus,
   routineLeft,
+  settingKey,
   skillUpdateState,
   suggestedAiText,
   type UpdateSkillsCard,
@@ -48,7 +50,7 @@ import { joinNames, whenAt } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { choiceOf } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
-import { sentToText } from "@agenteschat/client/lib/proposals";
+import { sentToText, settingLineText } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
@@ -59,6 +61,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
 import { AskAdminButton } from "@/components/AdminAsk";
+import { AUDIENCE_ICON } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { brainLinkFor, useAgentBrainOpener } from "@/components/agent-brain-opener";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -828,9 +831,44 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
   const channels = useChannels(org.id);
   const apps = useConnectedById();
   const mail = useMailAccounts(org.id);
+  const modelLabel = useModelLabel();
   const says = (level: "read" | "write" | undefined, name: string) =>
     t(level === "write" ? "newAgent.preview.readsWrites" : "newAgent.preview.reads", { name });
   const shown = (l: ProposalLine): { icon: ReactNode; text: string } => {
+    if (l.kind === "approvals")
+      return {
+        icon: <Icon name="shield" size={14} />,
+        text: `${t("approvalsLevel.title")}: ${t(`approvalsLevel.${draft.approvals ?? "risky"}.when`)}`,
+      };
+    if (l.kind === "setting") {
+      const setting = draft.settings?.find((s) => settingKey(s) === l.id);
+      const words = setting
+        ? settingLineText(
+            t,
+            i18n.language,
+            { ...setting, from: null },
+            {
+              model: (id) => modelLabel(id) ?? id,
+              person: (id) => dir.memberById.get(id)?.name,
+              channel: (id) => channels.data?.find((c) => c.id === id)?.name,
+              role: dir.roleName,
+            },
+          )
+        : null;
+      return {
+        icon: (
+          <Icon
+            name={
+              setting?.field === "audience"
+                ? AUDIENCE_ICON[(setting.to as { mode?: AudienceMode }).mode ?? "everyone"]
+                : "cog"
+            }
+            size={14}
+          />
+        ),
+        text: words ? `${words.field}: ${words.to}` : l.id,
+      };
+    }
     if (l.kind === "channel") {
       const name = channels.data?.find((c) => c.id === l.id)?.name;
       return {

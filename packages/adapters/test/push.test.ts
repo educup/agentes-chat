@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { createFakePushSender, createPhonePushSender, PushError, type PushMessage, type PushSender } from "../src";
+import {
+  createFakePushSender,
+  createPhonePushSender,
+  isPushPhotoAddress,
+  PUSH_FROM_LIMITS,
+  PushError,
+  type PushMessage,
+  type PushSender,
+  pushFromOf,
+} from "../src";
 
 /** An iPhone's APNs device token. */
 const apnsToken = (n: number) => String(n).padStart(64, "a");
@@ -10,6 +19,40 @@ const msg = (n: number): PushMessage => ({
   title: "Oi",
   body: "Tudo certo?",
   data: { orgId: "o", kind: "mention", notificationId: `n${n}` },
+});
+
+describe("who a push is from (ADR 0071, addendum of 2026-12-10)", () => {
+  test("only what a phone can draw: an id for a file name, agent or person, a name, a line, an https photo", () => {
+    const from = { id: "agent_1-a", kind: "agent" as const, name: " Dev ", line: "Precisa da sua aprovação" };
+    expect(pushFromOf({ ...from, extra: "x" })).toEqual({ ...from, name: "Dev" });
+    const photo = "https://photos.example.com/ana.png";
+    expect(pushFromOf({ id: "u1", kind: "person", name: "Ana", line: " ", photo })).toEqual({
+      id: "u1",
+      kind: "person",
+      name: "Ana",
+      photo,
+    });
+    for (const odd of [
+      null,
+      "Dev",
+      [from],
+      { ...from, id: "../agent" },
+      { ...from, id: "x".repeat(PUSH_FROM_LIMITS.id + 1) },
+      { ...from, kind: "routine" },
+      { ...from, name: "  " },
+      { ...from, name: "x".repeat(PUSH_FROM_LIMITS.name + 1) },
+      { ...from, line: "x".repeat(PUSH_FROM_LIMITS.line + 1) },
+      { ...from, line: 3 },
+      { ...from, photo: "http://photos.example.com/ana.png" },
+      { ...from, photo: "/api/app/avatars/a.png" },
+      { ...from, photo: `https://photos.example.com/${"x".repeat(PUSH_FROM_LIMITS.photo)}` },
+      { ...from, photo: "https://photos.example.com/a b.png" },
+    ])
+      expect(pushFromOf(odd)).toBeNull();
+    expect(isPushPhotoAddress(photo)).toBe(true);
+    expect(isPushPhotoAddress("https://")).toBe(false);
+    expect(isPushPhotoAddress("ftp://photos.example.com/a.png")).toBe(false);
+  });
 });
 
 describe("fake push sender", () => {

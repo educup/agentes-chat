@@ -31,13 +31,13 @@ const sections = (ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((s) => s.id);
 
 describe("a team's list", () => {
-  test("self-hosted: six entries, Cargos its own, Devices first under Advanced with what no entry holds", () => {
+  test("self-hosted: seven entries, Cargos and the Vault their own, Devices first under Advanced with what no entry holds", () => {
     const { main, advanced } = settingsNav(sections(ALL), teamSettings(false));
-    expect(ids(main)).toEqual(["account", "general", "members", "roles", "usage", "connectors"]);
+    expect(ids(main)).toEqual(["account", "general", "members", "roles", "usage", "connectors", "vault"]);
     expect(ids(advanced)).toEqual(["devices", "storage", "import", "audit", "about"]);
   });
 
-  test("on the Cloud Devices is the seventh entry", () => {
+  test("on the Cloud Devices is the last entry", () => {
     const { main, advanced } = settingsNav(sections(ALL), teamSettings(true));
     expect(ids(main).at(-1)).toBe("devices");
     expect(ids(advanced)).toEqual(["storage", "import", "audit", "about"]);
@@ -50,7 +50,7 @@ describe("a team's list", () => {
     // Cargos is an entry of its own (ADR 0085 addendum of 2026-11-13); People holds Membros and Convites (ADR 0184).
     expect(settingsTabs("members", ALL, short)).toEqual(["members", "invites"]);
     expect(settingsTabs("roles", ALL, short)).toEqual([]);
-    expect(settingsTabs("connectors", ALL, short)).toEqual(["connectors", "vault", "access"]);
+    expect(settingsTabs("connectors", ALL, short)).toEqual(["connectors", "access"]);
     expect(settingsTabs("usage", ALL, short)).toEqual([]);
     expect(settingsTabs("devices", ALL, short)).toEqual([]);
     expect(settingsEntry("billing", new Set(ALL), short)).toBe("usage");
@@ -61,14 +61,16 @@ describe("a team's list", () => {
     const short = teamSettings(true);
     expect(settingsEntry("media", new Set(open), short)).toBe("media");
     expect(ids(settingsNav(sections(open), short).advanced)).toEqual(["media"]);
-    expect(settingsTabs("connectors", open, short)).toEqual(["connectors", "vault"]);
+    // The Vault is an entry of its own: its address opens its own page.
+    expect(settingsEntry("vault", new Set(open), short)).toBe("vault");
+    expect(settingsTabs("connectors", open, short)).toEqual([]);
     // One section alone has no tab strip.
     expect(settingsTabs("members", open, short)).toEqual([]);
   });
 });
 
 describe("a personal workspace's list", () => {
-  test("keeps its own short list: the Vault is a line there, so it is no tab of Connectors", () => {
+  test("keeps its own short list", () => {
     const short = personalSettingsShort(0);
     const { main, advanced } = settingsNav(sections(ALL), short);
     expect(ids(main)).toEqual(["account", "general", "usage", "connectors", "vault", "devices"]);

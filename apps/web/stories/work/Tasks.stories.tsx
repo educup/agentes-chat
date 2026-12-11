@@ -1,7 +1,8 @@
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ORG_ID, screen } from "../app";
+import { ATLAS_ID, NOW, ORG_ID, screen } from "../app";
+import { onPage } from "../plays";
 
 const meta = {
   title: "Web/Work/Tasks",
@@ -78,3 +79,22 @@ export const TaskDetailsMenu: StoryObj = {
   }),
   parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/issues/", files: ["pages/IssuePage.tsx"] } },
 };
+
+/** Ada's and Atlas's work stopped: the line over the board, how many and whose, with See stalled and Continue all. */
+export const Stalled: StoryObj = screen(path, {
+  prepare: (api) => {
+    const list = api.issues.list;
+    const since = new Date(NOW.getTime() - 40 * 60_000).toISOString();
+    api.issues.list = async (orgId, filters) =>
+      (await list(orgId, filters)).map((i) =>
+        i.work
+          ? { ...i, work: { ...i.work, state: "stalled" as const } }
+          : i.number === 131
+            ? { ...i, work: { agentId: ATLAS_ID, runId: null, state: "stalled" as const, since, steps: [] } }
+            : i,
+      );
+  },
+  play: async () => {
+    await expect(await onPage(".issues-stalled")).toBeVisible();
+  },
+});

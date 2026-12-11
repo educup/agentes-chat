@@ -27,6 +27,11 @@ test("a note about a plan's limit or the budget says when, in the reader's zone"
   expect(serverBody(t, "x", { bodyCode: "plan_limit_wait_unknown", bodyParams: { plan: "Kimi" } }, "en")).toBe(
     'chat.body.plan_limit_wait_unknown {"plan":"Kimi","when":""}',
   );
+  // A ChatGPT plan whose credits ran out too says so after it.
+  const wait = { code: "plan_limit", resetsAt: soon, creditsEnded: true };
+  expect(
+    serverBody(t, "x", { bodyCode: "plan_limit_wait", bodyParams: { plan: "ChatGPT" }, usageWait: wait }, "en"),
+  ).toEndWith(' chat.body.usage_credits_ended {"plan":"ChatGPT"}');
   // An older note about the limit, sent as the computer being unavailable, says the plan's words.
   expect(
     serverBody(t, "x", {

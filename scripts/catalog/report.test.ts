@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { Manifest } from "./capture";
 import type { Diff } from "./compare";
 import { fakeFetch } from "./fake-fetch";
@@ -13,7 +14,6 @@ import {
   MARKER,
   OLD_CONTEXT,
   type PullRequest,
-  parseComment,
   report,
   reportPull,
   statusOf,
@@ -111,6 +111,7 @@ describe("statuses, worded as the table says", () => {
     ["sent_back", 12, 0, "failure", "12 changed. Sent back with a note."],
     ["accepted", null, 0, "success", "Accepted by a maintainer."],
     ["not_compared", 0, 0, "error", "Not compared with main: it has no pictures for this commit"],
+    ["not_taken", 12, 0, "pending", "12 changed. The review site did not take this run: run Catalog again (all jobs)."],
   ] as const)("%s", (state, changed, unlisted, want, description) => {
     expect(statusOf(state, changed, unlisted, "it has no pictures for this commit")).toEqual({
       state: want,
@@ -122,6 +123,16 @@ describe("statuses, worded as the table says", () => {
     expect(statusOf("none", 0, 0, "", { added: 0, broken: 33 }).description).toBe("No picture changed (33 broken)");
     expect(statusOf("listed", 2, 0, "", { added: 1, broken: 3 }).description).toBe(
       "2 changed, all listed by the author (1 added, 3 broken)",
+    );
+  });
+
+  test("with stories that only show new sample content, which are no change", () => {
+    expect(statusOf("none", 0, 0, "", { content: 12 })).toEqual({
+      state: "success",
+      description: "No picture changed (12 stories only show new sample content)",
+    });
+    expect(statusOf("waiting", 2, 0, "", { content: 1, added: 3 }).description).toBe(
+      "2 changed. Waiting for a person. (1 story only shows new sample content, 3 added)",
     );
   });
 });
@@ -208,8 +219,6 @@ describe("report", () => {
     const posted = calls.find((c) => c.method === "POST" && c.url.endsWith("/comments"))?.body as { body: string };
     expect(posted.body).toStartWith("<!-- phone-pictures -->");
     expect(posted.body).toContain("**Phone pictures:**");
-    expect(parseComment(posted.body, suiteOf("phone")).data).toMatchObject({ changed: 1 });
-    expect(parseComment(posted.body).data).toBeNull();
     await report(input, { ...SITE, GITHUB_EVENT_PATH: event(null) }, fetch, () => {});
     expect(calls.filter((c) => c.url.endsWith("/api/ci/runs")).at(-1)?.body).not.toHaveProperty("suite");
   });
@@ -258,15 +267,6 @@ describe("report", () => {
     });
     const patched = calls.find((c) => c.method === "PATCH")?.body as { body: string };
     expect(patched.body).toContain("[See the pictures](https://pictures.example.com/pr/7)");
-    expect(parseComment(patched.body).data).toEqual({
-      commit: "head2222abc",
-      changed: 1,
-      unlisted: 1,
-      url: "https://pictures.example.com/pr/7",
-      fork: false,
-      added: 1,
-      broken: 0,
-    });
   });
 
   test("a fork: names only, a line that pictures aren't available, and a read-only token is no failure", async () => {
@@ -280,7 +280,7 @@ describe("report", () => {
     const body = comment(
       diff,
       manifest,
-      { commit: "head2222abc", changed: 1, unlisted: 1, url: null, fork: true },
+      { commit: "head2222abc", url: null, fork: true },
       "1 changed in the shared components",
     );
     expect(body).toContain("Pictures are not available for pull requests from forks");
@@ -301,29 +301,59 @@ describe("report", () => {
     ).rejects.toThrow("rate limit");
   });
 
-  test("main: every picture, the manifest with the coverage, and the catalog", async () => {
+  test("main: every picture, and the manifest with the coverage", async () => {
     const { fetch, calls } = fakeFetch({
       "POST /api/ci/blobs/missing": () => ({ missing: ["bb"] }),
       "PUT /api/ci/blobs/bb": () => new Response("", { status: 201 }),
       "POST /api/ci/main": () => ({}),
-      "PUT /api/ci/catalog/merge0000": () => new Response("", { status: 201 }),
     });
     const lines: string[] = [];
-    const catalog = new Uint8Array([31, 139]);
-    await report({ ...input, diff: null, coverage: { kit: 1 }, catalog }, SITE, fetch, (l) => lines.push(l));
+    await report({ ...input, diff: null, coverage: { kit: 1 } }, SITE, fetch, (l) => lines.push(l));
     expect(calls[0]?.body).toEqual({ hashes: ["aa", "bb", "cc"] });
-    // The catalog first: once main is posted, the site no longer keeps what it showed before.
-    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`).slice(-2)).toEqual([
-      "PUT /api/ci/catalog/merge0000",
-      "POST /api/ci/main",
-    ]);
     expect(calls.find((c) => c.url.endsWith("/api/ci/main"))?.body).toEqual({
       commit: "merge0000",
       manifest,
       coverage: { kit: 1 },
     });
     expect(calls.every((c) => c.url.startsWith("https://pictures.example.com/api/ci/"))).toBe(true);
-    expect(lines).toEqual(["Pictures: main at merge00 sent, 1 new pictures and the catalog."]);
+    expect(lines).toEqual(["Pictures: main at merge00 sent, 1 new pictures."]);
+  });
+
+  test("main's catalog alone: one body, its list first, each file gzipped at its place, and the run's number", async () => {
+    const built = join(dir, "built");
+    mkdirSync(join(built, "assets"), { recursive: true });
+    const files = { "index.html": "<p>catalog</p>", "assets/app-1.js": "app()", "assets/empty.css": "" };
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(built, path), text);
+    const answers = [new Response("", { status: 503 }), Response.json({ stored: true })];
+    const { fetch, calls } = fakeFetch({ "PUT /api/ci/catalog/merge0000": () => answers.shift() });
+    const lines: string[] = [];
+    const send = { ...input, diff: null, part: "catalog" as const, catalog: built };
+    await report(
+      send,
+      { ...SITE, GITHUB_RUN_ID: "41" },
+      fetch,
+      (l) => lines.push(l),
+      async () => {},
+    );
+    expect(calls).toHaveLength(2);
+    const said = new URL(calls[1]?.url ?? "").searchParams;
+    const body = calls[1]?.body as Uint8Array;
+    const start = Number(said.get("list"));
+    const list = JSON.parse(new TextDecoder().decode(body.slice(0, start))) as Record<string, [number, number]>;
+    expect(said.get("order")).toBe("41");
+    expect(said.get("sha256")).toBe(new Bun.CryptoHasher("sha256").update(body).digest("hex"));
+    const unpacked = Object.entries(list).map(([path, [at, length]]) => [
+      path,
+      gunzipSync(body.slice(start + at, start + at + length)).toString(),
+    ]);
+    expect(Object.fromEntries(unpacked)).toEqual(files);
+    // The same run again: sent, and not stored.
+    answers.push(Response.json({ stored: false }));
+    await report(send, { ...SITE, GITHUB_RUN_ID: "41" }, fetch, (l) => lines.push(l));
+    expect(lines).toEqual([
+      "Pictures: the catalog sent (0.0 MB).",
+      "Pictures: the catalog sent (0.0 MB); the review site already has this run's or a newer one.",
+    ]);
   });
 
   test("main's phone run: its pictures, and main's manifest under the suite's name", async () => {
@@ -345,7 +375,7 @@ describe("report", () => {
     expect(calls.some((c) => c.url.includes("/api/ci/catalog/"))).toBe(false);
   });
 
-  test("in two halves: the pictures (and main's catalog) alone, then the run with no picture", async () => {
+  test("in two halves: the pictures alone, then the run with no picture", async () => {
     const stored = new Set(["a0"]);
     const { fetch, calls } = fakeFetch({
       "POST /api/ci/blobs/missing": (b) => ({
@@ -355,26 +385,23 @@ describe("report", () => {
         stored.add(new TextDecoder().decode(b as Uint8Array).slice("png ".length));
         return new Response("", { status: 201 });
       },
-      "PUT /api/ci/catalog/merge0000": () => new Response("", { status: 201 }),
       "POST /api/ci/runs": () => ({ state: "waiting", url: "https://pictures.example.com/pr/7", waiting: true }),
       "POST /api/ci/main": () => ({}),
     });
     const lines: string[] = [];
     const log = (l: string) => lines.push(l);
     const env = { ...SITE, GITHUB_EVENT_PATH: event("Rounder.") };
-    const catalog = new Uint8Array([31, 139]);
 
     await report({ ...input, part: "blobs" }, env, fetch, log);
-    await report({ ...input, diff: null, catalog, part: "blobs" }, SITE, fetch, log);
+    await report({ ...input, diff: null, part: "blobs" }, SITE, fetch, log);
     expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
       "POST /api/ci/blobs/missing",
       "PUT /api/ci/blobs/aa",
       "PUT /api/ci/blobs/cc",
       "POST /api/ci/blobs/missing",
       "PUT /api/ci/blobs/bb",
-      "PUT /api/ci/catalog/merge0000",
     ]);
-    expect(lines).toEqual(["Pictures: 2 new pictures sent.", "Pictures: 1 new pictures sent and the catalog."]);
+    expect(lines).toEqual(["Pictures: 2 new pictures sent.", "Pictures: 1 new pictures sent."]);
 
     calls.length = 0;
     lines.length = 0;
@@ -554,7 +581,7 @@ describe("a review site that fails", () => {
     expect(readFileSync(summary, "utf8")).toContain(sentence);
   });
 
-  test("a pull request's run with a picture the site lacks: no post, and the status and comment from this run", async () => {
+  test("a pull request's run with a picture the site lacks: no post, and a status that waits", async () => {
     const { fetch, calls } = fakeFetch({
       "POST /api/ci/blobs/missing": () => ({ missing: ["a0"] }),
       "GET /repos/acme/app/issues/7/comments": () => [],
@@ -572,14 +599,14 @@ describe("a review site that fails", () => {
     expect(lines[0]).toContain("the review site lacks 1 of this run's pictures");
     expect(calls.find((c) => c.url.includes("/statuses/"))?.body).toEqual({
       context: "Pictures",
-      state: "success",
-      description: "1 changed in the shared components (1 added)",
+      state: "pending",
+      description: "1 changed. The review site did not take this run: run Catalog again (all jobs). (1 added)",
     });
     const posted = calls.find((c) => c.method === "POST" && c.url.endsWith("/comments"))?.body as { body: string };
     expect(posted.body).not.toContain("See the pictures");
   });
 
-  test("the whole report on a pull request, a before this job does not have: no run posted, the status from here", async () => {
+  test("the whole report on a pull request, a before this job does not have: no run posted, a status that waits", async () => {
     const { fetch, calls } = fakeFetch({
       "POST /api/ci/blobs/missing": everything,
       "PUT /api/ci/blobs/\\w+": ok,
@@ -593,8 +620,8 @@ describe("a review site that fails", () => {
     expect(lines[0]).toContain("the review site lacks 1 of this run's pictures");
     expect(calls.find((c) => c.url.includes("/statuses/"))?.body).toEqual({
       context: "Pictures",
-      state: "success",
-      description: "1 changed in the shared components (1 added)",
+      state: "pending",
+      description: "1 changed. The review site did not take this run: run Catalog again (all jobs). (1 added)",
     });
   });
 
@@ -603,14 +630,12 @@ describe("a review site that fails", () => {
       "POST /api/ci/blobs/missing": everything,
       "PUT /api/ci/blobs/bb": fail(503),
       "PUT /api/ci/blobs/\\w+": ok,
-      "PUT /api/ci/catalog/merge0000": ok,
       "POST /api/ci/main": () => ({}),
     });
     const { wait } = waits();
     const lines: string[] = [];
-    const catalog = new Uint8Array([31, 139]);
-    await report({ ...input, diff: null, catalog }, SITE, fetch, (l) => lines.push(l), wait);
-    expect(calls.some((c) => c.url.endsWith("/api/ci/main") || c.url.includes("/api/ci/catalog/"))).toBe(false);
+    await report({ ...input, diff: null }, SITE, fetch, (l) => lines.push(l), wait);
+    expect(calls.some((c) => c.url.endsWith("/api/ci/main"))).toBe(false);
     expect(lines).toEqual([
       "Pictures: the review site lacks 1 of this run's pictures, so it keeps what it showed before until a later run has sent them.",
     ]);
@@ -634,7 +659,11 @@ describe("a review site that fails", () => {
       "Pictures: the review site is not working (no answer), so it keeps what it showed before; the next run reports again.",
     );
     expect(waited).toEqual([1000, 3000, 9000]);
-    expect(github.calls.find((c) => c.url.includes("/statuses/"))?.body).toMatchObject({ state: "success" });
+    expect(github.calls.find((c) => c.url.includes("/statuses/"))?.body).toMatchObject({ state: "pending" });
+    // A run that needs nobody's look is worded from its own comparison, as without a site.
+    const listed = { ...diff, unlisted: [], listed: ["Kit/**"], state: "listed" as const };
+    await report({ ...input, diff: listed, part: "run" }, env, fetch, () => {}, wait);
+    expect(github.calls.filter((c) => c.url.includes("/statuses/")).at(-1)?.body).toMatchObject({ state: "success" });
   });
 
   test("a pull request's run is posted once, even on a 503; main's manifest is tried again", async () => {
@@ -789,9 +818,8 @@ describe("a pull request's run, from main's code", () => {
     );
   });
 
-  test("a comment with the marker by anyone but the bot is neither edited nor read", async () => {
-    const forged = `${MARKER}\n<!-- pictures-data {"commit":"head2222abc","url":"https://phish.example"} -->`;
-    const { fetch, calls } = fakeFetch(github([{ id: 5, body: forged, user: { login: "mallory" } }]));
+  test("a comment with the marker by anyone but the bot is not edited", async () => {
+    const { fetch, calls } = fakeFetch(github([{ id: 5, body: `${MARKER}\nforged`, user: { login: "mallory" } }]));
     await fromMain({ ...run, pr: pull("Pictures: none") }, GH, fetch, () => {}, RUN);
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
     expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/issues/7/comments"))).toBe(true);
@@ -830,6 +858,29 @@ describe("a pull request's run, from main's code", () => {
     expect(calls.some((c) => c.method !== "GET" && c.url.includes("/comments"))).toBe(false);
   });
 
+  test("only new sample content: a success, a comment that lists it apart, and the site told of no change", async () => {
+    const { fetch, calls } = fakeFetch({
+      ...HELD,
+      "POST /api/ci/runs": () => ({ state: "none", url: "https://pictures.example.com/pr/7", waiting: false }),
+      ...github(),
+    });
+    const none: Diff = { ...diff, changed: [], added: [], unlisted: [], state: "none" };
+    const only = [{ story: "kit-button--primary", mode: "light-1280" }];
+    const sample = { only, newContent: [], mainContent: [], mixed: [] };
+    const input = { ...run, pr: pull("Pictures: none"), diff: { ...none, sample } };
+    const said = "No picture changed (1 story only shows new sample content)";
+    expect(await fromMain(input, { ...SITE, ...GH }, fetch, () => {}, RUN)).toEqual({
+      state: "success",
+      description: said,
+    });
+    expect(calls.find((c) => c.url.endsWith("/api/ci/runs"))?.body).toHaveProperty("diff", none);
+    const post = calls.find((c) => c.method === "POST" && c.url.includes("/comments"))?.body as { body: string };
+    expect(post.body).toContain(`**Pictures:** ${said}`);
+    expect(post.body).toContain(
+      "\nOnly new sample content (not counted as changed):\n- `Kit/Actions/Button/Primary`\n",
+    );
+  });
+
   test("a fork: never sent to the service, names only, and its status and comment written all the same", async () => {
     const { fetch, calls } = fakeFetch(github());
     await fromMain({ ...run, pr: pull("Pictures: none", "joao/app") }, { ...SITE, ...GH }, fetch, () => {}, RUN);
@@ -838,7 +889,6 @@ describe("a pull request's run, from main's code", () => {
     const posted = calls.find((c) => c.method === "POST" && c.url.endsWith("/comments"))?.body as { body: string };
     expect(posted.body).toContain("Pictures are not available for pull requests from forks");
     expect(posted.body).not.toContain("See the pictures");
-    expect(parseComment(posted.body).data).toMatchObject({ url: null, fork: true });
   });
 
   test("a site that lacks a picture of the run: no run posted, both statuses from this run", async () => {
@@ -854,7 +904,7 @@ describe("a pull request's run, from main's code", () => {
     expect(statuses(calls)).toHaveLength(2);
   });
 
-  test("a site that is down: a sentence, no failure, and both statuses from this run", async () => {
+  test("a site that is down: a sentence, no failure, and both statuses wait", async () => {
     const { fetch, calls } = fakeFetch({
       ...HELD,
       "POST /api/ci/runs": () => new Response("down", { status: 502 }),
@@ -863,17 +913,58 @@ describe("a pull request's run, from main's code", () => {
     const lines: string[] = [];
     await fromMain({ ...run, pr: pull("Pictures: none") }, { ...SITE, ...GH }, fetch, (l) => lines.push(l), RUN);
     expect(lines[0]).toContain("the review site is not working (HTTP 502)");
-    const words = { state: "success", description: "1 changed in the shared components (1 added)", target_url: RUN };
+    const words = {
+      state: "pending",
+      description: "1 changed. The review site did not take this run: run Catalog again (all jobs). (1 added)",
+      target_url: RUN,
+    };
     expect(statuses(calls)).toEqual([
       { context: OLD_CONTEXT, ...words },
       { context: "Pictures", ...words },
     ]);
   });
 
-  test("the comment keeps the added and broken counts, which a decision's status repeats", async () => {
-    const { fetch, calls } = fakeFetch(github());
-    await fromMain({ ...run, pr: pull("Pictures: none") }, GH, fetch, () => {}, RUN);
-    const posted = calls.find((c) => c.method === "POST" && c.url.endsWith("/comments"))?.body as { body: string };
-    expect(parseComment(posted.body).data).toMatchObject({ added: 1, broken: 0 });
+  test("a site that refuses the run: both statuses still wait, then the refusal fails the job", async () => {
+    for (const status of [400, 401, 403, 413]) {
+      const { fetch, calls } = fakeFetch({
+        "POST /api/ci/blobs/missing": () => new Response("refused", { status }),
+        ...github(),
+      });
+      const sent = fromMain({ ...run, pr: pull("Pictures: none") }, { ...SITE, ...GH }, fetch, () => {}, RUN);
+      await expect(sent).rejects.toThrow(`${status} refused`);
+      expect(statuses(calls).map((s) => (s as { state: string }).state)).toEqual(["pending", "pending"]);
+    }
+  });
+
+  test("a status past the 140 characters GitHub takes is cut there; the comment keeps every word", async () => {
+    const { fetch, calls } = fakeFetch({
+      ...HELD,
+      "POST /api/ci/runs": () => new Response("down", { status: 502 }),
+      ...github(),
+    });
+    const stories = (n: number) => Array.from({ length: n }, (_, i) => ({ story: `kit-s--n${i}`, mode: "light-1280" }));
+    const many: Diff = {
+      ...diff,
+      changed: stories(12).map((s) => ({ ...s, before: "a0", after: "aa" })),
+      added: stories(2).map((s) => ({ ...s, after: "cc" })),
+      errors: [{ story: "kit-e--n", mode: "light-1280", message: "the app closed" }],
+      sample: { only: stories(12), newContent: [], mainContent: [], mixed: [] },
+    };
+    const said =
+      "12 changed. The review site did not take this run: run Catalog again (all jobs). (12 stories only show new sample content, 2 added, 1 broken)";
+    await fromMain({ ...run, diff: many, pr: pull("Pictures: none") }, { ...SITE, ...GH }, fetch, () => {}, RUN);
+    const described = statuses(calls).map((s) => (s as { description: string }).description);
+    expect(described).toEqual([`${said.slice(0, 139)}…`, `${said.slice(0, 139)}…`]);
+    const post = calls.find((c) => c.method === "POST" && c.url.includes("/comments"))?.body as { body: string };
+    expect(post.body).toContain(`**Pictures:** ${said}`);
+  });
+
+  test("an answer that stops before its end is no answer: both statuses wait, and no failure", async () => {
+    const stalled = new ReadableStream({ start: (c) => c.error(new DOMException("timed out", "TimeoutError")) });
+    const { fetch, calls } = fakeFetch({ "POST /api/ci/blobs/missing": () => new Response(stalled), ...github() });
+    const lines: string[] = [];
+    await fromMain({ ...run, pr: pull("Pictures: none") }, { ...SITE, ...GH }, fetch, (l) => lines.push(l), RUN);
+    expect(lines[0]).toContain("the review site is not working (no answer)");
+    expect(statuses(calls).map((s) => (s as { state: string }).state)).toEqual(["pending", "pending"]);
   });
 });

@@ -183,20 +183,20 @@ and the tools that take a path (`sandbox-tools.ts`, `device-tools.ts`, `browser/
   beside them the overview, a stack of sections with no tabs to pick from. The list's width and the conversation's
   drag, kept with the person's arrangement, and a session squeezed by the window folds the app's sidebar to its rail
   until the room comes back (`usePageRoom`, as beside a live file's conversation):
-  - **The overview** (`CodePanel.tsx`, `CodeSection.tsx`, `layout.ts`): Changes, the session's computer, one section
-    per phone in the session (§18), Files and Terminal. Each folds to its header, whose one line says what it holds
-    (`summaries.ts`: "+12 −3 in 4 files", a screen's state and who uses it; a state word in its color, never a pill);
-    moves (its header dragged, its ⋯ menu, Alt+↑ and Alt+↓ on its header, said to screen readers); and shares the
-    height with the open one above it through the kit's resize handle (`ResizeHandle`). The overview's own ⋯ folds or
-    opens them all and puts back the default arrangement, and its "+ Screen" adds a phone (§18). The arrangement is the
-    person's in the workspace (`STORAGE_KEYS.codeLayout`: the order, the folds, the heights, and the list's and the
-    conversation's widths), followed by the browser's other windows, and the same default for everyone until they
-    change it: Changes and the computer open, the rest folded, a phone open for whoever added it. What the page does
-    by itself is never saved: the agent starting to use a screen opens its section and brings it into view, once per
-    run, and on a phone-narrow window (600 px) every section starts folded. Where the window stacks the columns
-    (960 px), each open section takes a set share and none drags. A screen streams only while its section is open and
-    in view (`in-view.ts`: dropped after 1.5 s out of view or with the page hidden), and keeps its stream while the
-    person controls it or has it in full screen. The browser keys of the old tabs are dropped without migration.
+  - **The overview** (`CodePanel.tsx`, `CodeSection.tsx`, `layout.ts`): Changes, the session's computer, its agent's
+    Commands, one section per phone in the session (§18), Files and Terminal. Each folds to its header, whose one line
+    says what it holds (`summaries.ts`: "+12 −3 in 4 files", a screen's state and who uses it; a state word in its
+    color, never a pill); moves (its header dragged, its ⋯ menu, Alt+↑ and Alt+↓ on its header, said to screen readers);
+    and shares the height with the open one above it through the kit's resize handle (`ResizeHandle`). The overview's
+    own ⋯ folds or opens them all and puts back the default arrangement, and its "+ Screen" adds a phone (§18). The
+    arrangement is the person's in the workspace (`STORAGE_KEYS.codeLayout`: the order, the folds, the heights, and the
+    list's and the conversation's widths), followed by the browser's other windows, and the same default for everyone
+    until they change it: Changes, the computer and the Commands open, the rest folded, a phone open for whoever added
+    it. What the page does by itself is never saved: the agent starting to use a screen opens its section and brings it
+    into view, once per run, and on a phone-narrow window (600 px) every section starts folded. Where the window stacks
+    the columns (960 px), each open section takes a set share and none drags. A screen streams only while its section is
+    open and in view (`in-view.ts`: dropped after 1.5 s out of view or with the page hidden), and keeps its stream while
+    the person controls it or has it in full screen. The browser keys of the old tabs are dropped without migration.
   - **Changes**: read with `git` in the worktree as its agent (the runner's `exec`, read-only commands), again every few
     seconds while it works (`codeSessionGitLog`); each read is cut at 20 s on the computer and answered within 25 s,
     under the apps' own wait for a read, so a computer busy with the agent's work reads as slow (`machine.timeout`),
@@ -219,6 +219,20 @@ and the tools that take a path (`sandbox-tools.ts`, `device-tools.ts`, `browser/
     are one line there ("See on Screen", `ScreenPanelContext`, `PhoneScreenLine.tsx`) that brings its section into
     view. Its line says how many people watch; naming who watches when the screen is at its cap of viewers comes later,
     since the stream broker runs per server process and one replica's list would be wrong.
+  - **Commands** (addendum 2026-12-08, `CodeCommands.tsx`): what the agent runs on its computer, as a terminal reads,
+    so a person follows it while it works: each command its CLI runs (`cliTool` verb `run`, §7) as its prompt line
+    (`$ bun test`), what it printed under it, and how it went (running for how long, how long it took, tests passed and
+    failed, a failed command's exit code), which conversation ran it when the session has several open, and its header
+    line the command running now or how many ran. Read only: the agent never types here, and the person's own shell is
+    the Terminal. The running ones are the conversation's live events: `agent.step` with the CLI's line, and
+    `agent.tool.output` by its call (`toolUseId`) with what it prints, masked, at most 64 KB a command
+    (`BRAIN_LIMITS.toolOutput`). Codex streams it while the command runs (the app-server's
+    `item/commandExecution/outputDelta`, now read: the runner sends the command as it starts, `tool_started` with its
+    input, then `tool_output` whole lines at most every 250 ms, redacted, `BRAIN_OUTPUT_EVERY_MS`); Claude Code's
+    stream-json says a command's output only in its result, so it shows once the command ended. The ones before the
+    page opened are the session's runs' steps (`codeSessionCommands`, `GET …/code-sessions/{id}/commands`: the newest
+    60, oldest first, each with the start of what it printed, `CLI_OUTPUT_MAX`), read again as a run of the session
+    ends. Only in a code session (`cliLines`), never in background work.
   - **A phone** (§18): each phone the session shows, live as the phone's own page shows it, watched by whoever may use
     it, and by everyone in the session once it was allowed for the session, controlled only by whoever may use it; its
     ⋯ takes it out of the session.
@@ -375,9 +389,10 @@ whether it went well), never their output, and never a read, a search or the pla
 never crowd out the rest, the session named by its title, §19), `search_context`'s own earlier steps (matched on tool,
 target and what they were for), the learning job and "Where you left off" (§3).
 
-Live, `agent.step` carries the line at its start (the runner now sends the input with `tool_started`) and at its end
-(`ended`, `failed`). In a session's conversation the agent's work is the conversation itself: it
-shows with the work summary off, whichever brain did it (`CodeConversation` around the conversation's rows,
+Live, `agent.step` carries the line at its start (the runner now sends the input with `tool_started`, Codex's commands
+included since 2026-12-08) and at its end (`ended`, `failed`), and a command's output follows by its call
+(`agent.tool.output`, the overview's Commands, §4). In a session's conversation the agent's work is the conversation
+itself: it shows with the work summary off, whichever brain did it (`CodeConversation` around the conversation's rows,
 `useShowsWork` in the apps), in a block closed like every other (the diff and the screen say what changed). Elsewhere they stay off the trail (ADR 0032
 addendum: a row per call on every turn of every chat is not worth its writes). A run that answers on the way lists
 under each reply only the work that led to it (`replySteps`, and the reply's own summary counted from the reply
@@ -561,7 +576,20 @@ Each is a thread of its own, so it has its own runs and its own CLI session, and
 Its brief says which conversation it is, and while there are several each turn reads that they share the worktree and
 branch, so it looks at `git status` and `git log` before it changes anything. One of them writes at a time (§15). The
 session's read lists them (`conversations`: the root, the number, who opened it, and working, waiting on the reader or
-idle); on the web each is a tab that never closes, and one off screen marks nothing read (§4). Closing or deleting a
+idle); on the web each is a tab, and one off screen marks nothing read (§4).
+
+Names and closing (amended 2026-12-08). A conversation is named by its thread's title (`threads.title`: the thread
+assessment's, or a person's), else its first message from a person cut to one line (`firstLine`, 48 characters), else
+its number; the main one too. Whoever may post in the session renames one in place on its tab (a double click, F2 or
+its menu's "Rename"; `renameCodeConversation`, `PATCH …/conversations/{rootId}` `{ title }`, at most 80 characters,
+`thread.title_too_long`; an empty name gives the automatic one back), which the assessment never writes over
+(`titleAuto` false). An added conversation closes from its tab's × (`setCodeConversationClosed`, `POST
+…/conversations/{rootId}/close`): its thread closed for everyone (`threads.state`, `closed` in the list), off the tab
+row, its messages kept, and it opens again from "+" › "Closed conversations" (`…/open`) or, as any closed thread, with a
+person's reply in it. The main one never closes (`code_session.main_conversation`): closing the session does (§17). One
+whose agent is at work there closes only once the person says to stop it (a menu at the ×, "Stop and close",
+`{ stop: true }`; else `code_session.conversation_working`), which stops its runs as the person's stop does. Each
+change is `thread.updated` in the session's conversation and `code_session.updated` for its people. Deleting a
 conversation comes later.
 
 A push of the session's branch through the git proxy (exactly one branch) records the conversation of whoever has the
@@ -570,7 +598,8 @@ is told there (§8).
 
 Parallel work in separate worktrees, as child sessions of one request, comes later.
 
-Code: engine `code-sessions.ts` (`createCodeConversation`, `codeSessionConversations`, `recordCodeSessionPush`),
+Code: engine `code-sessions.ts` (`createCodeConversation`, `codeSessionConversations`, `renameCodeConversation`,
+`setCodeConversationClosed`, `recordCodeSessionPush`),
 `code-session-write.ts` (`conversationOf`), `git/proxy.ts`, `git/github-events.ts`, `context.ts`; server
 `routes/app/code-sessions.ts`; web `SessionTabs.tsx`, `CodeSessionView.tsx`; migration `0408_code_session_work`
 (`conversations`, `push_thread_id`).

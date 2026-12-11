@@ -351,7 +351,9 @@ export function notificationHref(
     n.kind === "computer_disk_full" ||
     n.kind === "computer_no_chrome" ||
     n.kind === "computer_down" ||
-    n.kind === "computer_back"
+    n.kind === "computer_back" ||
+    // Its agents have no internet: the computer cut off, where "use only" is (a lent one) or its state shows.
+    n.kind === "agents_no_internet"
   )
     return isSafeId(s.machineId) ? `/settings/devices/${s.machineId}` : null;
   // An agent's browser handoff (ADR 0040): its conversation, with the request's card in control.

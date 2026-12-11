@@ -153,6 +153,17 @@ export const offersCatalog = (id: string, oauthApps: Record<string, unknown> = {
   !MCP_PRESETS.some((p) => p.id === id) || Boolean(CONNECTOR_CATALOG[id]?.oauth && oauthApps[id]);
 
 /**
+ * Whether connecting `id` here is a sign-in (as `startOAuth` and `connectCustomServer` start one): our catalog connector
+ * with this server's OAuth app or the server's own MCP OAuth, or a one-click preset standing in for it. False for one
+ * that takes only a key.
+ */
+export function signsInByOAuth(id: string, oauthApps: Record<string, unknown> = {}): boolean {
+  const def = CONNECTOR_CATALOG[id];
+  if (!def || !offersCatalog(id, oauthApps)) return MCP_PRESETS.some((p) => p.id === id);
+  return Boolean(def.oauth && oauthApps[id]) || (def.auth.includes("oauth") && !def.oauth);
+}
+
+/**
  * What this server's connectors store can connect: its OAuth apps (`connectorOAuthApps`), its mail paths and
  * Composio (null without `COMPOSIO_API_KEY`).
  */

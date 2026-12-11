@@ -11,13 +11,14 @@ const ROOT = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("the first question's drawings", () => {
-  test("two cards side by side, drawn from the web's numbers, you as your photo or initial", () => {
-    const flow = read("src/features/onboarding/OnboardingFlow.tsx");
-    expect(flow).toContain("<PurposeScene kind={mode} chosen={on} width={cardWidth} you={{ name: youName, photo }} />");
-    expect(flow).toContain("const photo = usePersonPhoto(me.data?.user.image);");
+  test("two tiles one over the other (B), each a strip of the web's faces, you as your photo or initial", () => {
+    expect(read("src/features/onboarding/steps.tsx")).toContain("<PurposeStrip kind={mode} chosen={on} you={you} />");
+    expect(read("src/features/onboarding/OnboardingFlow.tsx")).toContain(
+      "const photo = usePersonPhoto(me.data?.user.image);",
+    );
     const scene = read("src/features/onboarding/PurposeScene.tsx");
     expect(scene).toContain('from "@agenteschat/client/lib/purpose-scene"');
-    expect(scene).toContain("<PersonAvatar name={you.name} size={size} photo={you.photo} />");
+    expect(scene).toContain('<PersonAvatar key="you" name={you.name} size={FACE} photo={you.photo} />');
     expect(scene).toContain('mode={chosen ? "idle" : "sleep"}');
     // You amid six agents, each joined to you; a chart of five lines under you.
     expect(SCENE_FACES.personal.filter((f) => "look" in f)).toHaveLength(6);

@@ -24,8 +24,8 @@ export interface MuralTile {
 
 /** Where Home's fixed tiles start, until the person's home board has come (ADR 0135 §9). */
 const DEFAULT_TILES: HomeTile[] = [
-  { key: "waiting", position: 0, w: 2, h: 1 },
-  { key: "working", position: 3, w: 2, h: 1 },
+  { key: "waiting", position: 0, w: 4, h: 3 },
+  { key: "working", position: 3, w: 4, h: 3 },
 ];
 
 /**

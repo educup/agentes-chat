@@ -18,6 +18,8 @@ const TABLE_ROWS = 5;
 const TABLE_COLS = 4;
 const DIFF_LINES = 9;
 
+type PreviewSize = "xs" | "sm" | "md" | "lg";
+
 const extensionOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "").slice(0, 4).toUpperCase();
 
 /**
@@ -26,6 +28,7 @@ const extensionOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? 
  * a page's frame, an image's thumbnail, a PDF's sheet or the file's type.
  * Scales with its box (container units). Neutral placeholder until loaded.
  * `player`: an audio file plays right here (only where the preview sits in no button of its own: the Drive's card).
+ * `xs`: a face's size (a side column's row), square, drawn as `sm` is.
  */
 export function DrivePreview({
   artifact,
@@ -33,7 +36,7 @@ export function DrivePreview({
   player = false,
 }: {
   artifact: Artifact;
-  size?: "sm" | "md" | "lg";
+  size?: PreviewSize;
   player?: boolean;
 }) {
   const { org } = useOrg();
@@ -74,7 +77,7 @@ function PreviewBody({
 }: {
   content: ArtifactContent;
   artifact: Artifact;
-  size: "sm" | "md" | "lg";
+  size: PreviewSize;
   /** Given: an audio file plays here, and this hears that it can't. */
   onAudioFailed?: () => void;
 }) {
@@ -135,7 +138,7 @@ function PreviewBody({
       );
     }
     case "diagram":
-      return size === "sm" ? (
+      return size === "sm" || size === "xs" ? (
         <span className="drive-pv__glyph drive-pv__glyph--diagram" />
       ) : (
         <div className="drive-pv__diagram">
@@ -158,7 +161,7 @@ function PreviewBody({
     case "spreadsheet":
     case "slides":
     case "canvas":
-      return <LiveCover content={content} fileId={artifact.id} size={size} />;
+      return <LiveCover content={content} fileId={artifact.id} size={size === "xs" ? "sm" : size} />;
   }
 }
 

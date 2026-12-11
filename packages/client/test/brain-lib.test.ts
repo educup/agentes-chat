@@ -252,6 +252,21 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortLevelsOf("claude_code", "some-plan-model")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("codex", "gpt-6.2-sol")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("antigravity", "gemini-4-argon-high")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-pro-orchestrator-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-argon")).toEqual(["low", "medium", "high"]);
+    const agy = [
+      {
+        kind: "antigravity" as const,
+        models: [
+          { value: "gemini-4-neon-high", label: "Gemini 4 Neon (High)", modelId: "gemini-4-neon" },
+          { value: "gemini-4-argon-high", label: "Gemini 4 Argon (High)", modelId: "gemini-4-argon" },
+        ],
+        defaultModel: null,
+      },
+    ];
+    expect(effortLevelsFor("antigravity", "gemini-4-argon-high", agy)).toEqual([]);
+    expect(effortLevelsFor("antigravity", "gemini-pro-orchestrator-neon", agy)).toEqual([]);
     expect(effortLevelsOf("cursor", "claude-opus-5-5")).toEqual([]);
     // The pickers before the one AI choice name no model: their fixed lists.
     expect(effortLevelsOf("claude_code")).toEqual(["low", "medium", "high", "max"]);

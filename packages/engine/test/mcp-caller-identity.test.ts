@@ -10,6 +10,7 @@ import {
   createToolGateway,
   decideApproval,
   drainOutbox,
+  insertMessage,
   postPersonMessage,
   saveCustomTools,
 } from "../src";
@@ -213,6 +214,82 @@ test("a run nobody is behind names no person, and a call outside any run names n
   expect(noRun).toMatchObject({ org: f.org.id, agent: f.agent.id });
   expect(noRun).not.toHaveProperty("run");
   expect(noRun).not.toHaveProperty("user");
+});
+
+test("a run a webhook's calls feed says so (`fed`), so the server can hold it to less than its key allows", async () => {
+  f = await setup();
+  const mcp = fakeGithubMcp();
+  const deps = depsOf(f, mcp);
+  await connectTools(f, deps);
+  const source = createConnectorToolSource({ ...deps, callerIdentity: new Map([["tools.example.com", SECRET]]) });
+  const brief = {
+    routineId: crypto.randomUUID(),
+    routineRunId: crypto.randomUUID(),
+    name: "Support desk",
+    creatorUserId: f.owner.id,
+    deliverTo: { channelId: f.general.id, threadId: null },
+    access: "act",
+    report: "when_new",
+    trigger: "event",
+    webhook: true,
+    dueAt: NOW.toISOString(),
+  };
+  const msg = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Support desk",
+    meta: { routineBrief: brief, background: true },
+  });
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: msg.id,
+      triggerMessageId: msg.id,
+      trigger: "mention",
+      hop: 1,
+      background: true,
+    })
+    .returning();
+  const ctx = { ...(await runContext(f)), runId: run?.id ?? "", threadRootId: msg.id, triggerMessageId: msg.id };
+  const person = await runContext(f);
+  const tool = (await source.tools(ctx)).find((t) => t.name === "tools_pull_request_read");
+  await tool?.execute(INPUT, ctx);
+  await tool?.execute(INPUT, person);
+  // Its routine groups its calls ("Group calls by"): the group they share goes with it.
+  const [routine] = await f.db
+    .insert(schema.routines)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      name: "Support desk",
+      prompt: "Answer the customer.",
+      target: { type: "channel", channelId: f.general.id },
+      triggerType: "event",
+      createdByUserId: f.owner.id,
+    })
+    .returning();
+  await f.db.insert(schema.routineRuns).values({
+    id: brief.routineRunId,
+    orgId: f.org.id,
+    routineId: routine?.id ?? "",
+    at: NOW,
+    trigger: "event",
+    event: { type: "webhook.received", calls: [], line: "42" },
+  });
+  await tool?.execute(INPUT, ctx);
+  const [fed, asked, grouped] = toolCalls(mcp).map((r) => verified(statementOf(r), SECRET)?.claims);
+  expect(fed).toMatchObject({ run: ctx.runId, fed: "webhook", routine: brief.routineId });
+  expect(fed).not.toHaveProperty("group");
+  expect(grouped).toMatchObject({ run: ctx.runId, fed: "webhook", routine: brief.routineId, group: "42" });
+  expect(asked).not.toHaveProperty("group");
+  expect(asked).not.toHaveProperty("routine");
+  expect(fed).not.toHaveProperty("user");
+  expect(asked).toMatchObject({ run: person.runId, user: f.owner.id });
+  expect(asked).not.toHaveProperty("fed");
 });
 
 test("what thinks for the run and where it answers: a model the server calls says its provider, a program on a computer only its kind", async () => {

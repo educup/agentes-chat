@@ -64,6 +64,21 @@ export async function openMenuInView(name: string | RegExp) {
   return openMenu(name);
 }
 
+/**
+ * `openMenuInView` for a ⋯ that a mouse finds only on its row's hover (`row`, the row's selector), as a task's in the
+ * task manager: the row hovered first, as the pointer on its way to the ⋯ does. A script's hover reaches no `:hover`
+ * rule, so the press skips user-event's check that the ⋯ takes pointer events. Tab reaches it too: its row's
+ * `:focus-within` shows it.
+ */
+export async function openMenuOnHover(name: string | RegExp, row: string) {
+  const [trigger] = await within(document.body).findAllByRole("button", { name }, { timeout: 5000 });
+  const button = trigger as HTMLElement;
+  button.scrollIntoView({ block: "center" });
+  await userEvent.hover(button.closest(row) ?? button);
+  await userEvent.click(button, { pointerEventsCheck: 0 });
+  return within(await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
+}
+
 /** Clicks the button named `name` in the row titled `title`: the nearest such button up from the title. */
 export async function pressInRow(title: string, name: string | RegExp) {
   const [heading] = await within(document.body).findAllByText(title, { selector: "b" }, { timeout: 5000 });

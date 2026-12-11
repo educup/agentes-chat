@@ -33,7 +33,12 @@ import { useColors } from "../shared/hooks";
  * `@agenteschat/client/lib/plan-usage`.
  */
 
-type MeterUsage = { windows: readonly MeterWindow[]; limited?: boolean; at: string };
+type MeterUsage = {
+  windows: readonly MeterWindow[];
+  limited?: boolean;
+  credits?: NonNullable<PlanUsage["credits"]>;
+  at: string;
+};
 
 /**
  * The bar (`.ac-meter`): a tint track, the value, an estimated part in full tone over it, the "almost" mark. Ink unless
@@ -119,7 +124,7 @@ export function PlanMeter({
     const shown = planLine(usage, text, now);
     if (!shown) return null;
     const line = [label, shown.line, shown.age].filter(Boolean).join(" · ");
-    const tone = c[PLAN_TONE[planLevel(shown.top?.used ?? 0, shown.state === "limited")]];
+    const tone = c[PLAN_TONE[shown.level]];
     return (
       <View style={styles.meterCompact}>
         {line ? (
@@ -139,14 +144,20 @@ export function PlanMeter({
     );
   }
   const rows = planWindows(usage, now);
-  const { state, until, used } = planState(usage, now);
-  const headline = plain ? null : state === "limited" ? text.limited(until) : state === "almost" ? text.almost : null;
+  const { state, until, used, paid } = planState(usage, now);
+  const credits = usage.credits ? text.credits(usage.credits) : null;
+  const said =
+    state === "limited" ? text.limited(until) : paid ? text.paid(paid) : state === "almost" ? text.almost : null;
+  const headline = plain ? null : said;
   const passed = (iso: string | undefined) => iso !== undefined && Date.parse(iso) <= now;
   const renews = children ? renewals(rows, text, now) : null;
   return (
     <View style={styles.meter}>
       {headline ? (
-        <Text variant="small" style={[styles.bold, { color: c[PLAN_TONE[planLevel(used, state === "limited")]] }]}>
+        <Text
+          variant="small"
+          style={[styles.bold, { color: c[PLAN_TONE[paid ? "almost" : planLevel(used, state === "limited")]] }]}
+        >
           {headline}
         </Text>
       ) : null}
@@ -189,6 +200,16 @@ export function PlanMeter({
           </View>
         );
       })}
+      {credits ? (
+        <View style={styles.windowLine}>
+          <Text variant="small" tone="ink2" style={styles.grow}>
+            {credits.name}
+          </Text>
+          <Text variant="small" tone="muted" style={styles.tabular}>
+            {credits.amount}
+          </Text>
+        </View>
+      ) : null}
       {children}
       {children && renews ? (
         <Text variant="caption" tone="muted">

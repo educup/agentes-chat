@@ -13,6 +13,7 @@ import { and, type Database, eq, schema } from "@agenteschat/db";
 import { openSecret, sealSecret } from "./crypto";
 import { ValidationError } from "./errors";
 import { pinnedOwner } from "./organizations";
+import { placeName } from "./places";
 import type { LocalSpeech } from "./speech-local";
 
 const { instanceSecrets, organizationMembers, users } = schema;
@@ -225,5 +226,5 @@ export function voiceStatusText({ state, owner }: VoiceStatus): string {
     state === "failed"
       ? "what turned voice into text on this server stopped"
       : "nothing on this server turns voice into text yet";
-  return `Voice messages: people can record them, but ${why}, so one reaches you as a note that you can't hear it. ${who} turns it on in Settings › Voice.`;
+  return `Voice messages: people can record them, but ${why}, so one reaches you as a note that you can't hear it. ${who} turns it on in ${placeName("voice")}.`;
 }

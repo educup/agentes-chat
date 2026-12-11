@@ -15,6 +15,8 @@ import {
 } from "react";
 import { cx } from "../cx";
 import { focusHeld, lastTabbable } from "../device";
+import { useCentreCurrent } from "../hooks/useCentreCurrent";
+import { useScrollEdges } from "../hooks/useScrollEdges";
 import { Button } from "./Button";
 import { CloseButton } from "./CloseButton";
 import { useKitWords } from "./KitWords";
@@ -463,9 +465,13 @@ export function DialogSections<V extends string>({
   /** The chosen page. */
   children: ReactNode;
 }) {
+  // On a phone the row slides as tabs do: the chosen page in its middle, a fade at the side with more.
+  const nav = useRef<HTMLElement>(null);
+  useScrollEdges(nav, [sections.length], "x");
+  useCentreCurrent(nav, value);
   return (
     <div className="ac-dialog__sections">
-      <nav className="ac-dialog__nav" aria-label={label}>
+      <nav ref={nav} className="ac-dialog__nav" aria-label={label}>
         {sections.map((s) => (
           <button
             key={s.value}

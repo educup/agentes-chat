@@ -46,7 +46,11 @@ describe("the approval card in a conversation", () => {
     expect(asks).not.toContain("ASK_ICON");
     expect(fn(asks, "askWords")).toContain("if (!ended) return askKindWords(t, kind, mine);");
     const card = fn(asks, "AskCard");
-    const head = between(card, "<View style={styles.head}>", "{lead ? (");
+    const head = between(
+      card,
+      "<View style={[styles.head, face && !headless ? null : styles.onBaseline]}>",
+      "{lead ? (",
+    );
     // The face where the row doesn't draw it beside the card (a DM's bubbles, a screen of its own), the message's name
     // in bubbles, then the words.
     expect(card).toContain("const face = !inRow || !look.faces;");
@@ -165,7 +169,9 @@ describe("the approval card in a conversation", () => {
     const card = fn(src("chat/asks.tsx"), "AskCard");
     // The first line holds no time: the name line over the card keeps the message's, a bubble's is on the pull.
     expect(card).not.toContain("bubbleHead.time");
-    expect(between(card, "<View style={styles.head}>", "{lead ? (")).not.toContain(".time");
+    expect(
+      between(card, "<View style={[styles.head, face && !headless ? null : styles.onBaseline]}>", "{lead ? ("),
+    ).not.toContain(".time");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's own template, read as source text
     expect(fn(src("chat/asks.tsx"), "AskResult")).toContain("`${answer.words} · ${answer.time}`");
     // A decision's own time, or an expired one's deadline (expiring records no decision), as the web dates it.
@@ -339,7 +345,11 @@ describe("the approval card in a conversation", () => {
 
   test("who else decides is said where the buttons would be, never on the top line beside a long name", () => {
     const card = fn(src("chat/asks.tsx"), "AskCard");
-    const top = between(card, "<View style={styles.head}>", "{lead ? (");
+    const top = between(
+      card,
+      "<View style={[styles.head, face && !headless ? null : styles.onBaseline]}>",
+      "{lead ? (",
+    );
     // The first line holds the face, the name and the words only.
     expect(top).not.toContain("{waits");
     // In the buttons' place, at the card's left, the first letter up ("Esperando Rui").

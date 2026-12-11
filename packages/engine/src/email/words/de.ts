@@ -355,6 +355,20 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} ist dein Code zum Anmelden bei agentes.chat`,
+    preheader: "Gib ihn auf der Anmeldeseite ein. Er gilt 10 Minuten lang.",
+    headline: "Dein Anmeldecode",
+    body: (email) => ["Gib diesen Code auf der Anmeldeseite ein, um dich beim Konto ", { b: email }, " anzumelden."],
+    support: (address) => [
+      "Er gilt 10 Minuten lang. Wenn du das nicht warst, gib ihn niemandem und schreib an ",
+      { mail: address },
+      ".",
+    ],
+    noSupport:
+      "Er gilt 10 Minuten lang. Wenn du das nicht warst, gib ihn niemandem und sag den Leuten Bescheid, die diesen Server betreiben.",
+    why: "Du erhältst diese E-Mail, weil jemand einen Code angefordert hat, um sich bei deinem agentes.chat-Konto anzumelden.",
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} ist dein Code zum Ändern deiner E-Mail-Adresse`,
@@ -750,6 +764,34 @@ export const words: EmailWords = {
       small: "Er gilt 10 Minuten lang. Wenn du das nicht warst, ignoriere diese E-Mail. Es wird kein Konto erstellt.",
       why: (surface) =>
         `Du erhältst diese E-Mail, weil jemand auf ${surface} diese Adresse eingegeben hat, um ein ${brand.name}-Konto zu erstellen.`,
+    },
+    codeAccount: {
+      preheader: "Gib ihn im Chat ein, um dein Konto zu verknüpfen. Er gilt 10 Minuten lang.",
+      body: (surface, display) => [
+        { b: display },
+        ` auf ${surface} möchte in deinem Namen mit deinem Assistenten sprechen. Wenn du das bist, gib diesen Code im Chat dort ein. Dein Workspace wird angelegt und der Chat damit verknüpft.`,
+      ],
+      onlyYou:
+        "Das bist nicht du? Gib diesen Code niemandem. Wer ihn eingibt, spricht in deinem Namen mit deinem Assistenten.",
+      small: "Er gilt 10 Minuten lang. Wenn du das nicht warst, ignoriere diese E-Mail. Nichts wird verknüpft.",
+      why: (surface) =>
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein agentes.chat-Konto zu verknüpfen.`,
+    },
+    unavailable: {
+      subject: (surface) => `Dein Assistent kann auf ${surface} noch nicht mit dir sprechen`,
+      preheader: "Nichts wurde verknüpft. Ein Admin deines Workspace kann das ändern.",
+      headline: (surface) => `${surface} wurde nicht verknüpft`,
+      body: (surface, display) => [
+        { b: display },
+        ` auf ${surface} möchte in deinem Namen mit deinem Assistenten sprechen. In deinen Workspaces ist der Assistent für dich nicht freigegeben, also wurde nichts verknüpft.`,
+      ],
+      askAdmin:
+        "Um ihn zu nutzen, bitte einen Admin deines Workspace, den Assistenten mit dir sprechen zu lassen. Frag dann im Chat noch einmal.",
+      button: "agentes.chat öffnen",
+      small: "Wenn du das nicht warst, ignoriere diese E-Mail.",
+      why: (surface) =>
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein agentes.chat-Konto zu verknüpfen.`,
+      picture: "Dein Assistent, noch nicht auf deinem Handy",
     },
   },
   supportReply: {

@@ -81,3 +81,26 @@ export function WorkspaceSky({
     />
   );
 }
+
+/** The team's night (the first run's plan step): the ground the agents sleep on, dark in both themes. */
+export const NIGHT_GROUND = "#0d1433";
+
+/**
+ * The sky at night, in both themes: the workspace's dusk drawn over a deep blue ground, its few stars lit. The team
+ * sleeps under it until the plan (the web's `Pass`, ADR 0264). `fade`: down to the ground from this height share.
+ */
+export function NightSky({ fade = 1, style }: { fade?: number; style?: StyleProp<ViewStyle> }) {
+  const tones = workspaceTones("dusk", NIGHT_GROUND);
+  const ink = workspaceInk("dusk", NIGHT_GROUND);
+  const deepest = tones[tones.length - 1] ?? NIGHT_GROUND;
+  return (
+    <Dither
+      kind="workspace"
+      tones={[...tones, deepest, deepest, ink.dim, ink.bright]}
+      pixel={4}
+      fade={fade}
+      extra={{ hour: 1, top: tones.length - 1 }}
+      style={style}
+    />
+  );
+}

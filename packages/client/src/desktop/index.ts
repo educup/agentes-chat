@@ -264,17 +264,22 @@ export function desktopModeFrame(text: string): DesktopMode | null {
   }
 }
 
-/** The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back). */
+/**
+ * The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back).
+ * `wake`: a view that opens the computer, which wakes one in standby, so it asks afresh as it opens. Everything else (a
+ * card, a header, a profile) only peeks.
+ */
 export const useDesktopStatus = (
   orgId: string,
   agentId: string,
-  options: { enabled?: boolean; poll?: number | false } = {},
+  options: { enabled?: boolean; poll?: number | false; wake?: boolean } = {},
 ) => {
   const api = useApi();
   const seat = useSeat(agentId);
   return useQuery({
     queryKey: keys.agentDesktop(orgId, screenId(agentId, seat)),
-    queryFn: () => api.desktop.status(orgId, agentId, seat),
+    queryFn: () => api.desktop.status(orgId, agentId, seat, !options.wake),
+    ...(options.wake ? { refetchOnMount: "always" as const } : {}),
     enabled: options.enabled ?? true,
     retry: false,
     refetchInterval: options.poll ?? false,
@@ -315,32 +320,36 @@ export function useStopHold(orgId: string, agentId: string) {
   });
 }
 
-/** How often the picture of an agent's screen is asked again while it works there. */
+/** How often the picture of an agent's computer is asked again while it works there. */
 export const PICTURE_WORKING_MS = 5_000;
-/** While nothing moves there, or there is no picture to show. */
+/** While nothing moves there, there is no picture to show, or it is the last one kept. */
 export const PICTURE_IDLE_MS = 30_000;
 
-/**
- * Whether the picture is asked at all: only while it is on the person's screen, and of a screen that runs, so nobody
- * looking at a DM ever starts a stopped one.
- */
-export const asksPicture = (shown: boolean, status: Pick<DesktopStatus, "available" | "running"> | null) =>
-  shown && status?.available === true && status.running;
-
 export const pictureRefreshMs = (working: boolean, last: DesktopPictureView | undefined) =>
-  working && last?.picture ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
+  working && last?.picture && !last.picture.kept ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
 
-/** A recent picture of the agent's screen, never a stream: see `asksPicture` for `enabled`. */
-export const useDesktopPicture = (orgId: string, agentId: string, options: { enabled: boolean; working: boolean }) => {
+/**
+ * The last picture of the agent's computer, never a stream: its screen now where one runs, else the last one kept of
+ * its browser. Asking starts and wakes nothing. Null for a person who may no longer watch it. `once`: as a view opens,
+ * not again.
+ */
+export const useDesktopPicture = (
+  orgId: string,
+  agentId: string,
+  options: { enabled: boolean; working?: boolean; once?: boolean },
+): DesktopPictureView["picture"] => {
   const api = useApi();
   const seat = useSeat(agentId);
-  return useQuery({
+  const q = useQuery({
     queryKey: keys.agentDesktopPicture(orgId, screenId(agentId, seat)),
     queryFn: () => api.desktop.picture(orgId, agentId, seat),
     enabled: options.enabled,
     retry: false,
-    refetchInterval: (q) => pictureRefreshMs(options.working, q.state.data),
+    refetchInterval: (q) => (options.once ? false : pictureRefreshMs(options.working === true, q.state.data)),
   });
+  // React Query keeps the last good answer past a refusal.
+  const lost = q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
+  return lost ? null : (q.data?.picture ?? null);
 };
 
 /**

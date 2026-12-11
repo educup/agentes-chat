@@ -662,11 +662,11 @@ html:not([data-pointer]) .lf-stack:focus-visible {
   white-space: nowrap;
   transition: opacity 0.2s;
 }
-/* An agent: its face and name on a tag of the surface, as its cursor over its browser. */
+/* An agent: its face and name on a tag of the surface beside the arrow's tail, as its cursor over its browser. */
 .lf-cur__who {
   position: absolute;
-  left: 11px;
-  top: 21px;
+  left: 10px;
+  top: 14px;
   display: flex;
   align-items: center;
   height: 24px;

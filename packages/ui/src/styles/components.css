@@ -1433,9 +1433,23 @@ html:not([data-pointer]) .ac-face-edit:focus-visible {
 .ac-msg .ac-reacts,
 .ac-msg .ac-receipt,
 .ac-msg .thread-line,
+.ac-msg .ac-btn,
+.ac-msg .ac-tools__head,
 .ac-msg__own-time {
   -webkit-user-select: none;
   user-select: none;
+}
+/*
+ * WebKit (Safari, the desktop app) paints a selection that goes on past a line or a block over the room around the
+ * words: the line's end to the box's edge, the gap to the next block, a bubble's padding and the time in it. It paints
+ * none of that in a transformed box. The selection itself is held to the words (apps/web `holdSelectionsToWords`).
+ * WebKit alone has `hanging-punctuation`: Chrome paints no such room, and there the transform only changes how the
+ * words are drawn (grayscale instead of sub-pixel edges in the pictures at 390).
+ */
+@supports (hanging-punctuation: first) {
+  .ac-msg__text {
+    transform: translate(0);
+  }
 }
 /*
  * The cards in a message (its tools, what it changed, a request, a file) are `--msg-card-w` wide (tokens.css). The row's
@@ -3238,8 +3252,9 @@ html:not([data-pointer]) .ac-pill:has(:focus-visible) .ac-check {
 }
 
 /* Tabs: a strip that never cuts a label. When its tabs don't fit it scrolls sideways by swipe, with no scrollbar,
-   fading at the side with more to see (with `.ac-seg`, below). It keeps its height in a column that scrolls: a box
-   that clips may shrink to nothing there. */
+   fading at the side with more to see (with `.ac-seg`, below), or, with a "More" menu, takes in only the tabs that fit
+   and the menu holds the rest. It keeps its height in a column that scrolls: a box that clips may shrink to nothing
+   there. */
 .ac-tabs {
   display: flex;
   flex: none;
@@ -3252,14 +3267,22 @@ html:not([data-pointer]) .ac-pill:has(:focus-visible) .ac-check {
 .ac-tabs::-webkit-scrollbar {
   display: none;
 }
-/* What follows the tabs ("More") stays at the strip's end on the page's face, so it never goes past the edge: the
-   tab cut under it says the strip slides. */
-.ac-tabs__end {
-  position: sticky;
-  right: 0;
-  display: flex;
-  flex: none;
-  background: var(--bg);
+/* A tab the "More" menu holds stays in the strip, out of the row and unseen, so its width is known when it may come
+   back. Unseen, it takes no click and no focus. */
+.ac-tab[data-over] {
+  position: absolute;
+  visibility: hidden;
+}
+/* "More": a tab itself, its words, then what it holds (a count), then its quiet chevron. Centred on the line, the
+   chevron rises to the capitals' middle, --cap-mid above the line's. */
+.ac-tabs > .ac-tab.ac-tabs__more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.ac-tabs__more > .ac-icon:last-child {
+  color: var(--faint);
+  translate: 0 calc(-1 * var(--cap-mid));
 }
 .ac-tabpanel {
   display: flex;
@@ -3949,9 +3972,15 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   min-width: 0;
 }
 .ac-card--padded {
-  --card-pad: 32px;
+  --card-pad: var(--space-8);
   border-radius: var(--radius-lg);
   gap: 20px;
+}
+/* On a phone the page's own margin is the room around the card: inside, the words keep the width. */
+@media (max-width: 640px) {
+  .ac-card--padded {
+    --card-pad: var(--space-6);
+  }
 }
 .ac-card__title {
   margin: 0;
@@ -4121,6 +4150,88 @@ html:not([data-pointer]) .ac-row:focus-visible {
 }
 .ac-alert--neutral {
   color: var(--ink);
+}
+
+/*
+ * A notice and its way out (`Notice`): the words with their icon on the first line (an `.ac-iconline`), then the
+ * action, in an `.ac-actline`. The action sits on the words' middle while they fit on one line beside it, else it takes
+ * a row of its own under them, from their edge past the icon. On a phone the words take their whole line, so the
+ * action always goes under them, and a lone plated button takes the notice's width (rule 23), the one a group holds
+ * too (its other way out not this person's). Two ways out wrap under each other rather than past the notice's edge.
+ */
+.ac-notice {
+  --notice-ground: var(--surface-sunken);
+  /* Faces in its words are cut out of its ground. */
+  --stack-ring: var(--notice-ground);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  /* Concentric with its button's corner. */
+  border-radius: calc(var(--control-r-sm) + var(--space-2));
+  background: var(--notice-ground);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+.ac-notice.ac-actline {
+  align-items: center;
+}
+.ac-notice.ac-actline:has(> .ac-iconline) > :not(:first-child) {
+  margin-inline-start: calc(var(--control-icon-sm) + var(--icon-gap));
+}
+/* The notice's end keeps 8 for a button beside the words: wrapped, they end 12 from it, as they start. */
+.ac-notice__text {
+  margin: 0;
+  padding-inline-end: var(--space-1);
+}
+.ac-notice__text > .ac-icon {
+  color: var(--attention);
+}
+.ac-notice__text b {
+  color: var(--ink);
+  font-weight: 600;
+}
+/*
+ * Whose it is, as small faces (`xs`, as tall as its line) in its words: on the line's top, so the line keeps its height
+ * and the icon its place. Centred on the capitals instead, they stood half a pixel above it and grew it.
+ */
+.ac-notice__text .ac-avatar-stack {
+  display: inline-flex;
+  vertical-align: top;
+  margin-inline: 0.2em 0.4em;
+}
+.ac-notice .ac-acts {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.ac-notice--warn {
+  --notice-ground: var(--attention-soft);
+  color: var(--ink);
+}
+.ac-notice--danger {
+  --notice-ground: color-mix(in srgb, var(--danger) 9%, var(--pane));
+  color: var(--ink);
+}
+.ac-notice--danger .ac-notice__text > .ac-icon {
+  color: var(--danger);
+}
+@media (max-width: 640px) {
+  .ac-notice {
+    padding-inline-end: var(--space-3);
+  }
+  .ac-notice__text {
+    padding-inline-end: 0;
+  }
+  .ac-notice.ac-actline > :first-child {
+    flex-basis: 100%;
+  }
+  .ac-notice.ac-actline:has(> .ac-iconline) > :not(:first-child) {
+    margin-inline-start: 0;
+  }
+  .ac-notice.ac-actline > .ac-btn:not(.ac-btn--ghost),
+  .ac-notice.ac-actline > .ac-acts:has(> .ac-btn:only-child:not(.ac-btn--ghost)),
+  .ac-notice.ac-actline > .ac-acts > .ac-btn:only-child:not(.ac-btn--ghost) {
+    flex-grow: 1;
+  }
 }
 
 /* Toast (writes that fail or confirm): neutral surface, overlay shadow */
@@ -6678,11 +6789,11 @@ html:not([data-pointer]) .ac-btn--primary:focus-visible {
   }
 }
 /*
- * Tabs and segmented choices fade the same way from flags their component keeps as the row scrolls (`useScrollEdges`),
- * with no animation, so the fade is there with reduced motion too: without it a cut label was the only sign that the
- * row slides. What is pinned at the tabs' end (`.ac-tabs__end`) is never faded.
+ * Tabs, segmented choices and a dialog's pages on a phone fade the same way from flags their component keeps as the row
+ * scrolls (`useScrollEdges`), with no animation, so the fade is there with reduced motion too: without it a cut label
+ * was the only sign that the row slides.
  */
-:is(.ac-seg, .ac-tabs):is([data-fade-start="true"], [data-fade-end="true"]) {
+:is(.ac-seg, .ac-tabs, .ac-dialog__nav):is([data-fade-start="true"], [data-fade-end="true"]) {
   --ac-row-fade: linear-gradient(
     to right,
     transparent,
@@ -6693,10 +6804,10 @@ html:not([data-pointer]) .ac-btn--primary:focus-visible {
   -webkit-mask-image: var(--ac-row-fade);
   mask-image: var(--ac-row-fade);
 }
-:is(.ac-seg, .ac-tabs)[data-fade-start="true"] {
+:is(.ac-seg, .ac-tabs, .ac-dialog__nav)[data-fade-start="true"] {
   --ac-row-fade-start: 40px;
 }
-:is(.ac-seg, .ac-tabs)[data-fade-end="true"]:not(:has(> .ac-tabs__end)) {
+:is(.ac-seg, .ac-tabs, .ac-dialog__nav)[data-fade-end="true"] {
   --ac-row-fade-end: 40px;
 }
 .ac-seg::-webkit-scrollbar {
@@ -6927,18 +7038,6 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
   width: 100%;
   height: 18px;
   border-radius: 4px;
-}
-.ac-toolpx-spark {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  image-rendering: pixelated;
-}
-.ac-toolpx-ask {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  image-rendering: pixelated;
 }
 .ac-toolpx-agent {
   display: block;
@@ -7420,11 +7519,14 @@ html:not([data-pointer]) .ac-hint:focus-visible {
   border-radius: 2px;
   background: var(--ink);
 }
-/* The first label on the content's edge, as the title and the words above and under the strip are, not 12 in. */
-.ac-tabs > .ac-tab:first-child {
+/* The first label on the content's edge, as the title and the words above and under the strip are, not 12 in: also the
+   chosen tab when every tab before it went into More. */
+.ac-tabs > .ac-tab:first-child,
+.ac-tabs > .ac-tab[data-over]:first-child ~ .ac-tab[role="tab"]:not([data-over]) {
   padding-inline-start: 0;
 }
-.ac-tabs > .ac-tab:first-child[data-state="active"]::after {
+.ac-tabs > .ac-tab:first-child[data-state="active"]::after,
+.ac-tabs > .ac-tab[data-over]:first-child ~ .ac-tab[role="tab"][data-state="active"]:not([data-over])::after {
   left: 0;
 }
 /* The strip's line already parts the first section from the tabs: no hairline of its own under it. */
@@ -12425,6 +12527,11 @@ html:not([data-pointer]) .ac-run-bars__bar:focus-visible {
 }
 .ac-optrow--lead {
   padding-left: 12px;
+}
+/* A list of titles alone: each row as tall as a main control, not as a row of two lines, the chosen one inside its
+   attached card too. Only the plain rows' height: `:where` leaves the tiles', the list's and the flat links' own. */
+:where(.ac-optlist:not(:has(.ac-optrow__desc, .ac-optrow__lead))) .ac-optrow {
+  min-height: var(--control-h-lg);
 }
 .ac-optrow:hover {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent);

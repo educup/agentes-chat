@@ -69,7 +69,8 @@ then say `standby: true`; wake it on `machine.wake_wanted`, or when it reads `bu
 
 ## Consequences
 
-- An open view of the computer keeps it awake, the conversation's side panel showing the agent's screen included.
+- An open view of the computer keeps it awake. Cards, headers and profiles only peek (`?peek=1`, ADR 0040 §22): the
+  conversation's side panel wakes nothing.
 - A wake longer than a minute reads to the run that waited as the computer not answering (its note), though the run
   goes on by itself once the computer is back.
 - The throttles are per server process: with several replicas, each writes and tells on its own.

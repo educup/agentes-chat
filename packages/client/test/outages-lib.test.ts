@@ -77,5 +77,10 @@ describe("offline computers", () => {
     expect(serverBody(t, "…", meta)).toBe("chat.body.brain_unavailable_lent_offline Ana's laptop");
     const n = brainUnavailableOf(meta);
     expect(n && isOfflineNotice(n)).toBe(false);
+    // Online but passing nothing on: its own words.
+    const stalled = { ...meta, brainUnavailable: { ...meta.brainUnavailable, code: "lent_stalled" } };
+    expect(serverBody(t, "…", stalled)).toBe("chat.body.brain_unavailable_lent_stalled Ana's laptop");
+    const s = brainUnavailableOf(stalled);
+    expect(s && isOfflineNotice(s)).toBe(false);
   });
 });

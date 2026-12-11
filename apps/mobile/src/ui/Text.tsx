@@ -5,10 +5,10 @@ import { useTheme } from "./theme";
 import {
   CHROME_MAX_SCALE,
   type OS,
+  ownTracking,
   readingMiddle,
   scaleMetrics,
   type TextVariant,
-  type TypeMetrics,
   type TypeStyle,
   typeStyle,
   variantMetrics,
@@ -127,8 +127,12 @@ export function textLineOf(
 /** Material 3 has no semibold: a semibold a text sets on its own style is medium on Android (`weightOn`). */
 const MEDIUM: TextStyle = { fontWeight: weights.medium };
 
-/** A role's metrics without its tracking, for a text in a font of its own. */
-const untracked = ({ letterSpacing: _drop, ...rest }: TypeMetrics) => rest;
+/**
+ * Android's line breaking, iOS's: each line holds as many words as fit (`simple`). Android's own (`highQuality`)
+ * evens out a paragraph's lines, so a message's lines ended a word or two short of its bubble, and a box as wide as its
+ * words (a bubble, a card) was measured with one breaking and drawn with another. A text can still ask for another.
+ */
+const BREAKS: RNTextProps | null = os === "android" ? { textBreakStrategy: "simple" } : null;
 
 /**
  * Text in the design system's scale and tones. Names stay in ink; counts use `Count`.
@@ -140,7 +144,8 @@ const untracked = ({ letterSpacing: _drop, ...rest }: TypeMetrics) => rest;
  *
  * On Android a weight the text sets over its variant makes the variant Material 3's role in that weight (a name in
  * semibold on a body line is title medium, 16/24 medium tracking 0.15), and semibold is drawn medium. The roles'
- * tracking is the system font's: a text in a font of its own (code's mono, a document's font) keeps that font's.
+ * tracking is the system font's: a text in a font of its own (code's mono, a document's font) keeps that font's, and on
+ * Android a size of its own takes Material 3's tracking for that size (`ownTracking`). Lines break as on iOS (`BREAKS`).
  */
 export function Text({ variant = "body", tone, style, maxFontSizeMultiplier, ...rest }: TextProps) {
   const { colors } = useTheme();
@@ -153,12 +158,13 @@ export function Text({ variant = "body", tone, style, maxFontSizeMultiplier, ...
   const k = appScale === 1 || fixed ? 1 : cap != null && cap > 0 ? Math.min(appScale, cap) : appScale;
   const weight = os === "android" ? weightOf(own?.fontWeight) : undefined;
   const role = variantMetrics(os, variant, weight);
-  const base = own?.fontFamily != null && role.letterSpacing !== undefined ? untracked(role) : role;
+  const base = ownTracking(os, role, own);
   const sized = k === 1 ? base : { ...base, ...scaleMetrics(base.fontSize, base.lineHeight, k) };
   // A line set over the variant (and no size of its own) grows with the size, or the letters clip.
   const line = k !== 1 && own?.lineHeight != null ? { lineHeight: Math.round(own.lineHeight * k) } : null;
   return (
     <RNText
+      {...BREAKS}
       {...rest}
       maxFontSizeMultiplier={k !== 1 && cap != null && cap > 0 ? Math.max(1, cap / k) : cap}
       style={[LINE_BOX, sized, { color }, style, line, weight === weights.semibold ? MEDIUM : null]}

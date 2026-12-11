@@ -8,7 +8,7 @@ import {
   type CatalogRun,
   checkedManifest,
   dryFetch,
-  kitOf,
+  filesOf,
   type MainPictures,
   mergeParent,
   notCompared,
@@ -112,7 +112,7 @@ describe("the kit flag", () => {
   });
 });
 
-describe("the kit flag from the pull request's files", () => {
+describe("the pull request's files", () => {
   const files = (n: number, at = "apps/web/src") =>
     Array.from({ length: n }, (_, i) => ({ filename: `${at}/${i}.ts` }));
   const page = (n: number) => `/repos/acme/app/pulls/7/files?per_page=100&page=${n}`;
@@ -122,19 +122,21 @@ describe("the kit flag from the pull request's files", () => {
       [page(1)]: files(100),
       [page(2)]: [{ filename: "apps/web/src/Moved.tsx", previous_filename: "packages/ui/src/Moved.tsx" }],
     });
-    expect(await kitOf(get, "acme/app", 7)).toBe(true);
+    const paths = await filesOf(get, "acme/app", 7);
+    expect(paths).toHaveLength(102);
+    expect(touchesKit(paths ?? [])).toBe(true);
     expect(asked).toEqual([page(1), page(2)]);
   });
 
   test("a short page is the last", async () => {
     const { get, asked } = api({ [page(1)]: files(3) });
-    expect(await kitOf(get, "acme/app", 7)).toBe(false);
+    expect(await filesOf(get, "acme/app", 7)).toEqual(files(3).map((f) => f.filename));
     expect(asked).toEqual([page(1)]);
   });
 
-  test("more files than the API lists counts as touching the kit", async () => {
+  test("none when there are more than the API lists", async () => {
     const { get, asked } = api(Object.fromEntries(Array.from({ length: 30 }, (_, i) => [page(i + 1), files(100)])));
-    expect(await kitOf(get, "acme/app", 7)).toBe(true);
+    expect(await filesOf(get, "acme/app", 7)).toBeNull();
     expect(asked).toHaveLength(30);
   });
 });
@@ -471,8 +473,11 @@ describe("reading the manifest from the artifact's zip", () => {
     expect(spawnSync("zip", ["-q", zip, ...Object.keys(files)], { cwd: from }).status).toBe(0);
     return zip;
   };
-  test("only manifest.json, within the limit", () => {
-    expect(readManifest(zipOf("good", { "manifest.json": '{"a":1}', "summary.md": "x" }))).toEqual({ a: 1 });
+  test("only manifest.json, or the one entry asked for, within the limit", () => {
+    const zip = zipOf("good", { "manifest.json": '{"a":1}', "main-app.json": '{"b":2}', "summary.md": "x" });
+    expect(readManifest(zip)).toEqual({ a: 1 });
+    expect(readManifest(zip, 50, "main-app.json")).toEqual({ b: 2 });
+    expect(() => readManifest(zip, 50, "main-data.json")).toThrow("main-data.json is not in the zip");
   });
   test("refuses an entry over the limit", () => {
     expect(() => readManifest(zipOf("big", { "manifest.json": `"${"x".repeat(100)}"` }), 50)).toThrow("more than 50");
@@ -556,6 +561,56 @@ describe("one pull request's result", () => {
       ["Pictures (from main)", "success", "No picture changed (1 broken)"],
     ]);
     expect(sent.some((s) => s.call.includes("/comments"))).toBe(false);
+  });
+
+  const look = (light: string) => ({
+    ...head,
+    stories: head.stories.map((s) => ({
+      ...s,
+      shots: { "light-1280": { hash: light.repeat(64), width: 10, height: 20 } },
+    })),
+  });
+  const drawn: MainPictures = { base: { ...look("1"), commit: PARENT }, seen: [], runs: "5" };
+  const DATA = "packages/ui/stories/Button.stories.tsx";
+  const KIT = "packages/ui/src/components/Button.tsx";
+  const ONLY = "No picture changed (1 story only shows new sample content)";
+  test.each([
+    ["sample data", [DATA], ONLY],
+    ["sample data and the kit", [DATA, KIT], ONLY],
+    ["no sample data", [KIT], "1 changed in the shared components"],
+    ["the list of sample data", [DATA, "scripts/catalog/sample-data.ts"], "1 changed that the author did not list"],
+    ["more files than the API lists", Array(100).fill(DATA), "1 changed in the shared components"],
+  ])(
+    "a run that says both apps draw both contents alike, of a pull request that changes %s",
+    async (_, paths, said) => {
+      const files = paths.map((filename) => ({ filename }));
+      const pages = Array.from(
+        { length: 30 },
+        (_, i) => `GET /repos/acme/app/pulls/7/files?per_page=100&page=${i + 1}`,
+      );
+      const { io, statuses } = setup(answers(Object.fromEntries(pages.map((page) => [page, files]))), drawn);
+      await reportOne(pull(7, { head: own }), look("2"), {
+        ...io,
+        swapped: { mainApp: look("2"), mainData: look("1") },
+      });
+      expect(statuses().map((s) => s.description)).toEqual([said]);
+    },
+  );
+
+  test("a run whose pull request's app draws main's sample content otherwise: that take is the after, main's content on both sides", async () => {
+    const { io, statuses } = setup(
+      answers({ "GET /repos/acme/app/pulls/7/files?per_page=100&page=1": [{ filename: DATA }] }),
+      drawn,
+    );
+    const done = await reportOne(pull(7, { head: own }), look("2"), {
+      ...io,
+      swapped: { mainApp: look("2"), mainData: look("3") },
+    });
+    expect(done?.diff.changed.map((c) => [c.before, c.after])).toEqual([["1".repeat(64), "3".repeat(64)]]);
+    expect(statuses().map((s) => s.description)).toEqual(["1 changed that the author did not list"]);
+    expect(done?.text).toContain(
+      "In 1 of these, the picture after is this pull request's app with main's sample content, because the new content does not show what the app changed.",
+    );
   });
 
   test("a run pictured against another base: not compared, and main's pictures are not fetched", async () => {

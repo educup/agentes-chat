@@ -376,6 +376,18 @@ describe("channels", () => {
     );
   });
 
+  test("create with its responsible agent and threads, as update_channel's edit sets them", async () => {
+    const { ok, helperId } = await setup();
+    const made = await ok<{ id: string }>("create_channel", {
+      name: "escalations",
+      private: true,
+      lead_agent: "helper",
+      reply_in_threads: true,
+    });
+    const [row] = await t.db.select().from(schema.channels).where(eq(schema.channels.id, made.id));
+    expect(row).toMatchObject({ visibility: "private", leadAgentId: helperId, replyInThreads: true });
+  });
+
   test("delete needs the channel's name typed; #general is never archived", async () => {
     const { ok, call, deskId, channelId } = await setup();
     const none = await call("update_channel", { channel_id: deskId, action: "delete" });

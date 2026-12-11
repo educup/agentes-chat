@@ -2,9 +2,11 @@ import { type CodeChangeStatus, type CodeSession, useCodeFiles } from "@agentesc
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Button, CommandPalette, cx, Icon, type PaletteItem } from "@agenteschat/ui";
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { ChangeLetter } from "./CodeGit";
+import { CodeRowsLoading } from "./CodeRowsLoading";
 import { takeCodeKey, useCodeKey, withKey } from "./shortcuts";
 
 /** Most files the search lists for one query (a narrower one finds the rest), and with none typed. */
@@ -72,16 +74,20 @@ function foldersAbove(paths: Iterable<string>): Set<string> {
 /**
  * The session panel's Files tab (ADR 0215): the worktree's files as a tree (tracked ones and new ones git doesn't
  * ignore), the changed ones marked as the Git tab marks them and their folders open at first, a search by path; a file
- * opens in a tab beside the conversation (`onOpen`), the one on screen there marked here (`shown`).
+ * opens in a tab beside the conversation (`onOpen`), the one on screen there marked here (`shown`). Its search and its
+ * refresh stand in its section's header (`acts`), its count is the header's line: the tree starts right under it.
  */
 export function FilesPane({
   session,
   onOpen,
   shown,
+  acts,
 }: {
   session: CodeSession;
   onOpen: (path: string) => void;
   shown: string;
+  /** Where the section's own buttons go, in its header. */
+  acts: HTMLElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -134,38 +140,32 @@ export function FilesPane({
     });
   return (
     <div className="code-tree">
-      <div className="code-fhead">
-        {(paths?.length ?? 0) > 0 && (
-          <span className="code-fhead__n tabular">
-            {t("codeSessions.files.count", {
-              count: paths?.length ?? 0,
-              formatted: (paths?.length ?? 0).toLocaleString(i18n.language),
-            })}
-          </span>
+      {acts &&
+        createPortal(
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="search"
+              iconOnly
+              aria-label={t("codeSessions.files.search")}
+              title={withKey(t("codeSessions.files.search"), "files")}
+              disabled={!paths?.length}
+              onClick={() => setFinding(true)}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="refresh"
+              iconOnly
+              aria-label={t("codeSessions.files.refresh")}
+              title={t("codeSessions.files.refresh")}
+              loading={list.isFetching}
+              onClick={() => void list.refetch()}
+            />
+          </>,
+          acts,
         )}
-        <span className="code-fhead__r">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="search"
-            iconOnly
-            aria-label={t("codeSessions.files.search")}
-            title={withKey(t("codeSessions.files.search"), "files")}
-            disabled={!paths?.length}
-            onClick={() => setFinding(true)}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="refresh"
-            iconOnly
-            aria-label={t("codeSessions.files.refresh")}
-            title={t("codeSessions.files.refresh")}
-            loading={list.isFetching}
-            onClick={() => void list.refetch()}
-          />
-        </span>
-      </div>
       <CommandPalette
         open={finding}
         onOpenChange={setFinding}
@@ -178,7 +178,7 @@ export function FilesPane({
       />
       <div className="code-fscroll">
         {list.isPending ? (
-          <p className="code-empty">{t("codeSessions.files.reading")}</p>
+          <CodeRowsLoading label={t("codeSessions.files.reading")} />
         ) : list.error ? (
           <p className="code-empty">{errorText(t, list.error)}</p>
         ) : (paths?.length ?? 0) === 0 ? (
@@ -198,7 +198,7 @@ export function FilesPane({
           </ul>
         )}
         {list.data?.truncated && (
-          <p className="code-tree__note">
+          <p className="code-empty">
             {t("codeSessions.files.truncated", {
               count: paths?.length ?? 0,
               formatted: (paths?.length ?? 0).toLocaleString(i18n.language),

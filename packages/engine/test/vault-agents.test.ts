@@ -266,7 +266,7 @@ describe("releasing a login", () => {
     const refusal = (work: Promise<unknown>) => work.then(() => null).catch((e: unknown) => e as VaultRefusal);
     const notShared = await refusal(releaseVaultLogin(v.deps, run, login.id, null));
     expect(notShared?.message).toBe(
-      `The login ${login.id} for console.cloud.example.com is in the Vault but not shared with you. Someone who manages it can add you in Settings, Vault.`,
+      `The login ${login.id} for console.cloud.example.com is in the Vault but not shared with you. Call request_secret for it now: when the person manages it, its card shares it with you in one press. Otherwise someone who manages it adds you in [Settings › Vault](/settings/vault).`,
     );
     const keyRefused = await refusal(releaseVaultKeys(v.deps, run, ["CLOUD_TOKEN"]));
     expect(keyRefused?.message).toStartWith(`The key CLOUD_TOKEN (${key.id}) is in the Vault but not shared with you.`);
@@ -473,6 +473,105 @@ describe("releasing keys", () => {
   });
 });
 
+describe("someone else's personal key", () => {
+  const personalKey = (owner: string, keyName: string, agentIds: string[] | "all") =>
+    createVaultItem(v.deps, owner, v.f.org.id, {
+      kind: "key",
+      scope: "personal",
+      title: "Analytics",
+      keyName,
+      secret: `${keyName.toLowerCase()}_value_123456`,
+      access: access(agentIds === "all" ? { allAgents: true } : { agentIds }),
+    });
+
+  test("the real reason when its owner picked this agent for it; hidden otherwise; no card a run can't open", async () => {
+    v = await vaultSetup();
+    await personalKey(v.bruno.id, "ANALYTICS_TOKEN", [v.dev.id]);
+    await personalKey(v.bruno.id, "DEFAULT_TOKEN", "all");
+    await personalKey(v.bruno.id, "PRIVATE_TOKEN", [v.infra.id]);
+    const refused = (run: Awaited<ReturnType<typeof runAskedBy>>, name: string, byCard = false) =>
+      releaseVaultKeys(v.deps, run, [name], { byCard }).then(
+        () => {
+          throw new Error(`${name} was released`);
+        },
+        (e: unknown) => e as VaultRefusal,
+      );
+    const dora = await runAskedBy(v, v.dev.id, v.dora.id);
+    const personal = await refused(dora, "ANALYTICS_TOKEN");
+    expect(personal).toMatchObject({ code: "not_shared" });
+    expect(personal.message).toContain("bruno's personal key");
+    expect(personal.message).not.toContain("request_secret");
+    // A card only where the call came through one: a rule's call or an MCP server's never brings one.
+    expect(personal.message).not.toContain("on its card");
+    expect((await refused(dora, "ANALYTICS_TOKEN", true)).message).toContain("bruno approves on its card");
+    // Shared through the all-agents default, or not with this agent: it stays as if it didn't exist.
+    expect(await refused(dora, "DEFAULT_TOKEN")).toMatchObject({ code: "not_found" });
+    expect(await refused(dora, "PRIVATE_TOKEN")).toMatchObject({ code: "not_found" });
+    // A run nobody is behind gets the same reason.
+    expect((await refused(await unattendedRun(v, v.dev.id), "ANALYTICS_TOKEN")).message).toContain("personal key");
+    // A routine's run can't open request_secret's card: it is never told to call it.
+    const routine = await routineRun(v, v.dev.id, v.dora.id);
+    const missing = await refused(routine, "NOWHERE_TOKEN");
+    expect(missing).toMatchObject({ code: "not_found" });
+    expect(missing.message).toContain("isn't yours to use in this run");
+    expect(missing.message).not.toContain("Call request_secret");
+    expect((await refused(dora, "NOWHERE_TOKEN")).message).toContain("Call request_secret now");
+  });
+
+  test("its owner's approval of the call releases it for that call alone; nobody else's does", async () => {
+    v = await vaultSetup();
+    const key = await personalKey(v.bruno.id, "ANALYTICS_TOKEN", "all");
+    await personalKey(v.bruno.id, "PRIVATE_TOKEN", [v.infra.id]);
+    await personalKey(v.carla.id, "CARLA_TOKEN", "all");
+    const routine = await routineRun(v, v.dev.id, v.dora.id);
+    const release = (names: string[], approvedBy: string | null) =>
+      releaseVaultKeys(v.deps, routine, names, { approvedBy }).catch((e: unknown) => e as VaultRefusal);
+    expect(await release(["ANALYTICS_TOKEN"], v.bruno.id)).toEqual([
+      { name: "ANALYTICS_TOKEN", value: "analytics_token_value_123456", itemId: key.id, approvedBy: v.bruno.id },
+    ]);
+    // Without an approval, or approved by someone else (an admin included), it stays his.
+    expect(await release(["ANALYTICS_TOKEN"], null)).toMatchObject({ code: "not_found" });
+    expect(await release(["ANALYTICS_TOKEN"], v.dora.id)).toMatchObject({ code: "not_found" });
+    expect(await release(["ANALYTICS_TOKEN"], v.carla.id)).toMatchObject({ code: "not_found" });
+    // Only his own keys, and only those he shared with this agent.
+    expect(await release(["ANALYTICS_TOKEN", "CARLA_TOKEN"], v.bruno.id)).toMatchObject({ code: "not_found" });
+    expect(await release(["PRIVATE_TOKEN"], v.bruno.id)).toMatchObject({ code: "not_found" });
+    // Someone who left the workspace releases nothing.
+    await v.f.db
+      .delete(schema.organizationMembers)
+      .where(and(eq(schema.organizationMembers.orgId, v.f.org.id), eq(schema.organizationMembers.userId, v.bruno.id)));
+    expect(await release(["ANALYTICS_TOKEN"], v.bruno.id)).toMatchObject({ code: "not_found" });
+  });
+
+  test("a key the run may use goes as before, with no approver recorded; the owner's release is on record", async () => {
+    v = await vaultSetup();
+    await createVaultItem(v.deps, v.carla.id, v.f.org.id, {
+      kind: "key",
+      scope: "team",
+      title: "Team analytics",
+      keyName: "ANALYTICS_TOKEN",
+      secret: "team_analytics_value_123456",
+      access: access({ everyone: true, allAgents: true }),
+    });
+    const own = await personalKey(v.bruno.id, "ANALYTICS_TOKEN", "all");
+    const dora = await runAskedBy(v, v.dev.id, v.dora.id);
+    const [team] = await releaseVaultKeys(v.deps, dora, ["ANALYTICS_TOKEN"], { approvedBy: v.bruno.id });
+    expect(team).toMatchObject({ value: "team_analytics_value_123456" });
+    expect(team?.approvedBy).toBeUndefined();
+    await recordVaultUse(v.deps, dora, own.id, { action: "key", approvedBy: v.bruno.id });
+    const [use] = await v.f.db
+      .select()
+      .from(schema.vaultUses)
+      .where(and(eq(schema.vaultUses.itemId, own.id), eq(schema.vaultUses.action, "key")));
+    expect(use).toMatchObject({ action: "key", onBehalfOfUserId: v.bruno.id, runId: dora.runId });
+    const [audit] = await v.f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "vault.item_used"));
+    expect(audit).toMatchObject({
+      onBehalfOfUserId: v.bruno.id,
+      details: { use: "key", releasedBy: "owner_approval" },
+    });
+  });
+});
+
 describe("recording a use", () => {
   test("the use, its origin only (never the page's path), the last use and the audit line, never the value", async () => {
     v = await vaultSetup();
@@ -620,7 +719,7 @@ describe("what agents change", () => {
         .catch((e: unknown) => e as VaultRefusal);
       expect(refused).toMatchObject({ code: "not_allowed" });
       expect(refused?.message).toBe(
-        `The contact ${contact.id} can't be read here (its saved fields don't open on this server), so it isn't changed. Ask a person to save it again in Settings, Vault.`,
+        `The contact ${contact.id} can't be read here (its saved fields don't open on this server), so it isn't changed. Ask a person to save it again in [Settings › Vault](/settings/vault).`,
       );
     }
     const [after] = await v.f.db.select().from(schema.vaultItems).where(eq(schema.vaultItems.id, contact.id));

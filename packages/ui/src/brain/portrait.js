@@ -24,7 +24,7 @@
 import {
   ACCESSORIES,
   ACCESSORY_CHECK,
-  ACCESSORY_PALETTE,
+  accessoryInk,
   bodyFrame,
   bodyTones,
   eyeShapes,
@@ -179,7 +179,7 @@ function cxScreen(p, s, state, t) {
  * The agent's accessory on its n-cell body: the engine's 16×16 accessory grid
  * sampled down to whole cells (nearest), so it stays pixel art at any size.
  */
-function pixAccessory(p, x0, y0, n, name, frame, t, active) {
+function pixAccessory(p, x0, y0, n, name, frame, t, active, dark) {
   const a = ACCESSORIES[name];
   if (!a) return;
   const k = n / 16;
@@ -193,8 +193,7 @@ function pixAccessory(p, x0, y0, n, name, frame, t, active) {
       let ch = a.rows[gy - a.oy]?.[gx - a.ox];
       if (!ch || ch === " ") continue;
       if (ACCESSORY_CHECK[ch]) ch = ACCESSORY_CHECK[ch][(gx + gy) & 1];
-      const c =
-        ch === "A" ? (active && Math.floor(t * 3) % 2 ? "#ffd0c9" : "#ff6b5e") : (ACCESSORY_PALETTE[ch] ?? "#000000");
+      const c = ch === "A" ? (active && Math.floor(t * 3) % 2 ? "#ffd0c9" : "#ff6b5e") : accessoryInk(ch, dark);
       p.set(x0 + dx + hx, y0 + dy + hy, c);
     }
 }
@@ -218,7 +217,7 @@ function pixAgent(p, x0, y0, n, me, look, t, active) {
     );
   }
   if (me.accessory && me.accessory !== "none")
-    pixAccessory(p, x0, y0, n, me.accessory, bodyFrame(look.pose), t, active);
+    pixAccessory(p, x0, y0, n, me.accessory, bodyFrame(look.pose), t, active, me.dark);
 }
 
 /* Idle: blinks, glances a little. Working: looks around (or at its tool). Off: sleepy. */
@@ -315,5 +314,5 @@ export function drawBrain(ctx, kind, state, { dark = false, t = 0, agentLook } =
   ctx.clearRect(0, 0, N, N);
   const draw = DRAW[kind] ?? DRAW.agent;
   const st = BRAIN_STATES.includes(state) ? state : "idle";
-  draw(painter(ctx), st, dark, t, agentLook ?? {});
+  draw(painter(ctx), st, dark, t, { ...agentLook, dark });
 }

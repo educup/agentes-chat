@@ -1389,7 +1389,7 @@ describe("live view", () => {
     expect(a.got.some((m) => m.type === "browser.ended")).toBe(false);
     expect(a.got.some((m) => m.type === "browser.status")).toBe(true);
 
-    // The page of the latest frame is used as it is; a browser showing no web page just starts again.
+    // The page of the latest frame is used as it is; a browser showing no web page opens on its start page.
     const page = (seq: number, url: string) => ({
       ...frame(f.agent.id, seq),
       metadata: { deviceWidth: 1280, deviceHeight: 720, url },
@@ -1398,7 +1398,7 @@ describe("live view", () => {
     expect(await restart()).toEqual(["browser.stop", "act:open", "browser.stream.start"]);
     expect(calls.find((c) => c.op === "browser.act")).toMatchObject({ args: ["https://www.facebook.com/"] });
     live.hubHooks.frame(machine.machineId, page(3, "about:blank"));
-    expect(await restart()).toEqual(["browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(await restart()).toEqual(["browser.stop", "act:tab", "browser.stream.start"]);
 
     // It answers once closed; while it opens again, a view watching anew (the card's own retry) waits: never "closed".
     let opened = () => {};
@@ -1450,7 +1450,7 @@ describe("live view", () => {
     await live.restart(f.owner.id, f.org.id, f.agent.id);
     expect((await handoffs())[0]?.expiresAt.getTime()).toBeGreaterThan(Date.now() + CONTROL_GRACE_MS - 5_000);
     for (let i = 0; i < 50 && !calls.some((c) => c.op === "browser.stream.start"); i++) await Bun.sleep(2);
-    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.act", "browser.stream.start"]);
     live.close();
   });
 

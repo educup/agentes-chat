@@ -49,8 +49,6 @@ import {
   EmptyState,
   Icon,
   type IconName,
-  Menu,
-  MenuItem,
   normalizeAppearance,
   PageHeader,
   scrollMotion,
@@ -119,8 +117,8 @@ import { type WorkDialog, WorkDialogs } from "./agent/Work";
 const sortIds = (ids: string[]) => [...ids].sort();
 
 /**
- * The tabs always in the bar; the rest live in its "More" menu, and the one open from there shows in the bar. A
- * personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
+ * The tabs in the bar, as many as fit its width; the rest live in its "More" menu, and the one open from there shows in
+ * the bar. A personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
  */
 const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "activity"];
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
@@ -128,7 +126,13 @@ const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
 const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
 /** Someone else's personal agent, to an admin (ADR 0283 §2, §9): what it is set up to do, nothing of its work. */
 const ADMIN_PERSONAL_TABS: readonly AgentTab[] = ["settings", "instructions"];
-const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
+/** Each tab's mark in the "More" menu, where any of them may go on a narrow window. */
+const TAB_ICON: Partial<Record<AgentTab, IconName>> = {
+  overview: "agent",
+  instructions: "document",
+  skills: "bolt",
+  memory: "book",
+  activity: "activity",
   access: "plug",
   files: "file",
   usage: "clock",
@@ -803,8 +807,17 @@ function AgentProfile({
     );
   };
 
-  // Unsaved changes on a tab inside "More": its trigger counts them.
-  const moreChanges = changes.filter((c) => MORE_TABS.includes(c.tab) && c.tab !== view).length;
+  // Unsaved changes on the tabs inside "More": its button counts them.
+  const moreBadge = (held: AgentTab[]) => {
+    const n = changes.filter((c) => held.includes(c.tab)).length;
+    return n > 0 ? (
+      <span className="agp-badge agp-badge--edit ac-num" title={t("agentPage.changesCount", { count: n })}>
+        <Icon name="edit" size={14} />
+        {n}
+      </span>
+    ) : null;
+  };
+  const tabItem = (id: AgentTab) => ({ value: id, label: tabLabel(id), icon: TAB_ICON[id] });
 
   const value: AgentEdit = {
     agent,
@@ -846,7 +859,8 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={RIGHT_HAND_TABS.map((id) => ({ value: id, label: tabLabel(id) }))}
+              items={RIGHT_HAND_TABS.map(tabItem)}
+              more={{ label: t("agentPage.tabs.more"), items: [], badge: moreBadge }}
             >
               {null}
             </Tabs>
@@ -889,39 +903,12 @@ function AgentProfile({
                 ? ADMIN_PERSONAL_TABS
                 : personal
                   ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                  : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
-              ).map((id) => ({
-                value: id,
-                label: tabLabel(id),
-              }))}
-              after={
-                personal || memoryOff ? undefined : (
-                  <Menu
-                    align="end"
-                    label={t("agentPage.tabs.more")}
-                    trigger={
-                      <button type="button" className="ac-tab agp-more">
-                        {t("agentPage.tabs.more")}
-                        {moreChanges > 0 && (
-                          <span
-                            className="agp-badge agp-badge--edit ac-num"
-                            title={t("agentPage.changesCount", { count: moreChanges })}
-                          >
-                            <Icon name="edit" size={14} />
-                            {moreChanges}
-                          </span>
-                        )}
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    }
-                  >
-                    {MORE_TABS.filter((id) => id !== view).map((id) => (
-                      <MenuItem key={id} icon={MORE_ICON[id]} onSelect={() => goTo(id)}>
-                        {tabLabel(id)}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                )
+                  : MAIN_TABS
+              ).map(tabItem)}
+              more={
+                personal || memoryOff
+                  ? undefined
+                  : { label: t("agentPage.tabs.more"), items: MORE_TABS.map(tabItem), badge: moreBadge }
               }
             >
               <TabPanel value={view}>

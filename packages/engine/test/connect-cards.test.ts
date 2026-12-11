@@ -105,7 +105,7 @@ test("a server by address: the card says how it signs in and what it asks; conne
     why: "To read Acme's tickets.",
   });
 
-  // Its tools wait for review: nothing settles yet.
+  // A tool stored with no level (before tools came in working, ADR 0016 addendum of 2026-12-09): nothing settles yet.
   const c = await connection(f, {
     connector: `custom:${crypto.randomUUID()}`,
     serverUrl: "https://mcp.acme.example.com/mcp/",

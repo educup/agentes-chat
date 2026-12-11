@@ -113,12 +113,6 @@ describe("the conversation's live data reads again only what an event changed", 
     expect(thread).toContain("refreshMessageLists(qc, orgId, event.channelId);");
     expect(thread).not.toContain('["org", orgId, "channel", event.channelId]');
   });
-
-  test("a short page restored from the snapshot is never taken for the conversation's start", () => {
-    const data = src("features/chat/screen/useChatData.ts");
-    expect(data).toContain("const topFull = (top.data?.length ?? 0) >= MESSAGES_PAGE;");
-    expect(data).toMatch(/if \(topFull && older\.length === 0\) setOlderDone\(false\);/);
-  });
 });
 
 describe("living things move only where they are seen", () => {

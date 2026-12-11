@@ -108,6 +108,7 @@ import {
   requirePageRead,
   waitIfPersonInControl,
 } from "./handoff";
+import { noteBrowserRun } from "./pictures";
 import {
   agentBrowserProfiles,
   type BrowserProfileView,
@@ -952,6 +953,8 @@ export function createBrowserToolSource(
     const reachedOnce = async () => {
       if (reached || profileId) return;
       reached = true;
+      // Its turn's end takes the page's picture for the agent's card (ADR 0040 §22).
+      if (ctx.runId) noteBrowserRun(ctx.runId, { orgId: ctx.orgId, agentId: ctx.agentId, machineId: status.machineId });
       await rememberBrowserMachine(ctx.db, ctx.orgId, ctx.agentId, status.machineId).catch(() => {});
     };
     const failed = (error: string | undefined, code?: string): BrowserReply => ({
@@ -1536,7 +1539,7 @@ export function createBrowserToolSource(
   const definitions: ToolDefinition[] = [
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} For search results use web_search, not a search engine here. A cookie or consent banner is yours to handle without asking: pick "Reject all" or "Only necessary" when offered, else accept, and go on; never report one as a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
       {
         type: "object",
         properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA } },
@@ -1733,7 +1736,7 @@ export function createBrowserToolSource(
     ),
     step(
       "browser_click",
-      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be, without agreeing to anything. ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be (a cookie banner: "Reject all" or "Only necessary" when offered, else accept). ${changes}`,
       targetSchema(),
       (input) => ({ do: "click", target: str(input.target) }),
     ),

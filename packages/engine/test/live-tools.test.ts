@@ -150,11 +150,12 @@ describe("the tools and their group", () => {
     const run = await runFor();
     const listed = await lazy.tools(ctxOf(run));
     const names = listed.map((t) => t.name).sort();
-    // No image model in this workspace (an Anthropic key only): generate_image isn't offered. `image_search` is in the
-    // group too, but the web's tool source offers it; so are a picture's, a video's or a PDF's comment tools, which
-    // their own source offers only in such a file's conversation (ADR 0208).
+    // No image or video model in this workspace (an Anthropic key only): generate_image and generate_video aren't
+    // offered. `image_search` is in the group too, but the web's tool source offers it; so are a picture's, a video's
+    // or a PDF's comment tools, which their own source offers only in such a file's conversation (ADR 0208).
     const elsewhere = new Set([
       "generate_image",
+      "generate_video",
       "image_search",
       "look_at_comment",
       "comment_on_file",

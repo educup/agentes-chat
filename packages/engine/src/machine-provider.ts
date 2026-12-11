@@ -209,6 +209,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
           ...(request.label ? { label: request.label } : {}),
+          ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
         { signal: request.signal, onOutput },
       );

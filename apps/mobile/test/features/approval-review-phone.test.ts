@@ -158,10 +158,14 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     // The Vault in one line naming the agent that asked, its box on the words' first line, nothing to choose.
     expect(card).toContain('t("vault.card.saveFor", { agent: agentName })');
     expect(card).toContain('<LineIcon variant="footnote" size={18} mark>');
-    for (const gone of ["vault.card.change", "AgentPickSheet", "Segmented", "setScope", "setUsername"])
+    for (const gone of ["vault.card.change", "AgentPickSheet", "Segmented", "setScope"])
       expect([gone, card.includes(gone)]).toEqual([gone, false]);
+    // A username only where the agent named no account for a site's login, and what the Vault keeps before any field.
+    expect(card).toContain("const withUsername = asksUsername(r);");
+    expect(card).toContain("{typing && withUsername ? (");
+    expect(card).toContain('t("vault.card.already", { agent: agentName })');
     // Send, in the agent's color, then Decline as words, each its own width: the request cards' decision.
-    const foot = card.slice(card.indexOf("<AskButtons"), card.indexOf("</AskFoot>"));
+    const foot = card.slice(card.indexOf("<AskButtons"), card.indexOf("</AskFoot>")).replace("typing ? (", "");
     expect(foot).toMatch(/^<AskButtons\s+request\s/);
     expect(foot.indexOf('label={t("secret.send")}')).toBeLessThan(foot.indexOf('label={t("secret.decline")}'));
     expect(foot).not.toContain(" wide");

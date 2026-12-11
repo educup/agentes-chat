@@ -153,6 +153,36 @@ describe("relay sending", () => {
     ]);
   });
 
+  test("who a push is from goes on to both phones; one that doesn't check out or doesn't fit is dropped, never the push", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const from = { id: "agent-1", kind: "agent" as const, name: "Dev", line: "Pediu sua aprovação" };
+    const person = { id: "user-1", kind: "person" as const, name: "Ana", photo: "https://photos.example.com/ana.png" };
+    const odd = { ...from, kind: "bot", extra: "x" } as unknown as PushMessage["from"];
+    const local = { ...person, photo: "http://photos.example.com/ana.png" };
+    // A message 20 bytes short of the whole: too little left for who it is from.
+    const body = "é".repeat(PUSH_RELAY_LIMITS.body);
+    const used = Buffer.byteLength(`Acme${body}`) + Buffer.byteLength(JSON.stringify({ ...msg(5).data, pad: "" }));
+    const data = { ...msg(5).data, pad: "x".repeat(PUSH_RELAY_LIMITS.totalBytes - used - 20) };
+    const full = msg(5, { body, data, from });
+    const results = await relaySend(deps, instance, [
+      msg(1, { from }),
+      iphone(2, { from: person }),
+      msg(3, { from: odd }),
+      iphone(4, { from: local }),
+      full,
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    const sent = new Map(sender.sent.map((m) => [m.to, m]));
+    expect(sent.get(token(1))?.from).toEqual(from);
+    expect(sent.get(iphoneToken(2))?.from).toEqual(person);
+    expect(sent.get(token(3))).toEqual(msg(3));
+    expect(sent.get(iphoneToken(4))).toEqual(iphone(4));
+    expect(sent.get(token(5))).not.toHaveProperty("from");
+    expect(sent.get(token(5))?.data).toEqual(data);
+  });
+
   test("a platform the relay sends nothing to comes back skipped", async () => {
     const { instance } = await registered();
     const sender = createPhonePushSender({ android: createFakePushSender(), ios: null });

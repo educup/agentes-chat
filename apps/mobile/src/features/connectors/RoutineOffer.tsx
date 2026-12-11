@@ -21,6 +21,7 @@ import { ruleSentence } from "../routines/rule";
 import { AgentFace } from "../shared/Face";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
+import { useConnectHere } from "./connect-here";
 
 /**
  * The routine an app brings, at the end of connecting it (ADR 0242), as the web's: on unless switched off, who does
@@ -50,16 +51,22 @@ export function useRoutineOffer(app: string | null | undefined): RoutineOffer {
   const routine = found && (loading || (routines.data && !connectRoutineMade(t, found, routines.data))) ? found : null;
   // Every agent uses a catalog app once it is connected: the offer keeps those I make routines for.
   const mine = useMemo(() => connectRoutineAgents(dir.agents), [dir.agents]);
+  const here = useConnectHere();
   const [on, setOn] = useState(true);
-  const [picked, setAgent] = useState<string | null>(null);
+  // Opened for one agent (the first run's): that agent does it.
+  const [picked, setAgent] = useState<string | null>(here.agentId ?? null);
   const [rule, setRule] = useState(0);
   const agent = mine.find((a) => a.id === picked) ?? (routine ? suggestedAgent(mine) : null);
   return { routine, loading, agents: mine, agent, on, rule, setOn, setAgent, setRule };
 }
 
-/** Makes the routine and starts its first run at once, then says so with Undo; it outlives the sheet. */
+/**
+ * Makes the routine and starts its first run at once, then says so with Undo; it outlives the sheet. In the first run
+ * (`firstRunLater`) it only makes it: the first delivery is its first run, and the agent's row says it.
+ */
 export function useStartRoutine() {
   const { t } = useTranslation();
+  const later = useConnectHere().firstRunLater === true;
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
@@ -75,6 +82,7 @@ export function useStartRoutine() {
     void (async () => {
       try {
         const made = await api.routines.create(orgId, input);
+        if (later) return void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
         await api.routines.runNow(orgId, made.id).catch(() => undefined);
         void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
         toast({

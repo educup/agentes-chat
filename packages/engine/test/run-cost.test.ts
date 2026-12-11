@@ -1,4 +1,4 @@
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import {
   addChannelMember,
   createAgentRuns,
@@ -15,11 +15,22 @@ import { type Fixture, setup } from "./fixtures";
  * through the executor and the gateway, the model held after its first words.
  */
 
-// Many runs on PGlite, on a slow machine.
-setDefaultTimeout(180_000);
-
 let f: Fixture;
 afterEach(() => f?.close());
+
+/**
+ * How late a 10 ms timer fires, the median of 50: one GC pause or a busy CI neighbour moves the max by hundreds of
+ * ms, the median only when the loop is kept busy.
+ */
+async function loopLateMs() {
+  const late: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    const t = performance.now();
+    await Bun.sleep(10);
+    late.push(performance.now() - t - 10);
+  }
+  return late.sort((a, b) => a - b)[late.length >> 1] ?? 0;
+}
 
 test("a run waiting on its model holds less than RUN_MEMORY_BYTES and leaves the event loop free", async () => {
   let open: () => void = () => {};
@@ -46,6 +57,7 @@ test("a run waiting on its model holds less than RUN_MEMORY_BYTES and leaves the
     await f.db.transaction((tx) => createAgentRuns(tx, ask, [f.agent.id], "mention"));
   }
   const pump = createOutboxPump(f.db, f.handlers, { workerId: "w", maxInFlight: runs * 2 });
+  const idleLate = await loopLateMs();
   Bun.gc(true);
   const before = process.memoryUsage();
   const cpu = process.cpuUsage();
@@ -59,13 +71,7 @@ test("a run waiting on its model holds less than RUN_MEMORY_BYTES and leaves the
   f.provider.calls.splice(0);
   Bun.gc(true);
   const held = process.memoryUsage();
-  // How late a 10 ms timer fires while they all wait.
-  let late = 0;
-  for (let i = 0; i < 50; i++) {
-    const t = performance.now();
-    await Bun.sleep(10);
-    late = Math.max(late, performance.now() - t - 10);
-  }
+  const late = (await loopLateMs()) - idleLate;
   open();
   while ((await pump.pump()) > 0 || pump.inFlight() > 0) await pump.idle();
   const used = process.cpuUsage(cpu);
@@ -78,4 +84,5 @@ test("a run waiting on its model holds less than RUN_MEMORY_BYTES and leaves the
   console.log("run cost", JSON.stringify({ runs, ...perRun, loopLateMs: Math.round(late) }));
   expect(perRun.heapBytes).toBeLessThan(RUN_MEMORY_BYTES);
   expect(late).toBeLessThan(LOOP_LATE_MS);
-});
+  // Many runs on PGlite, on a slow machine.
+}, 180_000);

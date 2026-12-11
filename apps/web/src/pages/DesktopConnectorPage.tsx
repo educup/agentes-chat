@@ -1,5 +1,5 @@
 import { ApiError, githubAppChanged, useCompleteOAuth } from "@agenteschat/client";
-import { errorCode, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, errorCode, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { safeRedirect } from "@agenteschat/client/lib/guards";
 import { brand } from "@agenteschat/i18n/brand";
 import { useQueryClient } from "@tanstack/react-query";
@@ -46,7 +46,7 @@ export function DesktopConnectorPage({
     // `reason`: why, as the callbacks say it (oauthReturnText), or the API's code (and what it names) when finishing
     // here failed.
     const fail = (reason: string, params?: Record<string, unknown>) => {
-      toast.show(oauthReturnText(t, reason, params), "error");
+      toast.show(oauthReturnText(t, reason, params), cancelledReturn(reason) ? "info" : "error");
       go(org ? `/org/${encodeURIComponent(org)}/settings/connectors` : "/");
     };
     if (state === DESKTOP_MAIL_STATE) {

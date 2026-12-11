@@ -102,9 +102,12 @@ const empty = (): AccessInput => ({
   tools: { allow: [], deny: [] },
 });
 
-/** A custom server's classified tools in two scopes, like the backend (`custom:{id}:read` / `:write`). */
+/**
+ * A custom server's tools that are on, in two scopes, like the backend (`custom:{id}:read` / `:write`): they work as
+ * they came in, whether or not anyone saved the levels (ADR 0016 addendum of 2026-12-09).
+ */
 function customScopes(s: CustomServer): { scope: string; label: string; tools: FakeTool[] }[] {
-  const exposed = s.reviewedAt ? s.tools.filter((t) => t.access !== null && t.access !== "off") : [];
+  const exposed = s.tools.filter((t) => t.access !== null && t.access !== "off");
   const of = (read: boolean) =>
     exposed
       .filter((t) => (t.access === "read") === read)

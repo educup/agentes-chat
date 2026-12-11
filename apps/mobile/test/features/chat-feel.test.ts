@@ -148,9 +148,7 @@ describe("the conversation's rows", () => {
     expect(messages).not.toContain("waits");
     // Nor the DM and channel lists, read again with each message: only the thread head's words and count, and the
     // consulted agents' words folded into their askers' quotes, kept until a fold changes (`relaysKey`).
-    expect(messages).toContain(
-      "}, [isThread, threadId, list, startedText, replyCount, superseded, timeLines, relays, t]);",
-    );
+    expect(messages).toContain("}, [isThread, threadId, list, replyCount, superseded, timeLines, relays, t]);");
     expect(chat).toContain("const relays = useMemo(() => relaysNow, [relaysKey]);");
     expect(chat).toContain("[browsing, held, making, waits],");
     expect(chat).toContain('() => messageRows.flatMap((r) => (r.kind === "message" ? [r.message] : [])),');

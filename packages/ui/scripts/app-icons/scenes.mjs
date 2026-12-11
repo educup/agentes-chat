@@ -11,8 +11,8 @@
 import {
   ACCESSORIES,
   ACCESSORY_CHECK,
-  ACCESSORY_PALETTE,
   AGENT_GRADIENTS,
+  accessoryInk,
   bodyTones,
   EYE_STYLES,
   EYE_X,
@@ -470,7 +470,7 @@ export const madeIcons = () =>
 const AG_WEARING = { x: 256, y: 416, s: 512, n: 16 };
 
 /** An accessory on the body's 16 cells (the engine's `drawAccessory`), its antenna's light off. */
-function accessory({ x, y, s }, name) {
+function accessory({ x, y, s }, name, dark) {
   const a = ACCESSORIES[name];
   const u = s / 16;
   const key = (gx, gy) => (gx + 64) * 4096 + gy + 64;
@@ -481,7 +481,7 @@ function accessory({ x, y, s }, name) {
       const gx = a.ox + i;
       const gy = a.oy + j;
       const ch = ACCESSORY_CHECK[raw] ? ACCESSORY_CHECK[raw][(gx + gy) & 1] : raw;
-      at.set(key(gx, gy), ch === "A" ? "#ff6b5e" : (ACCESSORY_PALETTE[ch] ?? "#000000"));
+      at.set(key(gx, gy), ch === "A" ? "#ff6b5e" : accessoryInk(ch, dark));
     }
   const color = (X, Y) => at.get(key(Math.floor((X - x) / u), Math.floor((Y - y) / u)));
   return { part: "accessory", mask: (X, Y) => color(X, Y) !== undefined, color };
@@ -504,7 +504,11 @@ export function madeScene({ sky, color, look, pose = "front" }) {
     sky === "night"
       ? [grid(32, nightAt(true)), cells(32, STARS)]
       : [grid(32, dayAt), shape(32, CLOUD_A, 3, 2, WHITE), shape(32, CLOUD_B, 26, 12, WHITE)];
-  return [...back, ...agent({ ...at, tones: bodyTones(color), ...eyes }), ...(wears ? [accessory(at, look)] : [])];
+  return [
+    ...back,
+    ...agent({ ...at, tones: bodyTones(color), ...eyes }),
+    ...(wears ? [accessory(at, look, sky === "night")] : []),
+  ];
 }
 
 /* ---------- The same scene for each place ---------- */

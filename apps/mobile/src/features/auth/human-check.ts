@@ -1,11 +1,13 @@
 import { ApiError, type SignInOptions, type SignInProvider } from "@agenteschat/client";
 import {
+  cancelledReturn,
   EARLY_ACCESS_OTHER_EMAIL,
   knownErrorText,
   passwordTriesText,
   providerRefusalText,
   type RestrictionFacts,
   restrictionLine,
+  signInRefusalText,
 } from "@agenteschat/client/lib/errors";
 import { earlyAccessHeaders, earlyAccessState } from "@agenteschat/client/lib/guards";
 import {
@@ -218,15 +220,20 @@ export function socialRefusalText(
 }
 
 /**
- * A browser sign-in that came back: its refusal, or that it didn't finish (no session: the sheet was closed, or the
- * browser refused it, which comes back to the app too). Null once signed in.
+ * A browser sign-in that came back: its refusal, in the web's sign-in's words when it came back as a code (`refused`),
+ * else that it didn't finish. Null once signed in, and for a cancel, which is news to nobody: the browser closed with
+ * nothing back (`refused: null`), or the person said no at the provider.
  */
-export const socialReturnText = (
+export function socialReturnText(
   t: TFunction,
-  res: { error?: ({ code?: string; message?: string } & RestrictionFacts) | null },
+  res: { error?: ({ code?: string; message?: string } & RestrictionFacts) | null; refused?: string | null },
   signedIn: boolean,
   emails: boolean,
-) => (res.error ? socialRefusalText(t, res.error, emails) : signedIn ? null : t("mobile.auth.social.unfinished"));
+): string | null {
+  if (res.error) return socialRefusalText(t, res.error, emails);
+  if (signedIn || res.refused === null || cancelledReturn(res.refused)) return null;
+  return res.refused ? signInRefusalText(t, res.refused, emails) : t("mobile.auth.social.unfinished");
+}
 
 /**
  * The step after the e-mail lookup, as the web's sign-in takes it: the account's way in, else a name for a new

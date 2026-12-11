@@ -182,8 +182,8 @@ back to another provider's model, or to a program on a computer, ends there with
 - **Learning.** No learning job is queued for a run of a confidential thread, a job queued before the mark does
   nothing, and a refused approval of such a thread leaves no lesson.
 - **Summaries, reflection, the thread's name and assessment** skip a confidential thread whole (`loadThread`,
-  `ensurePeriodSummary`, `nameWork`, `assessThread`); a summary made before the mark is archived with it,
-  and deleted by the prune.
+  `ensurePeriodSummary`, `nameWork`, `assessThread`); a summary made before the mark is archived with it
+  (the thread's is then deleted by the prune, its channel's week is written again without it).
 - **The small judge.** No judge answers for a run of a confidential thread (`refuseConfidential`): it fails like a
   judge that is off, which every caller already does without. That covers the turn's end, a held reply, the stuck
   check, the context budget, the tool loader, the status line, a question's check, the automatic model and the
@@ -254,8 +254,10 @@ accept, or what is asked from another conversation than the one it serves.
 - A person can still copy a confidential message by hand, and a person's own voice message is made out by the
   speech engine before it is posted.
 - What left before the mark stays where it went: a push already sent for the root, a judgment made on it, and what
-  was written from its messages while they were plain (a channel's summary of its week, a memory an earlier run of
-  the thread learned). Of those only the thread's own summary is archived with the mark and deleted by the prune.
+  was written from its messages while they were plain (a memory an earlier run of the thread learned). The thread's
+  own summary is archived with the mark and deleted by the prune; its channel's summary of the week is archived with
+  the mark too (it stands in for older messages in the channel's runs), and the nightly sweep writes it again without
+  the thread.
 - A stop said in words is not recognized in a confidential thread (the judge reads the stub): the stop button is.
 - An agent's message keeps `meta` that is not its body (a card's fields, a notice's text); it reaches no model outside
   the thread (the stub carries none of it) and is blanked by the prune.

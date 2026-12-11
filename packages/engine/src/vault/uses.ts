@@ -70,7 +70,8 @@ export async function recordVaultUse(
   deps: Pick<VaultDeps, "db" | "now">,
   run: VaultRun,
   itemId: string,
-  use: { action: "fill" | "key"; origin?: string },
+  /** `approvedBy`: the key's owner, whose approval of this one call released it (`releaseVaultKeys`). */
+  use: { action: "fill" | "key"; origin?: string; approvedBy?: string },
 ): Promise<void> {
   if (!UUID.test(itemId)) return;
   const { db } = deps;
@@ -80,6 +81,7 @@ export async function recordVaultUse(
     .where(and(eq(vaultItems.orgId, run.orgId), eq(vaultItems.id, itemId)));
   if (!item) return;
   const person = await vaultPersonOfRun(db, run);
+  const forWhom = use.approvedBy ?? person.personId;
   const origin = use.origin ? vaultOrigin(use.origin) : null;
   const now = vaultNow(deps);
   await db.transaction(async (tx) => {
@@ -88,7 +90,7 @@ export async function recordVaultUse(
       itemId,
       action: use.action,
       agentId: run.agentId,
-      onBehalfOfUserId: person.personId,
+      onBehalfOfUserId: forWhom,
       runId: run.runId,
       routineId: routineRef(run.orgId, person.routineId),
       origin,
@@ -100,9 +102,15 @@ export async function recordVaultUse(
       actor: { type: "agent", id: run.agentId },
       action: "vault.item_used",
       target: { type: "vault_item", id: itemId },
-      details: { kind: item.kind, title: item.title, use: use.action, ...(origin ? { origin } : {}) },
+      details: {
+        kind: item.kind,
+        title: item.title,
+        use: use.action,
+        ...(origin ? { origin } : {}),
+        ...(use.approvedBy ? { releasedBy: "owner_approval" } : {}),
+      },
       runId: run.runId,
-      onBehalfOfUserId: person.personId,
+      onBehalfOfUserId: forWhom,
     });
   });
 }

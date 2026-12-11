@@ -78,8 +78,9 @@ describe("the message field is the system's Liquid Glass on iOS 26 and later", (
     );
     expect(composer).toContain("style={[styles.media, { backgroundColor: quietFill(colors, glass) }, veil.style]}");
     expect(voice).toContain('{ backgroundColor: phase === "hold" ? c.ink : quietFill(c, glass) }');
-    // Send and stop: in ink on every system.
-    expect(composer.match(/style=\{\[styles\.send, \{ backgroundColor: colors\.ink \}/g)).toHaveLength(2);
+    // Send and stop: in ink on every system, or in a conversation with an agent its action tone (`accent`).
+    expect(composer).toContain("const fill = accent ?? colors.ink;");
+    expect(composer.match(/style=\{\[styles\.send, \{ backgroundColor: fill \}/g)).toHaveLength(2);
     // Each keeps its finger's target and its label.
     const media = composer.slice(composer.indexOf("{mediaButton ? ("), composer.indexOf("{button ? ("));
     expect(media).toContain("hitSlop={INSET}");
@@ -113,8 +114,8 @@ describe("the message field is the system's Liquid Glass on iOS 26 and later", (
       "<Animated.View style={[styles.inputBox, veil.style]}>",
       "style={[styles.media, { backgroundColor: quietFill(colors, glass) }, veil.style]}",
       "shown={veil.shown}",
-      "style={[styles.send, { backgroundColor: colors.ink }, pressStyle, veilStyle]}",
-      "style={[styles.send, { backgroundColor: colors.ink }, veilStyle]}",
+      "style={[styles.send, { backgroundColor: fill }, pressStyle, veilStyle]}",
+      "style={[styles.send, { backgroundColor: fill }, veilStyle]}",
     ])
       expect(composer).toContain(part);
     expect(composer).not.toContain("styles.veiled");
@@ -136,15 +137,14 @@ describe("the message field is the system's Liquid Glass on iOS 26 and later", (
 });
 
 describe("nothing dark stands on or beside the glass", () => {
-  test("the lines over the field (the reply bar, no AI, a stalled team) lose their plate on the glass, keep it elsewhere", () => {
+  test("the lines over the field (the reply bar, a notice: no AI, a stalled team) lose their plate on the glass, keep it elsewhere", () => {
     const composer = src("ui/Composer.tsx");
     expect(composer).toMatch(
       /export const linePlate = \(colors: AppColors, glass: boolean\): ViewStyle \| null =>\s*glass \? null : \{ backgroundColor: colors\.sunken \};/,
     );
     const lines = {
       "features/chat/QuoteLine.tsx": "<View style={[styles.bar, ANDROID && styles.barTall, linePlate(c, glass)]}>",
-      "features/chat/NoAiBanner.tsx": "style={[styles.banner, linePlate(c, glass)]}",
-      "features/chat/TeamStalledLine.tsx": "style={[styles.line, linePlate(c, glass)]}",
+      "ui/Notice.tsx": "danger ? { backgroundColor: withAlpha(colors.danger, 0.09) } : linePlate(colors, glass),",
     };
     for (const [file, plate] of Object.entries(lines)) {
       const line = src(file);

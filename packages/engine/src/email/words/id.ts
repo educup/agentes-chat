@@ -330,6 +330,19 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code} adalah kode untuk masuk ke agentes.chat`,
+    preheader: "Ketik di halaman masuk. Berlaku 10 menit.",
+    headline: "Kode masukmu",
+    body: (email) => ["Ketik kode ini di halaman masuk untuk masuk ke akun ", { b: email }, "."],
+    support: (address) => [
+      "Berlaku 10 menit. Kalau bukan kamu, jangan berikan ke siapa pun dan kirim email ke ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "Berlaku 10 menit. Kalau bukan kamu, jangan berikan ke siapa pun dan beri tahu pengelola server ini.",
+    why: "Kamu menerima email ini karena seseorang meminta kode untuk masuk ke akun agentes.chat milikmu.",
+  },
   emailChange: {
     code: {
       subject: (code) => `${code} adalah kodemu untuk mengganti emailmu`,
@@ -703,6 +716,34 @@ export const words: EmailWords = {
       small: "Berlaku 10 menit. Kalau bukan kamu, abaikan email ini. Tidak ada akun yang dibuat.",
       why: (surface) =>
         `Kamu menerima email ini karena seseorang di ${surface} mengetik alamat ini untuk membuat akun ${brand.name}.`,
+    },
+    codeAccount: {
+      preheader: "Ketik di chat untuk menautkan akunmu. Berlaku 10 menit.",
+      body: (surface, display) => [
+        { b: display },
+        ` di ${surface} meminta bicara dengan asistenmu atas namamu. Kalau itu kamu, ketik kode ini di chat sana. Ruang kerjamu dibuat dan chat ditautkan ke sana.`,
+      ],
+      onlyYou:
+        "Bukan kamu? Jangan berikan kode ini kepada siapa pun. Siapa pun yang mengetiknya bicara dengan asistenmu atas namamu.",
+      small: "Berlaku 10 menit. Kalau bukan kamu, abaikan email ini. Tidak ada yang ditautkan.",
+      why: (surface) =>
+        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun agentes.chat kamu.`,
+    },
+    unavailable: {
+      subject: (surface) => `Asistenmu belum bisa bicara denganmu di ${surface}`,
+      preheader: "Tidak ada yang ditautkan. Admin ruang kerjamu bisa mengubahnya.",
+      headline: (surface) => `${surface} tidak ditautkan`,
+      body: (surface, display) => [
+        { b: display },
+        ` di ${surface} meminta bicara dengan asistenmu atas namamu. Di ruang kerjamu, asisten belum dibuka untukmu, jadi tidak ada yang ditautkan.`,
+      ],
+      askAdmin:
+        "Untuk memakainya, minta admin ruang kerjamu agar asisten boleh bicara denganmu. Lalu minta lagi dari chat.",
+      button: "Buka agentes.chat",
+      small: "Kalau bukan kamu, abaikan email ini.",
+      why: (surface) =>
+        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun agentes.chat kamu.`,
+      picture: "Asistenmu, belum ada di ponselmu",
     },
   },
   supportReply: {

@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { readFileSync } from "node:fs";
-import type { SecretBox, SecretRequest, SecretTarget } from "@agenteschat/client";
+import type { SecretBox, SecretRequest, SecretRequestSaved, SecretTarget } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { secretAad } from "@agenteschat/client/lib/secret-box";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -25,6 +25,7 @@ async function withRequest(
   name = "NPM_TOKEN",
   expiresAt = Date.now() + 15 * 60_000,
   extra: Partial<SecretRequest> = {},
+  saved: SecretRequestSaved[] = [],
 ) {
   const state = seedState();
   const secretRequest = {
@@ -57,6 +58,7 @@ async function withRequest(
     createdAt: new Date().toISOString(),
   });
   const api = createFakeApi(state);
+  api.secrets.saved = async () => saved;
   const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(5);
   await act(async () => r.sockets.last().open());
@@ -191,6 +193,57 @@ describe("secret requests (ADR 0027)", () => {
     expect(within(card).getByLabelText("Senha da Conta Google")).not.toBeNull();
     // The Vault line asks nothing more: no username field on the card.
     expect(within(card).queryByLabelText("Usuário")).toBeNull();
+  });
+
+  test("a site's login with no account given: username and password on one card, the username beside the box", async () => {
+    const pair = await generateSecretKeyPair();
+    const site = { kind: "site" as const, site: "https://shop.example.com" };
+    const { state } = await withRequest("u-walter", pair.publicKey, site, "SHOP_PASSWORD", undefined, {
+      site: site.site,
+      purpose: "Entrar no painel da loja para abrir o relatório de vendas.",
+    });
+    const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+    await type(within(card).getByLabelText("E-mail ou usuário"), " walter@example.com ");
+    await type(within(card).getByLabelText("Senha de shop.example.com"), "hunter2-for-real");
+    await click(within(card).getByRole("button", { name: "Enviar" }));
+    await afterSealing(() => expect(state.calls.some((c) => c.method === "secrets.saveToVault")).toBe(true));
+    const call = state.calls.find((c) => c.method === "secrets.deliver");
+    expect(call?.args[3]).toBe("walter@example.com");
+    expect(JSON.stringify(call?.args)).not.toContain("hunter2-for-real");
+    // Other people read this card too: the account typed on it stays out of it.
+    expect(screen().getByRole("group", { name: "Pedido de segredo de Ada" }).textContent).not.toContain("walter@");
+  });
+
+  test("a login already in the Vault is offered first: one press shares it, and nothing is typed", async () => {
+    const pair = await generateSecretKeyPair();
+    const site = { kind: "site" as const, site: "https://shop.example.com" };
+    const saved = [
+      { id: "v-1", title: "shop.example.com", username: "walter@example.com" },
+      { id: "v-2", title: "Loja da equipe com um nome bem comprido para caber", username: "equipe@example.com" },
+    ];
+    const { state } = await withRequest(
+      "u-walter",
+      pair.publicKey,
+      site,
+      "SHOP_PASSWORD",
+      undefined,
+      { site: site.site, purpose: "Entrar no painel da loja para abrir o relatório de vendas." },
+      saved,
+    );
+    const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+    expect(card.textContent).toContain("Já está no Cofre. Compartilhar com Ada:");
+    expect(within(card).queryByLabelText("Senha de shop.example.com")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Enviar" })).toBeNull();
+    // Another account is still one press away, with the saved ones kept in sight.
+    await click(within(card).getByRole("button", { name: "Digitar outro acesso" }));
+    expect(within(card).getByLabelText("Senha de shop.example.com")).not.toBeNull();
+    await click(within(card).getByRole("button", { name: /walter@example\.com/ }));
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "secrets.share")?.args[2]).toBe("v-1");
+    expect(state.calls.some((c) => c.method === "secrets.deliver")).toBe(false);
+    expect(screen().getByRole("group", { name: "Pedido de segredo de Ada" }).textContent).toContain(
+      "Entregue por você",
+    );
   });
 
   test("what the card says isn't cut: its title, where it goes and its ended line wrap", () => {

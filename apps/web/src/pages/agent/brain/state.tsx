@@ -423,7 +423,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── the account in use ──
   const usage: PlanUsage | null = currentRow?.usage ?? null;
-  const limitedNow = usage ? planState(usage).state === "limited" : false;
+  const limitedNow = usage ? planState(usage, Date.now(), view.extraUsage !== false).state === "limited" : false;
   // The accounts its runs go through at a limit (ADR 0041 §6), its own first; one alone when pinned or none move on.
   const chain =
     kind === "model"
@@ -438,7 +438,10 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const moves = chain.length > 1;
   // At its limit it waits only with no other account of its chain that has room: then the way out is by hand.
   const waitsAtLimit =
-    limitedNow && !chainHasRoom(chain, (a) => (a.usage ? planState(a.usage).state === "limited" : false));
+    limitedNow &&
+    !chainHasRoom(chain, (a) =>
+      a.usage ? planState(a.usage, Date.now(), a.ownerId === agent.ownerUserId).state === "limited" : false,
+    );
   // At its limit, its owner's free accounts of the same plan with room, never another agent's (`limitOffers`).
   const offers =
     waitsAtLimit && kind !== "model"

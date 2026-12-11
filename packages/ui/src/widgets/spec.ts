@@ -29,23 +29,36 @@ export type WidgetFormat = (typeof WIDGET_FORMATS)[number];
 export const WIDGET_SCHEDULES = ["half", "hour", "day", "week", "manual"] as const;
 export type WidgetSchedule = (typeof WIDGET_SCHEDULES)[number];
 
-/** S = 1×1, M = 2×1, L = 2×2 on the 4-column board. */
-export const WIDGET_SIZES = ["s", "m", "l"] as const;
+/**
+ * A widget's size in the board's cells, width × height (ADR 0135 §23): a quarter of the board, half of it or all of it,
+ * 2, 3 or 4 rows tall. The card is as big as its cells, never as what it holds, so cards side by side always line up.
+ */
+export const WIDGET_WIDTHS = [2, 4, 8] as const;
+export type WidgetWidth = (typeof WIDGET_WIDTHS)[number];
+export const WIDGET_HEIGHTS = [2, 3, 4] as const;
+export type WidgetHeight = (typeof WIDGET_HEIGHTS)[number];
+export const WIDGET_SIZES = ["2x2", "2x3", "2x4", "4x2", "4x3", "4x4", "8x2", "8x3", "8x4"] as const;
 export type WidgetSize = (typeof WIDGET_SIZES)[number];
 
 /** Where a widget stands: its first run, data shown, a refresh running (the last data stays), or it failed. */
 export const WIDGET_STATUSES = ["building", "ok", "updating", "failed"] as const;
 export type WidgetStatus = (typeof WIDGET_STATUSES)[number];
 
-/** Columns of a board on the web (the phone shows 2: a 2-wide widget takes the whole row). */
-export const BOARD_COLUMNS = 4;
+/**
+ * The board on the web: 8 columns (4 on a narrow window, 2 on a phone-sized one: a wider widget takes the row) and
+ * rows `BOARD_ROW` high, `BOARD_GAP` between cells both ways. The phone's app shows 2 columns: a widget 4 or more cells
+ * wide takes the whole row (`phoneSpan`).
+ */
+export const BOARD_COLUMNS = 8;
+export const BOARD_ROW = 120;
+export const BOARD_GAP = 12;
 export const PHONE_COLUMNS = 2;
 
 export interface WidgetLayout {
   /** Order on the board, lowest first (tiles and widgets share it on the home board). */
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
 /** How a number moved: "+12%". `up` true = the good direction (drawn in the up tone), whatever the sign. */
@@ -217,7 +230,7 @@ export const WIDGET_LIMITS = {
   item: 280,
   /**
    * One short sentence, on one line of the card's foot: an agent's longer note is refused, never cut
-   * (`validateWidgetSpec`). On a 1-column card it gets `noteSmall` (`noteLimitFor`).
+   * (`validateWidgetSpec`). On a card a quarter of the board wide it gets `noteSmall` (`noteLimitFor`).
    */
   note: 72,
   noteSmall: 28,
@@ -243,8 +256,8 @@ export const WIDGET_LIMITS = {
   partsMax: 5,
 } as const;
 
-/** How long a note may be on a card `w` columns wide: one line of its foot. */
-export const noteLimitFor = (w: number): number => (w >= 2 ? WIDGET_LIMITS.note : WIDGET_LIMITS.noteSmall);
+/** How long a note may be on a card `w` cells wide: one line of its foot. */
+export const noteLimitFor = (w: number): number => (w >= 4 ? WIDGET_LIMITS.note : WIDGET_LIMITS.noteSmall);
 
 /** Scheduled widgets a workspace may keep at once (`manual` ones don't count). */
 export const WIDGET_SCHEDULED_MAX = 60;
@@ -286,31 +299,48 @@ export const isWidgetSchedule = (v: unknown): v is WidgetSchedule =>
 export const isWidgetSize = (v: unknown): v is WidgetSize =>
   typeof v === "string" && (WIDGET_SIZES as readonly string[]).includes(v);
 
-/** S, M or L as a board's width and height. */
-export function sizeToLayout(size: WidgetSize): { w: 1 | 2; h: 1 | 2 } {
-  if (size === "l") return { w: 2, h: 2 };
-  if (size === "m") return { w: 2, h: 1 };
-  return { w: 1, h: 1 };
+/** A size as a board's width and height in cells: "4x3" → 4 wide, 3 tall. */
+export function sizeToLayout(size: WidgetSize): { w: WidgetWidth; h: WidgetHeight } {
+  const [w = "4", h = "2"] = size.split("x");
+  return { w: fitWidth(Number(w)), h: fitHeight(Number(h)) };
 }
 
-/** A board's width and height as S, M or L (a 1-wide, 2-tall widget reads as S). */
+/** A board's width and height as a size, each snapped to the nearest one a widget can take. */
 export function layoutToSize(layout: { w: number; h: number }): WidgetSize {
-  if (layout.w >= 2) return layout.h >= 2 ? "l" : "m";
-  return "s";
+  return `${fitWidth(layout.w)}x${fitHeight(layout.h)}` as WidgetSize;
 }
 
-/** The next size when "Size" is clicked in Organize: S → M → L → S. */
-export function nextSize(size: WidgetSize): WidgetSize {
-  return size === "s" ? "m" : size === "m" ? "l" : "s";
+/** A width in cells as one a widget can take: 2, 4 or 8 (up to 2 is 2, up to 4 is 4). */
+export function fitWidth(w: number): WidgetWidth {
+  return !(w > 2) ? 2 : w <= 4 ? 4 : 8;
 }
 
-/** The size a new widget of a kind starts at: one number or a goal fits S; charts, lists and the rest need M. */
+/** A height in rows as one a widget can take: 2, 3 or 4. */
+export function fitHeight(h: number): WidgetHeight {
+  return !(h > 2) ? 2 : h < 4 ? 3 : 4;
+}
+
+/** A size as people read it: "4 × 3" (width, then height, in cells). */
+export const sizeText = (size: WidgetSize): string => size.replace("x", " × ");
+
+/** How tall a card `h` rows high is on the web's board, in pixels: its rows and the gaps between them. */
+export const boardHeight = (h: number): number => h * BOARD_ROW + (h - 1) * BOARD_GAP;
+
+/** Kinds that list rows or draw tall (days as a grid of weeks): 3 rows at half the board, not 2. */
+export const TALL_KINDS: readonly WidgetKind[] = ["list", "rank", "status", "funnel", "text", "days"];
+
+/**
+ * The size a new widget of a kind starts at: one number or a goal fits a quarter of the board, 2 rows; the tall kinds
+ * (`TALL_KINDS`) 3 rows at half the board; charts and the rest 2.
+ */
 export function defaultSize(kind: WidgetKind | null): WidgetSize {
-  return kind === "kpi" || kind === "goal" ? "s" : "m";
+  if (kind === "kpi" || kind === "goal") return "2x2";
+  if (kind && TALL_KINDS.includes(kind)) return "4x3";
+  return "4x2";
 }
 
-/** Columns a widget takes on the phone's 2-column board: a 2-wide one takes the whole row. */
-export const phoneSpan = (w: number): 1 | 2 => (w >= 2 ? 2 : 1);
+/** Columns a widget takes on the phone's 2-column board: one half the board wide or more takes the whole row. */
+export const phoneSpan = (w: number): 1 | 2 => (w >= 4 ? 2 : 1);
 
 // ── Checking a spec ──────────────────────────────────────────────────────────
 

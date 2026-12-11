@@ -11,6 +11,7 @@ import {
   listLinks,
   mintLinkCode,
   PENDING_LINK_MS,
+  REQUESTS_PER_ACCOUNT,
   removeLink,
   requestLink,
   SURFACE_CAPS,
@@ -69,6 +70,12 @@ const emails = async (kind: string) =>
     .filter((p) => p.template.kind === kind);
 /** Two digits that are not `digits`. */
 const other = (digits: string) => (digits === "10" ? "11" : "10");
+/** Makes a recorded request's digits `digits`, as the draw could have. */
+const setDigits = (linkId: string, digits: string) =>
+  f.db
+    .update(schema.verifications)
+    .set({ value: sha256(`${linkId}:${digits}`) })
+    .where(eq(schema.verifications.identifier, `surface-request:${linkId}`));
 
 /** What the service gets: the same shape whatever happened, with nothing of the account in it. */
 function expectAck(answer: Awaited<ReturnType<typeof ask>>, recorded: boolean) {
@@ -132,6 +139,26 @@ test("no account, an account that may not link, or one with no workspace to answ
   expect(await emails("surface_request")).toEqual([]);
 });
 
+test("an account whose assistant may talk to it in none of its workspaces: nothing recorded, and an email that says so", async () => {
+  await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.builtin, "right_hand"));
+  expectAck(await ask(), false);
+  expect(await links()).toEqual([]);
+  expect(await emails("surface_request")).toEqual([]);
+  const [sent, ...more] = await emails("surface_unavailable");
+  expect(more).toEqual([]);
+  expect(sent?.to).toEqual([f.owner.email]);
+  expect(sent?.template).toMatchObject({ surface: "Example Chat", display: "+1 555 0100", locale: "pt-BR" });
+  // From the same 3 a day per address.
+  for (let i = 0; i < LINK_REQUESTS_PER_DAY.limit; i++) await ask(f.owner.email, `sender-again-${i}`);
+  expect(await emails("surface_unavailable")).toHaveLength(LINK_REQUESTS_PER_DAY.limit);
+});
+
+test("an address stored with capitals is found as typed in any case", async () => {
+  await f.db.update(schema.users).set({ email: "Ana.Owner@Example.com" }).where(eq(schema.users.id, f.owner.id));
+  expectAck(await ask("ana.owner@example.com"), true);
+  expect((await emails("surface_request"))[0]?.to).toEqual(["Ana.Owner@Example.com"]);
+});
+
 test("a server that sends no email records the request and queues none", async () => {
   const asked = await requestLink(
     { db: f.db, rateLimiter },
@@ -141,13 +168,48 @@ test("a server that sends no email records the request and queues none", async (
   expect(await emails("surface_request")).toEqual([]);
 });
 
-test("one request waits per sender and address: the sender's second gets the same answer, records nothing and leaves the first one's digits working", async () => {
+test("one request waits per sender and address: the sender's second gives it new digits from now, with no second email, and the first ones stop working", async () => {
   const first = await ask();
-  expectAck(await ask(), false);
+  const linkId = first.link?.id ?? "";
+  await setDigits(linkId, "42");
+  await f.db
+    .update(schema.surfaceLinks)
+    .set({ createdAt: new Date(Date.now() - 60_000) })
+    .where(eq(schema.surfaceLinks.id, linkId));
+  const again = await ask();
+  expectAck(again, true);
+  expect(again.link).toMatchObject({ id: linkId, status: "pending" });
+  expect(again.expiresAt.getTime() - (again.link?.createdAt.getTime() ?? 0)).toBe(PENDING_LINK_MS);
   expect(await links()).toHaveLength(1);
+  expect((await requests()).map((r) => r.value)).toEqual([sha256(`${linkId}:${again.digits}`)]);
   expect(await emails("surface_request")).toHaveLength(1);
-  const done = await confirmLink(deps(), f.owner.id, first.link?.id ?? "", first.digits);
-  expect(done).toMatchObject({ status: "active", asked: false });
+  const done = await confirmLink(deps(), f.owner.id, linkId, again.digits);
+  expect(done).toMatchObject({ id: linkId, status: "active", asked: false });
+});
+
+test("3 requests wait for an account at once: a 4th sender's is not recorded and takes no email, so unrecorded digits are checked against 3 at most", async () => {
+  const strangers = Array.from({ length: 10 }, (_, i) => `sender-stranger-${i}`);
+  const answers = [];
+  for (const sender of strangers) answers.push(await ask(f.owner.email, sender));
+  expect(answers.filter((a) => a.link).length).toBe(REQUESTS_PER_ACCOUNT);
+  for (const a of answers) expectAck(a, a.link !== null);
+  expect(await requests()).toHaveLength(REQUESTS_PER_ACCOUNT);
+  expect(await emails("surface_request")).toHaveLength(REQUESTS_PER_ACCOUNT);
+  // The person asks while strangers hold every place: the same answer, nothing recorded.
+  const mine = await ask();
+  expectAck(mine, false);
+  // A stranger holding a place may still ask again for its own.
+  expectAck(await ask(f.owner.email, strangers[0]), true);
+  expect(await requests()).toHaveLength(REQUESTS_PER_ACCOUNT);
+  // The person types the digits their chat showed: none of the 3 is theirs, so nothing is linked.
+  const held = (await links()).map((l) => l.id);
+  for (const id of held) await setDigits(id, other(mine.digits));
+  expect(await errorOf(confirmLink(deps(), f.owner.id, held[0] ?? "", mine.digits))).toBe("surface.digits_wrong");
+  expect(await f.db.select().from(schema.surfaceLinks).where(eq(schema.surfaceLinks.status, "active"))).toEqual([]);
+  // The places free, the person's own request is recorded and confirms.
+  const next = await ask();
+  expectAck(next, true);
+  expect(await confirmLink(deps(), f.owner.id, next.link?.id ?? "", next.digits)).toMatchObject({ status: "active" });
 });
 
 test("a stranger who asked first for an address doesn't hold it: its person's own request is recorded and confirms", async () => {
@@ -155,6 +217,7 @@ test("a stranger who asked first for an address doesn't hold it: its person's ow
   expectAck(stranger, true);
   const mine = await ask();
   expectAck(mine, true);
+  await setDigits(stranger.link?.id ?? "", other(mine.digits));
   expect((await links()).map((l) => l.externalId).sort()).toEqual([SENDER, "sender-stranger"]);
   expect(await requests()).toHaveLength(2);
   // Each waits apart, with its own digits: the stranger's are of no use on the person's request.
@@ -169,9 +232,106 @@ test("a stranger who asked first for an address doesn't hold it: its person's ow
   expect(await activeLink(f.db, "sender-stranger")).toBeNull();
 });
 
+test("a stranger who asks after the person: the app shows the stranger's, and the person's digits typed there link the person's sender alone", async () => {
+  const mine = await ask();
+  const stranger = await ask(f.owner.email, "sender-stranger");
+  const mineId = mine.link?.id ?? "";
+  const strangerId = stranger.link?.id ?? "";
+  await setDigits(strangerId, other(mine.digits));
+  // A link made by a typed code waits beside them, and asks for no digits.
+  const { code } = await mintLinkCode(f.db, f.owner.id, f.org.id);
+  const { link: coded } = await claimLink(deps(), {
+    externalId: "sender-coded",
+    display: null,
+    profileName: null,
+    code,
+  });
+  // Newest first: the request the app's prompt names is the stranger's.
+  const [shown] = (await listLinks(f.db, f.owner.id)).filter((l) => l.asked);
+  expect(shown?.id).toBe(strangerId);
+  const events: RealtimeEvent[] = [];
+  f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => events.push(e));
+
+  const done = await confirmLink(deps(), f.owner.id, strangerId, mine.digits);
+  expect(done).toMatchObject({ id: mineId, status: "active", asked: false });
+  expect((await activeLink(f.db, SENDER))?.userId).toBe(f.owner.id);
+  expect(await activeLink(f.db, "sender-stranger")).toBeNull();
+  // The stranger's request had its one try: it ends, and its own digits no longer work.
+  expect(events).toContainEqual({ type: "surface_link.changed", linkId: strangerId, status: "gone" });
+  expect(await requests()).toEqual([]);
+  expect((await links()).map((l) => l.id).sort()).toEqual([mineId, coded.id].sort());
+  expect(await errorOf(confirmLink(deps(), f.owner.id, strangerId, other(mine.digits)))).toBe("surface.link_gone");
+  const deliveries = await f.db.select().from(schema.surfaceDeliveries);
+  expect(deliveries).toMatchObject([{ kind: "linked", linkId: mineId }]);
+});
+
+test("digits two waiting requests share confirm neither: both end with surface.digits_shared, and the person asks again", async () => {
+  const mine = await ask();
+  const stranger = await ask(f.owner.email, "sender-stranger");
+  const strangerId = stranger.link?.id ?? "";
+  await setDigits(strangerId, mine.digits);
+  const events: RealtimeEvent[] = [];
+  f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => events.push(e));
+  expect(await errorOf(confirmLink(deps(), f.owner.id, strangerId, mine.digits))).toBe("surface.digits_shared");
+  expect(await activeLink(f.db, SENDER)).toBeNull();
+  expect(await activeLink(f.db, "sender-stranger")).toBeNull();
+  expect(await links()).toEqual([]);
+  expect(await requests()).toEqual([]);
+  expect(events.flatMap((e) => (e.type === "surface_link.changed" ? [e.linkId] : [])).sort()).toEqual(
+    [mine.link?.id ?? "", strangerId].sort(),
+  );
+  expect(await f.db.select().from(schema.surfaceDeliveries)).toEqual([]);
+  expectAck(await ask(), true);
+});
+
+test("digits of none of the waiting requests end them all", async () => {
+  const mine = await ask();
+  const stranger = await ask(f.owner.email, "sender-stranger");
+  await setDigits(mine.link?.id ?? "", "42");
+  await setDigits(stranger.link?.id ?? "", "43");
+  expect(await errorOf(confirmLink(deps(), f.owner.id, mine.link?.id ?? "", "44"))).toBe("surface.digits_wrong");
+  expect(await links()).toEqual([]);
+  expect(await requests()).toEqual([]);
+  expect(await activeLink(f.db, SENDER)).toBeNull();
+});
+
+test("a request past its 10 minutes is not among those checked: its equal digits neither confirm nor block", async () => {
+  const stranger = await ask(f.owner.email, "sender-stranger");
+  const mine = await ask();
+  const strangerId = stranger.link?.id ?? "";
+  await setDigits(strangerId, mine.digits);
+  await f.db
+    .update(schema.surfaceLinks)
+    .set({ createdAt: new Date(Date.now() - PENDING_LINK_MS - 1000) })
+    .where(eq(schema.surfaceLinks.id, strangerId));
+  expect(await errorOf(confirmLink(deps(), f.owner.id, strangerId, mine.digits))).toBe("surface.link_gone");
+  const done = await confirmLink(deps(), f.owner.id, mine.link?.id ?? "", mine.digits);
+  expect(done).toMatchObject({ id: mine.link?.id, status: "active" });
+  expect(await activeLink(f.db, "sender-stranger")).toBeNull();
+});
+
+test("a refusal of the request the digits match spends no request: the sender linked to as many accounts as it may be", async () => {
+  const mine = await ask();
+  const stranger = await ask(f.owner.email, "sender-stranger");
+  await setDigits(stranger.link?.id ?? "", other(mine.digits));
+  // Past the hour of the sender's tries, so the codes below are not refused by them.
+  clock += SURFACE_TRIES_PER_SENDER.windowMs;
+  for (let i = 0; i < ACCOUNTS_PER_SENDER; i++) {
+    const member = await addMember(f.db, f.org.id, "member", `m${i}`);
+    const { code } = await mintLinkCode(f.db, member.id, f.org.id);
+    const { link } = await claimLink(deps(), { externalId: SENDER, display: null, profileName: null, code });
+    await confirmLink(deps(), member.id, link.id);
+  }
+  expect(await errorOf(confirmLink(deps(), f.owner.id, stranger.link?.id ?? "", mine.digits))).toBe(
+    "surface.accounts_full",
+  );
+  expect(await requests()).toHaveLength(2);
+  expect(await links()).toHaveLength(2);
+});
+
 test("two requests of one sender for one address at once record exactly one, and two senders' both", async () => {
   const answers = await Promise.all([ask(), ask()]);
-  expect(answers.filter((a) => a.link).length).toBe(1);
+  expect(answers[0]?.link?.id).toBe(answers[1]?.link?.id ?? "");
   expect(await links()).toHaveLength(1);
   expect(await requests()).toHaveLength(1);
   const others = await Promise.all([ask(f.owner.email, "sender-a"), ask(f.owner.email, "sender-b")]);
@@ -319,8 +479,8 @@ test("3 emails a day per address, whoever asks: a stranger who spent them doesn'
 
 test("a sender asking again while its request waits takes none of the address's emails: its person's own request is still emailed", async () => {
   expectAck(await ask(f.owner.email, "sender-stranger"), true);
-  expectAck(await ask(f.owner.email, "sender-stranger"), false);
-  expectAck(await ask(f.owner.email, "sender-stranger"), false);
+  expectAck(await ask(f.owner.email, "sender-stranger"), true);
+  expectAck(await ask(f.owner.email, "sender-stranger"), true);
   expect(await emails("surface_request")).toHaveLength(1);
   const mine = await ask();
   expectAck(mine, true);

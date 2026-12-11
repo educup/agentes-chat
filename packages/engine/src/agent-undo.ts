@@ -13,7 +13,7 @@ import { announceMessageMemories } from "./message-memories";
 import { assertActiveMembership, can, getMembership } from "./organizations";
 import { checkChatTrigger, lockChatWatches, syncChatWatches } from "./routine-chat";
 import { hookMethodsOf, routineHookKeys } from "./routine-hooks";
-import { chatTriggerOf, nextRoutineTime } from "./routines";
+import { chatTriggerOf, nextRoutineTime, requireTrustSetter } from "./routines";
 import { enqueueIndex } from "./search";
 import { revertSettings } from "./settings-proposals";
 import { restoreSkillSnapshot, type SkillSnapshot } from "./skill-updates";
@@ -21,7 +21,7 @@ import { writeSkillBody } from "./skills";
 import { closeThread, getThread, reopenThread, updateThread } from "./threads";
 import { canonicalJson } from "./tools/json-schema";
 import { deleteWikiPage, getWikiPage, getWikiVersion, restoreWikiPage, updateWikiPage } from "./wiki";
-import { revertWorkspaceAction } from "./workspace-actions";
+import { type ActionServices, revertWorkspaceAction } from "./workspace-actions";
 
 const {
   agentActions,
@@ -41,6 +41,8 @@ export interface AgentUndoDeps {
   db: Database;
   pubsub?: PubSub;
   now?: () => Date;
+  /** What a catalog action's Undo may need beyond the database (`ActionServices`). */
+  services?: ActionServices;
 }
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -417,18 +419,19 @@ const handlers: Record<string, Handler> = {
     return undefined;
   },
 
-  async "routine.updated"(deps, a, _userId, direction) {
+  async "routine.updated"(deps, a, userId, direction) {
     await deps.db.transaction(async (tx) => {
       await lockChatWatches(tx, a.orgId);
       const row = await routineRow(tx, a.orgId, a.targetId);
       if (!row || row.deletedAt) throw new NotFoundError("The routine is gone", "action.target_gone");
       const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
-      // The methods its webhook address answers and its grouping are kept with the address, not on the routine.
-      const { methods: fromMethods, groupBy: fromGroupBy, ...fromRow } = from;
-      const { methods: toMethods, groupBy: toGroupBy, ...toRow } = to;
+      // The methods its webhook address answers, its grouping and its trust are kept with the address, not on the
+      // routine.
+      const { methods: fromMethods, groupBy: fromGroupBy, trusted: fromTrusted, ...fromRow } = from;
+      const { methods: toMethods, groupBy: toGroupBy, trusted: toTrusted, ...toRow } = to;
       const now = routineSnapshot(row);
       if (
-        _userId !== row.createdByUserId &&
+        userId !== row.createdByUserId &&
         (chatTriggerOf(row) || chatTriggerOf({ ...row, ...toRow } as RoutineRow)) &&
         ["event", "eventFilter", "target", "report"].some((key) => key in toRow && !same(toRow[key], now[key]))
       )
@@ -437,15 +440,19 @@ const handlers: Record<string, Handler> = {
           "routine.chat_take_over",
         );
       if (Object.keys(fromRow).some((k) => !same(now[k], fromRow[k]))) throw changedSince();
-      if (Array.isArray(toMethods) || "groupBy" in to) {
+      if (Array.isArray(toMethods) || "groupBy" in to || "trusted" in to) {
         const hook = (await routineHookKeys(tx, [row.id])).get(row.id);
         if (Array.isArray(toMethods) && !same(hook?.methods, fromMethods)) throw changedSince();
         if ("groupBy" in to && !same(hook?.groupBy ?? null, fromGroupBy ?? null)) throw changedSince();
+        if ("trusted" in to && !same(hook?.trusted ?? false, fromTrusted ?? false)) throw changedSince();
+        // Turning trust back on is its creator's word, as `updateRoutine` takes it.
+        if (toTrusted === true && !hook?.trusted) requireTrustSetter(userId, row);
         await tx
           .update(routineHooks)
           .set({
             ...(Array.isArray(toMethods) ? { methods: hookMethodsOf(toMethods.map(String)) } : {}),
             ...("groupBy" in to ? { groupBy: typeof toGroupBy === "string" ? toGroupBy : null } : {}),
+            ...("trusted" in to ? { trusted: toTrusted === true } : {}),
             updatedAt: new Date(),
           })
           .where(eq(routineHooks.routineId, row.id));

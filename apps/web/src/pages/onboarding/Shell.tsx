@@ -14,6 +14,7 @@ import {
   ProviderLogo,
   Radio,
   RadioGroup,
+  teamGround,
   teamSky,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useRef } from "react";
@@ -296,6 +297,7 @@ export function Pass({
                   appearance={a.look}
                   size="lg"
                   framed={false}
+                  ground={teamGround(day)}
                   state={awake ? "idle" : "sleeping"}
                   expression={awake ? "happy" : undefined}
                 />
@@ -528,7 +530,9 @@ export function AppWall({ faces }: { faces: readonly ShellFace[] }) {
     };
     const marks = [...all].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, WALL_ROWS * WALL_ROW);
     let face = 0;
-    return Array.from({ length: WALL_ROWS }, (_, r) => {
+    // A catalog with few marks fills fewer rows: a row with none would be its faces alone, under a full one.
+    const filled = Math.max(1, Math.ceil(marks.length / WALL_ROW));
+    return Array.from({ length: Math.min(WALL_ROWS, filled) }, (_, r) => {
       const tiles: WallTile[] = marks
         .slice(r * WALL_ROW, (r + 1) * WALL_ROW)
         .map((def) => ({ kind: "mark", id: def.id, def }));

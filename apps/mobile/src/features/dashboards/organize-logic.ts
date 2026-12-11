@@ -1,3 +1,5 @@
+import { BOARD_COLUMNS, sizeToLayout, WIDGET_HEIGHTS, type WidgetSize } from "@agenteschat/ui/widgets/spec";
+
 /**
  * Organize on the phone (ADR 0135), pure: where a held widget lands as the finger carries it, the order that results,
  * and the small drawing of a size. The ones marked `worklet` also run on the UI thread, inside the drag.
@@ -35,7 +37,14 @@ export function orderWidgets<T extends { id: string; type: "widget" | "tile" }>(
   return items.map((item) => (item.type === "widget" ? (queue[k++] ?? item) : item));
 }
 
-/** A size drawn on the phone's 2-column board: S half a row, M the whole row, L the whole row and twice as tall. */
-export function footprint(size: "s" | "m" | "l"): { cols: 1 | 2; rows: 1 | 2 } {
-  return size === "s" ? { cols: 1, rows: 1 } : size === "m" ? { cols: 2, rows: 1 } : { cols: 2, rows: 2 };
+/** The rows of the tallest widget. */
+const TALLEST = Math.max(...WIDGET_HEIGHTS);
+
+/**
+ * A size drawn small, as the room it takes on the board (ADR 0135 §23): its share of the board's columns and of the
+ * tallest widget's rows, so the nine sizes read apart at a glance.
+ */
+export function footprint(size: WidgetSize): { wide: number; tall: number } {
+  const { w, h } = sizeToLayout(size);
+  return { wide: w / BOARD_COLUMNS, tall: h / TALLEST };
 }

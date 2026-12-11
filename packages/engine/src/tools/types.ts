@@ -62,6 +62,11 @@ export interface ToolContext {
    */
   approved?: boolean;
   /**
+   * Who approved this call on its card (`runApproved`), when a person did: a key personal to them goes with this one
+   * call (`releaseVaultKeys`). Unset for a call a rule or an agent that never asks let through.
+   */
+  approvedBy?: string;
+  /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
    */

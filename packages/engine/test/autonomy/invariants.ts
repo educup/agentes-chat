@@ -124,13 +124,18 @@ export async function violations(w: World): Promise<string[]> {
       out.push(`I4: ${who(r.agentId)}'s run has nobody behind it (${a.reason})`);
   }
 
-  // I6: nothing worked that nobody scripted, and no run was nudged past the bound.
+  // I6: nothing worked that nobody scripted, and no run was nudged past the bound: 3 nudges at most with no work
+  // between them (a promise is nudged on while the run works).
   for (const u of w.unscripted)
     out.push(`I6: @${u.handle} made an unscripted model call after "${u.last.slice(0, 80)}"`);
   for (const r of runs) {
     const own = steps.filter((s) => s.runId === r.id);
-    const nudges = own.filter((s) => s.data.nudged !== undefined).length;
-    if (nudges > 3) out.push(`I6: ${who(r.agentId)}'s run was nudged ${nudges} times`);
+    let unworked = 0;
+    for (const s of own) {
+      if (s.kind === "tool_call") unworked = 0;
+      else if (s.data.nudged !== undefined && ++unworked === 4)
+        out.push(`I6: ${who(r.agentId)}'s run was nudged 4 times without working in between`);
+    }
     // Whatever names the continuation steps get: the worst bounded case (answer nudge, 2 continues, ask nudge) is 5
     // model calls in a row that execute nothing.
     let idle = 0;

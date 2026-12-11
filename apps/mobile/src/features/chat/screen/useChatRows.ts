@@ -52,10 +52,8 @@ export function useChatRows({
     ChatData,
     | "atWork"
     | "browsing"
-    | "channel"
     | "channelThreads"
     | "consults"
-    | "dm"
     | "held"
     | "isThread"
     | "list"
@@ -72,10 +70,8 @@ export function useChatRows({
   const {
     atWork,
     browsing,
-    channel,
     channelThreads,
     consults,
-    dm,
     held,
     isThread,
     list,
@@ -102,14 +98,9 @@ export function useChatRows({
   const waitsKey = waitsNow.map((w) => `${w.agentId}:${w.runId}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: new only when the waits change, not on every receipt
   const waits = useMemo(() => waitsNow, [waitsKey]);
-  // A thread's first line: in a DM, with whom (its channel name is internal, "dm-…"); in a channel, where. Its words and
-  // its count, not the lists' objects: the DM and channel lists are read again with each message, and the rows were
-  // all built again with them.
-  const startedText = isThread
-    ? thread.data?.channelKind === "dm" || dm
-      ? t("mobile.chat.startedWith", { name: dm?.with.name ?? "" })
-      : t("mobile.chat.startedIn", { channel: thread.data?.channelName ?? channel?.name ?? "" })
-    : "";
+  // A thread's head: its root and how many replies, never where it started (the bar's line says it: "Thread in
+  // #eng"). Its count, not the lists' objects: the DM and channel lists are read again with each message, and the rows
+  // were all built again with them.
   const replyCount = thread.data?.replyCount;
   // In bubbles and compact the messages show no time (a pull does): a line says when the conversation picks up again
   // (`PAUSE_MS`).
@@ -202,7 +193,6 @@ export function useChatRows({
           ? [{ kind: "codeOrigin", key: "code-origin", sessionId: code.sessionId }]
           : root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta)
             ? [
-                { kind: "marker", key: "started", text: startedText },
                 // The root as it started the thread (its mission card is pinned above already).
                 {
                   kind: "message",
@@ -223,7 +213,7 @@ export function useChatRows({
     // A thread's replies live in the thread; the channel shows its link.
     const hidden = (m: Message) => superseded.has(m.id) || Boolean(m.threadId) || folded(m);
     return withTalks(withRelays(buildRows(list, hidden, timeLines)));
-  }, [isThread, threadId, list, startedText, replyCount, superseded, timeLines, relays, t]);
+  }, [isThread, threadId, list, replyCount, superseded, timeLines, relays, t]);
   // What agents do here now, after the messages (a browser card where it showed): browser cards, a picture on its way,
   // turns waiting for a computer.
   const liveRows = useMemo<Row[]>(

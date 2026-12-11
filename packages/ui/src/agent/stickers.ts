@@ -32,6 +32,8 @@ export interface StickerLook {
   color?: string;
   eyes?: string;
   accessory?: string;
+  /** The page it stands on is dark. */
+  dark?: boolean;
 }
 
 /** The frame shown when nothing moves (reduced motion): a moment where every mood reads at a glance. */
@@ -123,7 +125,7 @@ export function drawSticker(ctx: Ctx2D, look: StickerLook, mood: StickerMood, t:
     color: look.color as AgentColorName | undefined,
     eyes: look.eyes as EyeStyle | undefined,
     pose,
-    after: accessory ? (g, side, frame) => drawAccessory(g, side, accessory, frame, t) : undefined,
+    after: accessory ? (g, side, frame) => drawAccessory(g, side, accessory, frame, t, false, look.dark) : undefined,
   });
   switch (mood) {
     case "celebrate":

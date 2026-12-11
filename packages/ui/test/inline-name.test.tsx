@@ -66,6 +66,23 @@ test("leaving it saves; unchanged or empty saves nothing", async () => {
   expect(empty.log).toEqual(["done"]);
 });
 
+test("where empty means the name it was made from, an empty one is saved too", async () => {
+  const log: string[] = [];
+  const { getByRole } = render(
+    <InlineName
+      value="Fix the login"
+      aria-label="Name"
+      allowEmpty
+      onSave={(name) => void log.push(`save:${name}`)}
+      onDone={() => log.push("done")}
+    />,
+  );
+  const input = getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "  " } });
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  expect(log).toEqual(["save:", "done"]);
+});
+
 test("a refused save keeps the field with what was typed, read only while it waits", async () => {
   let fail: (e: Error) => void = () => {};
   const { input, log } = field(

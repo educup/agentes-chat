@@ -2227,16 +2227,12 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
   border: 0;
   border-top: 1px solid var(--line);
 }
-/* A collapsed block (`<details>` in Markdown, ADR 0147): a quiet box, its summary the line to open it. */
-.md__details {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
+/* A collapsed block (`<details>` in Markdown, ADR 0147): no box in the message, its summary a quiet line of the words,
+   regular, that opens it. */
 .md__details > summary {
+  width: fit-content;
   cursor: pointer;
   color: var(--ink-muted);
-  font-weight: 550;
 }
 .md__details[open] > summary {
   margin-bottom: 8px;
@@ -2353,6 +2349,7 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
 }
 .table-card__label {
   min-width: 0;
+  user-select: none;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -2575,6 +2572,7 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--faint);
+  user-select: none;
 }
 .code-card__code,
 .code-viewer__code {
@@ -3142,6 +3140,23 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
   width: 54px;
   border-radius: 8px;
 }
+/* A face's size and shape (a side column's row): square, a hairline over what it shows so a white page or a pale
+   image keeps its edge on the column. */
+.drive-pv--xs {
+  flex: none;
+  width: var(--name-face, 32px);
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+.drive-pv--xs::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-lifted);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+  pointer-events: none;
+}
 .drive-pv > img {
   position: absolute;
   inset: 0;
@@ -3395,7 +3410,8 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
   letter-spacing: 0.04em;
   color: var(--ink2);
 }
-.drive-pv--sm .drive-pv__tag {
+.drive-pv:is(.drive-pv--sm, .drive-pv--xs) .drive-pv__tag,
+.drive-pv--xs .drive-pv__ext {
   display: none;
 }
 /* An audio file's card: a smaller type tile above the player, the player over the card's hit area (no isolation, so
@@ -3513,6 +3529,14 @@ html:not([data-pointer]) .artifact-table__sort:focus-visible {
 }
 .md--message > * + * {
   margin-top: 12px;
+}
+/* Each block, and a code block's own scroller, highlights only its words in WebKit (the bubble's rule in components.css,
+   and why only WebKit). */
+@supports (hanging-punctuation: first) {
+  .md--message > *,
+  .md--message .code-card__code {
+    transform: translate(0);
+  }
 }
 .md-run {
   word-break: break-all;
@@ -3787,11 +3811,11 @@ html:not([data-pointer]) .channel-ref:focus-visible {
 .message-ref__sep {
   color: var(--ink-muted);
 }
+/* One the reader can't open: a quiet line after its lock, no plate, nothing that reads as a link. */
 .message-ref--none {
-  border-radius: var(--radius-cut);
-  background: var(--surface-sunken);
+  padding: 0;
   color: var(--ink-muted);
-  font-weight: 600;
+  font-weight: 400;
 }
 /* A file's pill (FilePill: a file's link or its id) and what else an id names (IdRef: a task, the pill while it loads):
    laid out as a known service's pill (.link-pill below), its words wrapping like the ones around it and its icon in the
@@ -4767,6 +4791,10 @@ html:not([data-pointer]) .settings__link:focus-visible {
     flex: none;
     gap: 10px;
   }
+  /* In the column the row's 560px basis is a height: a short section left an empty band under it. */
+  .settings__body {
+    flex: none;
+  }
   /* The desktop nav's inset lines the header up with its links; over the strip it keeps the page's gutter. */
   .settings__head {
     padding: 0;
@@ -4791,6 +4819,21 @@ html:not([data-pointer]) .settings__link:focus-visible {
     flex: none;
     white-space: nowrap;
   }
+}
+/* The settings' strip of sections, and an agent's settings' on a narrow page, when wider than the screen, fade out at
+   the side with more past them, so no section shows as a cut word (`data-more` from `useScrollSides`). As wide as a
+   short word, as the store's categories fade: a strip whose edge falls between two sections still fades the last one. */
+:is(.settings__groups, .agp-subnav)[data-more="end"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+:is(.settings__groups, .agp-subnav)[data-more="start"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 48px);
+  mask-image: linear-gradient(to right, transparent, #000 48px);
+}
+:is(.settings__groups, .agp-subnav)[data-more="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
 }
 
 /*
@@ -5482,20 +5525,16 @@ html:not([data-pointer]) .settings__link:focus-visible {
 .tr-subj__h:hover {
   background: var(--plate-soft);
 }
-html:not([data-pointer]) .tr-subj__h:focus-visible,
-html:not([data-pointer]) .tr-link:focus-visible,
-html:not([data-pointer]) .tr-ok:focus-visible {
+html:not([data-pointer]) .tr-subj__h:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.tr-subj__h b,
-.tr-decide__t b {
+.tr-subj__h b {
   display: block;
   font-weight: 600;
   font-size: 14.5px;
 }
-.tr-subj__h small,
-.tr-decide__help {
+.tr-subj__h small {
   display: block;
   color: var(--muted);
   font-size: 12.5px;
@@ -5530,24 +5569,6 @@ html:not([data-pointer]) .tr-ok:focus-visible {
     transform: none;
   }
 }
-.tr-decide {
-  background: color-mix(in srgb, var(--sunken) 35%, var(--raised));
-}
-.tr-decide:first-child {
-  border-radius: 18px 18px 0 0;
-}
-.tr-decide:only-child {
-  border-radius: 18px;
-}
-/* A MediaRow: the asking mark, how many wait and Aceitar todas on one line (under them in a head under 480px), what to
-   do under them. */
-.tr-decide__h {
-  padding: 14px 16px 10px;
-  container-type: inline-size;
-}
-.tr-decide .tr-row__nm {
-  white-space: normal;
-}
 .tr-row {
   display: flex;
   align-items: center;
@@ -5566,11 +5587,28 @@ html:not([data-pointer]) .tr-ok:focus-visible {
   display: flex;
   flex-direction: column;
 }
+/* The name, and "Nova" after it while its level is a guess no one picked (the name gives way first). */
+.tr-row__line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
 .tr-row__nm {
+  min-width: 0;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Text in the attention color, no plate: on a row after the name, in a subject's line after its summary. */
+.tr-new {
+  flex: none;
+  color: var(--attention);
+  font-weight: 600;
+}
+.tr-row__line .tr-new {
+  font-size: 12.5px;
 }
 .tr-row[data-off] .tr-row__nm {
   color: var(--faint);
@@ -5585,67 +5623,11 @@ html:not([data-pointer]) .tr-ok:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The mark sits on the first line (centered on its 18px line box), so wrapped text never pushes it down. */
-.tr-row__why {
-  gap: 7px;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--muted);
-  margin-top: 1px;
-  min-width: 0;
-}
-.tr-row__why span {
-  min-width: 0;
-}
-.tr-row__why b {
-  color: var(--ink2);
-  font-weight: 600;
-}
 .tr-row__ctl {
   display: flex;
   align-items: center;
   gap: 12px;
   flex: none;
-}
-.tr-ok {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  height: var(--control-h-sm);
-  padding: 0 var(--control-px-sm);
-  border-radius: var(--control-r-sm);
-  font-weight: 600;
-  font-size: var(--control-fs-sm);
-  line-height: normal;
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: var(--e1), var(--top);
-  transition:
-    transform 0.18s var(--spring),
-    box-shadow 0.18s var(--out);
-}
-.tr-ok:hover {
-  box-shadow: var(--e2), var(--top);
-}
-.tr-ok:active {
-  transform: scale(0.96);
-}
-.tr-link {
-  all: unset;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--muted);
-  border-radius: 8px;
-  padding: 4px 6px;
-  margin: -4px -6px;
-  flex: none;
-}
-.tr-link:hover {
-  color: var(--ink);
 }
 .tr-tag {
   display: inline-flex;
@@ -5717,11 +5699,6 @@ html:not([data-pointer]) .tr-ok:focus-visible {
 .tr-legend [data-level="off"] {
   color: var(--faint);
 }
-.tr-done .tr-link {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin-top: 18px;
-}
 @media (max-width: 640px) {
   .tr-done {
     padding: 18px;
@@ -5737,18 +5714,6 @@ html:not([data-pointer]) .tr-ok:focus-visible {
   .tr-legend {
     flex-direction: column;
     gap: 6px;
-  }
-  .tr-decide__h {
-    padding: 14px 14px 8px;
-  }
-  .tr-decide .tr-row__ctl {
-    gap: 8px;
-  }
-  .tr-decide .tr-seg .ac-toolpx-swatch {
-    display: none;
-  }
-  .tr-decide .tr-seg .ac-seg__item {
-    padding: 0 8px;
   }
   .tr-subj__h {
     grid-template-columns: minmax(0, 1fr) 16px;
@@ -5784,12 +5749,6 @@ html:not([data-pointer]) .tr-ok:focus-visible {
 @media (max-width: 400px) {
   .tr-seg .ac-toolpx-swatch {
     display: none;
-  }
-  .tr-decide .tr-row__ctl {
-    flex-wrap: wrap;
-  }
-  .tr-decide .tr-seg .ac-seg__item {
-    padding: 0 6px;
   }
 }
 /* The agent's tools (read only, `ToolLevelsView`) also show in the panel beside its DM (`agp-side`): there the pixel
@@ -8882,7 +8841,7 @@ a.machine-row__name:hover {
 
 /* /conectar: confirm a computer's code (ADR 0036 §5). Calm; the sky only as a faint horizon. */
 .connect-page__code {
-  margin: 4px 0;
+  margin: 0;
   font-family: var(--font-dot);
   font-variation-settings: "ROND" 100;
   font-weight: 600;
@@ -8893,18 +8852,19 @@ a.machine-row__name:hover {
   text-align: center;
 }
 .connect-page__computer {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
+  padding: var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
+}
+/* The one caution before the buttons, its last word never alone on a line. */
+.connect-page__note {
+  text-wrap: pretty;
 }
 .connect-page__actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 /* Agent page: which computer. */
@@ -10860,15 +10820,6 @@ html:not([data-pointer]) .agp-cell:focus-visible {
 }
 .agp-li__link:hover {
   text-decoration: underline;
-}
-/* "More": the menu of the tabs that aren't in the bar, a tab itself (the kit keeps it in view at the bar's end). */
-.agp-tabs .agp-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.agp-tabs .agp-more .ac-icon:last-child {
-  color: var(--faint);
 }
 .agp-changed {
   display: inline-flex;
@@ -13688,6 +13639,10 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   .agp-addacct__step.ac-iconline > .ac-btn {
     max-width: calc(100% - 32px);
   }
+  /* The panel's one main button under its form (the endpoint's "Concluir") as wide as the panel, as a card's is. */
+  .ai-panel .ai-endpoint__foot > :only-child {
+    flex: 1;
+  }
   /* Its icon stays on the first line, as an `.ac-iconline` lead does, and one line still makes a 32px button. */
   @supports (top: 1lh) {
     :is(.ai-panel__row, .agp-addacct__step) > .ac-btn {
@@ -15372,16 +15327,13 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 .shell:has(> .sidebar[data-layout="column"][data-float="true"]) {
   padding-left: 64px;
 }
-/* "Convite enviado" after an invited address: a long address keeps most of the row, the tag gives way first and ends
-   in an ellipsis (the row's title has it). */
+/* "Convite enviado" after an invited address: the tag is a word and stays whole, the address gives way and ends in an
+   ellipsis (the row's title has it whole). */
 .sidebar__item > .sidebar__item-label:has(+ .sidebar__kind) {
-  flex: 0 0 auto;
-  max-width: 60%;
+  flex: 0 1 auto;
 }
 .sidebar__kind.ac-tag {
-  flex: 0 1 auto;
-  min-width: 0;
-  text-overflow: ellipsis;
+  flex: none;
 }
 /*
  * A name and an agent's role (`RowName`), in both lists: the role right after the name, in the time's quiet words, no

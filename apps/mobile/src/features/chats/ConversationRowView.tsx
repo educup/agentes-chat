@@ -1,4 +1,5 @@
 import { usePrefetchConversation } from "@agenteschat/client";
+import { upperFirst } from "@agenteschat/client/lib/format";
 import { Link } from "expo-router";
 import { memo, type ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
@@ -85,7 +86,7 @@ export const ConversationItem = memo(function ConversationItem({
   onPick,
   picked = false,
 }: ConversationItemProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   // Beside the list (ADR 0212) the open conversation's row stays lit, and a press opens it there: nothing is pushed.
   // Conversas and Threads each light their own (the opener's split).
@@ -146,7 +147,8 @@ export const ConversationItem = memo(function ConversationItem({
             tone={l.strong ? "ink2" : "muted"}
             style={[LIST_PREVIEW, l.em ? styles.em : null, l.amber ? { color: c.amber } : null]}
           >
-            {l.word}
+            {/* It starts the line: its first letter up, as every status word that does ("Waiting for you"). */}
+            {upperFirst(l.word, i18n.language)}
           </Text>
           {l.rest}
         </Text>

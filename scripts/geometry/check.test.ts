@@ -128,12 +128,13 @@ describe("geometry check", () => {
     for (const rule of ["pagetop", "groupedge", "menuitem", "rowpad", "emptyselect", "toolorder", "toolrow", "captop"])
       expect(SELF_TESTED).toContain(rule);
     for (const rule of ["timeedge", "panefill", "bleed", "stampout", "stampover"]) expect(SELF_TESTED).toContain(rule);
-    // Words squeezed beside actions, a lone main button on a phone, buttons 8 apart and never split by words before
-    // them, one height in a row, a fact on one line, Desfazer in its sentence, a count that calls on someone readable
-    // on what's behind it.
+    // Words squeezed beside actions, a lone main button on a phone, a notice's action under its words there, buttons 8
+    // apart and never split by words before them, one height in a row, a fact on one line, Desfazer in its sentence, a
+    // count that calls on someone readable on what's behind it.
     for (const rule of [
       "squeeze",
       "loneprimary",
+      "noticeact",
       "btngap",
       "btnsplit",
       "toolheight",
@@ -228,11 +229,12 @@ describe("geometry check", () => {
       "const here = (r: string) => (width >= 640 ? !PHONE_ONLY.includes(r) : !DESKTOP_ONLY.includes(r));",
     );
     expect(DESKTOP_ONLY).toEqual(["floating", "toolorder"]);
-    expect(PHONE_ONLY).toEqual(["loneprimary"]);
+    expect(PHONE_ONLY).toEqual(["loneprimary", "noticeact"]);
     for (const rule of [...DESKTOP_ONLY, ...PHONE_ONLY]) expect(SELF_TESTED).toContain(rule);
-    // The rule itself says nothing at a desktop's width, so a screen never fails it there.
+    // The rules themselves say nothing at a desktop's width, so a screen never fails them there.
     const rules = readFileSync(join(import.meta.dir, "rules.js"), "utf8");
-    expect(rules).toMatch(/loneprimary\(out\) \{\s*if \(innerWidth >= 640\) return;/);
+    for (const rule of PHONE_ONLY)
+      expect(rules).toMatch(new RegExp(`${rule}\\(out\\) \\{\\s*if \\(innerWidth >= 640\\) return;`));
   });
 
   test("the self-test opens a card, a popover, a dialog and a list over each other: each must be the topmost", () => {

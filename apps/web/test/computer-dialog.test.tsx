@@ -634,7 +634,7 @@ describe("switching between the page and the screen, and watching the page", () 
     expect(box().textContent).not.toContain("Abrindo o computador da Ada…");
   });
 
-  test("watching the page: a click or a key on it asks, the question stays until Cancelar, and nothing reaches the page", async () => {
+  test("watching the idle agent's page: a key asks, a click takes control with no question, and nothing reaches the page", async () => {
     const t = await dialog({ desktop: { available: false, reason: "no_desktop" }, browser: true });
     await act(async () => t.sockets.realtime.last().open());
     await act(async () => t.sockets.realtime.last().push(pageFrame));
@@ -642,15 +642,17 @@ describe("switching between the page and the screen, and watching the page", () 
     const stage = box().querySelector(".brw-ac__stage") as HTMLElement;
     const img = stage.querySelector(".brw-ac__page img") as HTMLElement;
     const prompt = () => box().querySelector(".dsk-ask") as HTMLElement | null;
-    await act(async () => fireEvent.pointerDown(img, { pointerType: "mouse", button: 0 }));
-    expect(prompt()?.textContent).toContain("Quer assumir o controle?");
-    await act(async () => fireEvent.pointerDown(img, { pointerType: "mouse", button: 0 }));
-    expect(prompt()).not.toBeNull();
-    await click(within(prompt() as HTMLElement).getByRole("button", { name: "Cancelar" }));
-    expect(prompt()).toBeNull();
+    // Take control waits on the picture, out of the head.
+    expect(stage.querySelector(".cmp-over button")?.textContent).toBe("Assumir o controle");
     stage.focus();
     await act(async () => void fireEvent.keyDown(stage, { key: "a" }));
-    expect(prompt()).not.toBeNull();
+    expect(prompt()?.textContent).toContain("Quer assumir o controle?");
+    await click(within(prompt() as HTMLElement).getByRole("button", { name: "Cancelar" }));
+    expect(prompt()).toBeNull();
+    await act(async () => fireEvent.pointerDown(img, { pointerType: "mouse", button: 0 }));
+    await settle(2);
+    expect(prompt()).toBeNull();
+    expect(calls(t, "browser.takeover")).toHaveLength(1);
     const sent = t.sockets.realtime.last().sent.filter((f) => (f as { type: string }).type === "browser.input");
     expect(sent).toEqual([]);
   });

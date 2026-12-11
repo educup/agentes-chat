@@ -423,7 +423,7 @@ describe("custom MCP servers", () => {
     ]);
   });
 
-  test("API key: tools come in unclassified and hidden; classified ones reach the agent with our scopes", async () => {
+  test("API key: tools come in working at their level (a guess asks for approval) and reach the agent with our scopes", async () => {
     f = await setup();
     const mcp = ticketsMcp();
     const deps = depsOf(f, { connect: mcp.connect });
@@ -435,12 +435,14 @@ describe("custom MCP servers", () => {
     if (started.status !== "connected") throw new Error(`expected connected, got ${started.status}`);
     const server = started.server;
     expect(server).toMatchObject({ label: "Tickets", authType: "api_key", reviewedAt: null });
-    expect(server.tools.map((t) => [t.name, t.access, t.readOnlyHint])).toEqual([
-      ["close_ticket", null, null],
-      ["list_tickets", null, true],
+    // Nothing waits for a person (ADR 0016 addendum of 2026-12-09): the annotated read reads; `close_ticket`, which no
+    // rule decides (and no judge here), asks for approval and is marked new until someone sets its level.
+    expect(server.tools.map((t) => [t.name, t.access, t.readOnlyHint, t.pending])).toEqual([
+      ["close_ticket", "approval", null, true],
+      ["list_tickets", "read", true, false],
     ]);
     expect(JSON.stringify(await f.db.select().from(schema.connectorConnections))).not.toContain("tk_secret_12345");
-    // A new server is every agent's, whole: its tools reach them once classified (below).
+    // A new server is every agent's, whole: its tools reach them at once (below).
     expect(
       (await f.db.select().from(schema.agentScopes))
         .filter((g) => g.connectionId === server.id)
@@ -474,11 +476,16 @@ describe("custom MCP servers", () => {
       threadRootId: msg.id,
       triggerMessageId: msg.id,
     };
-    expect(await source.tools(ctx)).toEqual([]); // nothing classified yet
-    // Not even `all` shows unclassified tools.
+    // Offered as they came in, nobody saving anything: the guessed one as a write that asks.
+    expect((await source.tools(ctx)).map((t) => [t.name, t.scope, t.sensitive])).toEqual([
+      ["tickets_close_ticket", `custom:${server.id}:write`, true],
+      ["tickets_list_tickets", `custom:${server.id}:read`, false],
+    ]);
+    expect((await gateway.list(ctx)).map((t) => t.name).sort()).toEqual([
+      "tickets_close_ticket",
+      "tickets_list_tickets",
+    ]);
     const none = { all: false, connectors: {}, scopes: [], tools: { allow: [], deny: [] } };
-    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, { ...none, all: true });
-    expect(await gateway.list(ctx)).toEqual([]);
     await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, none);
 
     await saveCustomTools(deps, f.owner.id, f.org.id, server.id, {
@@ -548,10 +555,13 @@ describe("custom MCP servers", () => {
       ),
     ).rejects.toBeInstanceOf(ValidationError);
 
-    // A new tool on the server comes back unclassified and stays hidden.
+    // A new tool on the server comes in working too: a guess, so it asks for approval and is marked new.
     mcp.state.extra = true;
     const refreshed = await refreshCustomServer(deps, f.owner.id, f.org.id, server.id);
-    expect(refreshed.tools.find((t) => t.name === "reopen_ticket")?.access).toBeNull();
+    expect(refreshed.tools.find((t) => t.name === "reopen_ticket")).toMatchObject({
+      access: "approval",
+      pending: true,
+    });
 
     // Turned off: never offered, not waiting for review, and the suggestion doesn't turn it back on.
     const off = await saveCustomTools(deps, f.owner.id, f.org.id, server.id, {
@@ -559,10 +569,14 @@ describe("custom MCP servers", () => {
       tools: [{ name: "close_ticket", access: "off", label: "Fechar chamado" }],
     });
     expect(off.tools.find((t) => t.name === "close_ticket")?.access).toBe("off");
-    expect((await source.tools(ctx)).map((t) => t.name)).toEqual(["tickets_list_tickets"]);
+    expect((await source.tools(ctx)).map((t) => t.name)).toEqual(["tickets_list_tickets", "tickets_reopen_ticket"]);
     const accepted = await acceptCustomSuggestion(deps, f.owner.id, f.org.id, server.id);
     expect(accepted.server.tools.find((t) => t.name === "close_ticket")?.access).toBe("off");
-    expect(accepted.server.tools.find((t) => t.name === "reopen_ticket")?.access).not.toBeNull();
+    // Accepting the suggestion sets no level by a person: the guess stays marked new.
+    expect(accepted.server.tools.find((t) => t.name === "reopen_ticket")).toMatchObject({
+      access: "approval",
+      pending: true,
+    });
   });
 
   test("Semrush's key goes as `Authorization: Apikey <key>`, to its v2 server (other keys stay Bearer)", async () => {

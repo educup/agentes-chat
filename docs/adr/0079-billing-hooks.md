@@ -212,3 +212,11 @@ workspace and this person:
   (`planDiscountOf`), the billing service's open the token and give the answers.
 
 Deploy order: either. Until the billing service answers the address, the step shows the plan's own price.
+
+## Amendment (2026-12-08): paying from an outside chat (§3)
+
+- `from` also takes `surface`: the plan view a person opens from an outside chat while the workspace is on a billing
+  hold (ADR 0187 §12). Its `return` is exactly `/v`, the page they came from, outside any workspace, never anything
+  else. The app's own `returnTo` can't name it (`linkReturnPath` still takes `/org/{orgId}/…` alone).
+- The billing service accepts `/v` as a `return` besides the workspace's paths, and sends the person back there with
+  `?paid=1` as it does elsewhere. Deploy order: the billing service first, then this server.

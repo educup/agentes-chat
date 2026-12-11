@@ -11,6 +11,7 @@ import {
   useCustomServers,
   useDenyAgentProposal,
   useMembers,
+  useModelLabel,
   useRoles,
 } from "@agenteschat/client";
 import {
@@ -20,13 +21,14 @@ import {
   proposalLines,
   proposalStatus,
   routineLeft,
+  settingKey,
   suggestedAiText,
 } from "@agenteschat/client/lib/action-cards";
 import { delegateLine, delegateUndoLine } from "@agenteschat/client/lib/approval-words";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { connectedItems, itemName } from "@agenteschat/client/lib/connected";
 import { can } from "@agenteschat/client/lib/permissions";
-import { sentToText } from "@agenteschat/client/lib/proposals";
+import { sentToText, settingLineText } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import type { ReactNode } from "react";
@@ -323,9 +325,45 @@ function Lines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDraft }) {
   const servers = useCustomServers(orgId);
   const catalog = useCatalog();
   const apps = connectedItems(connections.data ?? [], servers.data ?? [], catalog.data?.connectors ?? []);
+  const modelLabel = useModelLabel();
+  const roles = useRoles(orgId).data?.roles ?? [];
   const says = (level: "read" | "write" | undefined, name: string) =>
     t(level === "write" ? "newAgent.preview.readsWrites" : "newAgent.preview.reads", { name });
   const shown = (l: ProposalLine): { icon: ReactNode; text: string } => {
+    if (l.kind === "approvals")
+      return {
+        icon: <Icon name="shield" size={13} color={colors.muted} />,
+        text: `${t("approvalsLevel.title")}: ${t(`approvalsLevel.${draft.approvals ?? "risky"}.when`)}`,
+      };
+    if (l.kind === "setting") {
+      const setting = draft.settings?.find((s) => settingKey(s) === l.id);
+      const words = setting
+        ? settingLineText(
+            t,
+            i18n.language,
+            { ...setting, from: null },
+            {
+              model: (id) => modelLabel(id) ?? id,
+              person: (id) => dir.memberById.get(id)?.name,
+              channel: (id) => channels.data?.find((c) => c.id === id)?.name,
+              role: (id) => roles.find((r) => r.id === id)?.name,
+            },
+          )
+        : null;
+      const mode = setting?.field === "audience" ? (setting.to as { mode?: string }).mode : null;
+      return {
+        icon: (
+          <Icon
+            name={
+              mode === "owner" ? "audienceOwner" : mode === "people" ? "members" : mode ? "audienceEveryone" : "agent"
+            }
+            size={13}
+            color={colors.muted}
+          />
+        ),
+        text: words ? `${words.field}: ${words.to}` : l.id,
+      };
+    }
     if (l.kind === "channel") {
       const name = channels.data?.find((c) => c.id === l.id)?.name;
       return {

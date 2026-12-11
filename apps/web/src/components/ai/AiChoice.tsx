@@ -31,7 +31,6 @@ import {
   Icon,
   matchesWords,
   ProviderLogo,
-  planLevel,
   planLine,
   SearchSelect,
   Select,
@@ -122,9 +121,8 @@ function Room({ usage }: { usage: PlanUsage | null | undefined }) {
       </span>
     );
   if (!line.top) return null;
-  const level = planLevel(line.top.used, false);
   return (
-    <span className="aa-room" data-level={level} title={line.title}>
+    <span className="aa-room" data-level={line.level} title={line.title}>
       <span className="aa-room__bar" aria-hidden="true">
         <i style={{ width: `${Math.max(line.top.used, 4)}%` }} />
       </span>

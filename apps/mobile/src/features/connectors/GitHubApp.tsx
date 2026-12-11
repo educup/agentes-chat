@@ -14,7 +14,7 @@ import {
   useStartGitHubLink,
 } from "@agenteschat/client";
 import { GITHUB_APP_AUTH } from "@agenteschat/client/lib/connected";
-import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import {
   githubAppName,
   githubAppPanel,
@@ -60,6 +60,8 @@ export function useInstallGitHubAppHere() {
       if (result.type !== "success") return { installed: false, error: null };
       const answer = authAnswerOf(result.url);
       if (answer?.kind === "error") {
+        // Cancelled at GitHub: as if the browser sheet were closed.
+        if (cancelledReturn(answer.error)) return { installed: false, error: null };
         if (answer.error !== "requested") return { installed: false, error: oauthReturnText(t, answer.error) };
         toast({ title: oauthReturnText(t, answer.error), icon: "info" });
         return { installed: false, error: null };

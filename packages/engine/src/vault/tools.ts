@@ -1,6 +1,6 @@
 import { vaultRule, vaultRuleLabel } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
 import { cutText } from "../format";
+import { place as appPlace } from "../places";
 import { VAULT_LIST_TOOL, VAULT_READ_SCOPE, VAULT_SAVE_TOOL, VAULT_WRITE_SCOPE } from "../tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -25,6 +25,8 @@ import {
   vaultPlaceName,
   vaultRefusalOutput,
 } from "./index";
+import { askLine } from "./refusals";
+import { userNameOf } from "./views";
 
 /**
  * The Vault as tools (ADR 0144): what people saved for the agent, found before it asks them (`vault_list`), and the
@@ -116,12 +118,6 @@ function itemLine(item: VaultItemForAgent, owner: string): string {
   }
 }
 
-/** The person's name as the agent reads it, or "them" when it can't be found. */
-async function nameOf(ctx: ToolContext, userId: string) {
-  const [u] = await ctx.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
-  return u?.name?.trim() || "them";
-}
-
 const TAKES_NEW: Record<VaultPlace["writes"], string> = {
   yes: "takes new logins",
   read_only:
@@ -152,16 +148,20 @@ export function vaultPlacesText(places: VaultPlace[]): string | null {
  */
 export function vaultUnreachedText(
   unreached: VaultUnreached[],
-  who: { name: string | null; manages?: boolean },
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
 ): string | null {
   if (unreached.length === 0) return null;
+  const one =
+    who.mayAsk === false
+      ? ""
+      : " For one login or key kept there, call request_secret: its card shares it with you in one press.";
   const person = who.name ?? "its owner";
   const team = `whoever manages the workspace's credentials${who.name && who.manages ? ` (${who.name} does)` : ""}`;
   return [
     "Connected, but you have no access. These password managers are connected to the Vault and you are not one of the agents that may use them, so nothing kept in them is shown to you. Never tell a person that nothing is connected: say which one is connected, that you have no access to it yet, and who gives it.",
     ...unreached.map(
       (u) =>
-        `- ${vaultPlaceName(u.place)} (${u.scope === "team" ? "team" : `personal, ${person}`}, ${u.hasItems ? "has items" : "no items read yet"}): ${u.scope === "team" ? team : person} gives you access in Settings, Vault, Connections, "Default access" of that connection.`,
+        `- ${vaultPlaceName(u.place)} (${u.scope === "team" ? "team" : `personal, ${person}`}, ${u.hasItems ? "has items" : "no items read yet"}): ${u.scope === "team" ? team : person} gives you access to all of it in ${appPlace("vault_connections")}.${one}`,
     ),
   ].join("\n");
 }
@@ -169,7 +169,8 @@ export function vaultUnreachedText(
 /** What `vault_list` answers (see the file's comment): never a value. */
 export function vaultListText(
   items: VaultItemForAgent[],
-  who: { name: string | null; manages?: boolean },
+  /** `mayAsk`: `request_secret` is the run's to use (unset: it is). */
+  who: { name: string | null; manages?: boolean; mayAsk?: boolean },
   filtered: boolean,
   places: VaultPlace[] = [],
   unreached: VaultUnreached[] = [],
@@ -183,7 +184,7 @@ export function vaultListText(
       : who.name
         ? `Nothing in the Vault is shared with you for ${who.name}.`
         : "Nobody is behind this run, and nothing in the Vault open to everyone in the workspace is shared with you.";
-    return `${none} A person adds a login, a key or contact details in Settings, Vault, and picks the agents that may use it; a password or key typed in your request card (request_secret) can be kept there with "Save to the Vault".${closed ? `\n\n${closed}` : ""}${kept ? `\n\n${kept}` : ""}`;
+    return `${none} ${askLine(who.mayAsk !== false)} Contact details: ask for them and keep them with vault_save. People find the Vault in ${appPlace("vault")}. In a conversation read on an outside chat, send_view_link with view \`secret\` sends a button to a page where the person types a password or key into the Vault.${closed ? `\n\n${closed}` : ""}${kept ? `\n\n${kept}` : ""}`;
   }
   const shown = items.slice(0, VAULT_LIST_MAX);
   const owner = who.name ?? "its owner";
@@ -269,13 +270,13 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
           person,
           VAULT_LIST_MAX,
         );
-        const name = person.personId ? await nameOf(ctx, person.personId) : null;
+        const name = person.personId ? await userNameOf(ctx.db, person.personId) : null;
         const places = await listVaultPlaces(deps, run, person);
         const unreached = await listUnreachedConnections(deps, run, person);
         return {
           content: vaultListText(
             items,
-            { name, manages: person.manages },
+            { name, manages: person.manages, mayAsk: person.mayAsk },
             Boolean(kind || site || query),
             places,
             unreached,
@@ -300,7 +301,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
   const save: ToolDefinition = {
     name: VAULT_SAVE_TOOL,
     description:
-      "Keep contact details in the Vault, or change what isn't secret there. Without `id`: a new contact (`title` and its fields), personal to the person behind this run (only they see it, and their agents use it when they ask). With `id` (from vault_list): change a contact's title or fields, a login's username, or any item's description, on that person's own items, or on the team's when they manage credentials. An item kept in a connected password manager changes there: only a login's username, alone, where that manager takes changes. Passwords and keys are never saved here: people save them in Settings, Vault, or from your request card, and you make your own with `browser_make_password` or `vault_make_password`. Do it when a person asks, or offers details worth keeping.",
+      "Keep contact details in the Vault, or change what isn't secret there. Without `id`: a new contact (`title` and its fields), personal to the person behind this run (only they see it, and their agents use it when they ask). With `id` (from vault_list): change a contact's title or fields, a login's username, or any item's description, on that person's own items, or on the team's when they manage credentials. An item kept in a connected password manager changes there: only a login's username, alone, where that manager takes changes. Passwords and keys never go through here or the chat: in a conversation read on an outside chat, send_view_link with view `secret` sends a button to a page where the person types it into the Vault. In the app they save it in the Vault themselves, or from your request card, and you make your own with `browser_make_password` or `vault_make_password`. Do it when a person asks, or offers details worth keeping.",
     scope: VAULT_WRITE_SCOPE,
     inputSchema: {
       type: "object",
@@ -353,7 +354,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
         // The item by its id, never by what was written on it (ADR 0144 §4): vault_list shows that as data.
         if (result.outcome === "created") {
           const person = await vaultPersonOfRun(ctx.db, run);
-          const owner = person.personId ? await nameOf(ctx, person.personId) : "the person who asked";
+          const owner = person.personId ? await userNameOf(ctx.db, person.personId) : "the person who asked";
           return {
             content: `Saved the contact to the Vault (id ${item.id}), personal to ${owner}: only they see it, and their agents use it when they ask.`,
             data: { vaultItem: { id: item.id, outcome: result.outcome } },
@@ -372,7 +373,7 @@ export function createVaultToolSource(deps: VaultDeps): ToolSource {
   const remove: ToolDefinition = {
     name: VAULT_DELETE_TOOL,
     description:
-      "Delete an item you saved yourself (a contact you kept with vault_save) from the Vault, only when a person asks. Anything else people delete in Settings, Vault. It can't be undone.",
+      "Delete an item you saved yourself (a contact you kept with vault_save) from the Vault, only when a person asks. Anything else people delete themselves. It can't be undone.",
     scope: VAULT_WRITE_SCOPE,
     inputSchema: {
       type: "object",

@@ -711,5 +711,39 @@ describe("the column's Threads", () => {
     const threads = within(column() as HTMLElement).getByRole("region", { name: "Threads" });
     const [line] = within(threads).getAllByRole("button", { name: /^Thread de / });
     expect(line?.querySelector(".side-row__title")?.textContent).toMatch(/^Thread de \S/);
+    // Led by the face of who started it, as a member's row, never a kind's mark.
+    expect(line?.querySelector(":scope > .ac-avatar")).toBeTruthy();
+    expect(line?.querySelector(".ac-kindmark")).toBeNull();
+  });
+
+  test("a section's header reads as the sidebar's parts: its title and count, the chevron after them, See all last", async () => {
+    widthIs(DESKTOP_QUERY);
+    const api = createFakeApi(seedState());
+    await api.threads.create(ORG_ID, {
+      id: "th-head",
+      channelId: ENG_ID,
+      firstMessageId: "m-1",
+      lastMessageId: "m-1",
+      title: "Release notes",
+    } as Parameters<typeof api.threads.create>[1]);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const threads = within(column() as HTMLElement).getByRole("region", { name: "Threads" });
+    const head = threads.querySelector(":scope > .side-sec__head") as HTMLElement;
+    expect(head.querySelector(":scope > .side-sec__toggle + .side-sec__chev + .side-sec__action")).toBeTruthy();
+    expect(head.lastElementChild?.classList.contains("side-sec__action")).toBe(true);
+    // The toggle holds only the words: no icon before the title.
+    const toggle = within(head).getByRole("button", { expanded: true });
+    expect(toggle.querySelector(".ac-icon")).toBeNull();
+    expect(toggle.querySelector(".side-sec__title + .side-sec__count")?.textContent).toBe("1");
+    expect(within(head).getByRole("link", { name: "Ver todas" })).toBeTruthy();
+    fireEvent.click(toggle);
+    await settle(2);
+    expect(threads.querySelector(".side-sec__body")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // Unfolded again: the fold is kept for every conversation, and the next test starts with it open.
+    fireEvent.click(toggle);
+    await settle(2);
+    expect(threads.querySelector(".side-sec__body")).toBeTruthy();
   });
 });

@@ -365,8 +365,6 @@
     "threadWith": "与 {{name}} 的话题",
     "closedThreadWith": "与 {{name}} 已关闭的话题",
     "missionWith": "与 {{name}} 的专项任务",
-    "startedIn": "始于 #{{channel}}",
-    "startedWith": "始于与 {{name}} 的对话",
     "replies_other": "{{count}} 条回复",
     "repliesWord_other": "回复",
     "dayAt": "{{day}} {{time}}",
@@ -592,7 +590,18 @@
     "summary": "总结聊天",
     "summaryHint": "你不在时发生了什么",
     "remind": "稍后提醒我",
-    "remindHint": "由智能体在这里提醒你"
+    "remindHint": "由智能体在这里提醒你",
+    "allPhotos": "所有照片",
+    "addPhotos_other": "添加 {{count}} 张照片",
+    "photo": "照片",
+    "noPhotos": "无法访问你的照片。请在手机的设置中允许。",
+    "photosEmpty": "这台手机上还没有照片。",
+    "shutter": "拍照",
+    "cameraOptions": "相机选项",
+    "hideOptions": "隐藏相机选项",
+    "flip": "切换相机",
+    "flashOn": "打开闪光灯",
+    "flashOff": "关闭闪光灯"
   },
   "remind": {
     "title": "提醒我",
@@ -800,7 +809,6 @@
     "teamSectionPersonal": "你的智能体",
     "managerQuiet": "没有进行中的事项",
     "state": {
-      "waitsYou": "等你处理",
       "noAi": "未连接 AI",
       "connect": "连接",
       "archived": "已归档",
@@ -1051,7 +1059,7 @@
       "usage": "费用, 开销, 套餐, token, 预算",
       "connectors": "集成, MCP, 服务",
       "skills": "技能",
-      "vault": "密码, 密钥, 登录, 机密",
+      "vault": "密码, 密钥, 登录, 机密, vault, cofre, password, login, key, senha",
       "access": "权限, 智能体访问",
       "apps": "AI 应用, MCP",
       "external": "外部智能体, ChatGPT, Grok, Webhook",
@@ -1813,8 +1821,6 @@
       "page": "浏览器页面。点按即可点击。",
       "graceF": "如果你离开，{{name}} 会等 2 分钟。",
       "graceM": "如果你离开，{{name}} 会等 2 分钟。",
-      "closedHelpF": "登录状态会保存，下次可直接使用。",
-      "closedHelpM": "登录状态会保存，下次可直接使用。",
       "stuckHelpF": "重试会重启浏览器。登录状态会保留。",
       "stuckHelpM": "重试会重启浏览器。登录状态会保留。",
       "key": {
@@ -1836,12 +1842,8 @@
         "no_computerM": "{{name}} 没有电脑。",
         "unavailableF": "{{name}} 的浏览器目前不可用。",
         "unavailableM": "{{name}} 的浏览器目前不可用。",
-        "endedF": "{{name}} 的浏览器已关闭。",
-        "endedM": "{{name}} 的浏览器已关闭。",
         "forbiddenF": "你无权查看此浏览器。",
         "forbiddenM": "你无权查看此浏览器。",
-        "closedF": "{{name}} 的浏览器已关闭。",
-        "closedM": "{{name}} 的浏览器已关闭。",
         "offlineCloudF": "{{name}} 的电脑目前无响应。",
         "offlineCloudM": "{{name}} 的电脑目前无响应。",
         "stuckF": "无法打开 {{name}} 的浏览器。",
@@ -2142,8 +2144,6 @@
     "mcps": "MCP",
     "mcpsNone": "通过地址连接的 MCP 服务器会显示在这里。",
     "addMcp": "添加 MCP",
-    "waitLine_other": "{{count}} 个工具需要你处理",
-    "toolsWait_other": "{{count}} 个需要你处理",
     "connectedState": "已连接",
     "connected": "已连接",
     "seeAll": "查看全部",
@@ -2226,11 +2226,13 @@
     },
     "review": {
       "stepAbout": "它能做什么",
-      "saving": "正在保存…",
       "saveFailed": "无法保存 {{name}} 的工具，请重试。",
       "refreshing": "正在查找…",
       "refreshFailed": "无法重新查找工具，请重试。",
-      "waiting": "在智能体使用之前，需要管理员审核此服务器的工具。"
+      "all": "全部",
+      "newHelp": "新工具在你选择之前会先请求审批。",
+      "instructionsOn": "开启",
+      "instructionsOff": "关闭"
     }
   },
   "invite": {
@@ -2291,7 +2293,6 @@
     "save": "保存并登录",
     "done": "密码已更改。",
     "expired": "此链接已过期",
-    "expiredLead": "密码链接的有效期为 1 小时。",
     "toSignIn": "前往登录"
   },
   "entering": {
@@ -2318,7 +2319,22 @@
     "create": "创建",
     "enter": "进入工作区",
     "shareMessage": "在 agentes.chat 上加入 {{org}}：{{url}}",
-    "failed": "无法保存，请重试。"
+    "failed": "无法保存，请重试。",
+    "purposeLead": "你好，{{first}}。之后可以更改，不会丢失任何内容。",
+    "nameFrom": "名称来自你的邮箱域名 {{domain}}。",
+    "nameSeen": "整个团队都能看到名称和标志。",
+    "logoFailed": "标志没有上传成功。可以在设置中更改。",
+    "orPick": "或者选一项工作",
+    "askTitle": "问问 {{app}}",
+    "askOpen": "打开 {{app}}",
+    "guideOpen": "打开",
+    "appsOn_other": "已连接 {{apps}}",
+    "appsLater": "应用可以之后再连接",
+    "sleeping": "开通套餐前处于休眠",
+    "sleepingLine": "只差一个 agentes.chat 套餐就能开始。",
+    "sleepingLine_female": "只差一个 agentes.chat 套餐就能开始。",
+    "wakes": "套餐开通后，{{name}} 就会醒来，我会在这里通知你。",
+    "wakes_female": "套餐开通后，{{name}} 就会醒来，我会在这里通知你。"
   },
   "ai": {
     "dontRunTitle": "不运行此请求？",
@@ -2345,12 +2361,17 @@
     "another": "其他 AI",
     "question": "{{name}} 用什么来思考？",
     "questionAny": "智能体用什么来思考？",
-    "questionLead": "之后可以在资料中更改。",
     "planRow": "我的 AI 套餐",
     "planRowSub": "在智能体的电脑上登录，无需密钥",
     "keyRow": "密钥",
     "keyRowSub": "按用量付费，直接付给提供方",
-    "stepOf": "{{step}}/{{total}}"
+    "stepOf": "{{step}}/{{total}}",
+    "forAgent": "{{name}} 将用它来思考。账号留在 {{computer}} 上。",
+    "forAgent_female": "{{name}} 将用它来思考。账号留在 {{computer}} 上。",
+    "forAgentKey": "{{name}} 将用它来思考。按用量付费，直接付给提供方。",
+    "forAgentKey_female": "{{name}} 将用它来思考。按用量付费，直接付给提供方。",
+    "useOn": "用于 {{name}}",
+    "useOn_female": "用于 {{name}}"
   },
   "crash": {
     "text": "请重试以继续。",
@@ -2821,11 +2842,6 @@
     },
     "pinned": "已置顶",
     "unpinned": "已取消置顶",
-    "sizeHint": {
-      "s": "手机上占半行，网页上占仪表盘的四分之一。",
-      "m": "手机上占整行，网页上占仪表盘的一半。",
-      "l": "占整行，放大显示。网页上占仪表盘的一半，高度加倍。"
-    },
     "widget": {
       "caresFor": "{{name}} 负责",
       "refreshing": "{{name}} 正在更新。",
@@ -3305,5 +3321,57 @@
     "codeText": "发送在那里打开的消息,然后回到这里。",
     "openFailed": "无法在这台手机上打开 {{surface}}。请改为把下面的代码发过去。",
     "orType": "或在那里发送此代码"
+  },
+  "arrival": {
+    "ai": {
+      "more": "更多选项",
+      "moreLine": "Cursor、编程套餐或 API 密钥"
+    },
+    "perm": {
+      "why": "让应用在你的手机上顺畅运行",
+      "whyCount": "{{n}}/{{total}} · 让应用在你的手机上顺畅运行",
+      "footIos": "你随时可以在 iPhone 的“设置”中更改。",
+      "footAndroid": "你随时可以在 Android 的“设置”中更改。",
+      "mic": {
+        "title": "和团队对话",
+        "text": "给智能体和成员发送语音消息。只有按住按钮时，麦克风才会录音。",
+        "row": "语音消息",
+        "rowLine": "在对话中以及回复智能体时"
+      },
+      "photos": {
+        "title": "与其解释，不如展示",
+        "text": "直接从图库在对话中发送截图和照片。",
+        "row": "发送照片和截图",
+        "rowLine": "由你逐张挑选"
+      },
+      "location": {
+        "title": "当智能体需要知道你在哪里时",
+        "text": "它会在对话中询问，只有你轻点“共享”时才会发送你的位置。",
+        "row": "仅在你共享时",
+        "rowLine": "从不在后台获取"
+      }
+    },
+    "tour": {
+      "computerText": "它们自己打开网站、使用应用、运行代码。在 iPhone 上，你可以在灵动岛和锁定屏幕上跟进进度，实时观看或接手操作。",
+      "computerTextAndroid": "它们自己打开网站、使用应用、运行代码。在手机上，你可以通过通知跟进进度，实时观看或接手操作。",
+      "doing": "正在回复客户",
+      "live": "实时",
+      "lines": {
+        "a": "有人看过新提案吗？",
+        "c": "本月总结已经好了。",
+        "d": "新网站周五上线。"
+      },
+      "linesPersonal": {
+        "a": "保洁改到周四了。",
+        "c": "机票降价了。",
+        "d": "已预约周二就诊。"
+      },
+      "wrote": "{{name}} 今天写道：“发货延误？那就提供免运费。”",
+      "wrotePersonal": "{{name}} 今天写道：“电费 10 号到期。”",
+      "savedToday": "{{name}} 今天保存",
+      "savedYesterday": "{{name}} 昨天保存",
+      "savedMonday": "{{name}} 周一保存",
+      "now": "现在"
+    }
   }
 }

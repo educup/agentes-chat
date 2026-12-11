@@ -648,6 +648,7 @@ export function ChatList({
   listEnd,
   listPad,
   hasPin,
+  topEdge,
 }: Pick<
   ChatData,
   | "isThread"
@@ -720,6 +721,8 @@ export function ChatList({
     listEnd: SharedValue<number>;
     listPad: ComponentProps<typeof ConversationList>["contentContainerStyle"];
     hasPin: boolean;
+    /** What lies over the conversation under its floating day: the soft edge under the header (`EdgeBlur`). */
+    topEdge?: ReactNode;
   }) {
   // Measuring builds only: the list's own first render, one of the opening's moments, and the end of the task that
   // drew its first rows with it (placing itself, the list draws and measures them before that task ends: `perf-bench`).
@@ -1080,6 +1083,7 @@ export function ChatList({
             </JumpToMessageContext.Provider>
           </StickerStageContext.Provider>
         </ConversationSeat>
+        {topEdge ?? null}
         <DayPill day={topDay} shown={dayShown} top={hasPin ? 8 : headerHeight + 8} />
       </View>
     </Animated.View>

@@ -165,9 +165,12 @@ export interface CustomToolView {
   name: string;
   description: string;
   readOnlyHint: boolean | null;
-  /** Our suggestion until an admin decides (`accept-suggestion` applies it). */
+  /** What the classifier said (annotations, the verb, the judge). */
   suggestedAccess: ToolAccess | null;
-  /** Null = not decided yet (hidden from agents, waits for review). */
+  /**
+   * The level agents get it at. A tool comes in with one (`arrivalAccess`, ADR 0016 addendum of 2026-12-09); null only
+   * on a row stored before that and not listed since (agents don't get it until then).
+   */
   access: ToolDecision | null;
   /** What the tool does now: the decision, else the suggestion. */
   level: ToolDecision;
@@ -177,7 +180,10 @@ export interface CustomToolView {
   suggestionReason: ReasonCode | null;
   /** Deletes, sends, pays…: may only ask for approval or be off. */
   sensitive: boolean;
-  /** The name couldn't decide it and no one confirmed the suggestion yet ("Precisam da sua decisão"). */
+  /**
+   * The name couldn't decide it and no one set its level yet: it came in asking for approval, and the apps mark it
+   * "Nova" until a person picks a level (ADR 0016 addendum of 2026-12-09).
+   */
   pending: boolean;
   /** Off: never offered to agents. */
   off: boolean;
@@ -272,6 +278,16 @@ async function toolRows(db: Database, connectionIds: string[]) {
 type ToolRow = typeof customTools.$inferSelect;
 const AMBIGUOUS: readonly string[] = ["judge", "judge_failed"];
 const isPending = (t: ToolRow) => AMBIGUOUS.includes(t.suggestionSource ?? "") && t.confirmedAt === null;
+
+/**
+ * The level a tool works at when it comes in, and that a row stored before levels came on arrival takes on its next
+ * listing (ADR 0016 addendum of 2026-12-09): nothing waits hidden for a person. The classifier's level, but approval
+ * when the tool is sensitive or the level is a guess (the judge's, or none when it couldn't answer): the agent asks in
+ * the chat, and "Aprovar sempre" there frees it. A person changes it on the tools' screen whenever they want.
+ */
+function arrivalAccess(cls: ToolClass, sensitive: boolean): ToolAccess {
+  return sensitive || AMBIGUOUS.includes(cls.source) ? "approval" : cls.level;
+}
 
 function toolView(t: ToolRow, prefix: string | null): CustomToolView {
   const suggestedAccess = ACCESS.includes(t.suggestedAccess as ToolAccess) ? (t.suggestedAccess as ToolAccess) : null;
@@ -765,13 +781,15 @@ async function keepAccount(db: Database, c: ConnectorConnection, account: Provid
 export class ToolsUnreadable extends Error {}
 
 /**
- * Lists the server's tools again: new ones come in unclassified (hidden from
- * agents until an admin classifies them), gone ones are marked removed. Each
- * gets a suggestion (annotations, the verb, else the judge: its answers are
- * kept per tool name and asked again only when its description changed). A tool
- * that turns out sensitive can't stay free: its read/write decision becomes
- * approval. A level nobody set by hand follows a stricter suggestion (a read
- * that became a write); no level ever gets looser here.
+ * Lists the server's tools again: new ones come in working at their level
+ * (`arrivalAccess`: approval when sensitive or a guess, ADR 0016 addendum of
+ * 2026-12-09), gone ones are marked removed. Each gets a suggestion
+ * (annotations, the verb, else the judge: its answers are kept per tool name and
+ * asked again only when its description changed). A row stored with no level
+ * (before levels came on arrival) takes one the same way. A tool that turns out
+ * sensitive can't stay free: its read/write decision becomes approval. A level
+ * nobody set by hand follows a stricter suggestion (a read that became a write);
+ * no level ever gets looser here.
  */
 export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) {
   const preset = presetForServer(c.serverUrl);
@@ -853,6 +871,8 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
       const stricter = free && old.confirmedAt === null && ACCESS.indexOf(cls.level) > ACCESS.indexOf(free);
       // A warning the server did not send when the level was chosen asks again, unlocked: the admin may set it back.
       const warnedNow = tool.destructiveHint === true && old.destructiveHint !== true;
+      // Stored before levels came on arrival and never saved: it takes one now, as a new tool would.
+      const unset = !DECISIONS.includes(old.access as ToolDecision);
       await deps.db
         .update(customTools)
         .set({
@@ -860,11 +880,13 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
           readOnlyHint: tool.readOnlyHint ?? null,
           destructiveHint: tool.destructiveHint ?? null,
           ...suggestion,
-          ...(free && (suggestion.sensitive || warnedNow)
-            ? { access: "approval" }
-            : stricter
-              ? { access: cls.level }
-              : {}),
+          ...(unset
+            ? { access: arrivalAccess(cls, suggestion.sensitive) }
+            : free && (suggestion.sensitive || warnedNow)
+              ? { access: "approval" }
+              : stricter
+                ? { access: cls.level }
+                : {}),
           removedAt: null,
         })
         .where(eq(customTools.id, old.id));
@@ -877,7 +899,7 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
         readOnlyHint: tool.readOnlyHint ?? null,
         destructiveHint: tool.destructiveHint ?? null,
         ...suggestion,
-        access: null,
+        access: arrivalAccess(cls, suggestion.sensitive),
         label: humanize(tool.name).slice(0, 120),
       });
     }
@@ -1126,10 +1148,9 @@ export interface ToolDecisionInput {
 }
 
 /**
- * Saves the label and each tool's classification (admins). Only classified
- * tools are offered to agents; `approval` tools always ask a person; `off`
- * tools are never offered and don't wait for review. Sensitive tools may
- * only ask for approval or be off. `useInstructions`, when given: whether
+ * Saves the label and each tool's level (admins): one tool or all of them (the
+ * phone saves each change at once). `approval` tools always ask a person; `off`
+ * tools are never offered. Sensitive tools may only ask for approval or be off. `useInstructions`, when given: whether
  * agents get the server's own instructions (left as it is otherwise).
  */
 export async function saveCustomTools(
@@ -1216,9 +1237,10 @@ export async function classifiedTools(db: Database, connection: { id: string; or
 const toolsKey = (c: { id: string; orgId: string }) => `${c.orgId}:tools:${c.id}`;
 
 /**
- * Applies our suggestion to every tool not classified yet (admins), in one
- * call. Returns the server and the agents that don't have access to it yet,
- * so the app can offer to grant it.
+ * Applies our suggestion to every tool with no level yet (admins), in one call:
+ * since tools come in with a level (ADR 0016 addendum of 2026-12-09) only rows
+ * stored before that and not listed since. Returns the server and the agents that
+ * don't have access to it yet, so the app can offer to grant it.
  */
 export async function acceptCustomSuggestion(deps: CustomDeps, actorId: string, orgId: string, id: string) {
   await connectionFor(deps.db, actorId, orgId, id, "change");
@@ -1233,7 +1255,7 @@ export async function acceptCustomSuggestion(deps: CustomDeps, actorId: string, 
           : suggestAccess(t)
     ) as ToolDecision;
     if (t.sensitive && (access === "read" || access === "write")) access = "approval";
-    // Accepting applies the suggestion; ambiguous tools still wait for a person's decision.
+    // Accepting applies the suggestion; a guessed tool stays marked new until a person picks its level.
     return { name: t.name, access, label: t.label, confirmed: false };
   });
   const server = await saveCustomTools(deps, actorId, orgId, id, { label: c.label, tools });

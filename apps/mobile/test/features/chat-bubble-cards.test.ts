@@ -7,7 +7,7 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 
 test("in bubbles, the cards under someone else's words are bubbles of that message", () => {
   const row = src("features/chat/MessageRow.tsx");
-  expect(row).toContain("const bubblePart = bubbled ? { fill: otherFill, edge: bubbleEdge } : null;");
+  expect(row).toContain('? { fill: otherFill, face: bubbleFace(otherFill, scheme === "dark"), edge: bubbleEdge }');
   expect(row).toContain("<RowParts top={cardTop} part={bubblePart} head={bubbleHead}>");
   expect(row).toContain("<BubblePartContext.Provider value={part}>");
   // One gap between every part of a message (its bubble, a card, its thread, its reactions), as between bubbles:
@@ -45,7 +45,9 @@ test("in bubbles, the cards under someone else's words are bubbles of that messa
 
 test("one frame for every card in a message: the bubble's fill with no outline in bubbles, the bubble's sides", () => {
   const look = src("features/chat/look.ts");
-  expect(look).toContain("style: [{ backgroundColor: part.fill, borderWidth: 0 }, cardCorners, part.edge],");
+  expect(look).toContain(
+    "{ backgroundColor: part.fill, ...(part.face ? { backgroundImage: part.face } : null), borderWidth: 0 },",
+  );
   // In a message of the other looks, raised with a hairline; outside a message, the app's raised card.
   expect(look).toContain(
     "? { backgroundColor: colors.raised, borderColor: colors.line2, borderWidth: StyleSheet.hairlineWidth }",
@@ -136,7 +138,7 @@ test("one hierarchy for the words of every card in a message", () => {
   }
   // Handed work: its title over its state as a status badge (the lists' and the web's), then its facts.
   const work = src("features/chat/WorkLine.tsx");
-  expect(work).toContain("<StatusBadge text={state.state} tone={badgeTone} color={agentColor} />");
+  expect(work).toContain("<StatusBadge text={state} tone={badgeTone} color={agentColor} />");
   // The waiting card, a thread's link, the tool block's head and the name line's words take the same roles.
   expect(src("features/shared/WaitingCard.tsx")).toContain('<Text variant="cardTitle" numberOfLines={3}>');
   expect(src("features/chat/ToolCalls.tsx")).toContain('<Text variant="label" tone="ink2" numberOfLines={1}>');

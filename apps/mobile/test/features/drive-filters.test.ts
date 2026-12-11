@@ -5,10 +5,12 @@ import type { Artifact } from "@agenteschat/client";
 import {
   DRIVE_TOP,
   DRIVE_TYPES,
+  driveBare,
   driveFilters,
   driveKinds,
   driveListFilters,
   driveView,
+  folderSteps,
   keepsLooking,
   matchesType,
 } from "../../src/features/drive/logic";
@@ -116,5 +118,26 @@ describe("the Drive's type chips", () => {
       /<View style=\{styles\.retry\}>\s*<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.common\.retry"\)\}/,
     );
     expect(zoom).toContain('retry: { flexDirection: "row" },');
+  });
+});
+
+describe("a Drive with nothing and a folder's path", () => {
+  test("search and filters only where there is something to sift: a search that finds nothing keeps them", () => {
+    expect(driveBare("empty", 0)).toBe(true);
+    expect(driveBare("empty", 2)).toBe(false);
+    expect(driveBare("noMatch", 0)).toBe(false);
+    expect(driveBare("loading", 0)).toBe(false);
+    expect(driveBare("grid", 0)).toBe(false);
+  });
+
+  test("the path names the folders above, never the folder its title names, and nothing right under the Drive", () => {
+    const reports = { id: "f1", name: "Reports" };
+    const year = { id: "f2", name: "2026" };
+    expect(folderSteps([], "Drive")).toEqual([]);
+    expect(folderSteps([reports], "Drive")).toEqual([]);
+    expect(folderSteps([reports, year], "Drive")).toEqual([
+      { id: null, name: "Drive" },
+      { id: "f1", name: "Reports" },
+    ]);
   });
 });

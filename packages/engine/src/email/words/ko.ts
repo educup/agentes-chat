@@ -327,6 +327,20 @@ export const words: EmailWords = {
       ],
     },
   },
+  signInCode: {
+    subject: (code) => `${code}: agentes.chat 로그인 코드입니다`,
+    preheader: "로그인 페이지에 입력하세요. 10분 동안 유효합니다.",
+    headline: "로그인 코드",
+    body: (email) => ["로그인 페이지에 이 코드를 입력하면 ", { b: email }, " 계정으로 로그인됩니다."],
+    support: (address) => [
+      "10분 동안 유효합니다. 본인이 요청하지 않았다면 아무에게도 알려주지 말고 ",
+      { mail: address },
+      "(으)로 연락해 주세요.",
+    ],
+    noSupport:
+      "10분 동안 유효합니다. 본인이 요청하지 않았다면 아무에게도 알려주지 말고 이 서버 관리자에게 알려 주세요.",
+    why: "누군가 agentes.chat 계정에 로그인하기 위한 코드를 요청해서 이 메일을 보냈습니다.",
+  },
   emailChange: {
     code: {
       subject: (code) => `이메일 변경 코드: ${code}`,
@@ -689,6 +703,32 @@ export const words: EmailWords = {
         "본인이 아닌가요? 이 코드를 누구에게도 알려 주지 마세요. 코드를 입력한 사람이 내 주소로 된 계정을 갖게 됩니다.",
       small: "10분 동안 유효합니다. 본인이 아니라면 이 이메일을 무시하세요. 계정은 만들어지지 않습니다.",
       why: (surface) => `${surface}에서 누군가 ${brand.name} 계정을 만들려고 이 주소를 입력해서 이 이메일을 보냅니다.`,
+    },
+    codeAccount: {
+      preheader: "채팅에 입력하면 계정이 연결됩니다. 10분 동안 유효합니다.",
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다. 본인이라면 그곳 채팅에 이 코드를 입력하세요. 내 워크스페이스가 만들어지고 채팅이 거기에 연결됩니다.`,
+      ],
+      onlyYou:
+        "본인이 아닌가요? 이 코드를 누구에게도 알려 주지 마세요. 코드를 입력한 사람이 내 이름으로 어시스턴트와 대화하게 됩니다.",
+      small: "10분 동안 유효합니다. 본인이 아니라면 이 이메일을 무시하세요. 아무것도 연결되지 않습니다.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+    },
+    unavailable: {
+      subject: (surface) => `어시스턴트가 아직 ${surface}에서 대화할 수 없습니다`,
+      preheader: "아무것도 연결되지 않았습니다. 워크스페이스 관리자가 바꿀 수 있습니다.",
+      headline: (surface) => `${surface}이(가) 연결되지 않았습니다`,
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다. 내 워크스페이스에서는 어시스턴트가 나와 대화하도록 열려 있지 않아서 아무것도 연결되지 않았습니다.`,
+      ],
+      askAdmin:
+        "사용하려면 워크스페이스 관리자에게 어시스턴트가 나와 대화할 수 있게 해 달라고 요청하세요. 그런 다음 채팅에서 다시 요청하세요.",
+      button: "agentes.chat 열기",
+      small: "본인이 아니라면 이 이메일을 무시하세요.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+      picture: "아직 휴대폰에 없는 어시스턴트",
     },
   },
   supportReply: {

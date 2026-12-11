@@ -261,16 +261,16 @@ describe("create_widget", () => {
             title: "MRR",
             prompt: "MRR em reais",
             schedule: "day",
-            size: "m",
+            size: "4x2",
             data: { kind: "kpi", value: 54737, note },
           },
         },
       ];
     }, results);
     await ask("põe a receita no meu início");
-    // A number starts small: one column, 28 letters on the line; two columns take the same note.
+    // A number starts small: a quarter of the board, 28 letters on the line; half the board takes the same note.
     expect(results.some((r) => r.includes(`at most ${WIDGET_LIMITS.noteSmall} characters`))).toBe(true);
-    expect((await widgets()).map((w) => [w.w, (w.spec as { note?: string } | null)?.note])).toEqual([[2, note]]);
+    expect((await widgets()).map((w) => [w.w, (w.spec as { note?: string } | null)?.note])).toEqual([[4, note]]);
   });
 
   test("without a board, it goes on the person's Home; a board they can't edit is refused", async () => {

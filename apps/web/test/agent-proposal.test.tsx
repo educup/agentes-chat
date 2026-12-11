@@ -316,6 +316,31 @@ describe("one request, one card: what it gets, created in one click", () => {
     expect(lines(made)[3]).toBe("joao@acme.com.br · consulta e muda · só João libera");
   });
 
+  test("who may talk to it and when it asks show on the card before it is made", async () => {
+    const state = seedState();
+    state.messages.push(
+      proposal(
+        "p-1",
+        {},
+        {
+          settings: [
+            {
+              field: "audience",
+              to: { mode: "people", userIds: ["u-walter", "u-joao"], roleIds: [] },
+              label: { to: "Walter, João" },
+            },
+          ],
+          approvals: "always",
+        },
+      ),
+    );
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(6);
+    const [card] = cardOf("@nina");
+    if (!card) throw new Error("no card");
+    expect(lines(card).slice(-2)).toEqual(["Quem conversa: Walter, João", "Aprovações: Sempre"]);
+  });
+
   test("a routine one click couldn't make waits for an admin, and its card makes it once the agent can report", async () => {
     const state = seedState();
     state.messages.push(
@@ -457,6 +482,34 @@ describe("Review: the new agent's card filled in with the proposal", () => {
       setup: { role: null, hello: "Desenho as telas com você.", apps: { sentry: "read" } },
     });
     expect(router.state.location.pathname).toMatch(new RegExp(`^/org/${ORG_ID}/dm/agent/`));
+  });
+
+  test("created from the review, it answers only the people the proposal named, from its first moment", async () => {
+    const state = seedState();
+    state.messages.push(
+      proposal(
+        "p-1",
+        {},
+        {
+          settings: [
+            {
+              field: "audience",
+              to: { mode: "people", userIds: ["u-walter", "u-joao"], roleIds: [] },
+              label: { to: "Walter, João" },
+            },
+          ],
+        },
+      ),
+    );
+    const { dialog } = await review(state);
+    await click(within(dialog).getByRole("button", { name: "Criar Nina" }), 12);
+    const created = state.calls.find((c) => c.method === "agents.create")?.args[1] as AgentInput | undefined;
+    expect(created?.audience).toEqual({
+      mode: "people",
+      userIds: ["u-walter", "u-joao"],
+      roleIds: [],
+      consultable: true,
+    });
   });
 
   test("its name kept, it keeps the @ it proposed", async () => {

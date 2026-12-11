@@ -133,10 +133,10 @@ describe("the kit's controls on Android are Material 3's", () => {
     expect(bar).toContain("borderRadius: interpolate(v, [0, 1], [SEARCH_BAR.height / 2, 0]),");
     expect(bar).toContain("<Animated.View style={[styles.shape, { backgroundColor: colors.tonal }, shape]}>");
     expect(screen).toContain("const NO_BAR = { headerShown: false } as const;");
-    // The 64 bar row (4 around the 56 bar), the 72 view header (8 around it), 8 from the screen's sides.
+    // The 64 bar row (4 around the 56 bar), the 72 view header (8 around it), on the page's 16 from its sides.
     expect(screen).toContain("const TOP_BAR = SEARCH_BAR.height + 2 * BAR_ROOM;");
     expect(screen).toContain("const VIEW_HEADER = SEARCH_BAR.height + 2 * VIEW_ROOM;");
-    expect(screen).toContain("const BAR_SIDE = 8;");
+    expect(screen).toContain("const BAR_SIDE = SCREEN_X;");
   });
 
   test("a refreshing list's bar on Android is Material's indeterminate linear indicator, 4dp, the whole width", () => {

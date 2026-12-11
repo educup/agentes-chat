@@ -27,7 +27,7 @@ import { router } from "@/ui/navigation";
 import { useColors } from "../shared/hooks";
 import { copyText, MONO } from "../shared/parts";
 import { CHAT_TEXT_MAX_SCALE, chatCodeOf } from "./logic";
-import { useRowLook } from "./look";
+import { useRowLook, useWordsCard } from "./look";
 import { useRowEnv } from "./row-env";
 
 /** Lines a card shows in the conversation; the rest open in full screen. */
@@ -104,14 +104,14 @@ function openFull(lang: string, text: string) {
  */
 export const CodeCard = memo(function CodeCard({ lang, text }: { lang: string; text: string }) {
   const { t } = useRowEnv();
-  const c = useColors();
   const formatted = useMemo(() => (isJsonLang(lang) ? formattedJson(text) : null), [lang, text]);
   const [raw, setRaw] = useState(false);
   const pretty = formatted !== null && !raw;
   const code = pretty ? formatted : text;
   const { shown, count } = useMemo(() => shownLines(code, lang), [code, lang]);
+  const frame = useWordsCard();
   return (
-    <View style={[styles.card, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View style={[styles.card, { backgroundColor: frame.fill, borderColor: frame.edge }]}>
       <View style={styles.top}>
         <Text variant="label" tone="faint" style={styles.lang} numberOfLines={1}>
           {codeLabel(lang) || t("mobile.code.label")}

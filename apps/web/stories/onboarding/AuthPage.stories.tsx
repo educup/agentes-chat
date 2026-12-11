@@ -91,6 +91,7 @@ export const ProviderRefused: StoryObj = screen("/login?error=account_already_li
   state: out(HAS_PASSWORD, BOTH),
 });
 
+/** Cancelled at the provider by the person: the sign-in as it was, with no alert. */
 export const ProviderCancelled: StoryObj = screen("/login?error=access_denied", { state: out(HAS_PASSWORD, BOTH) });
 
 /** Another account beside the one signed in: "Add account". */

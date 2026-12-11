@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import {
+  APP_MAIL_REDIRECT,
   APP_OAUTH_RETURN,
+  appMailRedirect,
   appOAuthRedirect,
   desktopBackLink,
   desktopBackPage,
@@ -29,6 +31,14 @@ test("the app's deep link carries state and code, or only the error", () => {
   expect(ok.searchParams.get("state")).toBe("s1");
   expect(ok.searchParams.get("code")).toBe("c 2");
   expect(appOAuthRedirect({ error: "access_denied" })).toBe("agenteschat://connectors/oauth?error=access_denied");
+});
+
+test("a mailbox connected on the phone's first run comes back on its own deep link, with how it went", () => {
+  const ok = new URL(appMailRedirect(true, "a/1"));
+  expect(`${ok.protocol}//${ok.host}${ok.pathname}`).toBe(APP_MAIL_REDIRECT);
+  expect(ok.searchParams.get("mail")).toBe("connected");
+  expect(ok.searchParams.get("account")).toBe("a/1");
+  expect(new URL(appMailRedirect(false, "a1")).searchParams.get("mail")).toBe("failed");
 });
 
 test("the desktop app's window: its marker with a path on our site, never another host", () => {

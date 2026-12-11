@@ -314,6 +314,8 @@ export type BrainEvent =
    * was given, from a newer runner (a code session shows its line while it runs, ADR 0215).
    */
   | { type: "tool_started"; id: string; name: string; input?: unknown }
+  /** What a command of the brain's own prints while it runs (Codex's), by its call: shown live in a code session. */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
   /** A file a tool of the brain's own made, in the agent's folder (Codex's image generation): shown with the reply. */
   | { type: "file"; path: string }
   /**

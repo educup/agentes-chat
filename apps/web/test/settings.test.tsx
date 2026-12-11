@@ -542,7 +542,7 @@ describe("Configurações do workspace", () => {
         .map((i) => i.textContent),
     ).toEqual(["Trocar a chave", "Apagar"]);
     await click(within(menu).getByRole("menuitem", { name: "Trocar a chave" }));
-    const rotate = screen().getByRole("dialog", { name: "Trocar a chave Claude da Acme" });
+    const rotate = screen().getByRole("dialog", { name: "Trocar Claude da Acme" });
     expect(rotate.textContent).toContain("Os agentes que usam esta chave passam para a nova na hora.");
     await type(within(rotate).getByLabelText("Chave da API"), "sk-ant-api03-new-key-9999");
     await click(within(rotate).getByRole("button", { name: "Trocar a chave" }));
@@ -576,7 +576,7 @@ describe("Configurações do workspace", () => {
     });
     await click(within(await keyMenu("Claude da Acme")).getByRole("menuitem", { name: "Apagar" }));
     await click(
-      within(screen().getByRole("dialog", { name: /Apagar a chave/ })).getByRole("button", { name: "Apagar" }),
+      within(screen().getByRole("dialog", { name: "Apagar Claude da Acme?" })).getByRole("button", { name: "Apagar" }),
     );
     await settle(4);
     expect(state.calls.find((c) => c.method === "agents.removeCredential")?.args).toEqual([
@@ -708,8 +708,9 @@ describe("Configurações do workspace", () => {
       "Pessoas",
       // The AI accounts and their meters, in percentages (ADR 0063).
       "IA e uso",
-      // With the Vault as a tab: their own logins, keys and contacts (ADR 0144).
       "Conectores",
+      // Their own logins, keys and contacts (ADR 0144).
+      "Cofre",
     ]);
     // What no entry holds is under Advanced: the devices on a self-hosted server, and AGPL's legal notices and the
     // attribution, for everyone (the section 7(b) term in NOTICE).
@@ -717,7 +718,7 @@ describe("Configurações do workspace", () => {
     expect(
       within(nav)
         .getAllByRole("link")
-        .slice(4)
+        .slice(5)
         .map((l) => l.lastChild?.textContent),
     ).toEqual(["Dispositivos", "Sobre o EducUp Chat"]);
     // Settings opens on their account: what the agents know of the workspace is not theirs to read.
@@ -1001,7 +1002,7 @@ const endpointCred: Credential = {
 test("a workspace's own endpoint key rotates whatever it looks like", async () => {
   const { state } = await go(seedState({ credentials: [endpointCred] }), "settings/keys");
   await click(within(await keyMenu("Gateway")).getByRole("menuitem", { name: "Trocar a chave" }));
-  const rotate = screen().getByRole("dialog", { name: "Trocar a chave Gateway" });
+  const rotate = screen().getByRole("dialog", { name: "Trocar Gateway" });
   const field = within(rotate).getByLabelText("Chave da API");
   // No provider's example or placeholder: this key is nobody's format.
   expect(rotate.textContent).not.toContain("platform.claude.com");
@@ -1012,13 +1013,13 @@ test("a workspace's own endpoint key rotates whatever it looks like", async () =
   await settle(4);
   // The fake logs the key redacted: the call itself is the proof the value passed the form's check.
   expect(state.calls.find((c) => c.method === "agents.rotateCredential")?.args[1]).toBe("cred-custom");
-  expect(screen().queryByRole("dialog", { name: "Trocar a chave Gateway" })).toBeNull();
+  expect(screen().queryByRole("dialog", { name: "Trocar Gateway" })).toBeNull();
 });
 
 test("an endpoint key shorter than the server's floor is still caught", async () => {
   const { state } = await go(seedState({ credentials: [endpointCred] }), "settings/keys");
   await click(within(await keyMenu("Gateway")).getByRole("menuitem", { name: "Trocar a chave" }));
-  const rotate = screen().getByRole("dialog", { name: "Trocar a chave Gateway" });
+  const rotate = screen().getByRole("dialog", { name: "Trocar Gateway" });
   await type(within(rotate).getByLabelText("Chave da API"), "tr_1");
   await click(within(rotate).getByRole("button", { name: "Trocar a chave" }));
   await settle(4);

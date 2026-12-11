@@ -72,8 +72,22 @@ const writing = (n: number): NonNullable<CodeSession["writer"]> => ({
 
 describe("the line under a conversation's composer", () => {
   test("while another conversation changes the files, it says which and that this one only reads", async () => {
-    const { container, t } = await sessionPage({ writer: writing(2) });
-    expect(container.textContent).toContain(t("codeSessions.writer.other", { n: 2, agent: "Ada" }));
+    const { container, t } = await sessionPage({
+      writer: writing(2),
+      conversations: [
+        { rootId: ROOT, n: 1, createdBy: null, createdAt: "2026-12-01T09:00:00Z", work: "idle" },
+        {
+          rootId: "m-thread-2",
+          n: 2,
+          createdBy: null,
+          createdAt: "2026-12-01T10:00:00Z",
+          work: "working",
+          title: "Tests",
+        },
+      ],
+    });
+    // By its name, as its tab says it.
+    expect(container.textContent).toContain(t("codeSessions.writer.other", { name: "Tests", agent: "Ada" }));
   });
 
   test("while a task changes the files, it names the task", async () => {

@@ -472,6 +472,10 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
           agentIds: [],
         };
       },
+      setPlanCredits: async (orgId, target, on) => {
+        log("machines.setPlanCredits", orgId, target, on);
+        return { on };
+      },
       setKeyFallback: async (orgId, on) => {
         log("machines.setKeyFallback", orgId, on);
         keyFallback = on;

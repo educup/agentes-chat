@@ -173,6 +173,35 @@ export const useOrgIdMaybe = (): string | null => useContext(OrgIdContext);
 const NO_ORG_CHOICE = () => {};
 const NO_ORGS: OrgSummary[] = [];
 
+/**
+ * The workspace a first run is setting up, as the current one for what the first run opens inside it (connecting the
+ * first agent's apps on its step, ADR 0264's addendum): the app's own sheets read their workspace from here. Nothing is
+ * remembered and the gate's choice stays as it was: the workspace is chosen when the first run opens it. Null (none
+ * made yet): the app's own, unchanged; the providers stay either way, so the steps under them never mount again as the
+ * workspace is made.
+ */
+export function SettingUpOrg({ orgId, children }: { orgId: string | null; children: ReactNode }) {
+  const parent = useContext(OrgContext);
+  const parentId = useContext(OrgIdContext);
+  const me = useMe();
+  const org = (orgId && me.data?.organizations.find((o) => o.id === orgId)) || null;
+  const value = useMemo<OrgGate>(
+    () =>
+      orgId
+        ? {
+            ...parent,
+            state: { orgId, org, orgs: parent.state?.orgs ?? (org ? [org] : NO_ORGS), setOrgId: NO_ORG_CHOICE },
+          }
+        : parent,
+    [parent, orgId, org],
+  );
+  return (
+    <OrgContext.Provider value={value}>
+      <OrgIdContext.Provider value={orgId ?? parentId}>{children}</OrgIdContext.Provider>
+    </OrgContext.Provider>
+  );
+}
+
 /** The id of the preview screens' stand-in workspace (`PreviewOrg`). */
 export const PREVIEW_ORG_ID = "preview";
 

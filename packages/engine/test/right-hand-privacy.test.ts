@@ -249,6 +249,9 @@ describe("the Vault", () => {
     const key = await refusal(releaseVaultKeys(v.deps, channel, ["BRUNO_TOKEN"]));
     expect(key).toBeInstanceOf(VaultRefusal);
     expect(key?.message).not.toContain("fake-bruno-key-0003");
+    // His own key, held back only by the channel: he is told to ask in his DM, never to make it a team key.
+    expect(key?.message).toContain("bruno's personal key");
+    expect(key?.message).toContain("direct messages");
     expect(await releaseVaultLogin(v.deps, channel, team.id, null)).toMatchObject({
       password: "fake-status-password-0002",
     });
