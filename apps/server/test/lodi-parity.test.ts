@@ -35,6 +35,9 @@ const OWNER_PRIVATE =
   "another member's personal agent: the right hand never reads or acts on it, an admin does it in the app";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  "POST /channels/:channelId/forum/posts": OWN_WORDS,
+  "PATCH /channels/:channelId/forum/posts/:postId":
+    "Accepting a reply or requesting a signed resolution requires the person's explicit action",
   "POST /api/app/account/email": PROVES_WHO,
   "POST /api/app/me/password": PROVES_WHO,
   "DELETE /api/app/me/sign-ins/:provider": PROVES_WHO,
@@ -362,6 +365,8 @@ const FORK_EXTERNAL = "external agents (ADR 0281): making one and its test wake"
 const FORK_GATEWAY = "a Vercel AI Gateway key's routing and fallbacks (ADR 0285)";
 
 const LODI_GAPS: Record<string, string> = {
+  "PUT /channels/:channelId/forum/settings":
+    "Channel layout, templates and automation rules have no catalog action yet",
   "POST /external-agents": FORK_EXTERNAL,
   "POST /external-agents/t3": FORK_EXTERNAL,
   "POST /external-agents/:agentId/test-wake": FORK_EXTERNAL,

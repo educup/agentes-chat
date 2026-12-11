@@ -95,6 +95,8 @@ export const RESET_KEEPS = [
   "app_grants",
   "app_tokens",
   // An integration app (ADR 0251) is the workspace's connection, like a connector: its channels go with the channels.
+  "forum_imports",
+  "forum_settings",
   "integration_apps",
   "oauth_app_requests",
   "blobs",

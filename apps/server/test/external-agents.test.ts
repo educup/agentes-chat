@@ -270,8 +270,25 @@ describe("/mcp as the agent", () => {
     const thread = await call(made.token, "read_thread", { message_id: asked.id });
     expect(thread.data.message.id).toBe(asked.id);
     const key = inbox.data.wakes[0].wake_id;
+    for (const url of [
+      "javascript:alert(1)",
+      "https://example.com/preview?key=value",
+      "https://user@example.com/preview",
+    ]) {
+      expect(
+        (
+          await call(made.token, "reply_to_message", {
+            message_id: asked.id,
+            text: "Review",
+            actions: [{ label: "Review", url }],
+          })
+        ).isError,
+      ).toBe(true);
+    }
+    const actions = [{ label: "Review", url: "https://example.com/preview/1" }];
     await call(made.token, "reply_to_message", {
       message_id: asked.id,
+      actions,
       text: "Plan: ship Friday.",
       idempotency_key: key,
     });
@@ -283,6 +300,7 @@ describe("/mcp as the agent", () => {
     expect(again.data.duplicate).toBe(true);
     const mine = await t.db.select().from(schema.messages).where(eq(schema.messages.authorAgentId, agentId));
     expect(mine).toHaveLength(1);
+    expect(mine[0]?.meta.actions).toEqual(actions);
     expect(mine[0]).toMatchObject({ threadId: asked.id, authorType: "agent", body: "Plan: ship Friday." });
   });
 

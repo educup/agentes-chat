@@ -4,9 +4,11 @@ import {
   assertAppMayWork,
   authenticateIntegrationApp,
   consumeIntegrationCall,
+  ForumImportSchema,
   INTEGRATION_LIMITS,
   INTEGRATION_RATE,
   type IntegrationPrincipal,
+  importForum,
   isIntegrationBearer,
   postAsApp,
   readAsApp,
@@ -100,7 +102,7 @@ export function registerIntegrationApi(api: OpenAPIHono, deps: AppDeps) {
     "*",
     cors({
       origin: "*",
-      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PUT", "OPTIONS"],
       allowHeaders: ["Authorization", "Content-Type"],
       exposeHeaders: ["Retry-After"],
       maxAge: 3600,
@@ -221,6 +223,55 @@ export function registerIntegrationApi(api: OpenAPIHono, deps: AppDeps) {
         }),
         200,
       );
+    },
+  );
+  const path = "/channels/{channelId}/forum/posts/{externalId}";
+  const params = z.object({ channelId: z.uuid(), externalId: z.string().trim().min(1).max(256) });
+  const result = z.object({ channel_id: z.uuid(), post_id: z.uuid(), reply_id: z.uuid().optional() });
+  const traffic = {
+    db: deps.db,
+    pubsub: deps.adapters.pubsub,
+    rateLimiter: deps.adapters.rateLimiter,
+    wakeWorkers: deps.wakeWorkers,
+  };
+  const shared = { security, tags: ["Integration apps"], responses: { 200: json(result), ...errors } };
+  v1.openapi(
+    createRoute({
+      ...shared,
+      method: "put",
+      path,
+      summary: "Upsert an app-owned forum post",
+      request: { params, body: { required: true, content: { "application/json": { schema: ForumImportSchema } } } },
+    }),
+    async (c) => {
+      const { channelId, externalId } = c.req.valid("param");
+      return c.json(await importForum(traffic, c.get("app"), channelId, externalId, c.req.valid("json")), 200);
+    },
+  );
+  v1.openapi(
+    createRoute({
+      ...shared,
+      method: "post",
+      path: `${path}/replies`,
+      summary: "Append a forum reply once per key",
+      request: {
+        params,
+        body: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: z.strictObject({
+                content: z.string().min(1).max(INTEGRATION_LIMITS.text),
+                idempotency_key: z.string().trim().min(1).max(256),
+              }),
+            },
+          },
+        },
+      },
+    }),
+    async (c) => {
+      const { channelId, externalId } = c.req.valid("param");
+      return c.json(await importForum(traffic, c.get("app"), channelId, externalId, c.req.valid("json")), 200);
     },
   );
   api.route("/v1", v1);

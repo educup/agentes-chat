@@ -299,6 +299,7 @@ export async function readExternalConversation(
 }
 
 export interface ExternalPostInput {
+  actions?: { label: string; url: string }[];
   /** Where to post; taken from `replyTo` when that is given. */
   channelId?: string | null;
   /** A top-level message of that conversation: the post goes in its thread. */
@@ -448,6 +449,7 @@ export async function postAsExternalAgent(
         body: text,
         meta: {
           external: { ...(key ? { key } : {}) },
+          ...(input.replyTo && input.actions?.length ? { actions: input.actions } : {}),
           // An answer to a question names the run here that handed it over (ADR 0283 §13, R19): a personal external
           // agent's answer that goes on marks that run reached (`takeExternalReach`), and whoever reads this post
           // carries it then (`run_provenance_of`).

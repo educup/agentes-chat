@@ -874,6 +874,7 @@ export const Channel = z
     id: z.uuid(),
     name: z.string(),
     topic: z.string(),
+    layout: z.enum(["chat", "forum"]).optional(),
     visibility: z.enum(["public", "private"]),
     audienceRoleIds: z.array(z.uuid()).optional().openapi({
       description: "Private and limited to these roles (departments, ADR 0125); empty: public or invite only.",

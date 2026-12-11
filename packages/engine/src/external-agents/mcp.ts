@@ -65,6 +65,21 @@ const conversationInput = z
 const replyInput = z
   .object({
     message_id: z.uuid().describe("The message you answer"),
+    actions: z
+      .array(
+        z.strictObject({
+          label: z.string().trim().min(1).max(80),
+          url: z
+            .url({ protocol: /^https$/ })
+            .max(2048)
+            .refine((value) => {
+              const u = new URL(value);
+              return !u.username && !u.password && !u.search && !u.hash;
+            }),
+        }),
+      )
+      .max(4)
+      .optional(),
     text: z.string().min(1).max(EXTERNAL_TEXT_MAX).describe("Your answer (Markdown, @handle mentions)"),
     idempotency_key: z.string().max(64).optional().describe("The same key within a day posts once (use the wake_id)"),
   })
@@ -247,6 +262,7 @@ export function buildExternalAgentMcpServer(deps: ExternalMcpDeps, p: ExternalAg
       async (args) =>
         postAsExternalAgent(deps, p, {
           replyTo: args.message_id,
+          actions: args.actions,
           text: args.text,
           idempotencyKey: args.idempotency_key ?? null,
         }),

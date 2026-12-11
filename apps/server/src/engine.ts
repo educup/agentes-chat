@@ -112,6 +112,7 @@ import {
   emailArtAt,
   ensureCodeSessionsOn,
   envSpeechEngines,
+  FORUM_RESOLVE_JOB,
   feedbackDestination,
   type GatewayEmbeddings,
   type GitProxyDeps,
@@ -1043,6 +1044,15 @@ export function buildEngine(o: EngineOptions) {
   const handlers = createJobHandlers(jobDeps);
   // An agent's reply where an integration app reads, to the app's webhook (ADR 0251), through the address-checking fetch.
   const integrationDelivery = { db, keyWrappers, fetch: o.integrationFetch ?? outboundFetch() };
+  handlers[FORUM_RESOLVE_JOB] = async (job) => {
+    if (!job.orgId) return;
+    const { appId, postId, actorId, channelId, requestId } = job.payload;
+    await deliverToApp(integrationDelivery, job.orgId, String(appId), String(postId), {
+      actorId: String(actorId),
+      channelId: String(channelId),
+      requestId: String(requestId),
+    });
+  };
   handlers[INTEGRATION_DELIVERY_JOB] = async (job) => {
     if (!job.orgId) return;
     await deliverToApp(integrationDelivery, job.orgId, String(job.payload.appId), String(job.payload.messageId));
