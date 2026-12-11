@@ -73,6 +73,51 @@ export const ApprovalOpen: StoryObj = screen(`${path}?approval=ap-deploy`, { sta
 /** Already decided: the card shows the outcome. */
 export const ApprovalDecided: StoryObj = screen(`${path}?approval=ap-old`, { state: { notifications: items() } });
 
+/**
+ * An agent that always asks, moving two files and a folder to the Drive's trash: the title says what goes, nothing
+ * warns it can't be undone (the trash keeps them 30 days), one click approves, and the details name the files.
+ */
+export const ApprovalDriveTrash: StoryObj = screen(`${path}?approval=ap-trash`, {
+  state: (s) => {
+    const deploy = s.approvals.find((a) => a.id === "ap-deploy");
+    if (!deploy) return s;
+    s.approvals.push({
+      ...deploy,
+      id: "ap-trash",
+      agentId: ADA_ID,
+      tool: "delete_files",
+      scope: "drive:write",
+      connector: null,
+      connectorAccount: null,
+      title: "Move 2 files and the folder Old drafts to the Drive's trash",
+      detail: "Q3 draft, Kickoff notes",
+      params: {
+        artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"],
+        folders: ["Old drafts"],
+      },
+      why: "João asked to clear out the old drafts.",
+    });
+    s.notifications = [
+      notification({
+        id: "n-trash",
+        kind: "approval",
+        waiting: true,
+        actors: [{ type: "agent", id: ADA_ID }],
+        source: { approvalId: "ap-trash", channelId: ENG_ID },
+        latest: { title: "Move 2 files and the folder Old drafts to the Drive's trash" },
+        createdAt: ago(3),
+        updatedAt: ago(3),
+      }),
+      ...items(),
+    ];
+    return s;
+  },
+  play: async () => {
+    await userEvent.click(await page().findByRole("button", { name: "Request details" }, { timeout: 5000 }));
+    await expect(await page().findByText("Q3 draft, Kickoff notes", undefined, { timeout: 5000 })).toBeVisible();
+  },
+});
+
 export const FilterMenuOpen: StoryObj = screen(path, {
   state: { notifications: items() },
   play: async () => {

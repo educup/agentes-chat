@@ -404,32 +404,37 @@ describe("Ferramentas: each pick saves at once (ADR 0016 addendum of 2026-12-09)
   });
 
   test("a mailbox's save on its way spins in its button and keeps its words, as connecting does", async () => {
-    const [review, sheet] = await Promise.all([read("ToolReview.tsx"), read("ConnectSheet.tsx")]);
+    const [review, form] = await Promise.all([read("ToolReview.tsx"), read("ConnectForm.tsx")]);
     expect(review).toContain("loading={update.isPending}");
     // No button trades its words for "Saving…" or "Connecting…" any more: the spinner says it.
-    for (const file of [review, sheet]) {
+    for (const file of [review, form]) {
       expect(file).not.toContain("mobile.connectors.review.saving");
       expect(file).not.toContain("mobile.connectors.working");
     }
-    expect(sheet).toMatch(/label=\{t\("mobile\.connectors\.connect"\)\}\s*loading=\{busy\}/);
-    expect(sheet).toMatch(/label=\{t\("githubApp\.install"\)\}\s*loading=\{busy\}/);
+    expect(form).toMatch(
+      /label=\{viaApp \? t\("githubApp\.install"\) : t\("mobile\.connectors\.connect"\)\}\s*loading=\{busy\}/,
+    );
   });
 });
 
 describe("a connection's screen and the gallery, at a finger's reach", () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/connectors", path), "utf8");
 
-  test("renaming opens straight from the bar's own button, with no menu of one item in between", () => {
+  test("what isn't a row is in the bar's own menu: sign in again, rename, another account, to the team, disconnect", () => {
     const screen = read("ConnectionScreen.tsx");
-    // The system's bar button (`actions`), never a view of ours drawn in the bar.
+    // The system's bar button (`actions`) with its menu, never a view of ours drawn in the bar.
     expect(screen).toMatch(
       /icon: "pen" as const,\s+sf: "pencil" as const,\s+label: t\("connectors\.rename"\),\s+onPress: \(\) => openRename\(item\.id\),/,
     );
-    expect(screen).toContain("{...(barAction ? { actions: [barAction] } : {})}");
+    expect(screen).toContain("{...(more ? { actions: [more] } : {})}");
     expect(screen).not.toContain("<IconButton");
-    // A menu only when there are two things to do (one's own connection may also go to the team).
-    expect(screen).toMatch(/choices\.length > 1\s+\? \{\s+icon: "more",/);
-    expect(screen).toContain("? { ...only, disabled: move.isPending }");
+    for (const key of [
+      "connectors.detail.reconnect",
+      "connectorUse.addAccountOf",
+      "connectors.personal.moveToTeam",
+      "connectors.disconnect",
+    ])
+      expect(screen).toContain(`t("${key}"`);
   });
 
   test("a connection that didn't load, or is gone, says so instead of a blank page", () => {
@@ -669,18 +674,16 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     }
   });
 
-  test("the sheet offers the app first and finishes its install itself; the link route finishes it with the app closed", async () => {
+  test("connecting offers the app first and finishes its install itself; the link route finishes it with the app closed", async () => {
     const read = (path: string) =>
       Bun.file(new URL(`../../src/features/connectors/${path}`, import.meta.url).pathname).text();
-    const [sheet, back, app] = await Promise.all([
-      read("ConnectSheet.tsx"),
+    const [connect, back, app] = await Promise.all([
+      read("connect.tsx"),
       read("OAuthReturn.tsx"),
       read("GitHubApp.tsx"),
     ]);
-    expect(sheet).toContain("useInstallGitHubAppHere()");
-    expect(sheet.indexOf('t("githubApp.install")')).toBeLessThan(
-      sheet.indexOf('t("mobile.connectors.githubApp.useAccount")'),
-    );
+    expect(connect).toContain("useInstallGitHubAppHere()");
+    expect(connect).toContain('if (way === "app") end = await actions.installApp();');
     expect(back).toContain("useCompleteGitHubApp(orgId)");
     expect(back).toContain("installationIdOf(params.installation_id)");
     // The server's own app is made in the browser, which a one-time sign-in of the app's signs in, back to Conectores.
@@ -741,8 +744,10 @@ describe("a connection that stopped working", () => {
     const screen = src("ConnectionScreen.tsx");
     expect(screen).toContain('t("mobile.connectors.noTools", { name })');
     // Its way out right under it, for whoever manages connectors: read the server's tools again.
-    expect(screen).toContain('label={t("mobile.connectors.readAgain")}');
-    expect(screen).toContain("refresh.mutate(server.id, {");
+    expect(screen).toContain("<RefreshToolsRow server={item.server} />");
+    const row = src("ToolReview.tsx");
+    expect(row).toContain('t("mobile.connectors.readAgain")');
+    expect(row).toContain("refresh.mutate(server.id, {");
   });
 });
 
@@ -793,11 +798,8 @@ describe("a service's own page", () => {
     expect(gallery).toContain("router.push(connectorsHref(`/service/");
     expect(gallery).toContain('{ personal: personal ? "1" : undefined }) as never);');
     const page = readFileSync(join(import.meta.dir, "../../src/features/connectors/ServicePage.tsx"), "utf8");
-    expect(page).toContain("sheet.open(<ConnectSheet def={def} personal={personal} fromPage />)");
-    // The sheet skips what the page already said: a new one starts on connecting.
-    expect(readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectSheet.tsx"), "utf8")).toContain(
-      'connecting || (fromPage && !existing && mayConnect) ? "connect" : firstStep(existing, mayConnect, start),',
-    );
+    // Straight to the service's page: nothing asked between Conectar and its sign-in.
+    expect(page).toContain("const connect = () => void connectNow.run({ def, personal });");
     expect(page).toContain('t(modeKey(org, "mobile.connectors.adminsOnly"), { org: org?.name ?? "" })');
     expect(page).toContain("onPress={() => openConnection(existing.id)}");
     expect(page).toContain('template="pattern"');

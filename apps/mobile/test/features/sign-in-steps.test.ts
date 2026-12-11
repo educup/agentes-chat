@@ -8,11 +8,11 @@ const flat = (file: string) => src(file).replace(/\s+/g, " ");
 
 describe("the screens before the app never leave anyone without a way on", () => {
   test("the e-mail step: Continue is on screen with the keyboard up or down, gray until the address is whole", () => {
-    const flow = flat("features/auth/AuthFlow.tsx");
+    const screen = flat("features/auth/SignInScreen.tsx");
     // Never hidden behind whether the keyboard is up: spinning while the lookup runs, off until the address is whole.
-    expect(flow).not.toContain("useKeyboardState");
-    expect(flow).toContain(
-      '<LastUsed on={lastWay === "email"}> <Button variant="primary" wide label={t("auth.flow.continue")} loading={pending} disabled={!ready} onPress={submit} /> </LastUsed>',
+    expect(screen).not.toContain("useKeyboardState");
+    expect(screen).toContain(
+      '<Button variant="primary" wide label={t("auth.flow.continue")} loading={looking} disabled={!ready} onPress={submit} />',
     );
   });
 
@@ -48,6 +48,20 @@ describe("the screens before the app never leave anyone without a way on", () =>
     expect(reset).not.toContain("onBack=");
     expect(reset).toContain('{pending ? null : <Quiet label={t("mobile.auth.connect.notNow")} onPress={leave} />}');
     expect(reset.match(/label=\{t\("mobile\.reset\.toSignIn"\)\} onPress=\{toSignIn\}/g)?.length).toBe(2);
+    // An expired link says why, as the web's does.
+    expect(reset).toContain('subtitle={t("auth.reset.expiredLead")}');
+  });
+
+  test("the address an invitation is for wraps whole, its mark on the first line, never cut", () => {
+    const parts = src("features/auth/invite-parts.tsx");
+    const locked = parts.slice(
+      parts.indexOf("export function LockedEmail("),
+      parts.indexOf("export function ErrorLine("),
+    );
+    expect(locked).not.toContain("numberOfLines");
+    expect(locked).toContain('<LineIcon variant="subhead" name="lock"');
+    const screen = flat("features/auth/InviteScreen.tsx");
+    expect(screen).toContain('<Text variant="body">{invitation.email}</Text>');
   });
 
   test("the link's three steps keep one sky, each on its own screen", () => {
@@ -90,9 +104,9 @@ describe("signing in with Apple, Google or GitHub", () => {
     for (const [way, success] of [
       [
         "browser",
-        'else if (signedIn) { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider);',
+        'else if (signedIn) { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider); haptics.success();',
       ],
-      ["apple", 'else { rememberSignIn("apple"); onSignedIn?.(); }'],
+      ["apple", 'else { rememberSignIn("apple"); haptics.success(); onSignedIn?.(); }'],
     ] as const)
       expect({ way, after: social.includes(success) }).toEqual({ way, after: true });
     // Never before the answer.

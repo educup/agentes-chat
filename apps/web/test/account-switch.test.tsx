@@ -122,6 +122,24 @@ test("an account gone from the workspace keeps the name it went by, and its card
   );
 });
 
+test("a run that left its computer's own sign-in: that computer by name in the line, with no account's card", async () => {
+  const state = seedState();
+  state.runs.push({
+    ...switched,
+    accountSwitch: {
+      from: { id: "own", name: "MacBook" },
+      to: { id: "acct_walter", name: "Claude (Walter)" },
+      cause: "limit",
+    },
+  });
+  await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=activity`, { api: createFakeApi(state) });
+  await settle(8);
+  const runs = screen().getByRole("region", { name: "Execuções" });
+  const row = within(runs).getByText("resume o canal").closest("li") as HTMLElement;
+  expect(row.textContent).toContain("Seguiu na conta Claude (Walter) porque a conta MacBook chegou ao limite");
+  expect(within(row).queryByRole("button", { name: "Conta MacBook" })).toBeNull();
+});
+
 test("in the chat, only the run's details say it: no line in the conversation, the switch at the top of its opened tools", async () => {
   const state = seedState();
   const org = state.me?.organizations[0];

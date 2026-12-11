@@ -116,8 +116,6 @@
   "src/features/computer/EdgeDock.tsx": 2,
   "src/features/computer/LiveTrail.tsx": 3,
   "src/features/computer/SetupWait.tsx": 4,
-  "src/features/connectors/ConnectSheet.tsx": 8,
-  "src/features/connectors/ConnectionScreen.tsx": 1,
   "src/features/connectors/ConnectorsScreen.tsx": 2,
   "src/features/connectors/FeaturedCards.tsx": 1,
   "src/features/connectors/MailboxSheet.tsx": 1,

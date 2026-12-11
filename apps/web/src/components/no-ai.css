@@ -1,6 +1,7 @@
-/* A `Notice` above the composer: no AI to think with, an account signed out or held, agents paused on their budget. */
+/* A `Notice` above the composer: no AI to think with, an account signed out or held, agents paused on their budget. As
+   wide as the composer, its edges on the composer's, 8 above it. */
 .noai-banner {
-  margin: 0 4px 6px;
+  margin: 0 0 var(--space-2);
 }
 
 /* "Sem IA" by an agent's name: the chip opens Connect. */

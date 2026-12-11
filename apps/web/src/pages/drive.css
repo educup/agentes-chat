@@ -59,6 +59,10 @@ html:not([data-pointer]) .drive-card:has(.drive-hit:focus-visible),
 html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   box-shadow: var(--focus-ring);
 }
+/* A table's rows fill it, and it clips at its rounded edge: their ring goes inside. */
+html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
+  box-shadow: var(--focus-ring-inset);
+}
 
 /* Grid cards. */
 .drive-grid {
@@ -125,6 +129,20 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   content: "·";
   margin-right: 6px;
   color: var(--faint);
+}
+/*
+ * Who sees a private file, after a lock: the kit's quiet link that wraps (`wrap`), above the item's own button (it
+ * opens Compartilhar). A card gives it a line of its own, the list its Where column. The lock stays on the first
+ * line's capitals (`.ac-iconline`).
+ */
+.drive-who {
+  z-index: var(--z-lifted);
+}
+/* On a card, a line of its own under who made it, where the meta's line would cut it. */
+.drive-who.drive-card__who {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 18px;
 }
 .drive-card__when {
   margin-left: auto;
@@ -219,9 +237,11 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 .drive-row--selected {
   background: color-mix(in srgb, var(--sunken) 85%, transparent);
 }
+/* On the row's first line, as its checkbox: a taller column beside it (who sees it, wrapped) never moves it down. */
 .drive-row__name {
   display: flex;
   align-items: flex-start;
+  align-self: start;
   gap: var(--space-3);
   min-width: 0;
 }
@@ -254,14 +274,20 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   color: var(--faint);
   white-space: nowrap;
 }
-/* The kind (and, on a phone, who and when) in one box: a flex line clips its loose text without the "…". */
+/* The kind (and, where the columns fold away, who sees it, who made it and when): each fact whole, the line breaking
+   between facts, never cutting one. */
 .drive-row__subtext {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.drive-row__mobile {
+.drive-row__mobile,
+.drive-row__seen {
   display: none;
+}
+/* Who sees it stays whole on one line when it fits there, else wraps by words on lines of its own. */
+.drive-row__seen > span {
+  display: inline-block;
 }
 .drive-row__who {
   display: flex;
@@ -286,12 +312,6 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 .drive-row__more {
   position: relative;
   z-index: var(--z-lifted);
-}
-
-/* The Private group's note beside its title. */
-.drive-group__hint {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* Drop anywhere on the page. */
@@ -433,16 +453,6 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 }
 
 /* Trash. */
-.drive-note {
-  margin: 0;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
-  font-size: 13.5px;
-  color: var(--muted);
-}
 .drive-trash {
   overflow: hidden;
   border-radius: var(--radius-section);
@@ -530,6 +540,9 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   .drive-table__head .drive-row__where,
   .drive-row__where {
     display: none;
+  }
+  .drive-row__seen {
+    display: inline;
   }
 }
 @media (max-width: 720px) {
@@ -682,4 +695,28 @@ html:not([data-pointer]) .drive-folder:has(.drive-hit:focus-visible) {
 .drive-crumbs__here {
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+/* The way into the trash: a ghost the header doesn't stretch across a phone's row, which it starts on the page's edge
+   by reaching out by its plate. */
+@media (max-width: 760px) {
+  .drive .ac-pagehead__actions > .drive-trashbtn {
+    flex: none;
+    margin-inline-start: calc(-1 * var(--ghost-plate));
+    padding-inline: var(--ghost-plate);
+  }
+}
+
+/* A touch screen shows a card's checkbox at rest: it and the kind tag stand in a band of their own over the picture,
+   never on what the picture shows, the 24 tag 8 from the card's edge and from the picture. */
+@media (hover: none) {
+  .drive-card {
+    padding-top: calc(var(--space-6) + 2 * var(--space-2));
+  }
+  .drive-card .drive-check {
+    top: calc(var(--space-2) + 3px);
+  }
+  .drive-card > .drive-card__kind {
+    top: var(--space-2);
+  }
 }

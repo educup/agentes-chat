@@ -36,6 +36,17 @@ export const channelOfPath = (path: string) => /^\/org\/[^/]+\/c\/([^/?#]+)/.exe
 /** Whether a workspace path is a conversation: a channel or a direct message. */
 export const isChatPath = (path: string) => /^\/org\/[^/]+\/(c|dm)\//.test(path);
 
+/**
+ * Where the workspace's own start (its bare address, by the person's choice) last landed this tab: "Você estava em…"
+ * speaks only on such a landing. A page reached any other way (a link, a sign-in's or a connected app's return, a
+ * reload, the desktop app reopening it) is where the person meant to go.
+ */
+let landed: string | null = null;
+export const landStart = (path: string | null) => {
+  landed = path;
+};
+export const landedByStart = (path: string) => landed === path;
+
 /** The workspace this tab shows; null before the first one, and after the app's own address (`/`), which opens one. */
 let shown: string | null = null;
 export const showWorkspace = (orgId: string | null) => {

@@ -76,6 +76,7 @@ import {
   type RunStatus,
   replyThreadOf,
   runErrorDetail,
+  usageWaitSql,
 } from "./runs";
 import { AgentHeldError, OrgDeletingError, OrgPausedError } from "./standing";
 import { MAX_HANDOFF_LINKS, refusedAtLimit, runStretchOf, stretchStop } from "./stretch";
@@ -118,7 +119,8 @@ export const CONSULTATION_TTL_MS = 15 * 60_000;
 export const CONSULTATION_HUNG_MS = 2 * 3600_000;
 /**
  * The most a wait known to end by itself may hold a question or a hand-off (`stuckOn`): a line on a computer that is
- * online, a plan's limit. A plan's known reset ends it sooner: when its run resumes and `RESET_MARGIN_MS` more.
+ * online, a plan's limit. A plan's known reset ends it sooner: when its run resumes and `RESET_MARGIN_MS` more; one
+ * further away than this from the sweep ends it at once.
  */
 export const CONSULTATION_KNOWN_WAIT_MS = 24 * 3600_000;
 /**
@@ -3105,18 +3107,28 @@ export async function openConsultationsIn(
 /**
  * What the consulted agent waits on before it can answer: an approval, a person's answer or secret (`input`), its
  * computer to come back (`computer`: no person can move it), its AI provider to come back (`outage`: parked, it
- * retries by itself), a worker to take its run (`queued`), or, its own run done, what it handed on to other agents
- * (`agents`, ADR 0095). `external`: the consulted agent is external and its answer comes through `/mcp`, whenever it
- * posts (ADR 0283 §13, the "waiting_external" state: the row is `open` with no run of ours at work on it).
+ * retries by itself), its plan's limit or its budget to renew (`plan`, `budget`: parked, nobody to answer), a worker
+ * to take its run or its own long work to end (`queued`), or, its own run done, what it handed on to other agents
+ * (`agents`, ADR 0095). `external` waits for the external agent to answer through /mcp.
  */
-export type ConsultationWait = "approval" | "input" | "computer" | "agents" | "outage" | "queued" | "external";
+export type ConsultationWait =
+  | "approval"
+  | "input"
+  | "computer"
+  | "agents"
+  | "outage"
+  | "plan"
+  | "budget"
+  | "queued"
+  | "external";
 
 /**
  * What a consulted run held now waits on, from its row alone (no transcript read). `waiting_machine_id` is set
  * only while a run waits for its computer brain to come back and cleared by any move out of `waiting_input`
- * (`transitionRun`, ADR 0032 §5): that run waits on no person. Any other `waiting_input` of a run in an agents'
- * DM waits on a person: a question, a secret, help in its browser (it never pauses on another agent: `ask_agent`
- * doesn't wait).
+ * (`transitionRun`, ADR 0032 §5): that run waits on no person. A `waiting_input` parked on something no message
+ * moves (an outage, its plan or budget, its own long work) waits on no person either. Any other `waiting_input` of a
+ * run in an agents' DM waits on a person: a question, a secret, help in its browser (it never pauses on another
+ * agent: `ask_agent` doesn't wait).
  */
 export function consultationWait(run: {
   status: string;
@@ -3125,10 +3137,19 @@ export function consultationWait(run: {
   handedOn?: boolean;
   /** Parked on a provider outage (`outageParkedSql`): still on it, nobody to answer. */
   outage?: boolean;
+  /** Parked on its plan's limit or its budget (`usageWaitSql`). */
+  usage?: "plan" | "budget" | null;
+  /** What it is parked on (`waitingForBrain.code`): `work_queue` is behind its own long work. */
+  code?: string | null;
 }): ConsultationWait | null {
   if (run.status === "queued") return "queued";
   if (run.status === "waiting_approval") return "approval";
-  if (run.status === "waiting_input") return run.waitingMachineId ? "computer" : run.outage ? "outage" : "input";
+  if (run.status === "waiting_input") {
+    if (run.waitingMachineId) return "computer";
+    if (run.outage) return "outage";
+    if (run.usage) return run.usage;
+    return run.code === "work_queue" ? "queued" : "input";
+  }
   // Asking its computer from the line it still waits (`computerWaitOf`).
   if (run.status === "running" && run.waitingMachineId) return "computer";
   return run.handedOn && isTerminal(run.status as AgentRun["status"]) ? "agents" : null;
@@ -3140,6 +3161,9 @@ export function consultationWait(run: {
  */
 const handedOnSql = sql<boolean>`exists (select 1 from ${agentConsultations} s
   where s.asker_run_id = ${agentRuns}.id and s.status = 'open')`;
+
+/** What a run over `agent_runs` is parked on (`waitingForBrain.code`), for `consultationWait`. */
+const parkedCodeSql = sql<string | null>`${runState}->'waitingForBrain'->>'code'`;
 
 /**
  * One question an agent asked from a conversation, as the people there see it inside the asking reply ("Perguntou
@@ -3226,6 +3250,8 @@ export async function consultationsIn(
           waitingMachineId: agentRuns.waitingMachineId,
           handedOn: handedOnSql,
           outage: outageParkedSql,
+          usage: usageWaitSql,
+          code: parkedCodeSql,
           since: waitSinceSql(),
         })
         .from(agentRuns)
@@ -3530,6 +3556,8 @@ export async function consultationConversation(
           waitingMachineId: agentRuns.waitingMachineId,
           handedOn: handedOnSql,
           outage: outageParkedSql,
+          usage: usageWaitSql,
+          code: parkedCodeSql,
           since: waitSinceSql(),
           error: agentRuns.error,
         })
@@ -3713,9 +3741,14 @@ async function exchangeMessages(
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(CONVERSATION_LIMIT - 1)
     : [];
-  const list = [...questions, ...said].sort(
-    (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
-  );
+  // A handed report's copy home carries its run too: beside the report itself it would show twice.
+  const got = new Set(said.map((m) => m.id));
+  const list = [...questions, ...said]
+    .filter((m) => {
+      const from = (m.meta.handedReport as { fromMessageId?: unknown } | undefined)?.fromMessageId;
+      return typeof from !== "string" || !got.has(from);
+    })
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
   return { list, hidden };
 }
 
@@ -3764,7 +3797,7 @@ const EXTEND_BEFORE_MS = 2 * 60_000;
 
 /**
  * What holds a colleague that isn't moving, as the asking agent reads it, and when (ms) it counts as hung; null while
- * it works or waits on a person. `started`: when the wait began.
+ * it works or waits on a person. `started`: when the wait began; `now`: the sweep's time.
  */
 function stuckOn(
   target: {
@@ -3777,7 +3810,8 @@ function stuckOn(
     computerOnline: boolean;
   },
   started: number,
-): { why: string; reason: ConsultationCloseReason; at: number } | null {
+  now: number,
+): { why: string; reason: ConsultationCloseReason; at: number; now?: true } | null {
   const hung = (why: string, reason: ConsultationCloseReason, after = CONSULTATION_HUNG_MS) => ({
     why,
     reason,
@@ -3801,11 +3835,32 @@ function stuckOn(
     const resumes = target.resetsAt
       ? Math.max(Date.parse(target.resetsAt), Date.parse(target.until ?? "") || 0)
       : Number.NaN;
+    // A hard limit that won't lift within a day ends it now: the asker hears when it could be answered and moves on,
+    // instead of a question nobody needs anymore being answered a day or more later. A sooner reset is waited for
+    // (ADR 0095): on a plan the asker shares, its own runs are held by the same limit, and the colleague answers at
+    // the reset with what it had. A pause near the limit (`usage_pause`) is one click from going on: it holds too.
+    const pause = target.code === "usage_pause";
+    if (!pause && resumes - now > CONSULTATION_KNOWN_WAIT_MS)
+      return {
+        why: `it is at its plan's or budget's limit until ${new Date(resumes).toISOString()}`,
+        reason: "waited_plan",
+        at: now,
+        now: true,
+      };
+    // A known reset holds it until its run resumes and a margin (a day from now at most, by the rule above, however
+    // long its run waited before it was asked; a pause a day from the wait's start). With no known reset (a plan that
+    // didn't say, a budget only other runs' reservations fill for a moment) it gets a hung wait's time; a pause, a day.
     const reset = resumes - started + RESET_MARGIN_MS;
     const after = Number.isFinite(reset)
-      ? Math.min(Math.max(reset, CONSULTATION_HUNG_MS), CONSULTATION_KNOWN_WAIT_MS)
-      : CONSULTATION_KNOWN_WAIT_MS;
-    return hung("it stayed at its plan's or budget's limit", "waited_plan", after);
+      ? Math.max(reset, CONSULTATION_HUNG_MS)
+      : pause
+        ? CONSULTATION_KNOWN_WAIT_MS
+        : CONSULTATION_HUNG_MS;
+    return hung(
+      "it stayed at its plan's or budget's limit",
+      "waited_plan",
+      pause ? Math.min(after, CONSULTATION_KNOWN_WAIT_MS) : after,
+    );
   }
   return hung("its computer stayed away", "waited_computer");
 }
@@ -3848,9 +3903,15 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
     .where(
       and(
         eq(agentConsultations.status, "open"),
-        lt(agentConsultations.expiresAt, new Date(now.getTime() + EXTEND_BEFORE_MS)),
+        or(
+          lt(agentConsultations.expiresAt, new Date(now.getTime() + EXTEND_BEFORE_MS)),
+          // A colleague parked at a hard limit is looked at right away, not at the row's deadline (`stuckOn`).
+          and(eq(agentRuns.status, "waiting_input"), inArray(parkedCodeSql, ["plan_limit", "budget"])),
+        ),
       ),
     )
+    // Due rows first: the parked ones held a while yet are looked at every sweep and skipped.
+    .orderBy(asc(agentConsultations.expiresAt))
     .limit(200);
   let closed = 0;
   const announced = new Set<string>();
@@ -3893,6 +3954,7 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
       if (out && (await afterClose(deps, out))) closed++;
       continue;
     }
+    const due = row.expiresAt < new Date(now.getTime() + EXTEND_BEFORE_MS);
     const started = target ? Number(since) : row.createdAt.getTime();
     const computerOnline = machine ? machineOnline(machine, now) : false;
     const stuck =
@@ -3900,11 +3962,14 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
         ? stuckOn(
             { status: target, code, outage: Boolean(outage), waitingMachineId, resetsAt, until, computerOnline },
             started,
+            now.getTime(),
           )
         : null;
     if (stuck && now.getTime() >= stuck.at) {
       const hours = Math.floor((now.getTime() - started) / 3600_000);
-      const why = `${stuck.why} for over ${hours} hours, so it was stopped and nothing more will come of it. Ask again later, or tell the person what is missing`;
+      const why = stuck.now
+        ? `${stuck.why}, so it was stopped and nothing will come of it before then. Ask again after that, ask someone else, or tell the person what is missing`
+        : `${stuck.why} for over ${hours} hours, so it was stopped and nothing more will come of it. Ask again later, or tell the person what is missing`;
       const c = await closeConsultation(deps, row, "failed", why, { reason: stuck.reason });
       if (!c) continue;
       closed++;
@@ -3912,6 +3977,8 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
       if (row.targetRunId) await stopUnwantedRun(deps, row.orgId, row.targetRunId);
       continue;
     }
+    // Here only for its parked colleague, and held a while yet: its deadline comes in its own time.
+    if (!due) continue;
     if ((target && (ACTIVE_RUN.some((s) => s === target) || handedOn)) || wake) {
       const [kept] = await deps.db
         .update(agentConsultations)

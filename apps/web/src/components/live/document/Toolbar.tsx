@@ -158,12 +158,11 @@ export function DocToolbar(props: DocToolbarProps) {
   const sep = <span className="sheet-tools__sep" aria-hidden="true" />;
   const styleName = (style: DocStyle) => t(`live.doc.style.${style}`);
   const check = (on: boolean) => (on ? "check" : undefined);
-  const blank = (on: boolean) => (on ? undefined : <span className="sheet-tools__blank" />);
 
   return (
     <div
       ref={bar}
-      className="sheet-tools lf-doc__tools"
+      className="sheet-tools lf-doc__tools ac-rings-inside"
       data-sides={sides}
       role="toolbar"
       aria-label={t("live.doc.toolbar")}
@@ -196,7 +195,6 @@ export function DocToolbar(props: DocToolbarProps) {
           <MenuItem
             key={style}
             icon={check(format.style === style)}
-            leading={blank(format.style === style)}
             hint={styleKeys(style)?.shown}
             onSelect={() => props.onStyle(style)}
           >
@@ -279,7 +277,7 @@ export function DocToolbar(props: DocToolbarProps) {
           trigger={menuButton("image", t("live.doc.image.menu"), true)}
         >
           {WIDTHS.map(({ key, width }) => (
-            <MenuItem key={key} leading={blank(false)} onSelect={() => props.onImageWidth(width)}>
+            <MenuItem key={key} onSelect={() => props.onImageWidth(width)}>
               {t(`live.doc.image.${key}`)}
             </MenuItem>
           ))}
@@ -321,7 +319,7 @@ export function DocToolbar(props: DocToolbarProps) {
             {t("live.doc.table.columnRight")}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem icon={check(props.header)} leading={blank(props.header)} onSelect={() => props.onTable("header")}>
+          <MenuItem icon={check(props.header)} onSelect={() => props.onTable("header")}>
             {t("live.doc.table.header")}
           </MenuItem>
           <MenuSeparator />

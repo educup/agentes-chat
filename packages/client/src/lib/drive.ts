@@ -1,6 +1,7 @@
-import type { Artifact, ArtifactKind, DriveFolder } from "../api/types";
+import type { TFunction } from "i18next";
+import type { Artifact, ArtifactAuthor, ArtifactKind, DriveFolder } from "../api/types";
 import { ARTIFACT_KINDS } from "./artifacts";
-import { daysBetween } from "./format";
+import { daysBetween, joinNames } from "./format";
 import type { OpenTarget } from "./notifications";
 
 /** The Drive's arrangement. */
@@ -88,6 +89,33 @@ export const isPrivateArtifact = (a: Pick<Artifact, "audience"> & Partial<Pick<A
  */
 export const onlyItsConversation = (a: Pick<Artifact, "audience" | "sharing">) =>
   isPrivateArtifact(a) && (a.sharing?.mode ?? "conversation") === "conversation";
+
+/**
+ * Who sees a private file (`isPrivateArtifact`), in the few words its card and its viewer say it with ("Só você e
+ * Ada", "Membros de #vendas", "Só você e administradores"); null for one the whole workspace sees. `nameOf` names a
+ * person or an agent.
+ */
+export function whoSees(
+  t: TFunction,
+  a: Pick<Artifact, "audience" | "sharing" | "createdBy">,
+  nameOf: (who: ArtifactAuthor) => string,
+  meId: string,
+): string | null {
+  if (!isPrivateArtifact(a)) return null;
+  const more = a.sharing?.mode === "people" ? a.sharing.userIds.length + a.sharing.roleIds.length : 0;
+  if (more > 0) return t("drive.audience.shared", { count: more });
+  const aud = a.audience;
+  if (aud.kind === "channel") return t("drive.audience.privateChannel", { name: aud.name });
+  if (aud.kind === "dm") {
+    if (aud.between) return t("drive.audience.dmBetween", { names: joinNames(aud.between.map(nameOf), t) });
+    return aud.with ? t("drive.audience.dm", { name: nameOf(aud.with) }) : t("drive.audience.dmGone");
+  }
+  // A file of the Drive itself lives with its maker and the administrators (ADR 0157, amendment 2026-11-17).
+  const maker = a.createdBy;
+  return maker.type === "person" && maker.id === meId
+    ? t("drive.audience.you")
+    : t("drive.audience.keeper", { name: nameOf(maker) });
+}
 
 /** `groupArtifacts` over the files the team can see, then the private ones in a section of their own, last. */
 export function driveSections(list: Artifact[], group: DriveGroup, now = new Date()): DriveSection[] {

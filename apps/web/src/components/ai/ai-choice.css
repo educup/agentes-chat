@@ -114,6 +114,10 @@
 .aa-row__end > .ac-tz__check {
   margin-left: 0;
 }
+/* "Entrar de novo" at a signed-out account's end stays on one line: the name and its plan give way first. */
+.aa-row__again {
+  white-space: nowrap;
+}
 /* The chosen row keeps its plate; only its name is heavier. */
 .ac-search__list .ac-tz__option[aria-selected]:has(> .aa-row) {
   font-weight: 400;

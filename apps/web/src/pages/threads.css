@@ -54,11 +54,6 @@
     transition: none;
   }
 }
-/* A place's long name wraps from its start, as its rows' titles do. */
-.threads-group__head .ac-grouphead__title > button {
-  text-align: start;
-  overflow-wrap: anywhere;
-}
 .threads-group__head [aria-expanded="false"] .threads-group__chev {
   transform: rotate(-90deg);
 }

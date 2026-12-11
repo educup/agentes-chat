@@ -8,7 +8,7 @@ import { Icon } from "../icons/Icon";
  */
 export function SavedNote({ shown, label, className }: { shown: boolean; label: string; className?: string }) {
   return (
-    <span className={cx("ac-saved", className)} data-show={shown || undefined} aria-live="polite">
+    <span className={cx("ac-saved ac-iconline", className)} data-show={shown || undefined} aria-live="polite">
       {shown && (
         <>
           <Icon name="check" />

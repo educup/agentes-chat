@@ -69,9 +69,11 @@ function RepoEntry({
   const { t } = useTranslation();
   const name = repoName(t, entry);
   const text = gone ? t("repos.gone", { repo: name }) : name;
+  // The pinned one says where it starts in its tip: no line of its own under the chips.
+  const tip = gone ? t("repos.goneHelp") : first ? t("repos.startsAt", { repo: name }) : undefined;
   if (!editable) {
     return (
-      <Chip icon={gone ? "alert" : entryIcon(entry, first)} tone={gone ? "waiting" : "neutral"}>
+      <Chip icon={gone ? "alert" : entryIcon(entry, first)} tone={gone ? "waiting" : "neutral"} title={tip}>
         {text}
       </Chip>
     );
@@ -83,7 +85,7 @@ function RepoEntry({
         <button
           type="button"
           className={gone ? "ac-chip ac-chip--waiting agp-chipbtn" : "ac-chip agp-chipbtn"}
-          title={gone ? t("repos.goneHelp") : first ? t("repos.startsHere") : undefined}
+          title={tip}
           aria-label={`${text} · ${t("repos.options", { repo: name })}`}
         >
           <Icon name={gone ? "alert" : entryIcon(entry, first)} size={14} />
@@ -126,7 +128,6 @@ export function ReposBlock() {
   if (!r) return <LoadingLine width={180} />;
   const editable = can("repos");
   const exists = (e: string) => repoExists(listing.data, e);
-  const start = r.list.find(exists);
   return (
     <div className="agp-repos">
       <span className="agp-repos__line">
@@ -178,12 +179,6 @@ export function ReposBlock() {
         </LineWithEnd>
         {changeOf("repos") && <ChangedTag changeKey="repos" />}
       </span>
-      {r.mode === "some" && r.list.length > 1 && start && (
-        <span className="small muted agp-repos__start">
-          <Icon name="pin" size={14} />
-          {t("repos.startsAt", { repo: repoName(t, start) })}
-        </span>
-      )}
       {errors.repos && (
         <span className="newag__err" role="alert">
           <Icon name="info" size={14} />
@@ -415,14 +410,8 @@ export function RepoDialog({
   const all = pick.mode === "all";
   const total = accounts.reduce((n, a) => n + a.repositories.length, 0);
   const chosen = pick.list.filter(exists);
-  const first = chosen[0];
-  const note = all
-    ? listing.data && total > 0
-      ? t("repos.allFoot", { count: total })
-      : undefined
-    : first
-      ? t("repos.startsAt", { repo: repoName(t, first) })
-      : undefined;
+  // Where it starts is the "Começa por aqui" on its row: the foot says only how many "all" covers.
+  const note = all && listing.data && total > 0 ? t("repos.allFoot", { count: total }) : undefined;
   return (
     <Dialog
       open

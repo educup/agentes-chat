@@ -78,7 +78,9 @@ export function BrakesSection({ agent }: { agent: Agent }) {
   const callees = b.callAgentIds.flatMap((id) => dir.liveAgentName(id) ?? []);
   return (
     <>
-      <GroupedHeader>{t("brakes.title")}</GroupedHeader>
+      <GroupedHeader hint={{ name: t("common.about", { label: t("brakes.title") }), text: t("brakes.peopleNote") }}>
+        {t("brakes.title")}
+      </GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="shield"
@@ -167,7 +169,6 @@ export function BrakesSection({ agent }: { agent: Agent }) {
           />
         ) : null}
       </GroupedList>
-      <GroupedFooter>{t("brakes.peopleNote")}</GroupedFooter>
     </>
   );
 }

@@ -1,5 +1,6 @@
-import type { ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
+import type { Artifact, ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
 import { keys } from "@agenteschat/client";
+import { whoSees } from "@agenteschat/client/lib/drive";
 import { isPreviewImage } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { FilePanelContext, knownLive, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -152,4 +154,12 @@ export function useAuthorName() {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (a: ArtifactAuthor) => dir.authorName({ type: a.type, id: a.id } as Parameters<typeof dir.authorName>[0]);
+}
+
+/** Who sees a private file, for me (`whoSees`): null for one the whole workspace sees. */
+export function useWhoSees() {
+  const { t } = useTranslation();
+  const { me } = useOrg();
+  const authorName = useAuthorName();
+  return (a: Pick<Artifact, "audience" | "sharing" | "createdBy">) => whoSees(t, a, authorName, me.user.id);
 }

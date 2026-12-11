@@ -132,21 +132,11 @@
 .search-menu .ac-menu__heading {
   padding: 8px 10px 4px;
 }
+/* The menu is as wide as the field: a long filter name wraps under its first line, never past the menu's edge. */
 .search-menu__filter {
   align-items: center;
   gap: 12px;
-}
-.search-menu__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  color: var(--muted);
-}
-.search-menu__at {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
+  white-space: normal;
 }
 .search-menu__filter .ac-menu__label {
   display: flex;
@@ -167,9 +157,6 @@
 }
 .search-menu__recent {
   gap: 12px;
-}
-.search-menu__recent > .ac-icon {
-  color: var(--faint);
 }
 .search-menu__chips {
   display: flex;
@@ -243,7 +230,7 @@ html:not([data-pointer]) .search-box__x:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 14px 18px 24px;
+  padding: 14px var(--space-6) 24px;
 }
 .search-panel__group {
   display: flex;

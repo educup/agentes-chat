@@ -88,14 +88,9 @@ export function NewFileMenu({
           <MenuSeparator />
         </>
       )}
+      {/* Each kind by its name and mark: a line under each only said the name again. */}
       {NEW_KINDS.map((kind) => (
-        <MenuItem
-          key={kind}
-          icon={KIND_ICON[kind]}
-          description={t(`live.kinds.${kind}Hint`)}
-          disabled={busy}
-          onSelect={() => make(kind)}
-        >
+        <MenuItem key={kind} icon={KIND_ICON[kind]} disabled={busy} onSelect={() => make(kind)}>
           {t(`live.kinds.${kind}`)}
         </MenuItem>
       ))}

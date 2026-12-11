@@ -394,7 +394,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
         <Icon name="pen" size={13} color={c.muted} />
       </Pressable>
       {phase === "stale" ? (
-        <Text variant="caption" style={[styles.semibold, { color: c.warn }]}>
+        <Text variant="caption" tone="muted" style={styles.semibold}>
           {t("dashboards.newWidget.stale")}
         </Text>
       ) : null}

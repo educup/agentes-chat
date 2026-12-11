@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { Approval, ApprovalCoverView, ApprovalRule, CardDelegate } from "../api/types";
 import { serviceKey } from "./activity";
 import type { AgentOwnerLike } from "./agent-owner";
-import { aheadPhase, approvalAction, emailTitleWords, innerTool, sqlReadsTarget } from "./approval-kind";
+import { aheadPhase, approvalAction, driveTrash, emailTitleWords, innerTool, sqlReadsTarget } from "./approval-kind";
 import { humanize } from "./custom-tools";
 import { formatShortDate, formatTime, isUuid, lowerFirst, relativeDay } from "./format";
 import { agentGrammar } from "./grammar";
@@ -195,11 +195,29 @@ function githubObjectTitle(t: TFunction, own: string, p: Record<string, unknown>
 type TitledApproval = Pick<Approval, "tool" | "title" | "params" | "email"> &
   Partial<Pick<Approval, "connector" | "scope" | "why">>;
 
+/** The strings of a list value (`artifact_ids`, `folders`). */
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/**
+ * A move to the Drive's trash or out of it (`driveTrash`), by what it takes: "Mover 2 arquivos para a lixeira do
+ * Drive", "Mover a pasta Rascunhos para a lixeira do Drive"; files and folders together are counted as items.
+ */
+function trashTitle(t: TFunction, approval: TitledApproval): string {
+  const tt = t as unknown as Tt;
+  const files = strings(approval.params?.artifact_ids).length;
+  if (approval.tool === "restore_files") return tt("approval.titles.restore_files", { count: files });
+  const folders = strings(approval.params?.folders);
+  if (folders.length === 0) return tt("approval.titles.delete_files", { count: files });
+  if (folders.length === 1 && files === 0) return tt("approval.titles.delete_folder", { folder: quoted(folders[0]) });
+  return tt("approval.titles.delete_items", { count: files + folders.length });
+}
+
 function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
   if (approval.email) {
     const words = emailTitleWords(approval.email);
     return (t as unknown as Tt)(words.key, words.values);
   }
+  if (driveTrash(approval)) return trashTitle(t, approval);
   const inner = innerTool(approval);
   if (inner) return toolName(t, doneParts(inner, false) ?? AS_WRITTEN, inner);
   const p = approval.params ?? {};
@@ -430,7 +448,8 @@ export const approvalLetterTo = (t: TFunction, letter: NonNullable<ReturnType<ty
 export const approvalValues = (approval: ValuedApproval, options: ValueOptions = {}): [string, string][] =>
   readValues(approval, options).values;
 
-type ValuedApproval = Pick<Approval, "params" | "connector" | "email"> & Partial<Pick<Approval, "tool">>;
+type ValuedApproval = Pick<Approval, "params" | "connector" | "email"> &
+  Partial<Pick<Approval, "tool" | "scope" | "detail">>;
 interface ValueOptions {
   max?: number;
   long?: boolean;
@@ -455,12 +474,18 @@ function readValues(
   if (approval.email) return { values: [], whole: true };
   const ran = innerTool(approval);
   const letter = !long && approvalLetter(approval);
+  // The Drive's trash names its files by the titles the server read when the call asked, never by their ids.
+  const titles = driveTrash(approval) ? sentLine(approval.detail ?? "") : "";
   const out: [string, string][] = [];
   let whole = true;
   const plain = (v: unknown) => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
   const walk = (obj: Record<string, unknown>, top: boolean, inside = "") => {
     for (const [k, v] of Object.entries(obj)) {
       if (top && ran && k === "name" && !long) continue;
+      if (top && titles && k === "artifact_ids") {
+        out.push([sentLine(humanize("files")), long || titles.length <= 60 ? titles : `${titles.slice(0, 59)}…`]);
+        continue;
+      }
       const label = inside + sentLine(humanize(k));
       if (letter && (k === "subject" || k === "to" || (BODY_KEYS as readonly string[]).includes(k))) continue;
       if (plain(v)) {

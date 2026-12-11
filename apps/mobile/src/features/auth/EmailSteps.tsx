@@ -18,7 +18,6 @@ import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { rememberSignIn, SocialButtons, useSocialProviders } from "@/ui/auth/SocialButtons";
 import { router } from "@/ui/navigation";
-import { LAST_EMAIL, NameHint, Quiet } from "./AuthFlow";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, refusalOf, refusalText } from "./human-check";
 import { inviteStepHref } from "./InviteSteps";
@@ -26,6 +25,7 @@ import { forgetInvite } from "./invite";
 import { endInviteFlow, setInviteFlow, updateEmailInvite, useInviteFlow } from "./invite-flow";
 import { CloseIfFirst, ErrorLine, InviteCrew, InviteTerms, LockedEmail, OrgLine, useAgentsLine } from "./invite-parts";
 import { EMAIL_ACTIONS, emailStart } from "./invite-steps";
+import { LAST_EMAIL, NameHint, Quiet } from "./sign-in-parts";
 
 /**
  * An email invitation, signed out (ADR 0090 §6): only what its address is missing, on the invitation's own screens,
@@ -192,7 +192,7 @@ export function EmailSteps({
       by ? t(modeKey(preview, "invite.hello"), { name: by, org }) : t(modeKey(preview, "invite.helloNoName"), { org }),
       t(modeKey(preview, "invite.nameLead")),
     ],
-    password: wrong ? [t("auth.flow.wrong")] : [calledYou, t("mobile.invite.join.passwordLead")],
+    password: wrong ? [t("auth.flow.wrong")] : [calledYou, t("invite.passwordLead")],
     social:
       linked.length > 0
         ? [calledYou, t("invite.socialLead", { providers: providerNames })]
@@ -211,14 +211,13 @@ export function EmailSteps({
           <LockedEmail email={invited} />
           <OrgLine
             agent={preview.agents?.[0]}
+            // The workspace: who invited is the title's to say, never this line's too.
             strong={
               isPersonal(preview)
                 ? preview.invitedBy
                   ? t("invite.personalName", { name: preview.invitedBy })
                   : t("invite.personalNameNoName")
-                : preview.invitedBy
-                  ? t("invite.from", { name: preview.invitedBy })
-                  : org
+                : org
             }
             text={crew ?? undefined}
           />

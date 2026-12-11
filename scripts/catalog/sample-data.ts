@@ -38,8 +38,7 @@ export const isSampleData = (path: string) =>
 
 /**
  * Whether the takes with the sample data swapped count, from the paths a pull request changes: it changes sample data,
- * and not this list, which its run swaps by and could then name the app's files. The run's compare.ts and main's
- * from-main.ts both decide with it, so the run sends every picture main's code then needs.
+ * and not this list, which its run swaps by and could then name the app's files.
  */
 export const swapsCount = (paths: string[]) =>
   paths.some(isSampleData) && !paths.includes("scripts/catalog/sample-data.ts");

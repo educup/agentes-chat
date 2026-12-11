@@ -52,7 +52,7 @@ describe("the bar once content scrolls under it", () => {
     for (const file of [
       "ui/LargeTitleScreen.tsx",
       "features/ai/ConnectAi.tsx",
-      "features/connectors/ConnectionScreen.tsx",
+      "features/connectors/ConnectionCover.tsx",
     ])
       expect({ file, tone: /<CoverBarBackdrop[^>]*\btone=/.test(src(file)) }).toEqual({ file, tone: false });
   });
@@ -97,7 +97,7 @@ describe("three-button navigation over a page that scrolls under it", () => {
       /<\/KeyboardStickyView>\s*\) : \(\s*<NavBarScrim color=\{c\.grouped\} \/>\s*\)\}/,
     );
     expect(src("features/ai/ConnectAi.tsx")).toMatch(/<\/BottomBar>\s*\) : \(\s*<NavBarScrim color=\{c\.grouped\} \/>/);
-    for (const file of ["features/usage/UsageScreen.tsx", "features/connectors/ConnectionScreen.tsx"])
+    for (const file of ["features/usage/UsageScreen.tsx", "features/connectors/ConnectionCover.tsx"])
       expect({ file, scrim: src(file).includes("<NavBarScrim color={c.grouped} />") }).toEqual({ file, scrim: true });
   });
 });
@@ -176,7 +176,7 @@ describe("over art, on Android", () => {
   });
 
   test("a connection's head starts under the bar the navigator reports on Android", () => {
-    expect(src("features/connectors/ConnectionScreen.tsx")).toContain(
+    expect(src("features/connectors/ConnectionCover.tsx")).toContain(
       'paddingTop: Platform.OS === "android" ? headerHeight : insets.top + 56',
     );
   });

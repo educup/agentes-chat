@@ -36,6 +36,7 @@ import { defaultPolicy, toMailLevel } from "@agenteschat/client/lib/mail";
 import {
   type CardLevel,
   cardLevelFor,
+  NAMED_CREATE,
   PERSONAL_STARTERS,
   presetChannels,
   ROLE_DEFAULTS,
@@ -682,7 +683,11 @@ function CardBody({ d }: { d: NewAgentDraft }) {
     });
 
   const ready = cardReady({ pick, name, handle, what, instructions });
-  const createLabel = name.trim() ? t("newAgentCard.create", { name: name.trim() }) : t("newAgentCard.createBlank");
+  const createName = name.trim();
+  const createLabel =
+    createName && createName.length <= NAMED_CREATE
+      ? t("newAgentCard.create", { name: createName })
+      : t("newAgentCard.createBlank");
   const howLabel = name.trim() ? t("newAgentCard.how", g) : t("newAgentCard.howBlank");
 
   const refuse = () => {

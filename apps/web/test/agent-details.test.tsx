@@ -45,6 +45,8 @@ describe("an agent seen from outside its audience", () => {
     expect(screen().queryByRole("heading", { level: 1, name: "Ada" })).toBeNull();
     expect(document.body.textContent).toContain("Este agente não existe ou foi arquivado.");
     expect(document.body.textContent).not.toContain("tabela 4");
+    // One way out: the workspace's agents.
+    expect(screen().getByRole("link", { name: "Ver a equipe" }).getAttribute("href")).toBe(`/org/${ORG_ID}/team`);
   });
 
   test("a teammate's private agent: her message's menu has no Ver perfil for a plain member, who'd find nothing", async () => {

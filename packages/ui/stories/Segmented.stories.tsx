@@ -44,3 +44,25 @@ export const OneDisabled: Story = {
 };
 export const Disabled: Story = { args: { disabled: true } };
 export const Block: Story = { parameters: { layout: "padded" }, args: { block: true } };
+/** A track narrower than its choices slides sideways: the chosen one, at the end, is brought to its middle, whole. */
+export const NarrowLastChosen: Story = {
+  name: "Narrow, last chosen",
+  render: (args) => (
+    <div style={{ width: 280 }}>
+      <Segmented {...args} />
+    </div>
+  ),
+  args: {
+    label: "Repeats",
+    size: "sm",
+    value: "custom",
+    options: [
+      { value: "once", label: "Once" },
+      { value: "daily", label: "Daily" },
+      { value: "weekly", label: "Weekly" },
+      { value: "monthly", label: "Monthly" },
+      { value: "yearly", label: "Yearly" },
+      { value: "custom", label: "Custom" },
+    ],
+  },
+};

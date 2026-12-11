@@ -75,10 +75,13 @@ export function TimezoneSelect({
       groupLabel={(group) => labels.groups[group as ZoneRegion]}
       matches={zoneMatches}
       renderOption={zoneRow}
+      // The offset carries the meaning: a long name gives way ("…", said whole by its tip), the offset never does. A
+      // name that is its offset ("UTC") says it once.
       renderValue={() => (
-        <>
-          {current.name} <span className="ac-tz__offset">· {current.offsetLabel}</span>
-        </>
+        <span>
+          <span className="ac-select__text">{current.name}</span>{" "}
+          {current.offsetLabel !== current.name && <span className="ac-tz__offset">· {current.offsetLabel}</span>}
+        </span>
       )}
     />
   );

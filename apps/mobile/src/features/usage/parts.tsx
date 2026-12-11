@@ -72,6 +72,8 @@ export function Meter({
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value) }}
       style={[styles.track, { backgroundColor: c.plate }]}
     >
+      {/* A tick in the track, under the fill (the web's `Meter`): a bar past its mark goes on whole. */}
+      {mark !== undefined ? <View style={[styles.mark, { left: `${mark}%`, backgroundColor: c.faint }]} /> : null}
       <View style={[styles.bar, { width: `${Math.min(100, value)}%`, backgroundColor: parts ? `${tone}4d` : tone }]} />
       {part !== undefined ? (
         <View style={[styles.bar, { width: `${Math.min(100, part)}%`, backgroundColor: tone }]} />
@@ -86,7 +88,6 @@ export function Meter({
           ))}
         </View>
       ) : null}
-      {mark !== undefined ? <View style={[styles.mark, { left: `${mark}%`, backgroundColor: c.raised }]} /> : null}
     </View>
   );
 }
@@ -462,7 +463,7 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },
   bar: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 3 },
-  mark: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1 },
+  mark: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, opacity: 0.6 },
   segs: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, flexDirection: "row", gap: 1 },
   meter: { gap: 10 },
   meterCompact: { gap: 4 },

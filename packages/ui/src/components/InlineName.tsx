@@ -71,7 +71,8 @@ export function InlineName({
   useEffect(() => {
     const el = field.current;
     el?.focus();
-    el?.select();
+    // All of it chosen, the caret at its start: a name longer than its field shows from its first letter, not its end.
+    el?.setSelectionRange(0, el.value.length, "backward");
     // Ahead of any layer's own Esc (a dialog closes on it from the document): this one only goes back to the name.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.activeElement !== field.current) return;

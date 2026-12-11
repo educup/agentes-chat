@@ -157,24 +157,43 @@ export function usageWaitOf(meta: Record<string, unknown> | null | undefined): U
 }
 
 /**
- * The way out of a wait, on the agent's page, for a note whose wait isn't only time: another model for a model's own
- * limit or the region it needs (its owner or an admin), a higher limit for a spent budget (an admin). Null for a plan's
- * limit, which only time ends, and for anyone who couldn't do it.
+ * The way out of a wait, for a note whose wait needn't be only time: another account of its AI for a whole plan's limit
+ * and another model for a model's own limit or the region it needs (its owner or an admin), a higher limit for a spent
+ * budget (an admin). Null for anyone who couldn't do it, and for a turn the plan cut, which only its own account ends.
  */
 export function usageWaitFix(
   meta: Record<string, unknown> | null | undefined,
   who: { admin: boolean; owner: boolean },
 ) {
-  const code = meta?.bodyCode;
+  const code = typeof meta?.bodyCode === "string" ? meta.bodyCode : "";
   return waitFix(
-    code === "budget_wait" ? "budget" : typeof code === "string" && code.startsWith("plan_model_") ? "model" : null,
+    code === "budget_wait"
+      ? "budget"
+      : code.startsWith("plan_model_")
+        ? "model"
+        : PLAN_WAIT_NOTES.has(code)
+          ? "plan"
+          : null,
     who,
   );
 }
 
-/** `usageWaitFix`'s rule, for a wait on a spent budget (`budget`) or on one model's own refusal (`model`). */
-export function waitFix(on: "budget" | "model" | null, who: { admin: boolean; owner: boolean }) {
+/** Notes of a wait on a whole plan's limit that another account of its AI ends, the agent thinking with it at once. */
+const PLAN_WAIT_NOTES = new Set([
+  "plan_limit_wait",
+  "plan_limit_wait_unknown",
+  "plan_limit_wait_reset",
+  "plan_limit_all_wait",
+  "plan_limit_all_wait_unknown",
+]);
+
+/**
+ * `usageWaitFix`'s rule, for a wait on a spent budget (`budget`), on one model's own refusal (`model`) or on a whole
+ * plan's limit (`plan`).
+ */
+export function waitFix(on: "budget" | "model" | "plan" | null, who: { admin: boolean; owner: boolean }) {
   if (on === "budget") return who.admin ? ("raiseBudget" as const) : null;
+  if (on === "plan") return who.admin || who.owner ? ("addAccount" as const) : null;
   return on === "model" && (who.admin || who.owner) ? ("changeModel" as const) : null;
 }
 

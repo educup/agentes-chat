@@ -665,7 +665,7 @@ export function AuthPage({
     step !== "sent" &&
     step !== "browser" &&
     step !== "code" && (
-      <span className="auth__who">
+      <span className="auth__who ac-iconline">
         <Icon name="mail" size={14} />
         <span className="auth__who-email">{email.trim()}</span>
         <button type="button" className="auth__who-change" onClick={() => go("email")}>

@@ -1,6 +1,9 @@
 import { encode } from "uqr";
 
-/** A QR code: dark modules on white whatever the theme, which phone cameras read best. */
+/**
+ * A QR code: dark modules on white whatever the theme, which phone cameras read best. It fills its box's width, square,
+ * with no line's gap under it.
+ */
 export function QrCode({ text, label }: { text: string; label: string }) {
   const { size, data } = encode(text, { ecc: "M", border: 2 });
   let path = "";
@@ -10,7 +13,7 @@ export function QrCode({ text, label }: { text: string; label: string }) {
     });
   });
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
+    <svg className="ac-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#000" />
     </svg>

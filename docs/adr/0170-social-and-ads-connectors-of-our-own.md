@@ -13,7 +13,7 @@
   variables), `apps/server/src/engine.ts` (the source), `apps/server/src/routes/social.ts` (Telegram's updates, Meta's
   deauthorize and data deletion, the media link), `apps/server/src/workers.ts` (token sweep, Telegram polling), a
   migration (`telegram_updates`), the apps' copy and icons (web `ConnectFlow.tsx`, `ConnectorCatalog.tsx`, phone
-  `ConnectSheet.tsx`, `ConnectionScreen.tsx`), SELF_HOSTING.md, `docs/social-apps-checklist.md`
+  `ConnectForm.tsx`, `connect.tsx`, `ConnectionScreen.tsx`), SELF_HOSTING.md, `docs/social-apps-checklist.md`
 
 ## Context
 

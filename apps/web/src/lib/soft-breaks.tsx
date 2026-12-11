@@ -11,7 +11,9 @@ export function softBreaks(text: string, after = "\\\\/"): ReactNode {
   return parts.map((part, i) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one path, in order
     <Fragment key={i}>
-      {i > 0 && <wbr />}
+      {/* Inline, said outright: a reader of accessible names that finds no display for it (a test DOM) would put a
+          space in the name around it. */}
+      {i > 0 && <wbr style={{ display: "inline" }} />}
       {part}
     </Fragment>
   ));

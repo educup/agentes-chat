@@ -232,7 +232,8 @@ export function JourneyScene({ journey, at }: { journey: Journey; at?: number })
       const cell = el.clientWidth / W;
       walkers.current.forEach((w, i) => {
         if (!w) return;
-        const x = START + i * GAP + k * REACH;
+        // Never closer than an agent's width and 4 px: on a narrow scene `GAP` cells drew them over each other.
+        const x = START + i * Math.max(GAP, (w.offsetWidth + 4) / cell) + k * REACH;
         const bob = walking ? -Math.abs(Math.sin(t * 9 + i)) * 4 : 0;
         const feet = groundAt(Math.round(x + w.offsetWidth / cell / 2)) * CELL;
         w.style.transform = `translate(${x * cell}px, ${feet - w.offsetHeight + 2 + bob}px)`;

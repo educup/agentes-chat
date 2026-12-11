@@ -1,12 +1,17 @@
+import { holdEvents } from "@agenteschat/adapters";
+import { actWithUndo, catalogReceipt } from "./agent-actions";
 import {
   ARTIFACT_KINDS,
+  ARTIFACT_TRASH_DAYS,
   type ArtifactActor,
   type ArtifactContent,
   type ArtifactDeps,
+  type ArtifactFilters,
   type ArtifactKind,
   artifactOrigins,
   choicesText,
   createArtifact,
+  deleteArtifact,
   diffToPatch,
   fileForModel,
   fileReach,
@@ -15,14 +20,21 @@ import {
   liveFileHint,
   moveArtifacts,
   moveToSharedDrive,
+  nothingListed,
+  readableTitles,
+  renameArtifact,
   requireWritable,
+  restoreArtifact,
   shareArtifact,
   TEXT_ARTIFACT_KINDS,
   tableToCsv,
   updateArtifact,
 } from "./artifacts";
-import { folderByPath, folderPath } from "./drive-folders";
+import { deleteFolder, folderByPath, folderPath, pathWithin, updateFolder } from "./drive-folders";
+import { NotFoundError } from "./errors";
 import type { ModelFile } from "./file-reader";
+import { andList, plural } from "./format";
+import { DRIVE_FILE_ACTION, driveFileDone } from "./lodi-actions/knowledge";
 import { admitFiles } from "./personal-agents/admit";
 import { personBehindCall } from "./requester";
 import { replyThreadOf } from "./runs";
@@ -138,12 +150,32 @@ const actorOf = (ctx: ToolContext): ArtifactActor => ({
   runId: ctx.runId,
 });
 
-const failed = (error: unknown): ToolOutput => ({
-  content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
-  isError: true,
-});
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const failed = (error: unknown): ToolOutput => ({ content: `Failed: ${reason(error)}`, isError: true });
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** At most this many files one delete or restore takes. */
+const FILES_AT_ONCE = 100;
+
+const FILE_IDS_INPUT = {
+  type: "array",
+  items: { type: "string", minLength: 36, maxLength: 36 },
+  minItems: 1,
+  maxItems: FILES_AT_ONCE,
+} as const;
+
+const listOf = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(str).filter(Boolean))];
+
+/** The run's change to a file with its receipt ("Deleted the file …", Undo), as the right hand's `drive_file` writes it. */
+const withReceipt = <T extends { id: string; title: string }>(
+  ctx: ToolContext,
+  change: (db: ArtifactDeps["db"]) => Promise<T>,
+  op: "delete" | "restore",
+) => actWithUndo(ctx, change, (file) => catalogReceipt(DRIVE_FILE_ACTION, driveFileDone(file, op)));
+
+const TRASH_NOTE = `They stay in the Drive's trash ${ARTIFACT_TRASH_DAYS} days: restore_files brings them back.`;
 
 /**
  * Where a file a tool just saved really is, for its result, moved first when the agent set `shared_drive`. It is saved
@@ -185,13 +217,17 @@ async function landed(deps: ArtifactDeps, ctx: ToolContext, artifactId: string, 
 }
 
 /**
- * Drive tools through the Tool Gateway: `create_artifact`, `update_artifact`, `move_files`
- * (`drive:write`), `read_artifact`, `list_artifacts` (`drive:read`). Who reads
- * what is `canRead` in artifacts.ts. What they create lands in the run's
+ * Drive tools through the Tool Gateway: `create_artifact`, `update_artifact`, `move_files`, `delete_files`,
+ * `restore_files`, `organize_folder` (`drive:write`), `read_artifact`, `list_artifacts` (`drive:read`). Who reads
+ * what is `canRead` in artifacts.ts, who deletes `requireDeleter`. What they create lands in the run's
  * channel and thread (`placeFile`), or with `shared_drive` in the workspace's
- * Drive; the reply carries `meta.artifacts` for the preview card.
+ * Drive; the reply carries `meta.artifacts` for the preview card. A delete, a restore and a rename are receipts with
+ * Undo, as the right hand's own (`drive_file`).
  */
 export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
+  /** The files a call names, by the titles the run reads, for its approval card ("Plan, Logo"). */
+  const fileTitles = async (ctx: ToolContext, ids: unknown) =>
+    (await readableTitles(deps.db, actorOf(ctx), ctx.orgId, listOf(ids))).join(", ");
   const tools: ToolDefinition[] = [
     {
       name: "create_artifact",
@@ -229,7 +265,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
     {
       name: "update_artifact",
       description:
-        "Save a new version of an artifact (old versions are kept). Send the whole new content and a short note on what changed. Documents are live files: change them with edit_document instead, and uploaded files (kind file) get new versions with upload_file and artifact_id. With shared_drive or folder and no content, it only moves the file: moving never posts it in the conversation. To move several files, use move_files.",
+        "Save a new version of an artifact (old versions are kept). Send the whole new content and a short note on what changed. Documents are live files: change them with edit_document instead, and uploaded files (kind file) get new versions with upload_file and artifact_id. With a title and no content it only renames the file, with no new version (any kind). With shared_drive or folder and no content, it only moves the file: moving never posts it in the conversation. To move several files, use move_files.",
       scope: "drive:write",
       inputSchema: {
         type: "object",
@@ -247,13 +283,25 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
       async execute(input, ctx) {
         try {
           const actor = actorOf(ctx);
-          const moveOnly = !Object.keys(contentProperties).some((k) => input[k] !== undefined);
+          const arrangeOnly = !Object.keys(contentProperties).some((k) => input[k] !== undefined);
           // A change is authorized before the file is read (ADR 0283 §13, seventeenth round, R5): a view-only refusal
           // reads nothing and marks nothing.
-          if (!moveOnly) await requireWritable(deps, actor, ctx.orgId, str(input.artifact_id));
+          if (!arrangeOnly) await requireWritable(deps, actor, ctx.orgId, str(input.artifact_id));
           const current = await getArtifact(deps, actor, ctx.orgId, str(input.artifact_id));
-          if (moveOnly && (input.shared_drive === true || str(input.folder))) {
-            // Only a move: one refused is this call's failure.
+          const title = str(input.title).trim();
+          if (arrangeOnly && (input.shared_drive === true || str(input.folder) || title)) {
+            // Only a rename or a move: one refused is this call's failure.
+            let renamed = "";
+            if (title && title !== current.title) {
+              const events = holdEvents(deps.pubsub);
+              const saved = await actWithUndo(
+                ctx,
+                (db) => renameArtifact({ ...deps, db, pubsub: events.pubsub }, actor, ctx.orgId, current.id, title),
+                (a) => catalogReceipt(DRIVE_FILE_ACTION, driveFileDone(current, "rename", a.title)),
+              );
+              await events.flush();
+              renamed = `Renamed "${current.title}" to "${saved.title}". `;
+            }
             if (input.shared_drive === true) {
               await moveToSharedDrive(deps, actor as Extract<ArtifactActor, { type: "agent" }>, ctx.orgId, current.id);
             }
@@ -261,8 +309,11 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
               const folderId = await folderByPath(deps, actor, ctx.orgId, str(input.folder));
               await moveArtifacts(deps, actor, ctx.orgId, [current.id], folderId);
             }
-            // No `data.artifact`: a move is filing, and filing never adds the file to the reply.
-            return { content: `"${current.title}": ${await fileLanded(deps, ctx, current.id, false, input.folder)}` };
+            // No `data.artifact`: a move or a rename is filing, and filing never adds the file to the reply.
+            const name = title || current.title;
+            return {
+              content: `${renamed}"${name}": ${await fileLanded(deps, ctx, current.id, false, input.folder)}`,
+            };
           }
           const a = await updateArtifact(deps, actor, ctx.orgId, current.id, {
             content: contentFrom(current.kind, input),
@@ -307,6 +358,178 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
           return {
             content: `Moved ${moved} of ${ids.length} files to the Drive folder "${where}"${moved < ids.length ? " (the rest were already there)" : ""}. Nothing was posted.`,
           };
+        } catch (error) {
+          return failed(error);
+        }
+      },
+    },
+    {
+      name: "delete_files",
+      description: `Move Drive files, or whole folders, to the Drive's trash, all in one call (cleaning up, or when someone asks). The trash keeps them ${ARTIFACT_TRASH_DAYS} days: restore_files brings a file back, and people can restore them there too. A folder goes with everything inside it: its files go to the trash (restored, they come back at the Drive's top level) and the folder itself is gone, while files in it you may not delete move up out of it. You delete a file you may change only when the person who asked you may delete it in the Drive themselves; with nobody behind the run, only files you made. Say in words what went.`,
+      scope: "drive:write",
+      inputSchema: {
+        type: "object",
+        properties: {
+          artifact_ids: FILE_IDS_INPUT,
+          folders: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 500 },
+            minItems: 1,
+            maxItems: 20,
+            description: 'Drive folders by path ("Reports/2026"), each with everything inside it.',
+          },
+        },
+        additionalProperties: false,
+      },
+      describe: (input) => {
+        const files = listOf(input.artifact_ids).length;
+        const folders = listOf(input.folders);
+        const named = folders.length === 1 ? `the folder ${folders[0]}` : `the folders ${andList(folders)}`;
+        const what = [files ? plural(files, "file") : "", folders.length ? named : ""];
+        return { title: `Move ${andList(what.filter(Boolean)) || "files"} to the Drive's trash` };
+      },
+      cardDetail: (input, ctx) => fileTitles(ctx, input.artifact_ids),
+      async execute(input, ctx) {
+        const ids = listOf(input.artifact_ids);
+        const folders = listOf(input.folders);
+        if (ids.length + folders.length === 0) return failed("give artifact_ids, folders or both");
+        const actor = actorOf(ctx);
+        const events = holdEvents(deps.pubsub);
+        const held = { ...deps, pubsub: events.pubsub };
+        const said: string[] = [];
+        const refused: string[] = [];
+        let trashed = 0;
+        const titles: string[] = [];
+        for (const id of ids) {
+          try {
+            const file = await withReceipt(
+              ctx,
+              (db) => deleteArtifact({ ...held, db }, actor, ctx.orgId, id),
+              "delete",
+            );
+            titles.push(`"${file.title}"`);
+          } catch (error) {
+            refused.push(`${id}: ${reason(error)}`);
+          }
+        }
+        trashed += titles.length;
+        if (titles.length > 0) said.push(`Moved ${plural(titles.length, "file")} to the trash: ${andList(titles)}.`);
+        for (const path of folders) {
+          try {
+            const id = await folderByPath(deps, actor, ctx.orgId, path, { create: false });
+            if (!id) {
+              refused.push(`folder "${path}": there is no such Drive folder`);
+              continue;
+            }
+            const where = (await folderPath(deps.db, ctx.orgId, id)) ?? path;
+            const done = await actWithUndo(
+              ctx,
+              (db) => deleteFolder({ ...held, db }, actor, ctx.orgId, id),
+              (out) => out.files.map((f) => catalogReceipt(DRIVE_FILE_ACTION, driveFileDone(f, "delete"))),
+            );
+            trashed += done.trashed;
+            const inner = done.folders > 1 ? ` and ${plural(done.folders - 1, "folder")} inside it` : "";
+            const up = where.includes("/") ? `"${where.slice(0, where.lastIndexOf("/"))}"` : "the Drive's top level";
+            const kept = done.kept > 0 ? `, ${plural(done.kept, "file")} you may not delete moved up to ${up}` : "";
+            said.push(
+              `Deleted the folder "${where}"${inner}: ${plural(done.trashed, "file")} went to the trash${kept}.`,
+            );
+          } catch (error) {
+            refused.push(`folder "${path}": ${reason(error)}`);
+          }
+        }
+        await events.flush();
+        const notDone = refused.length > 0 ? `Not deleted: ${refused.join("; ")}` : "";
+        if (said.length === 0) return { content: `Nothing was deleted. ${notDone}`, isError: true };
+        return { content: [...said, trashed > 0 ? TRASH_NOTE : "", notDone].filter(Boolean).join(" ") };
+      },
+    },
+    {
+      name: "restore_files",
+      description: `Bring files back from the Drive's trash (deleted in the last ${ARTIFACT_TRASH_DAYS} days), all in one call. Each goes back to its folder, or to the Drive's top level when its folder was deleted. list_artifacts with in_trash lists what the trash holds.`,
+      scope: "drive:write",
+      inputSchema: {
+        type: "object",
+        properties: { artifact_ids: FILE_IDS_INPUT },
+        required: ["artifact_ids"],
+        additionalProperties: false,
+      },
+      describe: (input) => ({
+        title: `Restore ${plural(listOf(input.artifact_ids).length, "file")} from the Drive's trash`,
+      }),
+      cardDetail: (input, ctx) => fileTitles(ctx, input.artifact_ids),
+      async execute(input, ctx) {
+        const actor = actorOf(ctx);
+        const events = holdEvents(deps.pubsub);
+        const titles: string[] = [];
+        const refused: string[] = [];
+        for (const id of listOf(input.artifact_ids)) {
+          try {
+            const file = await withReceipt(
+              ctx,
+              (db) => restoreArtifact({ ...deps, db, pubsub: events.pubsub }, actor, ctx.orgId, id),
+              "restore",
+            );
+            titles.push(`"${file.title}"`);
+          } catch (error) {
+            refused.push(
+              `${id}: ${error instanceof NotFoundError ? "no file you can reach is in the trash under this id (list_artifacts with in_trash lists them)" : reason(error)}`,
+            );
+          }
+        }
+        await events.flush();
+        const notDone = refused.length > 0 ? `Not restored: ${refused.join("; ")}` : "";
+        if (titles.length === 0) return { content: `Nothing was restored. ${notDone}`, isError: true };
+        return {
+          content: [`Restored ${plural(titles.length, "file")}: ${andList(titles)}.`, notDone]
+            .filter(Boolean)
+            .join(" "),
+        };
+      },
+    },
+    {
+      name: "organize_folder",
+      description:
+        'Make a Drive folder (and the missing ones on its path), rename one, or move one with everything inside into another folder ("" for the Drive\'s top level). A folder never changes who sees a file. To delete one, use delete_files.',
+      scope: "drive:write",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folder: {
+            type: "string",
+            minLength: 1,
+            maxLength: 500,
+            description: 'The folder, by path ("Reports/2026").',
+          },
+          name: { type: "string", minLength: 1, maxLength: 120, description: "Its new name." },
+          into: {
+            type: "string",
+            maxLength: 500,
+            description:
+              'Where it goes, by path ("Archive"), or "" for the Drive\'s top level. Missing folders are made.',
+          },
+        },
+        required: ["folder"],
+        additionalProperties: false,
+      },
+      async execute(input, ctx) {
+        try {
+          const actor = actorOf(ctx);
+          const path = str(input.folder);
+          const into = typeof input.into === "string" ? input.into : undefined;
+          if (!str(input.name) && into === undefined) {
+            const made = await folderByPath(deps, actor, ctx.orgId, path);
+            return { content: `The Drive folder "${await folderPath(deps.db, ctx.orgId, made)}" is there.` };
+          }
+          const id = await folderByPath(deps, actor, ctx.orgId, path, { create: false });
+          if (!id) return failed(`there is no Drive folder "${path}"`);
+          const where = (await folderPath(deps.db, ctx.orgId, id)) ?? path;
+          // Checked before `folderByPath` makes the folders of `into`: one inside itself would be left behind, empty.
+          if (into !== undefined && pathWithin(into, where)) return failed("a folder can't go inside itself");
+          const parentId =
+            into === undefined ? undefined : into.trim() ? await folderByPath(deps, actor, ctx.orgId, into) : null;
+          const f = await updateFolder(deps, actor, ctx.orgId, id, { name: str(input.name) || undefined, parentId });
+          return { content: `The Drive folder "${where}" is now "${await folderPath(deps.db, ctx.orgId, f.id)}".` };
         } catch (error) {
           return failed(error);
         }
@@ -361,7 +584,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
     {
       name: "list_artifacts",
       description:
-        "List Drive files you can see, newest first, with where each came from (#channel, DM, Drive) and who made it. By default it includes the conversations (DMs, private channels) you share with the person who asked; filter by words, kind, your own files or date.",
+        "List Drive files you can see, newest first, with where each came from (#channel, DM, Drive) and who made it. By default it includes the conversations (DMs, private channels) you share with the person who asked, and your own files wherever they read them; filter by words, kind, your own files or date.",
       scope: "drive:read",
       inputSchema: {
         type: "object",
@@ -376,6 +599,10 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
           },
           since: { type: "string", maxLength: 40, description: "ISO date: only files updated since then." },
           folder: { type: "string", maxLength: 500, description: 'Only files in this Drive folder ("Reports/2026").' },
+          in_trash: {
+            type: "boolean",
+            description: `The Drive's trash instead: files deleted in the last ${ARTIFACT_TRASH_DAYS} days, for restore_files.`,
+          },
           limit: { type: "number" },
         },
         additionalProperties: false,
@@ -388,13 +615,18 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             ? await folderByPath(deps, actorOf(ctx), ctx.orgId, str(input.folder), { create: false })
             : undefined;
           if (folderId === null) return { content: `No Drive folder "${str(input.folder)}".` };
-          const listed = await listArtifacts(deps.db, actorOf(ctx), ctx.orgId, {
+          const actor = actorOf(ctx) as Extract<ArtifactActor, { type: "agent" }>;
+          const filters: ArtifactFilters = {
             q: str(input.query) || undefined,
             kind: (input.kind as ArtifactKind | undefined) ?? undefined,
             author: input.createdByMe === true ? { type: "agent", id: ctx.agentId } : undefined,
             since: since && !Number.isNaN(since.getTime()) ? since : undefined,
             requesterUserId: requester,
             folderId,
+            inTrash: input.in_trash === true,
+          };
+          const listed = await listArtifacts(deps.db, actor, ctx.orgId, {
+            ...filters,
             limit: typeof input.limit === "number" && input.limit >= 1 ? Math.min(30, Math.floor(input.limit)) : 30,
           });
           // A file a held run wrote (ADR 0283 §13) is listed, its title with it, only as `admitFiles` lets this run see
@@ -406,12 +638,9 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             listed.map((a) => a.id),
           );
           const list = listed.filter((a) => seen.has(a.id));
-          if (list.length === 0) {
-            return {
-              content:
-                "No files. Conversations you aren't in aren't listed: if the person gave the file elsewhere, ask them to attach it here.",
-            };
-          }
+          if (list.length === 0 && input.in_trash === true)
+            return { content: "No file you can reach is in the trash." };
+          if (list.length === 0) return { content: await nothingListed(deps.db, actor, ctx.orgId, filters) };
           const names = await artifactOrigins(deps.db, ctx.orgId, list);
           const folderIds = [...new Set(list.flatMap((a) => (a.folderId ? [a.folderId] : [])))];
           const paths = new Map(
@@ -422,7 +651,8 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             const when = a.updatedAt.slice(0, 10);
             const path = a.folderId ? paths.get(a.folderId) : null;
             const inFolder = path ? `; in folder "${path}"` : "";
-            return `${a.id} "${a.title}" (${a.kind}, v${a.version}, ${when}) — from: ${here}; created by ${names.creator(a)}${inFolder}`;
+            const trash = input.in_trash === true ? "; in the trash" : "";
+            return `${a.id} "${a.title}" (${a.kind}, v${a.version}, ${when}) — from: ${here}; created by ${names.creator(a)}${inFolder}${trash}`;
           });
           return { content: lines.join("\n") };
         } catch (error) {
@@ -433,7 +663,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
     {
       name: "share_artifact",
       description:
-        "Bring an existing file into this conversation: its card goes with your reply (documents and tables can be downloaded as PDF from the card). Use it when someone asks for a file you made elsewhere, e.g. in a DM. Only works when the person who asked can see where the file is.",
+        "Bring an existing file into this conversation: its card goes with your reply (documents and tables can be downloaded as PDF from the card). Use it when someone asks for a file you made elsewhere, e.g. in a DM. It comes as is when everyone here already sees it, and as a copy from a DM or a private channel you and the person who asked are both in. Otherwise it says why not and the way out.",
       scope: "drive:read",
       inputSchema: {
         type: "object",

@@ -181,7 +181,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     expect(within(d).getByRole("region", { name: /^Adicionar conta/ })).toBeTruthy();
     expect(brainCalls(state)).toEqual([]);
   });
-  test("plan usage, pinned to this account: at the limit it says until when, its owner's free account with room a click away", async () => {
+  test("plan usage, pinned to this account: at the limit it waits, its owner's free account with room a click away", async () => {
     const now = new Date().toISOString();
     const full: PlanUsage = {
       windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() }],
@@ -214,7 +214,8 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     expect(brainScreen(d)).toBe("Quem pensa pela Ada");
     // Opening it looks the plans up again.
     expect(state.calls.some((c) => c.method === "machines.refreshAccountUsage")).toBe(true);
-    expect(notes(d)).toContain("Trabalho volta");
+    // The account's own line says until when: the note says it waits, never the time again.
+    expect(notes(d)).toContain("Espera a conta renovar. Enquanto isso a Ada pode pensar com outra conta");
     // No Esperar: closing it is waiting.
     expect(within(d).queryByRole("button", { name: "Esperar" })).toBeNull();
     // Another agent's account is never offered: the free one with room is.
@@ -262,7 +263,9 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
       accountPinned: true,
     });
     const d = await brainDialog();
-    expect(notes(d)).toContain("Trabalho volta");
+    expect(notes(d)).toContain("Espera a conta renovar.");
+    // Only whoever adds sign-ins on the MacBook adds one: no way out here.
+    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
     expect(mainButton(d)?.textContent).toBe("Concluído");
     expect(within(d).queryByRole("button", { name: /^Usar / })).toBeNull();
     expect(within(d).queryByRole("button", { name: "Esperar" })).toBeNull();
@@ -415,7 +418,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     await settle(6);
     expect(brainCalls(second.state).at(-1)).toMatchObject({ brain: "codex", account: "acct_plus" });
   });
-  test("at the limit with nothing to move to: it says when, and Concluído closes it changing nothing", async () => {
+  test("at the limit with nothing to move to: it waits, one more account the way out, and Concluído changes nothing", async () => {
     const full: PlanUsage = {
       windows: [{ kind: "five_hour", usedPercent: 100 }],
       limited: true,
@@ -424,10 +427,129 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     };
     const { state } = await onMac({ account: "acct_work", accounts: [{ ...work, usedBy: ["Ada"], usage: full }] });
     const d = await brainDialog();
-    expect(notes(d)).toContain("Trabalho volta quando o plano renovar.");
+    expect(notes(d)).toContain("Espera a conta renovar.");
+    expect(within(d).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
     await click(mainButton(d) as HTMLElement);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(brainCalls(state)).toEqual([]);
+  });
+
+  /** One of Walter's accounts for all of his agents on the MacBook, `used`% of its window gone (null: not read yet). */
+  const forAll = (id: string, label: string, used: number | null, over: Partial<MachineAccount> = {}) =>
+    ({
+      ...work,
+      id,
+      label,
+      email: `${id}@example.com`,
+      shared: true,
+      usage:
+        used === null
+          ? null
+          : { windows: [{ kind: "five_hour", usedPercent: used }], source: "probe", at: new Date().toISOString() },
+      ...over,
+    }) as MachineAccount;
+
+  test("under the account in use: the accounts its runs go on with at its limit, in order", async () => {
+    await onMac({
+      account: "acct_work",
+      accounts: [forAll("acct_work", "Trabalho", 40), forAll("acct_home", "Pessoal", 10)],
+    });
+    let d = await brainDialog();
+    expect(notes(d)).toContain("No limite, segue com Pessoal.");
+    // Going on, nothing to do: no way out offered.
+    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    cleanup();
+    await onMac({
+      account: "acct_work",
+      accounts: [
+        forAll("acct_work", "Trabalho", 40),
+        forAll("acct_home", "Pessoal", 10),
+        forAll("acct_team", "Equipe", 5),
+        forAll("acct_spare", "Reserva", 0),
+      ],
+    });
+    d = await brainDialog();
+    // The count never ends alone on a line: bound to its word.
+    expect(notes(d)).toContain("No limite, segue com Pessoal, depois com Equipe e mais\u00a01.");
+  });
+
+  test("at its limit with an account of its order that has room: it goes on with that one meanwhile", async () => {
+    await onMac({
+      account: "acct_work",
+      accounts: [forAll("acct_work", "Trabalho", 100), forAll("acct_home", "Pessoal", 10)],
+    });
+    const d = await brainDialog();
+    expect(notes(d)).toContain("Enquanto isso, segue com Pessoal.");
+    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+  });
+
+  test("on the computer's own sign-in: it goes on with the accounts added beside it", async () => {
+    const usage = { windows: [], source: "probe" as const, at: new Date().toISOString() };
+    await onMac(
+      { account: null, ownSignIn: true, accounts: [forAll("acct_home", "Pessoal", 10)] },
+      { claude_code: { plan: "max", usage } },
+    );
+    const d = await brainDialog();
+    expect(notes(d)).toContain("No limite, segue com Pessoal.");
+  });
+
+  test("alone on an added account beside the computer's own sign-in: that sign-in first is the way out, this one after it", async () => {
+    const usage = { windows: [], source: "probe" as const, at: new Date().toISOString() };
+    const { state } = await onMac(
+      { account: "acct_work", ownSignIn: true, accounts: [forAll("acct_work", "Trabalho", 40)] },
+      { claude_code: { plan: "max", usage } },
+    );
+    const d = await brainDialog();
+    expect(notes(d)).toContain("No limite, espera a conta renovar.");
+    // The person has two accounts already: never a third to add here.
+    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    await click(within(d).getByRole("button", { name: "Usar primeiro a conta deste computador" }));
+    await settle(6);
+    expect(brainCalls(state).at(-1)).toMatchObject({ account: null });
+    expect(within(d).getByRole("button", { name: "Desfazer" })).toBeTruthy();
+  });
+
+  test("at its limit beside a computer's own sign-in that is at its limit too: one more account, not that sign-in", async () => {
+    const full: PlanUsage = {
+      windows: [{ kind: "five_hour", usedPercent: 100 }],
+      source: "probe",
+      at: new Date().toISOString(),
+    };
+    await onMac(
+      {
+        account: "acct_work",
+        ownSignIn: true,
+        ownUsage: { claude_code: full },
+        accounts: [forAll("acct_work", "Trabalho", 100)],
+      },
+      { claude_code: { plan: "max", usage: full } },
+    );
+    const d = await brainDialog();
+    expect(notes(d)).toContain("Espera a conta renovar.");
+    expect(within(d).queryByRole("button", { name: "Usar primeiro a conta deste computador" })).toBeNull();
+    expect(within(d).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
+  });
+
+  test("alone on its plan: it waits at its limit, and Add another account signs in one that comes after its own", async () => {
+    const chatgpt = (id: string, label: string) => forAll(id, label, 20, { kind: "codex", plan: "Plus" });
+    const { state, api } = await onMac({
+      brain: "codex",
+      effectiveModel: "gpt-6-sol",
+      account: "acct_cw",
+      accounts: [chatgpt("acct_cw", "Trabalho")],
+    });
+    // The computer finishes the sign-in as soon as the page asks.
+    fakeMachinesOf.get(api)?.endLogin("login_1", { state: "done", account: chatgpt("acct_cp", "Pessoal") });
+    const d = await brainDialog();
+    expect(notes(d)).toContain("No limite, espera a conta renovar.");
+    await click(within(d).getByRole("button", { name: "Adicionar outra conta" }));
+    await settle(6);
+    expect(within(d).getByRole("region", { name: "Adicionar conta do ChatGPT" })).toBeTruthy();
+    await signIn(d, "Entrar com ChatGPT");
+    // Ada keeps thinking with her own account: the new one comes after it.
+    expect(brainScreen(d)).toBe("Quem pensa pela Ada");
+    expect(brainCalls(state)).toEqual([]);
+    expect(notes(d)).toContain("No limite, segue com Pessoal.");
   });
 });
 

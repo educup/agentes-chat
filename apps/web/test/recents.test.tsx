@@ -143,6 +143,19 @@ describe("opening the app on another device", () => {
     expect(toast()).not.toContain("Você estava em");
   });
 
+  test("a page reached straight (a link, a connected app's return, a reload) never says where I was", async () => {
+    for (const path of [`/org/${ORG_ID}/c/${GENERAL_ID}`, `/org/${ORG_ID}/settings/connectors?connected=stripe`]) {
+      showWorkspace(null);
+      const state = seedState();
+      state.recents = places;
+      if (state.me?.organizations[0]) state.me.organizations[0].start = { page: "channel", channelId: GENERAL_ID };
+      await renderApp(path, { api: createFakeApi(state) });
+      await settle(6);
+      expect(toast()).not.toContain("Você estava em");
+      cleanup();
+    }
+  });
+
   test("opened on Início, no toast: the card there says it", async () => {
     await opening({ page: "home", channelId: null });
     await settle(6);

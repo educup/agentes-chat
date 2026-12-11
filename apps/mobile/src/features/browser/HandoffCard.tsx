@@ -90,12 +90,14 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
             state === "done"
               ? h.controllerUserId === meId
                 ? t(desktop ? "desktop.card.doneByYou" : "browser.card.doneByYou", { ...g, time, agent: name })
-                : t(desktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
-                    ...g,
-                    time,
-                    agent: name,
-                    name: helper ?? "",
-                  })
+                : helper
+                  ? t(desktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
+                      ...g,
+                      time,
+                      agent: name,
+                      name: helper,
+                    })
+                  : t(desktop ? "desktop.card.doneAt" : "browser.card.doneAt", { ...g, time, agent: name })
               : state === "failed"
                 ? t("browser.card.failed")
                 : state === "cancelled"

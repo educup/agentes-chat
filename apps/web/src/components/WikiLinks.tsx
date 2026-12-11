@@ -71,7 +71,8 @@ export function WikiLinkChip({ title, label, pages }: { title: string; label: st
       // Nothing in it to reach: the focus stays in the box or on the link, whose blur closes it.
       moveFocus={false}
       label={t("wiki.previewOf", { title: page.title })}
-      side="top"
+      // Under the link, as the words read on: over it, a link near the top covered the page's own title and buttons.
+      side="bottom"
       className="wiki-preview-pop"
       trigger={
         <Link

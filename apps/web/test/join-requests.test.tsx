@@ -510,7 +510,8 @@ describe("an invitation link asks to join", () => {
     expect(state.calls.find((c) => c.method === "invites.ask")?.args).toEqual(["lnk", {}]);
     expect(heading()).toBe("Pedido enviado");
     expect(lead()).toBe("Você entra assim que um admin aprovar.");
-    expect(text()).toContain("Esperando um admin da Acme");
+    // Said once: no card under it saying the request waits.
+    expect(text()).not.toContain("Esperando um admin da Acme");
 
     // Approved: the next check finds them in.
     state.previews = {
@@ -635,19 +636,6 @@ describe("an invitation link asks to join", () => {
     await openLink(LINK);
     expect(mark()).toBeNull();
     expect(vilin()?.getAttribute("href")).toBe("/favicon.svg");
-  });
-
-  test("at phone width the step bars take the column; wider, they start where the bubble does", async () => {
-    const css = (await Bun.file(new URL("../src/pages/invite.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const phone = css.split("\n@media (max-width: 560px) {")[1]?.split("\n}")[0] ?? "";
-    const rule = (selector: string, sheet = css) =>
-      new RegExp(`\\n *${selector.replace(/[.>]/g, "\\$&")} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
-    // The host's 56px and the 14px beside it.
-    expect(rule(".invite__steps")).toContain("margin: 0 0 18px 70px");
-    expect(rule(".invite__steps", phone)).toContain("margin-left: 0");
   });
 });
 

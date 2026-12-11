@@ -1,4 +1,5 @@
 import type { ApiClient, Approval, CodeSession, DriveFolder } from "@agenteschat/client";
+import { macWith, planAccount, used } from "../../web/stories/agents/limits";
 import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stories/chat/open-page";
 import { lodiViews, VIEW_TASK_TITLE, viewTask } from "../../web/stories/chat/view-chips";
 import {
@@ -6,6 +7,7 @@ import {
   ATLAS_ID,
   ENG_ID,
   type FakeState,
+  fakeAgentBrain,
   GENERAL_ID,
   LODI_ID,
   meWithRole,
@@ -124,11 +126,18 @@ function team(state: FakeState) {
 
 /**
  * Two folders with fixed ids, the first holding the first two sample files, and a fixed id for the first file (the fake
- * makes its files' ids up as it seeds them).
+ * makes its files' ids up as it seeds them). And a file from the DM with Ada, which only the two of them see: its card
+ * says so. The newest, it is no sample the folders or the fixed id take.
  */
 function drive(api: ApiClient) {
   const files = api.artifacts;
-  const list = files.list.bind(files);
+  const all = files.list.bind(files);
+  const list = async (orgId: string) => (await all(orgId)).filter((f) => f.channelId !== DM_ADA_ID);
+  void files.create(ORG_ID, {
+    title: "Logo ideas",
+    channelId: DM_ADA_ID,
+    content: { kind: "table", columns: ["Idea", "Colour"], rows: [["Wave", "Blue"]] },
+  });
   const real = files.folders.bind(files);
   const made = (id: string, name: string): DriveFolder => ({
     id,
@@ -140,10 +149,10 @@ function drive(api: ApiClient) {
   });
   let placed: Promise<unknown> | null = null;
   const place = () =>
-    (placed ??= list(ORG_ID).then((all) =>
+    (placed ??= list(ORG_ID).then((samples) =>
       files.move(
         ORG_ID,
-        all.slice(0, 2).map((f) => f.id),
+        samples.slice(0, 2).map((f) => f.id),
         REPORTS_FOLDER_ID,
       ),
     ));
@@ -153,7 +162,7 @@ function drive(api: ApiClient) {
   };
   files.list = async (orgId, filters) => {
     await place();
-    return list(orgId, filters);
+    return all(orgId, filters);
   };
   const get = files.get.bind(files);
   files.get = async (orgId, id, version) =>
@@ -229,10 +238,114 @@ const views = (title: string): World => ({
   },
 });
 
+/** The Claude accounts on the MacBook and Atlas's ChatGPT one, at its limit. */
+const WORK = planAccount("acct_work", "Work", 40);
+const PERSONAL = planAccount("acct_personal", "Personal", 10);
+const CHATGPT = planAccount("acct_chatgpt", "Work", 100, "codex");
+
+/**
+ * Ada and Atlas on plans on Walter's MacBook, for what their "Thinks with" says of a limit: Ada on Claude's Work with
+ * Personal after it, Atlas alone on ChatGPT at its limit, its wait in #eng. `ownFirst`: Ada alone on Work instead,
+ * beside the MacBook's own Claude sign-in.
+ */
+const limits = (ownFirst: boolean): World => {
+  const claude = ownFirst ? [WORK] : [WORK, PERSONAL];
+  return {
+    signedIn: true,
+    state: (state) => {
+      team(state);
+      for (const a of state.agents) {
+        if (a.id === ADA_ID)
+          a.brain = { kind: "claude_code", model: "Sonnet 5.5", computer: "MacBook", account: "Work" };
+        if (a.id === ATLAS_ID) a.brain = { kind: "codex", model: "GPT-6 Sol", computer: "MacBook", account: "Work" };
+      }
+      state.messages.push({
+        id: "w-line",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ATLAS_ID },
+        body: "The ChatGPT plan hit its limit",
+        mentionedAgentIds: [],
+        agentRunId: "r-w-line",
+        createdAt: ago(5),
+        meta: {
+          bodyCode: "plan_limit_wait_unknown",
+          bodyParams: { plan: "ChatGPT" },
+          usageWait: { code: "plan_limit", runId: "r-w-line", forUserId: "u-joao" },
+        },
+      });
+      return state;
+    },
+    prepare: (api) => {
+      teamApi(api);
+      macWith(api, [...claude, CHATGPT], ownFirst ? { claude_code: { plan: "max", usage: used(30) } } : undefined);
+      for (const id of [ADA_ID, ATLAS_ID]) void api.sandbox.setTarget(ORG_ID, id, "machine_1");
+      api.agents.brain = async (_orgId, agentId) =>
+        agentId === ATLAS_ID
+          ? fakeAgentBrain(ATLAS_ID, {
+              brain: "codex",
+              effectiveModel: "gpt-6-sol",
+              account: CHATGPT.id,
+              accounts: [CHATGPT],
+            })
+          : fakeAgentBrain(ADA_ID, {
+              brain: "claude_code",
+              effectiveModel: "sonnet",
+              account: WORK.id,
+              accounts: claude,
+              ...(ownFirst ? { ownUsage: { claude_code: used(30) } } : {}),
+            });
+    },
+  };
+};
+
 export const WORLDS: Record<string, World> = {
   "personal-agents-admin": { signedIn: true, state: withPersonalAgents },
   "personal-keys": { signedIn: true, prepare: withExamplePersonalKeys },
   team: { signedIn: true, state: team, prepare: teamApi },
+  /** Ada reads and writes the Drive: her What she can use says what that gives, behind each area's ⓘ. */
+  "drive-access": {
+    signedIn: true,
+    state: team,
+    prepare: (api) => {
+      teamApi(api);
+      void api.access.set(ORG_ID, ADA_ID, {
+        all: false,
+        connectors: {},
+        scopes: ["context:read", "memory:write", "skills:read", "drive:write"].map((scope) => ({
+          connectionId: null,
+          scope,
+        })),
+        tools: { allow: [], deny: [] },
+      });
+    },
+  },
+  /** Ada, who always asks, moving two files and a folder to the Drive's trash: the request names them, one tap. */
+  "drive-trash": {
+    signedIn: true,
+    state: (state) => {
+      const merge = team(state).approvals.find((a) => a.id === "ap-merge");
+      if (merge) {
+        state.approvals.push({
+          ...merge,
+          id: "ap-trash",
+          tool: "delete_files",
+          scope: "drive:write",
+          connector: null,
+          connectorAccount: null,
+          title: "Move 2 files and the folder Old drafts to the Drive's trash",
+          detail: "Q3 draft, Kickoff notes",
+          params: {
+            artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"],
+            folders: ["Old drafts"],
+          },
+          why: "João asked to clear out the old drafts.",
+        });
+      }
+      return state;
+    },
+    prepare: teamApi,
+  },
   offers: { signedIn: true, state: offers, prepare: teamApi },
   /** The team on a server with personal agents (ADR 0283): Walter's own Dot, and João's mentioned in #eng. */
   "personal-agents": {
@@ -341,5 +454,7 @@ export const WORLDS: Record<string, World> = {
       api.code.get = async () => failed;
     },
   },
+  limits: limits(false),
+  "limits-own": limits(true),
   "signed-out": { signedIn: false },
 };

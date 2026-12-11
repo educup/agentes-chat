@@ -17,6 +17,63 @@
   min-height: 0;
   height: auto;
 }
+/* Who the agent is, at the column's top (`AgentHead`): its page's head in small. Its sky edge to edge under the column's
+   header, the face on the sky's foot cut out by a ring of the column, its name and role under the face, all on the
+   column's margin of 16. */
+.dm-side__head {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--space-2);
+}
+.dm-side__sky.agp-cover {
+  height: 72px;
+}
+.dm-side__who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+}
+.dm-side__portrait {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  /* Half its 56 over the sky. */
+  margin-top: calc(-1 * (var(--space-6) + var(--space-1)));
+  /* The avatar's own tile (radius 30%) is the face: the ring follows it. */
+  border-radius: 30%;
+  box-shadow: 0 0 0 4px var(--pane);
+}
+.dm-side__portrait .opens-agent {
+  display: grid;
+  border-radius: inherit;
+}
+/* The column's width, so a long line under the name ends in "…" at its edge. */
+.dm-side__ident {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+.dm-side__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.dm-side__role {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 /* The sections (`Sections`), one block, so the scrollbar's room comes back out of its end (threads.css): laid out but
    unseen until each has its data, then shown together. */
 .dm-side__secs[data-pending] > * {
@@ -31,6 +88,15 @@
   border-radius: 10px;
   background: var(--raised);
   box-shadow: 0 0 0 1px var(--line);
+}
+/* The screen fills the frame, which clips, and its picture covers it: the frame draws the screen's ring. */
+html:not([data-pointer]) .dm-side__screen:focus-visible {
+  outline: none;
+}
+html:not([data-pointer]) .dm-side__frame:has(> .dm-side__screen:focus-visible) {
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--focus-ring);
 }
 .dm-side__screen {
   position: relative;

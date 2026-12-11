@@ -9,7 +9,7 @@ import {
 } from "@agenteschat/client";
 import { coveringLine } from "@agenteschat/client/lib/approval-words";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { endOfDay, toYmd } from "@agenteschat/client/lib/format";
+import { endOfDay, toYmd, usdSign } from "@agenteschat/client/lib/format";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   AffixInput,
@@ -213,7 +213,6 @@ function CheckRow({
   return (
     <SettingRow
       id={id}
-      className="rh-check"
       lead={
         <Checkbox
           id={id}
@@ -244,7 +243,7 @@ export function RightHandApprovalsCard() {
  * day and month caps are code, not fields. What never leaves the person closes the card.
  */
 function RightHandCard({ view, name }: { view: RightHandApprovals; name: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const set = useSetRightHandApprovals(org.id);
@@ -312,7 +311,7 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
           >
             <AffixInput
               id="rh-budget"
-              prefix="US$"
+              prefix={usdSign(i18n.language)}
               inputMode="decimal"
               value={budget ?? String(Math.round(view.budgetCapNanoUsd / USD))}
               onChange={(e) => setBudget(e.target.value)}

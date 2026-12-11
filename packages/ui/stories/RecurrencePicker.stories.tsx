@@ -1,8 +1,29 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { Input } from "../src/components/Field";
 import { type RecurrenceLabels, RecurrencePicker } from "../src/components/RecurrencePicker";
+import { TimezoneSelect, type TimezoneSelectLabels } from "../src/components/TimezoneSelect";
 import type { RecurrenceRule } from "../src/recurrence";
+
+// "1st", "2nd", "3rd", "4th": the app takes these from its translations.
+const ordinal = new Intl.PluralRules("en", { type: "ordinal" });
+const suffix: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd" };
+
+const zoneLabels: TimezoneSelectLabels = {
+  search: "Search time zones",
+  searchPlaceholder: "City, country or offset",
+  groups: {
+    suggested: "Suggested",
+    America: "America",
+    Europe: "Europe",
+    Asia: "Asia",
+    Africa: "Africa",
+    Oceania: "Oceania",
+    Antarctica: "Antarctica",
+    Other: "Other",
+  },
+  noResults: "No time zone found",
+  list: "Time zones",
+};
 
 const labels: RecurrenceLabels = {
   frequency: "Repeats",
@@ -24,7 +45,7 @@ const labels: RecurrenceLabels = {
   },
   onDay: "On day",
   onThe: "On the",
-  nth: (n) => (n === -1 ? "last" : `${n}th`),
+  nth: (n) => (n === -1 ? "last" : `${n}${suffix[ordinal.select(n)] ?? "th"}`),
   lastBusinessDay: "Last business day",
   yearlyOn: "Every year on October 14",
   times: "Times",
@@ -71,7 +92,9 @@ const meta = {
     locale: "en",
     summary: "Every week on Wednesday at 09:00",
     upcoming: ["Wed, Oct 14, 09:00", "Wed, Oct 21, 09:00", "Wed, Oct 28, 09:00"],
-    renderTimezone: (value) => <Input aria-label="Time zone" value={value} readOnly />,
+    renderTimezone: (value, onChange) => (
+      <TimezoneSelect aria-label="Time zone" value={value} onChange={onChange} labels={zoneLabels} />
+    ),
   },
 } satisfies Meta<typeof RecurrencePicker>;
 

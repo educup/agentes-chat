@@ -58,12 +58,6 @@ export function DriveTrash() {
   }
   return (
     <>
-      <p className="drive-note ac-iconline">
-        <Icon name="clock" size={16} />
-        <span>
-          {t("drive.trashNote")} {t("drive.trashStorage")}
-        </span>
-      </p>
       <ul className="drive-list drive-trash">
         {list.map((a) => {
           const left = daysLeft(a.purgeAt);

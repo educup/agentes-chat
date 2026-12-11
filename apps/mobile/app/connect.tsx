@@ -2,7 +2,7 @@ import { checkServer, normalizeServer, type ServerCheck, serverHost } from "@age
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Quiet } from "@/features/auth/AuthFlow";
+import { Quiet } from "@/features/auth/sign-in-parts";
 import { connectToServer, problemText } from "@/features/server";
 import { PERF_BENCH } from "@/lib/perf-bench";
 import { ALLOW_HTTP, serverUrl, signedInServers } from "@/lib/server";

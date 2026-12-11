@@ -346,7 +346,7 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   font: inherit;
   font-size: 14px;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
 }
 .ap-refuse textarea:focus {
   outline: none;

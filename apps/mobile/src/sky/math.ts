@@ -97,6 +97,22 @@ export const skyField: Field = (u, v, t, x, y) => {
   return f;
 };
 
+/**
+ * The sign-in's sky (the `team` shader): the home sky's glow and stars, its middle at `glow` (a share of the height,
+ * where the team stands) and as tall in points whatever the drawing's `height`; the stars only well above it.
+ */
+export const teamField =
+  (glow: number, height: number): Field =>
+  (u, v, t, x, y) => {
+    const dx = (u - 0.5) * 1.5;
+    const dy = (((v - glow) * height) / 380) * 1.8;
+    let f = 0.62 * Math.exp(-(dx * dx + dy * dy) / 0.26);
+    f *= 1 + 0.06 * Math.sin(t * 0.6 + u * 5);
+    const h = hash2(x, y);
+    if (f < 0.12 && h > 0.988 && v < glow - 0.2) f = 0.45 + 0.4 * Math.sin(t * 1.6 + h * 90);
+    return f;
+  };
+
 /** The fuse of a request: lit up to `remaining` (0..1) with a bright, flickering edge; dotted after it. */
 export const fuseField =
   (remaining: number): Field =>

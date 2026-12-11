@@ -196,6 +196,10 @@ const REFUSED = [
   "ignore_usage_limit",
   // A computer held for the run keeps what it does and why (`machine_holds`, its audit), read by the computer's people.
   "keep_running",
+  // Drive organization and trash actions affect shared state beyond a bounded run's audience.
+  "delete_files",
+  "restore_files",
+  "organize_folder",
   "move_files",
   "offer_answers",
   "offer_approvals",

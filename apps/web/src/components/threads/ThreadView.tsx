@@ -97,7 +97,12 @@ function ThreadTitle({ thread }: { thread: ThreadInfo }) {
       />
     );
   }
-  if (!canEdit) return <span className="thread-title__text">{shown}</span>;
+  if (!canEdit)
+    return (
+      <span className="thread-title__text" title={shown}>
+        {shown}
+      </span>
+    );
   return (
     <button
       type="button"
@@ -112,8 +117,8 @@ function ThreadTitle({ thread }: { thread: ThreadInfo }) {
 
 /**
  * The thread's header, in two rows. On top, one line: back to the channel, who is in it (their faces, not a generic
- * icon), where it lives, its state when it isn't open, and ⋯. Under it the title at the header's width, two lines at
- * most: nothing stands beside it, so nothing floats beside a title that wraps. The replies and the last activity are
+ * icon), where it lives, its state when it isn't open, and ⋯. Under it the title at the header's width, one line: its
+ * whole words are the thread's first message, right below. The replies and the last activity are
  * the conversation's own, right below. In the panel over a channel (`onClose`): no way back (the channel is right
  * there), close, and "Open full screen" for a mission's thread only (any other opens in this panel wherever its link is
  * followed); "See in #channel" there (`onSeeInChannel`) closes the panel and jumps to the thread's message in the

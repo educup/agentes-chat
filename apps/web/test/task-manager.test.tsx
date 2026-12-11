@@ -1261,6 +1261,28 @@ describe("a computer's line", () => {
     ).toBeTruthy();
   });
 
+  test("a task in line on its computer: its wait opens that computer's line, as Ver fila does", async () => {
+    const { view, queue } = withLine();
+    await open(seedState({ taskManager: view }), "task-manager", queue);
+    await openAgent("Ada");
+    const wait = rowOf("Ajustar o texto do checkout").querySelector(".tm-lead");
+    expect(wait?.getAttribute("title")).toBe("Ver fila");
+    await click(wait as HTMLElement);
+    await settle(4);
+    expect(screen().getByRole("dialog", { name: "Fila de MacBook" })).toBeTruthy();
+  });
+
+  test("an agent whose one task waits on you: its row's count opens that task, as the task's own wait does", async () => {
+    const view = busy();
+    view.tasks = view.tasks.filter((x) => x.agentId !== ADA_ID || x.runId === "r-pr");
+    const r = await open(seedState({ taskManager: view }), "task-manager");
+    const count = agentRowOf("Ada").querySelector(".tm-cell--state .tm-lead");
+    expect(count?.textContent).toBe("1 espera você");
+    await click(count as HTMLElement);
+    await settle(4);
+    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
   test("in her DM's panel a task in line says the one line; Ver fila opens the line over the tasks", async () => {
     const { view, queue } = withLine();
     await open(withDm({ taskManager: view }), `dm/agent/${ADA_ID}`, queue);
@@ -1507,6 +1529,17 @@ describe("what holds the waiting work", () => {
     expect(screen().queryByRole("region", { name: "Computadores" })).toBeNull();
     // The plan's official mark, never a generic icon.
     expect(strip()?.querySelector(".tm-cause .ac-brand")).not.toBeNull();
+  });
+
+  test("a task's wait opens what holds it: its plan, the usage page", async () => {
+    const r = await openStrip(full());
+    await openAgent("Atlas");
+    const wait = rowOf("Roteiro do vídeo 1").querySelector(".tm-lead");
+    expect(wait?.tagName).toBe("BUTTON");
+    expect(wait?.getAttribute("title")).toBe("Ver uso");
+    await act(async () => fireEvent.click(wait as Element));
+    await settle(4);
+    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/usage`);
   });
 
   test("a plan's return is its wait's, when the work goes on, even where my usage meter reads another time", async () => {

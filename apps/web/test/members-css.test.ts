@@ -57,7 +57,7 @@ test("the column's add row: a row as a member's, its 32px plus tile where a face
       .filter(([p]) => p === property)
       .at(-1)?.[1];
   expect(last(".members-side__add", "font-size")).toBe("14px");
-  expect(last(".members-side__add", "padding")).toBe("var(--space-1) var(--space-2)");
+  expect(last(".members-side__add", "padding")).toBe("var(--space-2)");
   expect(last(".members-side__add", "gap")).toBe("var(--space-3)");
   expect(last(".members-side__add .member-row__plus", "width")).toBeUndefined();
   expect(last(".members-side__add .member-row__plus", "border")).toBe("1px solid var(--line)");

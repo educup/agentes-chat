@@ -102,10 +102,11 @@ export function HostingSheet({
       </>
     );
 
+  // One dialog at a time: "Get your own server" takes this one's place, its Back returns here and its × closes both.
   return (
     <>
       <Dialog
-        open={open}
+        open={open && !getting}
         onOpenChange={onOpenChange}
         title={t("hosting.title")}
         closeLabel={t("common.close")}
@@ -174,8 +175,13 @@ export function HostingSheet({
         </form>
       </Dialog>
       <GetServerDialog
-        open={getting}
-        onOpenChange={setGetting}
+        open={open && getting}
+        onOpenChange={(next) => {
+          if (next) return;
+          setGetting(false);
+          onOpenChange(false);
+        }}
+        onBack={() => setGetting(false)}
         locale={i18n.language}
         onCloud={() => {
           setGetting(false);
@@ -190,16 +196,19 @@ export function HostingSheet({
 /**
  * "Ainda não tem um?": the two ways to have a server of one's own, each with where it goes on the docs site (a
  * server for a team, always on; or the desktop app on one's own computer, no Docker), and a quiet way back to the
- * Cloud for whoever would rather not look after anything.
+ * Cloud for whoever would rather not look after anything. In the place of the dialog it came from: `onBack` returns
+ * there.
  */
-export function GetServerDialog({
+function GetServerDialog({
   open,
   onOpenChange,
+  onBack,
   locale,
   onCloud,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onBack: () => void;
   locale: string;
   onCloud: () => void;
 }) {
@@ -256,7 +265,9 @@ export function GetServerDialog({
             </button>
           </span>
         }
-      />
+      >
+        <Button onClick={onBack}>{t("common.back")}</Button>
+      </DialogFooter>
     </Dialog>
   );
 }

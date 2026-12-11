@@ -248,7 +248,7 @@ test("a pressable control's corner is 30% of its height, the web's, and a button
 
 test("a hold button rests as Button's primary, and the hold sweeps a lighter shade of the ink across it", () => {
   const hold = source("HoldButton.tsx");
-  const rest = hold.slice(hold.indexOf("{off ? ("), hold.indexOf("<Animated.View style={[StyleSheet.absoluteFill"));
+  const rest = hold.slice(hold.indexOf("<Pressable"), hold.indexOf("<Animated.View style={[StyleSheet.absoluteFill"));
   expect(rest).toContain("<LinearGradient colors={look.gradient} style={StyleSheet.absoluteFill} />");
   expect(rest).not.toContain("mixHex");
   const sweep = hold.slice(

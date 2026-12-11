@@ -67,9 +67,11 @@ test("a rounded thing near a rounded box's edge has the box's radius less the ro
   expect(last(top, ".ac-seg__item", "border-radius")).toBe("calc(var(--seg-r) - var(--seg-in))");
   expect(last(top, ".ac-palette__list", "padding")).toBe("var(--palette-pad)");
   expect(last(top, ".ac-palette__item", "border-radius")).toBe("calc(var(--radius-section) - var(--palette-pad))");
-  // Menus whose search row and list hold the room themselves: the corner follows that room, not the default.
-  for (const menu of [".ac-tz__menu.ac-menu", ".ac-filter__menu.ac-menu"]) {
-    expect(last(top, menu, "--menu-pad")).toBe("6px");
+  // Menus whose search row and list hold the room themselves: the corner follows that room, not the default. A filter's
+  // is 8, so its search's focus halo stays whole inside the menu's edge.
+  const rooms = { ".ac-tz__menu.ac-menu": "6px", ".ac-filter__menu.ac-menu": "var(--space-2)" };
+  for (const [menu, room] of Object.entries(rooms)) {
+    expect(last(top, menu, "--menu-pad")).toBe(room);
     expect(last(top, menu, "padding")).toBe("0");
   }
   for (const inner of [".ac-tz__searchrow", ".ac-tz__list", ".ac-filter__list"])
@@ -147,16 +149,18 @@ test("a button inside a field is as far from its end as from its top and bottom,
   expect(last(kit, ".ac-date__foot", "padding-top")).toBe("var(--menu-pad)");
   expect(last(kit, ".ac-date__grid td", "padding")).toBe("1px");
   expect(last(kit, ".ac-date__day", "border-radius")).toBe("calc(var(--radius-item) - 1px)");
-  // A search field's clear and a filter chip's.
-  for (const [clear, h, r] of [
-    [".ac-searchfield__clear", "var(--tool-h, var(--control-h-md))", "var(--tool-r, var(--control-r-md))"],
-    [".ac-filter__clear", "var(--tool-h, var(--control-h-sm))", "var(--tool-r, var(--control-r-sm))"],
-  ] as const) {
-    expect(last(kit, clear, "--in")).toBe(`calc((${h} - 22px) / 2)`);
-    expect(last(kit, clear, "height")).toBe("22px");
-    expect(last(kit, clear, "border-radius")).toBe(`calc(${r} - var(--in))`);
-  }
-  expect(last(kit, ".ac-searchfield__clear", "right")).toBe("var(--in)");
+  // A search field's clear (its room set on the field, which its words end a step before) and a filter chip's.
+  expect(last(kit, ".ac-searchfield", "--clear-in")).toBe(
+    "calc((var(--tool-h, var(--control-h-md)) - var(--clear-size)) / 2)",
+  );
+  expect(last(kit, ".ac-searchfield__clear", "height")).toBe("var(--clear-size)");
+  expect(last(kit, ".ac-searchfield__clear", "border-radius")).toBe(
+    "calc(var(--tool-r, var(--control-r-md)) - var(--clear-in))",
+  );
+  expect(last(kit, ".ac-searchfield__clear", "right")).toBe("var(--clear-in)");
+  expect(last(kit, ".ac-filter__clear", "--in")).toBe("calc((var(--tool-h, var(--control-h-sm)) - 22px) / 2)");
+  expect(last(kit, ".ac-filter__clear", "height")).toBe("22px");
+  expect(last(kit, ".ac-filter__clear", "border-radius")).toBe("calc(var(--tool-r, var(--control-r-sm)) - var(--in))");
   expect(last(kit, ".ac-filter__clear", "margin-right")).toBe("var(--in)");
   // A token's ✕: 4px around a 20px circle in a 28px pill, 2px around 18px (r2) in a 22px one (r4).
   expect(last(kit, ".ac-token", "padding")).toBe("0 var(--token-px)");

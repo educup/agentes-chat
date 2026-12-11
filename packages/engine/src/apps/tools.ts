@@ -41,7 +41,7 @@ import { getMessage, listMessages, type MessageView, postPersonMessage } from ".
 import { getMembership } from "../organizations";
 import type { RoutineHookDeps } from "../routine-hooks";
 import type { RoutineDeps } from "../routines";
-import { outageParkedOf } from "../runs";
+import { outageParkedOf, usageWaitOf } from "../runs";
 import type { Talker } from "../talker";
 import { listWorkingRuns } from "../working";
 import { type AreaToolName, registerAreaTools } from "./areas";
@@ -319,17 +319,23 @@ async function taskState(deps: AppsToolDeps, p: AppPrincipal, message: Message, 
       return { status: "done" as TaskStatus, run, ...(reply ? { reply: replyOf(deps, p.orgId, reply) } : {}) };
     }
     case "waiting_input": {
-      // Also held, with nobody to answer, while its computer is away or its AI isn't answering: it carries on
-      // by itself, and an "answer" sent now would land in the middle of it.
-      const wait = consultationWait({ ...run, outage: outageParkedOf(run) });
-      if (wait === "computer" || wait === "outage")
+      // Also held, with nobody to answer, while its computer is away, its AI isn't answering, its plan or budget
+      // is at its limit or its own long work goes first: it carries on by itself, and an "answer" sent now would land
+      // in the middle of it.
+      const code = (run.transcript as { waitingForBrain?: { code?: string } } | null)?.waitingForBrain?.code;
+      const wait = consultationWait({ ...run, outage: outageParkedOf(run), usage: usageWaitOf(run), code });
+      if (wait && ["computer", "outage", "plan", "budget", "queued"].includes(wait))
         return {
           status: "still_running" as TaskStatus,
           run,
           detail:
             wait === "computer"
               ? "The agent is waiting for its computer to come back. It carries on by itself."
-              : "The agent's AI isn't answering right now. The task resumes by itself once it is back.",
+              : wait === "outage"
+                ? "The agent's AI isn't answering right now. The task resumes by itself once it is back."
+                : wait === "queued"
+                  ? "The agent finishes its own long work first. The task resumes by itself after it."
+                  : `The agent's AI ${wait === "plan" ? "plan" : "budget"} is at its limit. The task resumes by itself once it renews.`,
         };
       const question = await agentMessage(deps.db, p.orgId, run);
       return {

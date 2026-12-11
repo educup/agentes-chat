@@ -866,3 +866,37 @@ describe("Chat: what a routine found", () => {
     expect(screen().queryByRole("dialog", { name: "Resumo da manhã" })).toBeNull();
   });
 });
+
+describe("an agent's routines on its page", () => {
+  test("one on and waiting for its event says what starts it, never Pausada; a paused one says Pausada", async () => {
+    const r = withRoutines([
+      routine({
+        id: "rt-pr",
+        name: "Revisar PR aberto",
+        agentId: ADA_ID,
+        trigger: { type: "event", event: "github.pr_opened" },
+        nextRunAt: null,
+      }),
+      routine({
+        id: "rt-month",
+        name: "Relatório do mês",
+        agentId: ADA_ID,
+        active: false,
+        nextRunAt: null,
+        state: "paused",
+      }),
+    ]);
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api: r.api });
+    await settle(8);
+    const row = screen().getByRole("button", { name: "Rotinas" });
+    // One of them is on: the row says no "paused" for them all.
+    expect(row.textContent).not.toContain("pausada");
+    await act(async () => fireEvent.click(row));
+    await settle(2);
+    const dialog = screen().getByRole("dialog", { name: "Rotinas" });
+    const line = (name: string) => within(dialog).getByRole("link", { name }).closest("li") as HTMLElement;
+    expect(line("Revisar PR aberto").textContent).toContain("PR aberto no GitHub");
+    expect(line("Revisar PR aberto").textContent).not.toContain("pausada");
+    expect(line("Relatório do mês").textContent).toContain("pausada");
+  });
+});

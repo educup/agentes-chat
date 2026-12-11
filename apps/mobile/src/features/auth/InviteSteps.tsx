@@ -25,7 +25,6 @@ import { PasswordField } from "@/ui/auth/PasswordField";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { goBack, router } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
-import { LAST_EMAIL, NameHint, Quiet } from "./AuthFlow";
 import { rememberConfirmationSent } from "./confirmation";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText, refusalOf, refusalText, signUpClosed } from "./human-check";
@@ -33,6 +32,7 @@ import { forgetInvite, rememberInvite } from "./invite";
 import { updateEmailInvite, updateLinkInvite, useInviteStepFlow } from "./invite-flow";
 import { ErrorLine, InviteTerms, LeaveButton, LockedEmail } from "./invite-parts";
 import { type AskStep, askAction, askProgress } from "./invite-steps";
+import { LAST_EMAIL, NameHint, Quiet } from "./sign-in-parts";
 
 /*
  * An invitation's steps after its first screen (`EmailSteps`, `LinkSteps`), each pushed over the one before

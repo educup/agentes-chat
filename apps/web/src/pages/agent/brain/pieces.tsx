@@ -218,7 +218,7 @@ export function SpeedField({ value, onChange }: { value: BrainSpeed; onChange: (
   return (
     <>
       <Segmented
-        className="agp-brainseg"
+        block
         label={t("agentPage.work.brain.speed")}
         value={value}
         onValueChange={onChange}
@@ -247,7 +247,7 @@ export function ContextField({
   return (
     <>
       <Segmented
-        className="agp-brainseg"
+        block
         label={t("agentPage.work.brain.context")}
         value={shown === null ? AUTO : String(shown)}
         onValueChange={(v) => onChange(v === AUTO ? null : (options.find((n) => String(n) === v) ?? null))}

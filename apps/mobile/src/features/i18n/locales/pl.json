@@ -2462,7 +2462,6 @@
     "mcps": "MCP",
     "mcpsNone": "Tu pojawiają się serwery MCP połączone przez ich adres.",
     "addMcp": "Dodaj MCP",
-    "connectedState": "Połączone",
     "connected": "Połączone",
     "seeAll": "Zobacz wszystkie",
     "noResults": "Brak usługi o tej nazwie. Spróbuj jej adresu.",
@@ -2470,18 +2469,12 @@
     "loadFailed": "Nie udało się wczytać konektorów.",
     "adminsOnly": "Usługi łączy tylko administrator {{org}}. Poproś któregoś z nich.",
     "adminsOnlyPersonal": "Aplikacje łączy tylko osoba, która prowadzi tę przestrzeń roboczą. Poproś ją.",
-    "canTitle": "Agenci będą mogli",
     "asks": "{{text}} · prosi o twoje zatwierdzenie",
     "connect": "Połącz",
-    "signIn": "Zaloguj się do {{name}}",
-    "useKey": "Użyj klucza",
-    "useSignIn": "Zaloguj się w przeglądarce",
     "keyLabel": "Klucz {{name}}",
     "keyHelp": "Przechowywany w formie zaszyfrowanej. Ani ty, ani agenci już go nie zobaczycie.",
     "keyShort": "Klucz wygląda na za krótki.",
     "paste": "Wklej",
-    "addressTitle": "Połącz przez adres",
-    "addressHelp": "Adres serwera MCP usługi (zaczyna się od https://).",
     "addressLabel": "Adres",
     "addressInvalid": "Użyj adresu https://.",
     "needsKey": "Ten serwer wymaga klucza.",
@@ -2493,10 +2486,8 @@
     "levelFailed": "Nie udało się zmienić dostępu do {{name}}. Spróbuj ponownie.",
     "everyoneFailed": "Nie udało się zmienić dostępu dla wszystkich. Spróbuj ponownie.",
     "disconnectFailed": "Nie udało się odłączyć {{name}}. Spróbuj ponownie.",
-    "needsReconnect": "Konto {{name}} przestało działać. Agenci nie mogą z niego korzystać, dopóki ktoś go nie połączy ponownie.",
     "noTools": "Nie udało się odczytać narzędzi {{name}}. Agenci są bez nich, dopóki nie zostaną odczytane ponownie.",
     "readAgain": "Odczytaj ponownie",
-    "accountTitle": "Konto",
     "renameFailed": "Nie udało się zmienić nazwy. Spróbuj ponownie.",
     "whoTitle": "Kto z tego korzysta",
     "level": {
@@ -2507,7 +2498,6 @@
     },
     "safe": "Usuwanie i publikowanie zawsze wymagają najpierw twojej zgody.",
     "done": "Gotowe",
-    "step": "Krok {{n}} z {{total}}: {{label}}",
     "disconnect": "Odłącz",
     "disconnected": "Odłączono {{name}}.",
     "usedBy_one": "{{names}} korzysta",
@@ -2544,12 +2534,9 @@
     },
     "fromAgent": "Połącz usługę",
     "githubApp": {
-      "useApp": "Użyj aplikacji agentes.chat",
-      "useAccount": "Użyj konta GitHub",
       "createInBrowser": "Utwórz w przeglądarce"
     },
     "review": {
-      "stepAbout": "Co może robić",
       "saveFailed": "Nie udało się zapisać narzędzi {{name}}. Spróbuj ponownie.",
       "refreshing": "Szukanie…",
       "refreshFailed": "Nie udało się ponownie wyszukać narzędzi. Spróbuj ponownie.",
@@ -2589,8 +2576,7 @@
       "skip": "Pomiń",
       "sharedBy": "{{name}} udostępnia ten link",
       "waitLead": "Wejdziesz, gdy tylko administrator to zatwierdzi. Możesz zamknąć aplikację: damy ci znać e-mailem.",
-      "waitLeadOpen": "Z otwartą aplikacją wejdziesz od razu po zatwierdzeniu. Gdy jest zamknięta, damy ci znać e-mailem.",
-      "passwordLead": "Twoje hasło i już jesteś w środku."
+      "waitLeadOpen": "Z otwartą aplikacją wejdziesz od razu po zatwierdzeniu. Gdy jest zamknięta, damy ci znać e-mailem."
     }
   },
   "joinRequests": {

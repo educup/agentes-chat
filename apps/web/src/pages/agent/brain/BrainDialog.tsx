@@ -18,7 +18,7 @@ import {
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import { type BrainLink, brainLinkParts } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
+import { accountInLine, limitOrderText } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoiceRow, AiChoice as AiChoiceValue } from "@agenteschat/client/lib/ai-choice";
 import { EVERYONE_AUDIENCE, managesAgent } from "@agenteschat/client/lib/audience";
 import { type Advanced, advancedDefaults } from "@agenteschat/client/lib/brain-advanced";
@@ -39,7 +39,6 @@ import {
 } from "@agenteschat/client/lib/no-ai";
 import { can as canDo } from "@agenteschat/client/lib/permissions";
 import { isPersonalAgent } from "@agenteschat/client/lib/personal-agents";
-import { usageWhen } from "@agenteschat/client/lib/plan-usage";
 import { geminiPersonal, isPlanId, signInProviderOf } from "@agenteschat/client/lib/plans";
 import {
   AUTO,
@@ -60,7 +59,6 @@ import {
   Icon,
   type IconName,
   ProviderLogo,
-  planState,
   SettingNote,
 } from "@agenteschat/ui";
 
@@ -164,6 +162,8 @@ interface Adding {
   row?: BrainRow;
   again?: MachineAccount;
   also?: MachineAccount;
+  /** One more account for its limits: it keeps thinking with its own, the new one next in its order. */
+  backup?: boolean;
 }
 
 /** "Adicionar conta": the three most used AIs first, the other plans folded under one line, an API key last. */
@@ -669,7 +669,9 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
       group: view.canUsePlans || r.free ? "yours" : "others",
       name: r.title,
       ...(r.about ? { meta: r.about } : {}),
-      mark: r.kind === "own" ? <ProviderLogo id={r.brain} size="xs" /> : r.mark,
+      // The maker's bare mark, as the accounts' options draw theirs: the row's own is the switch list's 30px tile, which
+      // makes a one-line option taller than the others.
+      mark: <ProviderLogo id={r.kind === "plan" && r.choice !== "key" ? planMark(r.choice) : r.brain} size="xs" />,
       usage: r.usage,
       onPick: () => confirm(r),
     }));
@@ -857,9 +859,64 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
                   : t(`agentPage.work.brain.add.title.${addKind}`)
               : t("agentPage.work.brain.v2.title", g);
 
+  /**
+   * What its runs do at its plan's limit (ADR 0041 §6), while that plan can think for it: the accounts they go on with,
+   * or that it waits, with a way out where nothing else would take its runs: its computer's own sign-in first, where
+   * that can think for it, else one more account of its AI. A plan whose runs never move on says only that it waits,
+   * once at its limit.
+   */
+  const limitNote = (): ReactNode => {
+    if (empty || signedOut || s.savedCard === "key" || (s.next === null && !s.limitedNow)) return null;
+    const next = s.next ?? [];
+    const alone = s.limitedNow
+      ? !s.goesOnWith && s.offers.length === 0
+      : s.next !== null && next.length === 0 && view.accountPinned !== true;
+    const ownFirst = alone && can("brain") ? s.ownFirst : undefined;
+    // At its limit the new account takes its runs now; before it, one more comes next in its order, its own first.
+    const add = alone && signs && !ownFirst;
+    const text = s.goesOnWith
+      ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, s.goesOnWith) })
+      : s.limitedNow
+        ? [
+            t("agentPage.work.brain.limit.waitsNow"),
+            s.offers.length > 0 ? t("agentPage.work.brain.v2.limitHelp", g) : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : limitOrderText(t, next);
+    const choice = s.savedCard;
+    return (
+      <SettingNote icon={s.goesOnWith || (!s.limitedNow && next.length > 0) ? "layers" : "clock"} live>
+        {text}
+        {ownFirst && (
+          <>
+            {" "}
+            <Button variant="link" disabled={busy} onClick={() => confirm(ownFirst)}>
+              {t("agentPage.work.brain.limit.ownFirst")}
+            </Button>
+          </>
+        )}
+        {add && (
+          <>
+            {" "}
+            <Button
+              variant="link"
+              disabled={busy}
+              onClick={() => {
+                setAdding({ choice, ...(s.limitedNow ? {} : { backup: true }) });
+                go("signin");
+              }}
+            >
+              {t("usageCard.addAccount")}
+            </Button>
+          </>
+        )}
+      </SettingNote>
+    );
+  };
+
   /** What the account in use and the last change say, under the account. */
   const accountNotes = (): ReactNode => {
-    const until = s.usage ? planState(s.usage, Date.now(), false).until : null;
     const inUse = s.currentAccount ? accountInLine(t, s.currentAccount) : (s.currentRow?.title ?? "");
     return (
       <>
@@ -925,14 +982,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
             {t("agentPage.work.brain.v2.signedOut", { ...g, account: inUse, brand: planLabel(t, s.savedCard) })}
           </SettingNote>
         )}
-        {atLimit && (
-          <SettingNote icon="clock">
-            {until
-              ? t("agentPage.work.brain.v2.limitBack", { account: inUse, when: usageWhen(t, i18n.language, until) })
-              : t("agentPage.work.brain.v2.limitSoon", { account: inUse })}
-            {s.offers.length > 0 ? `. ${t("agentPage.work.brain.v2.limitHelp", g)}` : "."}
-          </SettingNote>
-        )}
+        {limitNote()}
         {s.kind !== "model" && !view.canUsePlans && ownerFirst && (
           <SettingNote icon="info">{t("agentPage.work.brain.accountWho", { ...g, owner: ownerFirst })}</SettingNote>
         )}
@@ -1114,6 +1164,13 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
         if (a.id === view.account) {
           setSwitched(null);
           setArrived(a);
+          refresh();
+          home();
+          return;
+        }
+        // One more account for its limits: the line under its own account names it next.
+        if (adding.backup) {
+          setSwitched(null);
           refresh();
           home();
           return;

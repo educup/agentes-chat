@@ -504,8 +504,9 @@ function MapCard({
           {routines.slice(0, CARD_ROUTINES).map((r) => (
             <li key={r.id} className="ac-iconline">
               <Icon name="routines" size={14} />
+              {/* Its name, then when it runs, as a department's card says them. */}
               <span>
-                {when(r)} · {r.name}
+                {r.name} · {when(r)}
               </span>
             </li>
           ))}

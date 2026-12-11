@@ -85,11 +85,11 @@ export function WikiFolderPicker({
             type="button"
             role="option"
             aria-selected={!value}
-            className="wiki-folders-pop__row"
+            className="wiki-folders-pop__row ac-iconline"
             onClick={() => pick("")}
           >
             <Icon name="document" size={16} />
-            {t("wiki.props.noFolder")}
+            <span className="ac-menu__label">{t("wiki.props.noFolder")}</span>
           </button>
         )}
         {shown.map((f) => (
@@ -98,12 +98,12 @@ export function WikiFolderPicker({
             type="button"
             role="option"
             aria-selected={f === value}
-            className="wiki-folders-pop__row"
+            className="wiki-folders-pop__row ac-iconline"
             data-depth={f.split("/").length - 1}
             onClick={() => pick(f)}
           >
             <Icon name="drive" size={16} />
-            {f.split("/").pop()}
+            <span className="ac-menu__label">{f.split("/").pop()}</span>
           </button>
         ))}
         {creates && (
@@ -111,11 +111,11 @@ export function WikiFolderPicker({
             type="button"
             role="option"
             aria-selected={false}
-            className="wiki-folders-pop__row"
+            className="wiki-folders-pop__row ac-iconline"
             onClick={() => pick(query)}
           >
             <Icon name="plus" size={16} />
-            {t("wiki.props.createFolder", { name: query })}
+            <span className="ac-menu__label">{t("wiki.props.createFolder", { name: query })}</span>
           </button>
         )}
       </div>

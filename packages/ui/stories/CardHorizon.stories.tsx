@@ -19,7 +19,8 @@ function HorizonCard({
         isolation: "isolate",
         overflow: "hidden",
         width: 320,
-        height,
+        // At least this tall: a card grows with what it holds, so its words are never cut at its foot.
+        minHeight: height,
         padding: 16,
         border: "1px solid var(--line, #ddd)",
         borderRadius: 12,
@@ -56,9 +57,11 @@ export const Colors: Story = {
     <div style={{ display: "flex", gap: 16 }}>
       <HorizonCard color="rose" height={200}>
         <strong>Atlas</strong>
+        <p>Answers in #support.</p>
       </HorizonCard>
       <HorizonCard color="green" height={200}>
         <strong>Lodi</strong>
+        <p>Plans the week.</p>
       </HorizonCard>
     </div>
   ),

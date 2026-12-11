@@ -56,6 +56,7 @@ import { sha256 } from "./crypto";
 import { widgetRunContext } from "./dashboards/refresh-context";
 import { deviceRoster, osName, switchesOff } from "./device-resolve";
 import { isAgentOnlyDm, personAgentDmKey } from "./dms";
+import { returnsBrief } from "./follow-through";
 import { cutText, stringsOf } from "./format";
 import { githubRoutineEventText, isGitHubPrEvent } from "./git/github-routines";
 import { type AppAuthor, appAuthorOf } from "./integrations/author";
@@ -1019,6 +1020,9 @@ export async function buildRunContext(
       : openTasksBrief(db, run.orgId, agent.id, run.channelId, options.issueTools === true, personal).catch(() => null);
   // Its background work in this conversation (ADR 0121): a new run knows it, to pass messages on or stop it.
   const works = options.routine || run.background || run.workId ? null : workBrief(db, run).catch(() => null);
+  // Its returns for this person wherever they wait: one this run makes moot ends here, not at its time.
+  const returns =
+    options.followUp && !options.routine && !run.background ? returnsBrief(db, run).catch(() => null) : null;
   const trigger = triggerRows[0];
   if (!org || !channel || !trigger) throw new Error("run context is incomplete (org, channel or trigger missing)");
   // Like the open tasks: not for a routine's own task, and not between agents (that run answers one agent).
@@ -1939,6 +1943,7 @@ export async function buildRunContext(
     ...(openTasks ? await openTasks.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(sessionsHere ? await sessionsHere.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(works ? await works.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
+    ...(returns ? await returns.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(heldElsewhere ? await heldElsewhere.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(openRequests ? await openRequests.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(waitingOnThem ? await waitingOnThem.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),

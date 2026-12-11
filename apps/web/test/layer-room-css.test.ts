@@ -94,3 +94,21 @@ test("a list in a dialog's body has no box of its own: the body scrolls it, only
     for (const p of ["max-height", "height", "overflow", "overflow-y"])
       expect([list, p, last(css, list, p)]).toEqual([list, p, undefined]);
 });
+
+test("while the bulk bar shows, a list's room under its last row outranks the page's own bottom padding", async () => {
+  // Class-level weight (classes, attributes, pseudo-classes, `:has()` by its argument): all these selectors hold.
+  const weight = (s: string) => (s.match(/\.[\w-]+|\[[^\]]*\]|:(?!has\()[\w-]+/g) ?? []).length;
+  const room = rules(await read(KIT))
+    .filter((r) => r.declarations.some(([p, v]) => p.startsWith("padding") && v.includes("--bulkbar-room")))
+    .flatMap((r) => r.selectors);
+  // Only while a bar shows: with none, a list keeps its own bottom padding.
+  expect(room.length).toBeGreaterThan(0);
+  for (const s of room) expect(s).toStartWith(":root:has(.ac-bulkbar)");
+  const base = `${await read("apps/web/src/layout.css")}${await read("apps/web/src/responsive.css")}`;
+  const page = rules(base)
+    .filter((r) => r.declarations.some(([p]) => p === "padding" || p === "padding-bottom"))
+    .flatMap((r) => r.selectors)
+    .filter((s) => /\.page(?![\w-])/.test(s.split(/[\s>+~]/).at(-1) ?? ""));
+  expect(page.length).toBeGreaterThan(0);
+  for (const s of room) for (const p of page) expect([s, p, weight(s) > weight(p)]).toEqual([s, p, true]);
+});

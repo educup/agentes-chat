@@ -14,7 +14,7 @@ import {
   sectorSupervisor,
 } from "@agenteschat/client/lib/team-views";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { CountChip, RoleMark, Segmented } from "@agenteschat/ui";
+import { CountChip, InfoHint, RoleMark, Segmented } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type DragEvent, Fragment, type HTMLAttributes, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,9 +55,10 @@ export function TeamChart({ team, groups }: { team: Team; groups: AgentGroup[] }
             { value: "sector", label: t("team.chart.bySector") },
           ]}
         />
-        <span className="muted">
+        {/* How the chart is laid out, behind its ⓘ: the chart under it shows it. */}
+        <InfoHint name={t("common.about", { label: t("team.view.chart") })}>
           {by === "person" ? t("team.chart.subPerson") : t("team.chart.subSector", { name: lodi?.name ?? "" })}
-        </span>
+        </InfoHint>
       </div>
       {by === "person" ? <ByPerson team={team} groups={groups} /> : <BySector team={team} groups={groups} />}
     </section>

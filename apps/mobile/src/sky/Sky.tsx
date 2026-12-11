@@ -26,6 +26,24 @@ export function Sky({ color = "sky", depth = 0.9, fade = 0.55, surface = "bg", s
   return <Dither kind="sky" tones={fromSurface(colors[surface], depth, color)} pixel={4} fade={fade} style={style} />;
 }
 
+/**
+ * The sign-in's sky: the home sky's glow and stars, the glow's middle on the team at `glow` (a share of the drawing's
+ * height from its top), fading out from `fade` to its foot.
+ */
+export function TeamSky({ glow, fade, style }: { glow: number; fade: number; style?: StyleProp<ViewStyle> }) {
+  const { colors } = useTheme();
+  return (
+    <Dither
+      kind="team"
+      tones={fromSurface(colors.bg, 0.9, "sky")}
+      pixel={4}
+      fade={fade}
+      extra={{ glow }}
+      style={style}
+    />
+  );
+}
+
 /** The host of a server's address ("" when it isn't one). */
 function hostOf(url: string): string {
   try {

@@ -8,7 +8,6 @@ import { Button, haptics, Locked } from "@/ui";
 import { AuthField } from "@/ui/auth/AuthField";
 import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { router } from "@/ui/navigation";
-import { Quiet } from "./AuthFlow";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText } from "./human-check";
 import { inviteStepHref, sendJoinCode } from "./InviteSteps";
@@ -16,6 +15,7 @@ import { rememberInvite } from "./invite";
 import { endInviteFlow, setInviteFlow, updateLinkInvite, useInviteFlow } from "./invite-flow";
 import { CloseIfFirst, DidYouMean, ErrorLine, InviteCrew, InviteTerms } from "./invite-parts";
 import { type Asked, askAction, askProgress } from "./invite-steps";
+import { Quiet } from "./sign-in-parts";
 
 /**
  * Asking through a link, signed out, where email goes out (ADR 0090 §1): three screens. The email here, with who called

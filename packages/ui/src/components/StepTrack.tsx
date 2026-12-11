@@ -1,4 +1,4 @@
-import { type CSSProperties, type HTMLAttributes, type ReactNode, useState } from "react";
+import { type HTMLAttributes, type ReactNode, useState } from "react";
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
 
@@ -55,7 +55,7 @@ export function StepTrack({
     shown.at(-1);
   return (
     <div className={cx("ac-track", className)}>
-      <ol className="ac-track__steps" style={{ "--n": shown.length } as CSSProperties} {...rest}>
+      <ol className="ac-track__steps" {...rest}>
         {shown.map((s) => (
           <li key={s.key} className={cx("ac-track__step", s.key === MORE ? "is-more" : s.state && `is-${s.state}`)}>
             <button

@@ -10,8 +10,8 @@ import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { haptics } from "@/ui/haptics";
 import { landOn } from "@/ui/navigation";
-import { Quiet } from "./AuthFlow";
 import { refusalOf, refusalText } from "./human-check";
+import { Quiet } from "./sign-in-parts";
 
 /** Better Auth's refusals that mean the link itself no longer works: it expired or was used, or its account is gone. */
 const LINK_GONE = new Set(["INVALID_TOKEN", "USER_NOT_FOUND"]);
@@ -61,7 +61,7 @@ export function ResetPasswordScreen({ token }: { token: string | null }) {
   const leave = () => landOn(session.signedIn ? "/" : "/sign-in");
   if (state === "expired")
     return (
-      <AuthScaffold title={t("mobile.reset.expired")} expression="closed">
+      <AuthScaffold title={t("mobile.reset.expired")} subtitle={t("auth.reset.expiredLead")} expression="closed">
         <Button variant="primary" wide label={t("mobile.reset.toSignIn")} onPress={toSignIn} />
       </AuthScaffold>
     );

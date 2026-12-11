@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { Chip } from "../src/components/Chip";
+import { Field, Input } from "../src/components/Field";
 import { OptionLinks, OptionList, type OptionListItem } from "../src/components/OptionList";
 import { Icon } from "../src/icons/Icon";
 
@@ -19,7 +20,11 @@ const options: OptionListItem<string>[] = [
     leading: <Icon name="check" size={20} />,
     side: "Runs on Acme Cloud",
     foot: <Chip>Acme Cloud</Chip>,
-    children: <p style={{ margin: 0 }}>Plans are shown in the channel where you asked.</p>,
+    children: (
+      <Field label="Where plans show">
+        <Input defaultValue="#eng" />
+      </Field>
+    ),
   },
   {
     value: "free",
@@ -38,7 +43,7 @@ const meta = {
   args: { value: "plan", onValueChange: fn(), options, "aria-label": "Autonomy" },
   decorators: [
     (Story) => (
-      <div style={{ width: 560 }}>
+      <div style={{ width: 560, maxWidth: "100%" }}>
         <Story />
       </div>
     ),

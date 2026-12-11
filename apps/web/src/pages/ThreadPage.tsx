@@ -1,6 +1,7 @@
 import { ApiError, useThreadInfo, useThreadMission } from "@agenteschat/client";
 import { isOpenMission } from "@agenteschat/client/lib/missions";
-import { EmptyState, OPEN_LAYER } from "@agenteschat/ui";
+import { Button, EmptyState, OPEN_LAYER } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState } from "@/components/Loading";
@@ -77,7 +78,18 @@ export function ThreadPage({
   if (!thread) {
     const body = gone ? (
       <div className="page page--mid">
-        <EmptyState icon="thread" title={t("threads.view.notFoundTitle")}>
+        <EmptyState
+          icon="thread"
+          title={t("threads.view.notFoundTitle")}
+          actions={
+            // In the side panel its close is the way out.
+            onClose ? undefined : (
+              <Button asChild>
+                <Link to="/">{t("empty.goHome")}</Link>
+              </Button>
+            )
+          }
+        >
           {t("threads.view.notFound")}
         </EmptyState>
       </div>

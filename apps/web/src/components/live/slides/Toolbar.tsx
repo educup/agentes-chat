@@ -191,7 +191,7 @@ export function SlideToolbar(props: SlideToolbarProps) {
   return (
     <div
       ref={bar}
-      className="sl-tools"
+      className="sl-tools ac-rings-inside"
       data-more={sides}
       role="toolbar"
       aria-label={t("live.slides.tools.label")}
@@ -317,7 +317,6 @@ export function SlideToolbar(props: SlideToolbarProps) {
               <MenuItem
                 key={size}
                 icon={Math.round(text.size) === size ? "check" : undefined}
-                leading={Math.round(text.size) === size ? undefined : <span className="sl-tools__blank" />}
                 onSelect={() => props.onSize(size)}
               >
                 <span className="tabular">{size}</span>
@@ -469,11 +468,7 @@ export function SlideToolbar(props: SlideToolbarProps) {
             <MenuItem onSelect={() => props.onTableOp("deleteRow")}>{t("live.slides.table.deleteRow")}</MenuItem>
             <MenuItem onSelect={() => props.onTableOp("deleteCol")}>{t("live.slides.table.deleteCol")}</MenuItem>
             <MenuSeparator />
-            <MenuItem
-              icon={props.table.header ? "check" : undefined}
-              leading={props.table.header ? undefined : <span className="sl-tools__blank" />}
-              onSelect={() => props.onTableOp("header")}
-            >
+            <MenuItem icon={props.table.header ? "check" : undefined} onSelect={() => props.onTableOp("header")}>
               {t("live.slides.table.header")}
             </MenuItem>
           </Menu>
@@ -499,7 +494,6 @@ export function SlideToolbar(props: SlideToolbarProps) {
           <MenuItem
             key={how}
             icon={how === "front" ? "bringFront" : how === "back" ? "sendBack" : undefined}
-            leading={how === "front" || how === "back" ? undefined : <span className="sl-tools__blank" />}
             onSelect={() => props.onArrange(how)}
           >
             {t(`live.slides.arrange.${how}`)}
@@ -507,11 +501,7 @@ export function SlideToolbar(props: SlideToolbarProps) {
         ))}
         <MenuSeparator />
         {ALIGN_ELEMENTS.map((how) => (
-          <MenuItem
-            key={how}
-            leading={<span className="sl-tools__blank" />}
-            onSelect={() => props.onAlignElements(how)}
-          >
+          <MenuItem key={how} onSelect={() => props.onAlignElements(how)}>
             {t(`live.slides.align.${how}`)}
           </MenuItem>
         ))}

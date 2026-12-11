@@ -76,6 +76,9 @@ export function fromNow(at: Date, now = Date.now()) {
   return hours < 48 ? `in ${hours} h` : `in ${Math.round(hours / 24)} days`;
 }
 
+/** "1 file", "3 files", for the English the agents read. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** "Ana, Bia and Caio", for the English the agents read. */
 export const andList = (xs: string[]) =>
   xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;

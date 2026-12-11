@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { Checkbox, CheckboxPill, Radio, RadioCard, RadioGroup } from "../src/components/Checkbox";
+import { Chip } from "../src/components/Chip";
 
 const meta = {
   title: "Kit/Forms/Checkbox",
@@ -67,7 +68,12 @@ export const Radios: Story = {
 export const RadioCards: Story = {
   name: "Radio cards",
   render: () => (
-    <RadioGroup value="own" onValueChange={fn()} aria-label="Key" style={{ display: "grid", gap: 8, width: 380 }}>
+    <RadioGroup
+      value="own"
+      onValueChange={fn()}
+      aria-label="Key"
+      style={{ display: "grid", gap: 8, width: 380, maxWidth: "100%" }}
+    >
       <RadioCard
         value="own"
         id="rc-own"
@@ -82,7 +88,7 @@ export const RadioCards: Story = {
         checked={false}
         title="Use the Acme plan"
         description="No key to manage."
-        aside="Recommended"
+        aside={<Chip>Recommended</Chip>}
       />
       <RadioCard
         value="soon"
@@ -91,7 +97,7 @@ export const RadioCards: Story = {
         disabled
         title="Sign in with Atlas Cloud"
         description="Not available yet."
-        aside="Soon"
+        aside={<Chip>Soon</Chip>}
       />
     </RadioGroup>
   ),
@@ -106,7 +112,7 @@ export const LongRadioCard: Story = {
         checked
         title="A_provider_account_name_without_any_break_that_keeps_going_and_going"
         description="A description that is long enough to wrap over several lines inside a narrow card, to see where it stops."
-        aside="Recommended for everyone"
+        aside={<Chip>Recommended for everyone</Chip>}
       />
     </RadioGroup>
   ),

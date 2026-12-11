@@ -88,6 +88,17 @@
 .tm-state__text small {
   font-size: 12px;
 }
+/* A wait that opens what it waits on: its words as they are, underlined under the pointer, above a row's own press
+   (`.tm-hit`, which reaches every edge of the row). */
+.tm-lead {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+}
+.tm-lead:hover :is(b, .tm-lead__words) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* Over rows waiting on the same limit: why, once, and Continuar agora for who may press it. */
 .tm-waitline {
@@ -293,12 +304,18 @@
     width: min(480px, calc(100vw - 16px));
   }
 }
+/* On the panel header's edge (`.thread-head--panel`): 24 in, 12 on a phone. */
 .tm-panel__body {
-  --pane-x: 18px;
+  --pane-x: var(--space-6);
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding: 14px var(--pane-x) 18px;
+}
+@media (max-width: 760px) {
+  .tm-panel__body {
+    --pane-x: var(--space-3);
+  }
 }
 /* What it does now, and on what: one sentence that wraps whole (the agent's face over it wears its aura). */
 .tm-panel__now {
@@ -379,14 +396,21 @@
   font-size: 13px;
   color: var(--faint);
 }
+/* On the panel's edge, as its body and header: a ghost that leads it reaches out by its plate (`.ac-acts`), so its icon
+   stands there. */
 .tm-panel__foot {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 18px;
+  padding: 12px var(--space-6);
   border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .tm-panel__foot {
+    padding-inline: var(--space-3);
+  }
 }
 .tm-panel__foot > .tm-panel__stop {
   margin-left: auto;

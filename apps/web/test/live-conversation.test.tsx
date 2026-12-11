@@ -20,8 +20,13 @@ function EditorStub(props: LiveEditorProps) {
   const { onSelection } = props;
   // A spreadsheet always has a cell chosen when it opens.
   useEffect(() => onSelection({ label: "Planilha 1!A1", sheet: "s1", range: "A1" }), [onSelection]);
+  // Its padding is the room its buttons' focus rings keep inside the panel, which clips at its edges.
   return (
-    <div data-testid="editor" data-reveal={props.reveal ? JSON.stringify(props.reveal.selection) : ""}>
+    <div
+      data-testid="editor"
+      data-reveal={props.reveal ? JSON.stringify(props.reveal.selection) : ""}
+      style={{ padding: 4 }}
+    >
       <button type="button" onClick={() => props.onSelection({ label: "Custos!C2:D6", sheet: "s1", range: "C2:D6" })}>
         select range
       </button>

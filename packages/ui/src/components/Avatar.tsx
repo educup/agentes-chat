@@ -15,6 +15,7 @@ import { recipeOfUrl } from "../person/engine.js";
 import { canDrawPortraits, PersonPortrait } from "../person/PersonPortrait";
 import { type AgentAppearance, appearanceStyle } from "./AgentLook";
 import { AgentAura } from "./Aura";
+import { CountBadge } from "./Chip";
 import { type BadgePresence, PresenceBadge } from "./PresenceBadge";
 
 export type AvatarKind = "person" | "agent";
@@ -51,8 +52,8 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   /** The presence in words, on hover over the badge ("Ocupado"). */
   presenceLabel?: string;
   /**
-   * A count on the corner in the presence badge's place, which it hides while shown (the sidebar's unread). Inside the
-   * face, which screen readers skip: the words beside the face say it.
+   * A count on the corner in the presence badge's place, which it hides while shown (the sidebar's unread). Words or a
+   * number are drawn as a `CountBadge`. Inside the face, which screen readers skip: the words beside the face say it.
    */
   badge?: ReactNode;
   /** Set when no visible name is next to the avatar: exposes `name` to screen readers. */
@@ -251,7 +252,9 @@ export function Avatar({
         <span className="ac-avatar__initials">{stacked ? firstLetter(letters) : letters}</span>
       )}
       {badge ? (
-        <span className="ac-avatar__badge ac-avatar__badge--count">{badge}</span>
+        <span className="ac-avatar__badge ac-avatar__badge--count">
+          {typeof badge === "string" || typeof badge === "number" ? <CountBadge>{badge}</CountBadge> : badge}
+        </span>
       ) : (
         presence && (
           // Pixels of 1 px on the small faces, 1.5 px from the profile cards' 56 px up.

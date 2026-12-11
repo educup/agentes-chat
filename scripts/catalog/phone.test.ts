@@ -72,7 +72,7 @@ test("a page of messages hands over its cards' approvals before it returns, as t
 });
 
 test("the phone suite", () => {
-  expect(suiteOf("phone").context).toBe("Phone pictures");
+  expect(suiteOf("phone").manifest).toBe("phone-picture-manifest");
   expect(suiteOf().name).toBe("web");
   expect(() => suiteOf("desktop")).toThrow("--suite desktop");
 });

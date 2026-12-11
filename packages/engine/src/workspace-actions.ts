@@ -5,8 +5,10 @@ import {
   type ActionRecord,
   type AgentActionTarget,
   actWithUndo,
+  catalogReceipt,
   publishMessageActions,
   UNDO_WINDOW_MS,
+  WORKSPACE_ACTION_KIND,
 } from "./agent-actions";
 import type { AgentDeletionDeps } from "./agent-deletion";
 import { type Agent, agentsByHandle, archiveAgent, getAgent, unarchiveAgent, updateAgent } from "./agents";
@@ -147,8 +149,6 @@ const {
  */
 
 export const WORKSPACE_ACTION_TOOL = "workspace_action";
-/** The receipt of every catalog action (`params.action` says which): Undo runs the entry's own inverse. */
-export const WORKSPACE_ACTION_KIND = "workspace.changed";
 /** Its card's `bodyCode` (`chat.body.action_workspace`). */
 export const WORKSPACE_ACTION_CARD = "action_workspace";
 /** At most this many changes at once in one turn: enough for a request, never a flood. */
@@ -2563,14 +2563,7 @@ export async function findWorkspaceActions(ctx: ToolContext, person: string | nu
 // ── Doing it ─────────────────────────────────────────────────────────────────
 
 /** The receipt of a done action: its kind, with what Undo needs. */
-const recordOf = (a: WorkspaceAction, done: ActionDone): ActionRecord => ({
-  kind: WORKSPACE_ACTION_KIND,
-  target: done.target,
-  params: { action: a.id, ...done.words },
-  before: done.before ?? null,
-  after: done.after ?? null,
-  ...(done.final ? { final: true } : {}),
-});
+const recordOf = (a: WorkspaceAction, done: ActionDone): ActionRecord => catalogReceipt(a.id, done);
 
 /** `meta.actionCard` of a catalog action waiting for someone who may (and how it ended). */
 export interface WorkspaceActionCard {

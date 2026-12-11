@@ -101,7 +101,7 @@ export function DesktopHandoverPage({ to }: { to?: string }) {
             variant="primary"
             onClick={() => window.location.assign(to ? `/login?${new URLSearchParams({ redirect: to })}` : "/login")}
           >
-            {t("common.continue")}
+            {t("auth.signIn")}
           </Button>
         ) : phase === "waiting" ? (
           <Button onClick={goBack}>{t("common.cancel")}</Button>

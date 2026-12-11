@@ -312,31 +312,33 @@ function ArtRoutines({ s }: { s: Scene }) {
   return (
     <>
       <Sky day={0.85} />
-      {/* A time, not words: the same on every clock. */}
-      <span className="wiz-clock">
-        <span className="wiz-clock__was">8:59</span>
-        <span className="wiz-clock__now">9:00</span>
-      </span>
-      <div className="wiz-card wiz-card--routine">
-        <Face who={s.lead} size="sm" />
-        <span className="wiz-card__text">
-          <b>{tx(`arrival.welcome.routines.routine${m}`)}</b>
-          <span>{tx(`arrival.welcome.routines.routineText${m}`)}</span>
+      <div className="wiz-routine">
+        {/* A time, not words: the same on every clock. */}
+        <span className="wiz-clock">
+          <span className="wiz-clock__was">8:59</span>
+          <span className="wiz-clock__now">9:00</span>
         </span>
-        <Icon name="routines" size={16} tone="muted" />
-      </div>
-      <div className="wiz-card wiz-card--ask">
-        <Face who={s.star} size="sm" />
-        <span className="wiz-card__text">
-          <b>{tx(`arrival.welcome.routines.ask${m}`)}</b>
-          <span>{t("arrival.welcome.routines.asks", { name: s.star.name })}</span>
-        </span>
-        <span className="wiz-card__acts">
-          <Button size="sm">{t("arrival.welcome.routines.refuse")}</Button>
-          <Button size="sm" variant="primary" className="wiz-pulse">
-            {t("arrival.welcome.routines.approve")}
-          </Button>
-        </span>
+        <div className="wiz-card wiz-card--routine">
+          <Face who={s.lead} size="sm" />
+          <span className="wiz-card__text">
+            <b>{tx(`arrival.welcome.routines.routine${m}`)}</b>
+            <span>{tx(`arrival.welcome.routines.routineText${m}`)}</span>
+          </span>
+          <Icon name="routines" size={16} tone="muted" />
+        </div>
+        <div className="wiz-card wiz-card--ask">
+          <Face who={s.star} size="sm" />
+          <span className="wiz-card__text">
+            <b>{tx(`arrival.welcome.routines.ask${m}`)}</b>
+            <span>{t("arrival.welcome.routines.asks", { name: s.star.name })}</span>
+          </span>
+          <span className="wiz-card__acts">
+            <Button size="sm">{t("arrival.welcome.routines.refuse")}</Button>
+            <Button size="sm" variant="primary" className="wiz-pulse">
+              {t("arrival.welcome.routines.approve")}
+            </Button>
+          </span>
+        </div>
       </div>
     </>
   );

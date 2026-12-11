@@ -50,7 +50,7 @@
   border: 1px solid rgba(23, 23, 22, 0.12);
   border-radius: 10px;
   background: #fff;
-  resize: vertical;
+  resize: none;
 }
 .dk-report__all summary {
   margin-top: 8px;

@@ -158,7 +158,8 @@ export function MenuOverlaySeparator() {
 
 /**
  * One option: our menu item, larger. `count` sits by the name (a count chip),
- * `hint` on the right (the current value), `shortcut` shows on hover/focus.
+ * `hint` at the row's end (the current value, under the name when the name
+ * would be squeezed beside it), `shortcut` shows on hover/focus.
  */
 export function MenuOverlayItem({
   icon,
@@ -200,17 +201,21 @@ export function MenuOverlayItem({
     >
       {lead}
       <span className="ac-menu__label">
-        <span className="ac-mo__name">
-          {children}
-          {count !== undefined && <CountChip>{count}</CountChip>}
+        <span className="ac-mo__line">
+          <span className="ac-mo__name">
+            {children}
+            {count !== undefined && <CountChip>{count}</CountChip>}
+          </span>
+          {(hint != null || shortcut) && (
+            <span className="ac-menu__hint">
+              {hint}
+              <Kbd className="ac-mo__kbd" aria-hidden="true">
+                {shortcut ?? ""}
+              </Kbd>
+            </span>
+          )}
         </span>
         {description && <span className="ac-menu__desc">{description}</span>}
-      </span>
-      <span className="ac-menu__hint">
-        {hint}
-        <Kbd className="ac-mo__kbd" aria-hidden="true">
-          {shortcut ?? ""}
-        </Kbd>
       </span>
     </button>
   );

@@ -108,7 +108,7 @@ function Section({
     <Card
       as="section"
       id={`agp-sec-${id}`}
-      className={danger ? "agp-card agp-sec agp-danger" : "agp-card agp-sec"}
+      className="agp-card agp-sec"
       data-changed={keys.length > 0 || undefined}
       aria-labelledby={`agp-h-${id}`}
     >
@@ -139,7 +139,7 @@ function IdentityCard() {
   const changed = (["name", "handle", "role"] as const).some((k) => changeOf(k)?.was);
   return (
     <>
-      <div className="agp-id__name">
+      <div className="agp-id__name ac-captop">
         {can("name") ? (
           <InPlaceText
             id="agp-name"
@@ -291,8 +291,7 @@ export function SettingsTab({
                   key={s}
                   type="button"
                   className="agp-subnav__item"
-                  data-danger={s === "danger" || undefined}
-                  aria-current={section === s ? "true" : undefined}
+                  aria-current={(section ?? sections[0]) === s ? "true" : undefined}
                   onClick={() => onSection(s)}
                 >
                   <Icon name={SECTION_ICON[s]} size={14} />
@@ -345,33 +344,36 @@ export function SettingsTab({
                 </span>
                 <div className="agp-id__fields">
                   <IdentityCard />
-                  {/* Only once the workspace has groups (ADR 0083); they are made in the sidebar. */}
-                  {groups.length > 0 && can("group") ? (
-                    <div className="agp-field">
-                      <Field label={t("agentPage.fields.group")} id="agp-group">
-                        <Select
-                          value={draft.group}
-                          onValueChange={(v) => set("group", v)}
-                          options={[
-                            { value: NO_GROUP, label: t("agentGroups.none") },
-                            ...groups.map((g) => ({ value: g.id, label: g.name })),
-                          ]}
-                        />
-                      </Field>
-                      <WasLine changeKey="group" />
-                    </div>
-                  ) : (
-                    inGroup && (
-                      <div className="agp-field">
-                        <span className="newag__label">{t("agentPage.fields.group")}</span>
-                        <ReadValue>{inGroup.name}</ReadValue>
-                      </div>
-                    )
-                  )}
-                  {/* Responde a (ADR 0148 addendum): applied at once with Desfazer, never part of the save bar. In a
-                    personal workspace it is in Advanced, with its owner. */}
-                  {part === "all" && <ReportsTo />}
                 </div>
+              </div>
+              {/* Under the face and its two lines, the card's width theirs (a face never owns a column beside them). */}
+              <div className="agp-id__more">
+                {/* Only once the workspace has groups (ADR 0083); they are made in the sidebar. */}
+                {groups.length > 0 && can("group") ? (
+                  <div className="agp-field">
+                    <Field label={t("agentPage.fields.group")} id="agp-group">
+                      <Select
+                        value={draft.group}
+                        onValueChange={(v) => set("group", v)}
+                        options={[
+                          { value: NO_GROUP, label: t("agentGroups.none") },
+                          ...groups.map((g) => ({ value: g.id, label: g.name })),
+                        ]}
+                      />
+                    </Field>
+                    <WasLine changeKey="group" />
+                  </div>
+                ) : (
+                  inGroup && (
+                    <div className="agp-field">
+                      <span className="newag__label">{t("agentPage.fields.group")}</span>
+                      <ReadValue>{inGroup.name}</ReadValue>
+                    </div>
+                  )
+                )}
+                {/* Responde a (ADR 0148 addendum): applied at once with Desfazer, never part of the save bar. In a
+                    personal workspace it is in Advanced, with its owner. */}
+                {part === "all" && <ReportsTo />}
               </div>
               {can("look") ? (
                 <>
@@ -415,7 +417,12 @@ export function SettingsTab({
           )}
 
           {has("editors") && (
-            <Section id="editors" title={t("editors.title", g)} fields={["editors"]}>
+            <Section
+              id="editors"
+              title={t("editors.title", g)}
+              fields={["editors"]}
+              hint={{ name: t("common.about", { label: t("editors.title", g) }), text: t("editors.note", g) }}
+            >
               <EditorsEditor />
             </Section>
           )}
@@ -477,7 +484,7 @@ export function SettingsTab({
                   <b>{t("agentPage.archive.action", g)}</b>
                   <span>{t("agentPage.archive.help")}</span>
                 </span>
-                <Button variant="danger" icon="archive" onClick={onArchive}>
+                <Button icon="archive" onClick={onArchive}>
                   {t("agentPage.archive.button")}
                 </Button>
               </div>
@@ -547,16 +554,17 @@ export function BudgetEditor() {
         {modelUnpriced(models.data?.models, agent.model) && (
           <SettingNote icon="info">{t("endpoint.budgetUnpriced")}</SettingNote>
         )}
+        {/* Each icon on its words' capitals (`.ac-iconline`), however the line wraps. */}
         <ul className="agp-spent__stats">
-          <li>
+          <li className="ac-iconline">
             <Icon name="bolt" size={14} />
             {t("agent.runsCount", { count: detail.data?.runsThisMonth ?? 0 })}
           </li>
-          <li>
+          <li className="ac-iconline">
             <Icon name="coin" size={14} />
             {t("agent.tokensCount", { tokens: formatTokensShort(t, locale, detail.data?.tokensThisMonth ?? 0) })}
           </li>
-          <li>
+          <li className="ac-iconline">
             <Icon name="bell" size={14} />
             {t("agentPage.settings.budgetAlert", { who: ownerLabel ?? t("agentPage.settings.theAdmins") })}
           </li>
@@ -714,7 +722,7 @@ export function EditorsEditor({ layout = "cards" }: { layout?: "cards" | "rows" 
       <span className="agp-chips">
         <Chip icon="edit">{editorsSummary(t, agent, (id) => dir.memberById.get(id)?.name, dir.roleName)}</Chip>
       </span>
-      <span className="small muted">{t("editors.note", g)}</span>
+      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
     </>
   );
 }

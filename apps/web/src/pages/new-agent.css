@@ -272,6 +272,7 @@
 .newag__born-title {
   margin: 0;
   max-width: 12ch;
+  text-wrap: balance;
   font-family: var(--font-display);
   font-weight: var(--font-display-weight, 300);
   font-size: clamp(34px, 4.4vw, 52px);
@@ -292,6 +293,10 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+.newag__born-again {
+  align-self: flex-start;
+  margin-top: var(--space-4);
 }
 .newag__on-sky.ac-btn {
   background: var(--sky-glass);

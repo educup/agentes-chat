@@ -40,7 +40,7 @@ function HoldMenu({ hold, onStop }: { hold: Hold; onStop: () => void }) {
   const label = t("agentComputer.kept.actions", { what: hold.what });
   return (
     <MoreMenu label={label}>
-      <MenuItem icon="stop" danger onSelect={onStop}>
+      <MenuItem icon="stop" onSelect={onStop}>
         {t("agentComputer.kept.stop")}
       </MenuItem>
     </MoreMenu>
@@ -105,7 +105,7 @@ export function KeptRunningButton({ agentId }: { agentId: string }) {
               </span>
             </MenuNote>
             {kept.canStop && (
-              <MenuItem icon="stop" danger onSelect={() => kept.stopOne(hold)}>
+              <MenuItem icon="stop" onSelect={() => kept.stopOne(hold)}>
                 {t("agentComputer.kept.stopOf", { what: hold.what })}
               </MenuItem>
             )}

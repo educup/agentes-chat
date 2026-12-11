@@ -38,7 +38,7 @@ import {
 } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatTime, joinNames } from "@agenteschat/client/lib/format";
+import { formatTime, joinNames, usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
@@ -1255,7 +1255,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
           error={budgetOk ? undefined : t("agent.budgetInvalid")}
         >
           <AffixInput
-            prefix="US$"
+            prefix={usdSign(i18n.language)}
             inputMode="decimal"
             className="setup-dlg__budget"
             value={budget}

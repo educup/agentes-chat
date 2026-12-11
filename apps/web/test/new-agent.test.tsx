@@ -1519,8 +1519,10 @@ describe("Criar agente: what gets created", () => {
     expect(screen().getByRole("link", { name: "Abrir perfil" }).getAttribute("href")).toBe(
       `/org/${ORG_ID}/agents/${agentId}`,
     );
-    // Title, lead and the buttons: no cards after them.
-    expect(document.querySelector(".newag__born")?.nextElementSibling).toBeNull();
+    // Title, lead and the buttons on the sky, and under it only the link to make another: no cards after them.
+    const after = document.querySelector(".newag__born")?.nextElementSibling;
+    expect(after?.textContent).toBe("Criar outro agente");
+    expect(after?.nextElementSibling).toBeNull();
     // Every step is done; none can be reopened.
     expect(railStep("Função").disabled).toBe(true);
     await click(screen().getByRole("button", { name: "Criar outro agente" }));
@@ -1583,7 +1585,7 @@ describe("Criar agente: nothing leaves the steps", () => {
     expect(step.textContent).not.toContain("abre Conectores");
     await click(within(step).getByRole("button", { name: "Conectar outro app" }));
     const picker = screen().getByRole("dialog", { name: "Apps da Iris" });
-    expect(picker.textContent).toContain("Um app conectado entra na lista na hora. Os outros você conecta aqui mesmo.");
+    expect(picker.querySelector(".ac-dialog__desc")).toBeNull();
     expect(picker.textContent).toContain("Na lista");
     expect(picker.textContent).not.toContain("cartão");
     expect(within(picker).queryAllByRole("link")).toEqual([]);
@@ -1922,5 +1924,25 @@ describe("new-agent rules", () => {
       { field: "budget", code: "invalid" },
     ]);
     expect(stepErrors("review", base)).toEqual([]);
+  });
+});
+
+describe("the new agent's dialog", () => {
+  test("a long name wraps in its greeting, never a line break in it, and Create says Criar agente", async () => {
+    await renderApp(`/org/${ORG_ID}/team`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    await click(
+      within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", { name: "Criar agente" }),
+    );
+    const dialog = screen().getByRole("dialog", { name: "Novo agente" });
+    const name = within(dialog).getByRole("textbox", { name: "Nome" }) as HTMLTextAreaElement;
+    // A field that wraps (a textarea), so a long name goes on over a second line instead of out of sight.
+    expect(name.tagName).toBe("TEXTAREA");
+    await typeIn(name, "Iris");
+    expect(within(dialog).getByRole("button", { name: /^Criar Iris/ })).toBeTruthy();
+    await typeIn(name, "Quartermaster of the\nNorthern Warehouses");
+    expect(name.value).toBe("Quartermaster of the Northern Warehouses");
+    // Past 16 letters the button keeps its size: the card shows the name.
+    expect(within(dialog).getByRole("button", { name: /^Criar agente/ })).toBeTruthy();
   });
 });

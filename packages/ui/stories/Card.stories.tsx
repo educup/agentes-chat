@@ -40,7 +40,7 @@ export const WithAction: Story = {
           hint={{ name: "About API keys", text: "Keys let a script post as an agent." }}
           action={<Button size="sm">New key</Button>}
         />
-        <CardFooter>Keys are shown once, when they are made.</CardFooter>
+        <CardFooter icon={null}>Keys are shown once, when they are made.</CardFooter>
       </>
     ),
   },

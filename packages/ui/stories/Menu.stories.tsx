@@ -125,7 +125,7 @@ export const Account: Story = {
         <MenuItem leading={<Avatar size="xs" name="Acme" />}>Acme</MenuItem>
         <MenuItem leading={<Avatar size="xs" name="Atlas Labs" />}>Atlas Labs</MenuItem>
       </MenuSub>
-      <MenuItem icon="link" onSelect={fn()}>
+      <MenuItem icon="arrowRight" danger onSelect={fn()}>
         Sign out
       </MenuItem>
     </Menu>

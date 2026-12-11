@@ -20,6 +20,7 @@ import { audienceOf, audiencePatch } from "@agenteschat/client/lib/audience";
 import { modelRows } from "@agenteschat/client/lib/brain-picker";
 import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { computerKind } from "@agenteschat/client/lib/machines";
 import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
@@ -101,7 +102,7 @@ export function RightHandSettingsSection({ agent }: { agent: Agent }) {
   const { org } = useOrg();
   return (
     <div className="ac-groups">
-      <Card>
+      <Card id="agp-sec-computer">
         <SettingRows>
           <RightHandComputerRow agent={agent} />
           <RightHandPowersRow />
@@ -525,7 +526,7 @@ function RightHandForm({ agent }: { agent: Agent }) {
               <span className="rh-set__budget">
                 <AffixInput
                   aria-label={t("rightHand.settings.budget")}
-                  prefix="US$"
+                  prefix={usdSign(i18n.language)}
                   inputMode="decimal"
                   value={budget}
                   placeholder={workspaceBudgetText(t, i18n.language, defaultBudget)}

@@ -2494,8 +2494,6 @@ export const featureKeysEn = {
     mcps: "MCPs",
     mcpsNone: "MCP servers you connect by their address show up here.",
     addMcp: "Add MCP",
-    /** Under the account's address on a connection's screen. */
-    connectedState: "Connected",
     connected: "Connected",
     /** A category's shelf: its whole list, on a screen of its own. */
     seeAll: "See all",
@@ -2505,18 +2503,12 @@ export const featureKeysEn = {
     adminsOnly: "Only an admin of {{org}} connects services. Ask one of them.",
     /** In a personal workspace (ADR 0159): its owner and whoever helps run it, never "an admin of Personal". */
     adminsOnlyPersonal: "Only whoever runs this workspace connects apps. Ask them.",
-    canTitle: "Agents will be able to",
     asks: "{{text}} · asks for your approval",
     connect: "Connect",
-    signIn: "Sign in to {{name}}",
-    useKey: "Use a key",
-    useSignIn: "Sign in in the browser",
     keyLabel: "{{name}} key",
     keyHelp: "Stored encrypted. Neither you nor the agents see it again.",
     keyShort: "The key looks too short.",
     paste: "Paste",
-    addressTitle: "Connect by address",
-    addressHelp: "The service's MCP server address (starts with https://).",
     addressLabel: "Address",
     addressInvalid: "Use an https:// address.",
     needsKey: "This server asks for a key.",
@@ -2528,10 +2520,8 @@ export const featureKeysEn = {
     levelFailed: "Couldn't change {{name}}'s access. Try again.",
     everyoneFailed: "Couldn't change everyone's access. Try again.",
     disconnectFailed: "Couldn't disconnect {{name}}. Try again.",
-    needsReconnect: "The {{name}} account stopped working. Agents can't use it until someone reconnects it.",
     noTools: "{{name}}'s tools couldn't be read. Agents go without them until they're read again.",
     readAgain: "Read again",
-    accountTitle: "Account",
     renameFailed: "Couldn't rename it. Try again.",
     whoTitle: "Who uses it",
     level: {
@@ -2542,7 +2532,6 @@ export const featureKeysEn = {
     },
     safe: "Deleting and publishing always ask you first.",
     done: "Done",
-    step: "Step {{n}} of {{total}}: {{label}}",
     disconnect: "Disconnect",
     disconnected: "{{name}} disconnected.",
     usedBy_zero: "No agent uses it",
@@ -2583,13 +2572,10 @@ export const featureKeysEn = {
     fromAgent: "Connect a service",
     /** GitHub with the agentes.chat app (ADR 0156): the app first, an account as the other way. */
     githubApp: {
-      useApp: "Use the agentes.chat app",
-      useAccount: "Use a GitHub account",
       /** The server's owner makes the app on the web (GitHub's manifest flow needs the browser's session). */
       createInBrowser: "Create in the browser",
     },
     review: {
-      stepAbout: "What it can do",
       saveFailed: "Couldn't save {{name}}'s tools. Try again.",
       refreshing: "Looking…",
       refreshFailed: "Couldn't look for the tools again. Try again.",
@@ -2633,7 +2619,6 @@ export const featureKeysEn = {
       waitLead: "You're in as soon as an admin approves. You can close the app: we'll let you know by email.",
       /** Waiting, said as it happens: open, the app lets you in by itself; closed, the e-mail does. */
       waitLeadOpen: "With the app open, you're in by yourself once they approve. Closed, we'll tell you by email.",
-      passwordLead: "Your password, and you're in.",
     },
   },
   joinRequests: {

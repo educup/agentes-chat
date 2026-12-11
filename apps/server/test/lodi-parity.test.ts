@@ -347,7 +347,7 @@ const MISSIONS = "missions: Lodi has no mission tools yet";
 const THREADS = "threads: moving, archiving and deleting one (renaming and closing are update_thread)";
 const ISSUES = "tasks' columns, projects, audience, criteria, sharing and asking an agent to implement";
 const WIKI = "a wiki page's audience, lock, pin, agents' context and bulk changes";
-const DRIVE = "Drive folders, a file's access and sharing, copies and live files' versions";
+const DRIVE = "a file's access and sharing, deleting it for good, copies and live files' versions";
 const VAULT = "the Vault's bulk access, moves and syncing";
 const MACHINES = "a computer's access requests, its command-line tools and moving its agents";
 const PLANS = "a plan's order, who may use or manage it, going on into its credits, and editing its sign-in";
@@ -459,9 +459,6 @@ const LODI_GAPS: Record<string, string> = {
   "POST /artifacts/:artifactId/live/restore": DRIVE,
   "POST /artifacts/:artifactId/live/versions": DRIVE,
   "POST /artifacts/:artifactId/open-as": DRIVE,
-  "POST /drive-folders": DRIVE,
-  "PATCH /drive-folders/:folderId": DRIVE,
-  "DELETE /drive-folders/:folderId": DRIVE,
   "POST /live-files": DRIVE,
   "POST /vault/items/:itemId/move": VAULT,
   "PUT /vault/items/bulk/access": VAULT,
@@ -672,6 +669,9 @@ const LODI: Record<string, string> = {
   "DELETE /artifacts/:artifactId": `${ACTION}drive_file`,
   "POST /artifacts/:artifactId/restore": `${ACTION}drive_file`,
   "POST /artifacts/move": "move_files",
+  "POST /drive-folders": "organize_folder",
+  "PATCH /drive-folders/:folderId": "organize_folder",
+  "DELETE /drive-folders/:folderId": "delete_files",
   "POST /calendar/events": `${ACTION}calendar_event`,
   "PATCH /calendar/events/:eventId": `${ACTION}calendar_event`,
   "DELETE /calendar/events/:eventId": `${ACTION}calendar_event`,

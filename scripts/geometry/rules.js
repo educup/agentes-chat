@@ -316,6 +316,8 @@
     (s.display.includes("grid") && s.gridTemplateColumns.split(" ").length > 1);
   /** What a row can lead with besides a glyph: a face, a tile, a picture. */
   const FACE = ".ac-avatar,.ac-rolemark,img,canvas,video,picture";
+  /** The kit's choice box that leads its words: a checkbox pill's. */
+  const BOXES = ".ac-pill > .ac-check";
   /** A menu item that is a face and nothing else (`MenuFace`, on a menu's top): no row, so no row's room or height. */
   const FACE_ITEM = ".ac-face-edit";
   /** The box that lays `node` out: its parent, or past a `display: contents` one. */
@@ -443,6 +445,26 @@
             return { x, y, blur, spread, color };
           })
           .filter((l) => painted(l.color));
+  /**
+   * How far a box's rings reach past each of its sides: its outline, and each shadow drawn outside it with a spread or
+   * a blur of 2px at most. A soft drop shadow fades out on its own, so a box that cuts it cuts no line.
+   */
+  const ringReach = (s) => {
+    const reach = { top: 0, bottom: 0, left: 0, right: 0 };
+    for (const l of outerShadows(s.boxShadow)) {
+      if (!(l.spread > 0 || l.blur <= 2)) continue;
+      const grow = l.spread + l.blur;
+      reach.top = Math.max(reach.top, grow - l.y);
+      reach.bottom = Math.max(reach.bottom, grow + l.y);
+      reach.left = Math.max(reach.left, grow - l.x);
+      reach.right = Math.max(reach.right, grow + l.x);
+    }
+    if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) {
+      const o = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+      for (const side of Object.keys(reach)) reach[side] = Math.max(reach[side], o);
+    }
+    return reach;
+  };
   /** A length a token holds, as laid out: a custom property keeps its `calc()` unevaluated. */
   const lengthOf = (token) => {
     const p = document.createElement("geo-probe");
@@ -511,6 +533,90 @@
   };
   /** A label drawn as a pill beside a name: a chip, a tag, a badge. */
   const PILL_LABEL = ".ac-chip,.agp-tag,[class*='pill'],[class*='badge']";
+  /** What takes the focus from a key or a script: controls, links, a fold's line, a roving item. */
+  const FOCUSABLE = "a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]";
+  /** The rings a box draws, as one string: what focusing a control changes on it or on a box around it. */
+  const ringLook = (s) => `${s.outlineStyle} ${s.outlineWidth} ${s.outlineOffset} ${s.boxShadow}`;
+  /**
+   * Whether a box is the containing block of an absolutely positioned box inside it (`fixed`: of a fixed one): what
+   * clips such a box is its containing block and the boxes around that, never a box it escapes on the way.
+   */
+  const holds = (s, fixed) =>
+    (!fixed && s.position !== "static") ||
+    [s.transform, s.translate, s.rotate, s.scale, s.filter, s.backdropFilter, s.perspective].some(
+      (v) => v !== "none",
+    ) ||
+    /\b(paint|layout|strict|content)\b/.test(s.contain) ||
+    /size/.test(s.containerType) ||
+    /\b(transform|translate|rotate|scale|filter|perspective)\b/.test(s.willChange);
+  /** The edges of the padding box: where a box's overflow clips what it holds. */
+  const paddingEdges = (box, s) => {
+    const r = box.getBoundingClientRect();
+    return {
+      top: r.top + parseFloat(s.borderTopWidth),
+      bottom: r.bottom - parseFloat(s.borderBottomWidth),
+      left: r.left + parseFloat(s.borderLeftWidth),
+      right: r.right - parseFloat(s.borderRightWidth),
+    };
+  };
+  /**
+   * The edges of an open fold's content box (`::details-content`, the box under its line that grows as it opens): from
+   * the line's foot, as wide as the fold's content box less its own margins, as tall as its height and padding.
+   */
+  const foldEdges = (details, d) => {
+    const s = style(details);
+    const r = details.getBoundingClientRect();
+    const line = details.querySelector(":scope > summary");
+    const top =
+      (line
+        ? line.getBoundingClientRect().bottom + parseFloat(style(line).marginBottom)
+        : r.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop)) + parseFloat(d.marginTop);
+    const pad = d.boxSizing === "border-box" ? 0 : parseFloat(d.paddingTop) + parseFloat(d.paddingBottom);
+    return {
+      top,
+      bottom: top + parseFloat(d.height) + pad,
+      left: r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) + parseFloat(d.marginLeft),
+      right: r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) - parseFloat(d.marginRight),
+    };
+  };
+  /**
+   * The boxes that clip what `n` paints, nearest first: each box up its containing blocks whose overflow isn't visible
+   * or that contains its paint, and an open fold's content for what isn't the fold's line. With the edges of each clip,
+   * the axes it clips, and on which sides it has more to scroll to.
+   */
+  const clipsOf = (n) => {
+    const found = [];
+    const clipOf = (box, s, edges, scroller) => {
+      const paint = /\b(paint|strict|content)\b/.test(s.contain);
+      const x = s.overflowX !== "visible" || paint;
+      const y = s.overflowY !== "visible" || paint;
+      if (!x && !y) return;
+      const scrolls = (overflow) => scroller && (overflow === "auto" || overflow === "scroll");
+      const more = {
+        top: scrolls(s.overflowY) && box.scrollTop > 0.5,
+        bottom: scrolls(s.overflowY) && box.scrollHeight - box.clientHeight - box.scrollTop > 0.5,
+        left: scrolls(s.overflowX) && box.scrollLeft > 0.5,
+        right: scrolls(s.overflowX) && box.scrollWidth - box.clientWidth - box.scrollLeft > 0.5,
+      };
+      found.push({ box, edges, x, y, more });
+    };
+    let position = style(n).position;
+    const escapes = (s) => (position === "absolute" && !holds(s, false)) || (position === "fixed" && !holds(s, true));
+    for (let child = n, p = n.parentElement; p && p !== document.documentElement; child = p, p = p.parentElement) {
+      if (p.tagName === "DETAILS" && p.open && child !== p.querySelector(":scope > summary")) {
+        const d = getComputedStyle(p, "::details-content");
+        if (!escapes(d)) {
+          clipOf(p, d, foldEdges(p, d), false);
+          position = d.position;
+        }
+      }
+      const s = style(p);
+      if (escapes(s)) continue;
+      clipOf(p, s, paddingEdges(p, s), true);
+      position = s.position;
+    }
+    return found;
+  };
 
   const rules = {
     edge(out) {
@@ -904,6 +1010,18 @@
     },
     stack(out) {
       const q = ".ac-dialog__body,.ac-form,.ac-tabpanel,form";
+      // A box with no surface that keeps its controls' rings room (padding its margin gives back, `--ring-room`)
+      // stands where its content does.
+      const edges = (box) => {
+        const r = box.getBoundingClientRect();
+        const s = style(box);
+        const room = (margin, padding) =>
+          hasSurface(s) ? 0 : Math.max(0, Math.min(-parseFloat(margin), parseFloat(padding)));
+        return {
+          top: r.top + room(s.marginTop, s.paddingTop),
+          bottom: r.bottom - room(s.marginBottom, s.paddingBottom),
+        };
+      };
       for (const el of document.querySelectorAll(q)) {
         if (!seen(el)) continue;
         const s = style(el);
@@ -912,7 +1030,7 @@
         if (!(want > 0)) continue;
         const kids = flow(el);
         for (let i = 1; i < kids.length; i++) {
-          const gap = kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom;
+          const gap = edges(kids[i]).top - edges(kids[i - 1]).bottom;
           // Sections stand 24 apart wherever they are (the kit's `Section`), more than the parts of a form.
           const sections =
             kids[i].matches(".ac-section:not(.ac-section--divider)") && kids[i - 1].matches(".ac-section");
@@ -1292,7 +1410,8 @@
      * lead (a glyph, or a face no taller than 1.25 lines) on its first line, and a glyph inside or after words (an svg, or
      * a wordless box around one: a hint's ⓘ, a mark) on those words, in a line of text or in a row, and a face that is a
      * word of its line (`.ac-who`) on that line. The kit's marks that draw no svg (`MARKS`: the working orbit, the done,
-     * failed and stop squares, the wait) are glyphs here too. A person's initials sit within 0.5px of their tile's middle.
+     * failed and stop squares, the wait) are glyphs here too, and so is the box that leads a checkbox pill (`BOXES`). A
+     * person's initials sit within 0.5px of their tile's middle.
      */
     iconmid(out) {
       const push = (node, part, px, row) =>
@@ -1310,7 +1429,7 @@
         const nodes = flowNodes(row);
         const lead = nodes[0];
         if (lead?.nodeType !== 1) continue;
-        const mark = glyphOf(lead) ?? markOf(lead) ?? (lead.matches(FACE) ? lead : null);
+        const mark = glyphOf(lead) ?? markOf(lead) ?? (lead.matches(`${FACE},${BOXES}`) ? lead : null);
         if (!mark) continue;
         const text = nodes.slice(1).map(wordsOf).find(Boolean);
         if (!text) continue;
@@ -1583,20 +1702,7 @@
         // Inside a row `content-visibility` skips (a conversation's rows before their first frame), the row keeps its
         // placeholder height while its content is measured whole, spilling over the rows below: nothing a person sees.
         if (!seen(el) || el.closest("svg") || !el.checkVisibility({ contentVisibilityAuto: true })) continue;
-        const s = style(el);
-        const reach = { top: 0, bottom: 0, left: 0, right: 0 };
-        for (const l of outerShadows(s.boxShadow)) {
-          if (!(l.spread > 0 || l.blur <= 2)) continue;
-          const grow = l.spread + l.blur;
-          reach.top = Math.max(reach.top, grow - l.y);
-          reach.bottom = Math.max(reach.bottom, grow + l.y);
-          reach.left = Math.max(reach.left, grow - l.x);
-          reach.right = Math.max(reach.right, grow + l.x);
-        }
-        if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) {
-          const o = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
-          for (const side of Object.keys(reach)) reach[side] = Math.max(reach[side], o);
-        }
+        const reach = ringReach(style(el));
         if (!Object.values(reach).some((v) => v > 0.5)) continue;
         const clip = clipperOf(el);
         if (!clip) continue;
@@ -1659,7 +1765,8 @@
     /**
      * A page's first line (its head, a way back, Settings' heading) starts `--page-top` under its page's top and
      * `--page-x` in from its side, within 0.5px: every page, Settings, the wiki and the calendar included. Side by side,
-     * Settings' section starts where its nav does. The agent page's sky is that page's own top.
+     * Settings' section starts where its nav does. The agent page's sky is that page's own top. A ghost may reach out
+     * by its plate, as the kit puts one at a row's edge: its icon and words then stand on the side.
      */
     pagetop(out) {
       const want = { Top: lengthOf("--page-top"), Left: lengthOf("--page-x") };
@@ -1683,9 +1790,10 @@
           Top: a.top - b.top - parseFloat(s.borderTopWidth),
           Left: a.left - b.left - parseFloat(s.borderLeftWidth),
         };
+        const reach = line.matches(".ac-btn--ghost") ? parseFloat(style(line).paddingLeft) : 0;
         for (const side of sides) {
           const px = at[side] - want[side];
-          if (Math.abs(px) > 0.5)
+          if (Math.abs(px) > 0.5 && !(side === "Left" && Math.abs(px + reach) <= 0.5))
             out.push({ rule: "pagetop", node: line, el: sig(line), box: sig(root), side, px: +px.toFixed(1) });
         }
       }
@@ -1792,16 +1900,31 @@
           const lh = parseFloat(style(box).lineHeight);
           return lh > 0 ? Math.max(0, Math.round(box.getBoundingClientRect().height / lh) - 1) * lh : 0;
         };
+        // A select with descriptions reserves their line on every option, except in lists with faces.
+        const uniformLists = new Set(
+          [...menu.querySelectorAll(".ac-menu__desc")].map((desc) => desc.closest(".ac-menu--select, .ac-tz__list")),
+        );
+        for (const list of uniformLists) {
+          if (!list || list.querySelector(".ac-menu__leading > :is(.ac-avatar, .ac-rolemark)"))
+            uniformLists.delete(list);
+        }
         for (const [i, el] of items.entries()) {
           const desc = [...el.querySelectorAll(".ac-menu__desc")].some(seen);
+          // A value at the end of a one-line row wraps beside the name (`.ac-menu__hint`): the taller sets the row. The
+          // workspace menu's name and value share a line that puts the value under the name: it counts both.
           const extra = desc
             ? grown(el.querySelector(".ac-menu__label > :first-child:not(.ac-menu__desc)")) +
               grown(el.querySelector(".ac-menu__desc"))
-            : grown(el.querySelector(".ac-menu__label, .ac-filter__label"));
+            : Math.max(
+                grown(el.querySelector(".ac-mo__line") ?? el.querySelector(".ac-menu__label, .ac-filter__label")),
+                grown(el.querySelector(":scope > .ac-menu__hint")),
+              );
           // A glyph-led action among faces lays its description under its name, as a menu without faces does.
           const label = desc && el.querySelector(".ac-menu__label");
           const option = faces && !(label && style(label).flexDirection === "column");
-          const want = (option ? (roomy ? 44 : 36) : desc ? (roomy ? 58 : 50) : roomy ? 40 : 32) + extra;
+          const natural = (option ? (roomy ? 44 : 36) : desc ? (roomy ? 58 : 50) : roomy ? 40 : 32) + extra;
+          const uniform = uniformLists.size && uniformLists.has(el.closest(".ac-menu--select, .ac-tz__list"));
+          const want = uniform ? Math.max(natural, roomy ? 58 : 50) : natural;
           const r = el.getBoundingClientRect();
           const base = { rule: "menuitem", node: el, el: sig(el), box: sig(menu) };
           if (Math.abs(r.height - want) > 0.5) out.push({ ...base, side: "height", px: +r.height.toFixed(1), want });
@@ -2008,13 +2131,15 @@
     /**
      * A picture taller than 1.25 lines leading two lines or more (an `.ac-faceline`, a face, a tile, a logo): the first
      * line's capitals start at its top within 1px. A pill on that line (or ending the row on it, `.ac-captail`) doesn't
-     * rise: it never starts above the picture's top, and the name centres on it instead.
+     * rise: it never starts above the picture's top, and the name centres on it instead (measured in a MediaRow
+     * `--beside`, whose face box holds the picture).
      */
     captop(out) {
       for (const row of document.body.querySelectorAll("*")) {
         if (!seen(row) || row.closest("svg") || !isRow(style(row))) continue;
         const nodes = flowNodes(row);
-        const pic = nodes[0];
+        const wordsBeside = row.matches(".ac-mediarow--beside");
+        const pic = wordsBeside && nodes[0]?.nodeType === 1 ? nodes[0].firstElementChild : nodes[0];
         // A check's or a radio's look, in a row that is itself the button, leads as that control does: no picture.
         if (pic?.nodeType !== 1 || pic.matches(`${CONTROL},a,.ac-check,.ac-radio`)) continue;
         const tile =
@@ -2054,6 +2179,12 @@
             const px = x.getBoundingClientRect().top - p.top;
             if (px < -0.5) out.push({ ...base, node: x, el: sig(x), part: "pill", px: +px.toFixed(1) });
           }
+          // ponytail: the name's centring on its pill is measured in `--beside` rows only; every pill row once their
+          // offenders are counted.
+          const pill = pills[0].getBoundingClientRect();
+          const name = wordsBeside ? capsAt(text) : null;
+          const off = name ? pill.top + pill.height / 2 - name.mid : 0;
+          if (Math.abs(off) > 1) out.push({ ...base, part: "pillmid", px: +off.toFixed(1) });
           continue;
         }
         const caps = capsAt(text);
@@ -2061,9 +2192,12 @@
           out.push({ ...base, part: "caps", px: +(caps.top - p.top).toFixed(1) });
       }
     },
-    /** A list's times (each row's `time`, `__time` or `.nt-tm` at its end) end on one right edge, within 0.5px. */
+    /**
+     * A list's times (each row's `time`, `__time` or `.nt-tm` at its end) end on one right edge, within 0.5px: a popover's
+     * list of rows (`.thread-pop__list`) too, where a row with a × beside its time and one without share the list.
+     */
     timeedge(out) {
-      const LIST = "ul,ol,.list-card,[role=list],[role=feed]";
+      const LIST = "ul,ol,.list-card,[role=list],[role=feed],.thread-pop__list";
       const isTime = (el) => el.matches("time,.nt-tm") || /(^|\s)[\w-]+__time(\s|$)/.test(el.className);
       for (const list of document.querySelectorAll(LIST)) {
         if (!seen(list)) continue;
@@ -2084,6 +2218,38 @@
         for (const [t, right] of ends)
           if (edge - right > 0.5)
             out.push({ rule: "timeedge", node: t, el: sig(t), box: sig(list), px: +(edge - right).toFixed(1) });
+      }
+    },
+    /**
+     * A control a row's own press covers: a link or a button that reaches the row's edges with a pseudo-element
+     * (`.tm-hit`, a card's stretched link: `::after` absolute over the nearest positioned box) is the topmost thing at
+     * the middle of another control in that box, so a pointer never gets to the control. The control goes above the
+     * press: `position: relative` and `z-index: 1` (`.tm-lead`, `.opens-agent`). Only what the window shows: the browser
+     * says what is on top at a point of the window alone (a list's rows further down share the first rows' rules).
+     */
+    covered(out) {
+      const PRESS = "a[href],button,[role=button]";
+      for (const press of document.querySelectorAll(PRESS)) {
+        if (style(press).position !== "static" || !seen(press)) continue;
+        const stretched = ["::before", "::after"].some((part) => {
+          const s = getComputedStyle(press, part);
+          return s.position === "absolute" && s.content !== "none" && s.content !== "normal";
+        });
+        if (!stretched) continue;
+        let box = press.parentElement;
+        while (box && box !== document.body && style(box).position === "static") box = box.parentElement;
+        if (!box || box === document.body) continue;
+        for (const control of box.querySelectorAll(`${PRESS},input,select,textarea`)) {
+          if (control === press || press.contains(control) || control.contains(press) || !seen(control)) continue;
+          // Out of reach on purpose until the row is hovered (a row's ⋯): then it shows, above the press.
+          if (style(control).pointerEvents === "none") continue;
+          const r = control.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+          const hit = document.elementFromPoint(x, y);
+          if (hit && press.contains(hit)) out.push({ rule: "covered", node: control, el: sig(control), box: sig(box) });
+        }
       }
     },
     /**
@@ -2194,7 +2360,8 @@
     /**
      * On a phone, a lone main button fills what holds it (rule 23): the only button in a card, a request's foot, a
      * notice, a dialog's foot, an empty state or a MediaRow's end that went under the row, and a primary, at 90% or
-     * more of that box's width inside its padding. One beside a ghost (Cancelar, Ver) is a pair, not lone. Phone
+     * more of that box's width inside its padding. One beside a ghost (Cancelar, Ver) is a pair, not lone, except in a
+     * dialog's foot, whose buttons the kit stacks at the sheet's width: its main one fills it beside others too. Phone
      * widths only (`PHONE_ONLY` in check.ts).
      */
     loneprimary(out) {
@@ -2205,8 +2372,12 @@
         const buttons = [...box.querySelectorAll(".ac-btn")].filter(
           (b) => seen(b) && b.parentElement.closest(HOLDS) === box,
         );
-        const [only] = buttons;
-        if (buttons.length !== 1 || !only.matches(".ac-btn--primary")) continue;
+        const only = box.matches(".ac-dialog .ac-dialog__foot")
+          ? buttons.find((b) => b.matches(".ac-btn--primary"))
+          : buttons.length === 1
+            ? buttons[0]
+            : undefined;
+        if (!only?.matches(".ac-btn--primary")) continue;
         // An agent's request keeps its capsule in the agent's tone at its words' width on every screen, as the phone app
         // does (ADR 0277).
         if (only.matches(".ac-btn--tint")) continue;
@@ -2991,6 +3162,96 @@
           if (el && (pinned[side] || !faded))
             out.push({ rule: "stripcut", node: el, el: sig(el), box: sig(strip), side, text: words(el) });
         }
+      }
+    },
+    /**
+     * Rule 15: a control's focus ring shows whole. Each control takes the focus in turn as from a key (the pointer's
+     * mark off), and every ring the focus draws, on the control, on its `::before` or `::after`, or on a box around it
+     * (`:focus-within`), stays inside each box that clips it, an open fold's content included. A side on the window's
+     * edge, or with more to scroll to, cuts nothing for good. Last: it moves the focus, and leaves none.
+     */
+    focusring(out) {
+      const root = document.documentElement;
+      const pointer = root.hasAttribute("data-pointer");
+      root.removeAttribute("data-pointer");
+      document.activeElement?.blur?.();
+      const PSEUDO = ["::before", "::after"];
+      // What a person can't reach is out: a box hidden from assistive tech (a decoration, the page behind a modal).
+      const controls = [...document.body.querySelectorAll(FOCUSABLE)].filter(
+        (el) =>
+          seen(el) && !el.closest("svg, [aria-hidden='true']") && el.checkVisibility({ contentVisibilityAuto: true }),
+      );
+      // Each box's rings at rest, with nothing focused: a ring the focus draws is one that differs from it.
+      const rest = new Map();
+      for (const el of controls)
+        for (let p = el; p && p !== document.body && !rest.has(p); p = p.parentElement) rest.set(p, ringLook(style(p)));
+      const pseudoRest = new Map(
+        controls.map((el) => [
+          el,
+          PSEUDO.map((m) => {
+            const s = getComputedStyle(el, m);
+            return s.content === "none" ? null : ringLook(s);
+          }),
+        ]),
+      );
+      try {
+        for (const el of controls) {
+          el.focus({ preventScroll: true });
+          if (document.activeElement !== el) continue;
+          // Each box the focus drew a ring on, with how far its rings reach: the control's `::before` counts as itself.
+          const rings = new Map();
+          const add = (n, s) => {
+            const reach = ringReach(s);
+            const had = rings.get(n);
+            if (had) for (const side of Object.keys(reach)) reach[side] = Math.max(reach[side], had[side]);
+            rings.set(n, reach);
+          };
+          for (let p = el; p && p !== document.body; p = p.parentElement)
+            if (ringLook(style(p)) !== rest.get(p)) add(p, style(p));
+          for (const [i, at] of pseudoRest.get(el).entries()) {
+            if (at === null) continue;
+            const s = getComputedStyle(el, PSEUDO[i]);
+            if (ringLook(s) !== at) add(el, s);
+          }
+          for (const [n, reach] of rings) {
+            if (!Object.values(reach).some((v) => v > 0.5)) continue;
+            const a = n.getBoundingClientRect();
+            // A scroller with more to scroll to on a side moves the control off that edge, so no box around it cuts
+            // the ring there for good either (a page's column inside the window's).
+            const scrolls = { top: false, bottom: false, left: false, right: false };
+            for (const { box, edges: e, x, y, more } of clipsOf(n)) {
+              for (const side of Object.keys(scrolls)) scrolls[side] ||= more[side];
+              const cuts = [
+                ["top", y && e.top > 0.5 && !scrolls.top && a.top >= e.top - 0.5, e.top - a.top + reach.top],
+                [
+                  "bottom",
+                  y && e.bottom < innerHeight - 0.5 && !scrolls.bottom && a.bottom <= e.bottom + 0.5,
+                  a.bottom + reach.bottom - e.bottom,
+                ],
+                ["left", x && e.left > 0.5 && !scrolls.left && a.left >= e.left - 0.5, e.left - a.left + reach.left],
+                [
+                  "right",
+                  x && e.right < innerWidth - 0.5 && !scrolls.right && a.right <= e.right + 0.5,
+                  a.right + reach.right - e.right,
+                ],
+              ].filter(([, on, px]) => on && px > 0.5);
+              if (!cuts.length) continue;
+              out.push({
+                rule: "focusring",
+                node: n,
+                el: sig(n),
+                box: sig(box),
+                side: cuts.map(([side]) => side).join(" "),
+                px: +Math.max(...cuts.map(([, , px]) => px)).toFixed(1),
+                text: words(el),
+              });
+              break;
+            }
+          }
+        }
+      } finally {
+        document.activeElement?.blur?.();
+        if (pointer) root.setAttribute("data-pointer", "");
       }
     },
   };

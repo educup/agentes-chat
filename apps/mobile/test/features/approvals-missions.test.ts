@@ -251,6 +251,21 @@ describe("git requests on the phone", () => {
     expect(approvalTable(remove, 3, () => "GitHub").at(-1)?.value).toBe(branches.join(", "));
   });
 
+  test("a move to the Drive's trash takes one tap, can be undone, and its rows name the files", () => {
+    const trash = approval({
+      id: "trash",
+      tool: "delete_files",
+      scope: "drive:write",
+      connector: null,
+      title: "Move 2 files to the Drive's trash",
+      detail: "Plano Q1, Logo antigo",
+      params: { artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"] },
+    });
+    expect(approvalRisk(trash)).toBe("normal");
+    expect(approvalTraits(trash)).toEqual(["reversible"]);
+    expect(approvalTable(trash, 3, () => "", true)).toEqual([{ label: "Files", value: "Plano Q1, Logo antigo" }]);
+  });
+
   test("the profile lists what it runs without asking, × for its owner and whoever decides approvals", async () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const screen = await Bun.file(

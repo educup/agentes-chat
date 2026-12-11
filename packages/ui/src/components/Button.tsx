@@ -13,7 +13,7 @@ import { Icon, type IconName } from "../icons/Icon";
 import { Kbd } from "./Kbd";
 import { Spinner } from "./Skeleton";
 
-export type ButtonVariant = "default" | "primary" | "agent" | "danger" | "ghost" | "link" | "quiet";
+export type ButtonVariant = "default" | "primary" | "agent" | "danger" | "ghost" | "link" | "quiet" | "bare";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
@@ -21,7 +21,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * something ("Pedir à Ada": cut corner + agent icon); `danger` to refuse or
    * delete; `ghost` in toolbars; `link` for a row's or a card's quiet action ("Editar", "Mudar", "Ver"): the words
    * alone, with no box, so it takes no room but its text's (`size`, `block` and `iconOnly` don't apply); `quiet` for
-   * the other choices beside a `tint`ed main action: muted words with no plate, ink on hover.
+   * the other choices beside a `tint`ed main action: muted words with no plate, ink on hover; `bare` for a block of the
+   * page's own words that opens what it says (a state that leads to what holds it): no box, no type, no color of its
+   * own, its look the caller's.
    */
   variant?: ButtonVariant;
   /**
@@ -47,7 +49,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   asChild?: boolean;
   /**
    * The label wraps inside the button instead of running out of it: it carries a name someone set, of any length (an
-   * agent's, a channel's), as the phone's `Button` does.
+   * agent's, a channel's), as the phone's `Button` does. A link's wraps by words within its line's width.
    */
   wrap?: boolean;
   children?: ReactNode;
@@ -101,18 +103,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     place && !tint && !onlyIcon && (asked === "default" || asked === "ghost" || asked === "danger") ? "quiet" : asked;
   const classes =
     variant === "link"
-      ? cx("ac-link", "ac-link--action", loading && "ac-link--loading", className)
-      : cx(
-          "ac-btn",
-          variant !== "default" && `ac-btn--${variant}`,
-          fill && "ac-btn--tint",
-          size !== "md" && `ac-btn--${size}`,
-          onlyIcon && "ac-btn--icon",
-          block && "ac-btn--block",
-          wrap && "ac-btn--wrap",
-          loading && "ac-btn--loading",
-          className,
-        );
+      ? cx("ac-link", "ac-link--action", wrap && "ac-link--wrap", loading && "ac-link--loading", className)
+      : variant === "bare"
+        ? cx("ac-bare", className)
+        : cx(
+            "ac-btn",
+            variant !== "default" && `ac-btn--${variant}`,
+            fill && "ac-btn--tint",
+            size !== "md" && `ac-btn--${size}`,
+            onlyIcon && "ac-btn--icon",
+            block && "ac-btn--block",
+            wrap && "ac-btn--wrap",
+            loading && "ac-btn--loading",
+            className,
+          );
   const looks = fill ? ({ ...style, "--btn-tint": fill } as CSSProperties) : style;
   if (asChild) {
     // A link has no `disabled` of its own: off, it follows no click (Enter is one) and is no stop for Tab.

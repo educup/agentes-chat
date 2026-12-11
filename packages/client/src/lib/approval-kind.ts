@@ -37,6 +37,14 @@ export function innerTool(a: CalledTool): string | null {
 
 const HIGH_RISK = new Set<ApprovalAction>(["deploy", "rollback", "delete", "send"]);
 
+/**
+ * The Drive's own trash (engine `artifact-tools.ts`): a file moved there comes back for 30 days, with Undo. Mirrors the
+ * engine's `DRIVE_TRASH` (`tools/gateway.ts`). A connected app's tool of the same name has a scope of its own.
+ */
+const DRIVE_TRASH = new Set(["delete_files", "restore_files"]);
+export const driveTrash = (a: Partial<Pick<Approval, "tool" | "scope" | "connector">>) =>
+  !a.connector && a.scope === "drive:write" && DRIVE_TRASH.has(a.tool ?? "");
+
 /** The actions a call of Composio's executor runs (its `tools`' slugs); none for any other call. */
 function executorSlugs(a: CalledTool): string[] {
   const tools = a.params?.tools;
@@ -73,7 +81,7 @@ export function approvalAction(a: Pick<Approval, "tool" | "scope"> & CalledTool)
 
 /** Production, can't be undone, or leaves the company: approving takes a hold. A draft stays in the mailbox. */
 export function approvalRisk(a: Pick<Approval, "tool" | "scope"> & CalledTool): "high" | "normal" {
-  return HIGH_RISK.has(approvalAction(a)) ? "high" : "normal";
+  return HIGH_RISK.has(approvalAction(a)) && !driveTrash(a) ? "high" : "normal";
 }
 
 /** An "Aprovar sempre leituras" rule's action prefix; mirrors engine `approval-rules.ts` `SQL_READS`. */
@@ -131,8 +139,11 @@ const ENV_KEYS = new Set(["environment", "env", "stage", "target_env", "deploy_e
  * rollback) or a value that names the environment, never from words in a text it writes: a pull request's
  * description that mentions production goes nowhere.
  */
-export function approvalTraits(a: Pick<Approval, "tool" | "scope" | "params">): ApprovalTrait[] {
+export function approvalTraits(
+  a: Pick<Approval, "tool" | "scope" | "params"> & Partial<Pick<Approval, "connector">>,
+): ApprovalTrait[] {
   const action = approvalAction(a);
+  if (driveTrash(a)) return action === "delete" ? ["reversible"] : [];
   if (action === "draft") return ["unsent", "deletable"];
   const toProduction = Object.entries(a.params ?? {}).some(
     ([key, value]) =>

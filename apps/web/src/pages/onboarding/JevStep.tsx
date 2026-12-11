@@ -64,7 +64,7 @@ export function JevStep({
     <Box
       title={t("onboarding.jev.title")}
       lead={t("onboarding.jev.lead")}
-      note={
+      wayOut={
         <button type="button" className="onbx__back onbx__back--text" disabled={waiting} onClick={onDone}>
           {t("onboarding.jev.later")}
         </button>

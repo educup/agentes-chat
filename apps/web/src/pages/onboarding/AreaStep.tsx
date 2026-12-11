@@ -17,8 +17,10 @@ import {
   normalizeAppearance,
   type OptionLinkItem,
   OptionLinks,
+  PHONE_QUERY,
   ProviderLogo,
   ProviderStack,
+  useMatchMedia,
 } from "@agenteschat/ui";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -128,14 +130,23 @@ export function AreaStep({
   const { t, i18n } = useTranslation();
   const [asking, setAsking] = useState(false);
   const [changing, setChanging] = useState(false);
+  // A phone's row puts what ends it under its words: the apps' marks stay on the title's line there, after it.
+  const phone = useMatchMedia(PHONE_QUERY);
   const title = t("onboarding.areas.title");
   const rows: OptionLinkItem[] = [
     ...areasFor(personal).map((a) => ({
       value: a,
       leading: <Icon name={AREA_ICON[a]} size={20} />,
-      title: t(`onboarding.areas.list.${a}.title`),
+      title: phone ? (
+        <span className="onb-area__title">
+          {t(`onboarding.areas.list.${a}.title`)}
+          <AreaMarks area={a} />
+        </span>
+      ) : (
+        t(`onboarding.areas.list.${a}.title`)
+      ),
       description: t(`onboarding.areas.list.${a}.line`),
-      side: <AreaMarks area={a} />,
+      side: phone ? undefined : <AreaMarks area={a} />,
       disabled: busy,
       onSelect: () => onArea(a),
     })),
@@ -297,7 +308,6 @@ function StartDialog({
               value: c.id,
               leading: c.mark ? <ProviderLogo id={c.mark} size="xs" /> : <Icon name="plug" size={20} />,
               title: c.name,
-              description: t("onboarding.areas.startAiLine"),
               onSelect: () => setAsking({ client: c.id }),
             },
           ]
@@ -317,7 +327,6 @@ function StartDialog({
           value: a.card,
           leading: <CardMark card={a.card} />,
           title: a.name,
-          description: t("onboarding.areas.startAppsLine"),
           onSelect: () => onApp(a.card),
         })),
         {

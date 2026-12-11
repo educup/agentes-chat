@@ -15,8 +15,8 @@ afterEach(() => cleanup());
 /**
  * Settings → Conectores with what breaks its rows (break-ui): a sign-in that died, a server with a 70-character name
  * whose tools can't be read, a reviewed server with no tool at all, a mailbox with a long address that waits, a whole database server with a prefix, rows
- * nobody uses beside a row all 40 agents use. CI's geometry check lays out every screen these tests reach (the list
- * and a connection's page) at 1280 and 320.
+ * nobody uses beside a row all 40 agents use. CI's geometry check lays out every screen these tests reach (the list,
+ * a connection's page and a connection's dialog) at 1280 and 320.
  */
 const LONG_SERVER = "Suporte ao cliente das lojas da região sul, do sudeste e do centro-oeste";
 const LONG_ADDRESS = "atendimento.financeiro.contas-a-receber@subsidiaria.example.com";
@@ -128,7 +128,7 @@ describe("Conectores, worst case", () => {
     expect(screen().queryByRole("button", { name: /^(Quem usa|Desconectar) / })).toBeNull();
   });
 
-  test("a connection's page says its account whole and offers each change on its own line", async () => {
+  test("a connection's page or dialog says its account whole and offers each change on its own line", async () => {
     await open();
     // Forty agents use the first mailbox: three faces, and the line says they all do.
     let page = await openConnection("iCloud");
@@ -155,13 +155,17 @@ describe("Conectores, worst case", () => {
     page = await openConnection("Clientes");
     expect(page.textContent).toContain("leitura_relatorios_financeiros@db-replica-01.interno.example.com");
 
+    // A service's connection opens its dialog over the list.
     await backToList();
     page = await openConnection("Vazio");
-    expect(page.textContent).toContain("0 ferramentas");
+    expect(within(page).getByRole("button", { name: /^O que podem fazer/ }).textContent).toContain("0 ferramentas");
 
     await backToList();
     page = await openConnection(LONG_SERVER);
-    expect(page.querySelector(".store-page__title h3")?.textContent).toBe(LONG_SERVER);
-    expect(page.querySelector(".store-page__title p")?.textContent).toContain("Sem ferramentas agora");
+    // The whole name in the title, and why its tools aren't there.
+    expect(page.querySelector(".ac-dialog__title")?.textContent).toContain(LONG_SERVER);
+    expect(within(page).getByRole("alert").textContent).toBe(
+      "Não deu para ler as ferramentas do conector: Streamable HTTP error: upstream timed out",
+    );
   });
 });

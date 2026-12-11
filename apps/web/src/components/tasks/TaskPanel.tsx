@@ -191,7 +191,7 @@ export function TaskPanel({
         </section>
       </div>
 
-      <footer className="tm-panel__foot">
+      <footer className="tm-panel__foot ac-acts">
         {task?.delegation && task.canStop && (
           <p className="tm-panel__note">
             {t("taskManager.delegated.stopNote", { name: nameOf(task.delegation.agentId) ?? "" })}

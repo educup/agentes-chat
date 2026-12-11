@@ -132,7 +132,8 @@ export const ModelGroups: Story = {
     usage: usage([
       { kind: "five_hour", usedPercent: 40, resetsAt: at(2 * HOUR) },
       { kind: "seven_day", usedPercent: 55, resetsAt: at(48 * HOUR) },
-      { kind: "seven_day_opus", usedPercent: 75, resetsAt: at(48 * HOUR) },
+      { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 75, resetsAt: at(48 * HOUR) },
+      { kind: "other", label: "Gemini models · 7d", usedPercent: 10, resetsAt: at(96 * HOUR) },
     ]),
   },
 };

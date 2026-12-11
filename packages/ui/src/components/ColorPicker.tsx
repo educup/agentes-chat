@@ -9,6 +9,8 @@ export interface ColorPickerLabels {
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+/** The area's thumb, its whole size: its middle travels half of it inside the area's edges (`--thumb`). */
+const THUMB = 14;
 
 /**
  * Our color picker (never the browser's dialog): a saturation/brightness area, a hue slider, a hex field and a
@@ -40,9 +42,15 @@ export function ColorPicker({
   const hex = hsvToHex(h, s, v);
   const [top, bottom] = gradientOf(hex);
 
+  // Never hanging out of the area nor cut by what holds it: the pointer maps over the thumb's own travel.
   const fromPointer = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    set([h, clamp01((e.clientX - r.left) / r.width), clamp01(1 - (e.clientY - r.top) / r.height)]);
+    const half = THUMB / 2;
+    set([
+      h,
+      clamp01((e.clientX - r.left - half) / (r.width - THUMB)),
+      clamp01(1 - (e.clientY - r.top - half) / (r.height - THUMB)),
+    ]);
   };
   const enter = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -88,7 +96,7 @@ export function ColorPicker({
         aria-valuemax={100}
         aria-valuenow={Math.round(s * 100)}
         aria-valuetext={`${Math.round(s * 100)}%, ${Math.round(v * 100)}%`}
-        style={{ "--hue": `hsl(${h} 100% 50%)` } as CSSProperties}
+        style={{ "--hue": `hsl(${h} 100% 50%)`, "--thumb": `${THUMB}px` } as CSSProperties}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           fromPointer(e);
@@ -98,7 +106,7 @@ export function ColorPicker({
         }}
         onKeyDown={areaKey}
       >
-        <span className="ac-color__thumb" style={{ left: `${s * 100}%`, top: `${(1 - v) * 100}%`, background: hex }} />
+        <span className="ac-color__thumb" style={{ "--x": s, "--y": 1 - v, background: hex } as CSSProperties} />
       </div>
       <input
         className="ac-color__hue"

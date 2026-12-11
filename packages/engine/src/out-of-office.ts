@@ -1,6 +1,6 @@
 import type { PlanUsage } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
-import { NEXT_ACCOUNT_KINDS } from "@agenteschat/providers/plans";
+import { NEXT_ACCOUNT_KINDS, OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import type { Agent } from "./agents";
 import { movableKindSql } from "./ai-accounts/chain";
 import { accountsServing } from "./ai-accounts/serves";
@@ -85,7 +85,16 @@ export async function outOfOffice(
       : ((machine?.executors?.ownUsage as Partial<Record<string, PlanUsage>> | undefined)?.[kind] ?? null);
     const limited = planLimitOf(a.machineId, kind, usable?.id, usage, ms, paysExtraUsage(a));
     if (limited) out.set(a.id, { reason: "plan", until: limited.until !== null ? new Date(limited.until) : null });
-    if (limited && usable && movesOn(a, usable)) chained.push({ agent: a, own: usable, until: limited.until });
+    const own = usable ?? {
+      id: OWN_SIGN_IN,
+      machineId: a.machineId,
+      kind,
+      provider: null,
+      usage,
+      payerId: machine?.pairedByUserId ?? null,
+      email: null,
+    };
+    if (limited && movesOn(a, own)) chained.push({ agent: a, own, until: limited.until });
   }
   if (chained.length === 0) return out;
   const next = await nextAccounts(db, orgId, chained);

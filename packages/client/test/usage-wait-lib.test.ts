@@ -135,7 +135,7 @@ test("a model's own limit: the note names the model and the way out, the brain c
   ).toEqual({ machineId: "m1", account: "a1", model: "glm-5.3", to: "GLM-5.3" });
 });
 
-test("a wait's way out: another model for its owner or an admin, a higher budget for an admin, none for a plan's limit", () => {
+test("a wait's way out: another model or another account for its owner or an admin, a higher budget for an admin", () => {
   const anyone = { admin: false, owner: false };
   const owner = { admin: false, owner: true };
   const admin = { admin: true, owner: false };
@@ -151,7 +151,14 @@ test("a wait's way out: another model for its owner or an admin, a higher budget
   }
   expect(usageWaitFix({ bodyCode: "budget_wait" }, admin)).toBe("raiseBudget");
   expect(usageWaitFix({ bodyCode: "budget_wait" }, owner)).toBeNull();
-  expect(usageWaitFix({ bodyCode: "plan_limit_wait" }, admin)).toBeNull();
+  // A whole plan's limit: one more account of its AI thinks for it at once.
+  for (const bodyCode of ["plan_limit_wait", "plan_limit_wait_unknown", "plan_limit_all_wait"]) {
+    expect(usageWaitFix({ bodyCode }, owner)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, admin)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, anyone)).toBeNull();
+  }
+  // A turn the plan cut after it worked waits for its own account: another one couldn't finish it.
+  expect(usageWaitFix({ bodyCode: "plan_limit_cut" }, admin)).toBeNull();
 });
 
 test("a plan limit's note says when the plan was last checked; no other note does", () => {

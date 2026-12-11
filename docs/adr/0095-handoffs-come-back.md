@@ -183,3 +183,22 @@ conversation, from its first message: the 5-minute exchanges above chained a who
 - **"See the whole conversation"** (`?whole=1`) adds the two agents' other questions asked from the same conversation,
   each read by the same rules, and stays on the one that was open. Never what they said for other conversations, and
   not from a hand-off's trace in the asked agent's DM.
+
+## Addendum (2026-12-10): a colleague at its plan's limit says so, and one out for days ends the ask at once
+
+A question to a colleague parked on its AI plan's limit read "espera uma resposta" for up to a day, and the colleague
+woke the next day to answer a question nobody needed anymore. A handed report showed twice in the two agents' talk.
+
+- **The wait says what holds it** (`consultationWait`): `plan` or `budget` for a run parked on its plan's limit or its
+  budget (`usageWaitSql`), with nobody to answer; behind its own long work (`work_queue`) it is in line (`queued`), not
+  waiting on an answer. An app asking about the task reads all of them as still running.
+- **The limit, amended** (2026-11-05 above). A hard limit (a plan's limit or a budget, not the pause near it) whose
+  known reset is more than `CONSULTATION_KNOWN_WAIT_MS` (24 hours) from the sweep ends the question or hand-off at once
+  (`stuckOn`, `waited_plan`): the asker hears when it lifts, and the parked run stops. The sweep looks at such a row
+  right away, not at its deadline, and reads the rows due first. A sooner reset is waited for, until the run's turn to
+  resume and 30 minutes, at least 2 hours from the wait's start, counted from the reset itself, so a run parked for
+  hours before it was asked isn't cut short: on a plan the asker shares, the asker's own runs are held by the same
+  limit, and the colleague answers at the reset with what it had. With no known reset a hard limit holds 2 hours; the
+  pause near the limit (`usage_pause`), one click from going on, up to a day.
+- **A handed report once.** The report and its copy home (`meta.handedReport`) carry the same run, so the talk's list
+  (`exchangeMessages`) drops the copy when the report itself is in it. The web dialog and the phone screen share it.

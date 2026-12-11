@@ -102,6 +102,11 @@ export function badgeCells(presence: BadgePresence, ring = true): { size: number
         cells.push({ ...at, tone: "mark" });
         continue;
       }
+      // An outline one pixel wide stays in its base tone: dithered, its light cells fell under 3:1 on white.
+      if (hollow) {
+        cells.push({ ...at, tone: "base" });
+        continue;
+      }
       // Light at the top left, deep at the bottom right, like the agents' dither.
       const tone = (r + c) % 2 === 0 && r + c <= 5 ? "light" : (r + c) % 2 === 1 && r + c >= 11 ? "deep" : "base";
       cells.push({ ...at, tone });

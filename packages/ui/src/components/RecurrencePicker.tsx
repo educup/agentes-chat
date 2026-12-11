@@ -144,7 +144,8 @@ export function RecurrencePicker({
   const modes = (["once", "daily", "weekly", "monthly", "yearly", "custom"] as const).filter(
     (m) => !(hideOnce && m === "once"),
   );
-  const intervalField = (unit: Unit) => (
+  // "Every [2] weeks"; with a unit select after it (Custom), the select says the unit, once.
+  const intervalField = (unit: Unit, word = true) => (
     <span className="ac-recur__every">
       <span>{labels.every}</span>
       <Input
@@ -154,7 +155,7 @@ export function RecurrencePicker({
         value={String(rule.interval)}
         onChange={(e) => set({ interval: clampInt(e.target.value, 1, 99) })}
       />
-      <span>{labels.units[unit]}</span>
+      {word && <span>{labels.units[unit]}</span>}
     </span>
   );
   const weekdayChips = (
@@ -210,8 +211,9 @@ export function RecurrencePicker({
       />
       {mode === "custom" && (
         <div className="ac-recur__row">
-          {intervalField(unit)}
+          {intervalField(unit, false)}
           <Select
+            size="sm"
             aria-label={labels.unit}
             value={unit}
             onValueChange={(u) => onChange({ ...ruleFor(u as Unit, rule), interval: rule.interval })}
@@ -273,6 +275,7 @@ export function RecurrencePicker({
           <div className="ac-recur__row">
             {monthly === "day" && (
               <Select
+                size="sm"
                 aria-label={labels.onDay}
                 value={String(rule.byMonthDay?.[0] ?? 1)}
                 onValueChange={(v) => set({ byMonthDay: [Number(v)] })}
@@ -282,12 +285,14 @@ export function RecurrencePicker({
             {monthly === "nth" && (
               <>
                 <Select
+                  size="sm"
                   aria-label={labels.onThe}
                   value={String(rule.bySetPos ?? 1)}
                   onValueChange={(v) => set({ bySetPos: Number(v) })}
                   options={nthOptions}
                 />
                 <Select
+                  size="sm"
                   aria-label={labels.weekdaysLabel}
                   value={rule.byWeekday?.[0] ?? weekdayOfYmd(rule.start)}
                   onValueChange={(v) => set({ byWeekday: [v as Weekday] })}
@@ -299,10 +304,10 @@ export function RecurrencePicker({
           </div>
         </div>
       )}
-      {mode === "yearly" && <p className="ac-recur__note">{labels.yearlyOn}</p>}
+      {mode === "yearly" && !summary && <p className="ac-recur__note">{labels.yearlyOn}</p>}
       {!hideTimes && (
         <div className="ac-recur__group">
-          <span className="ac-recur__label" id={`${id}-times`}>
+          <span className="ac-field__label" id={`${id}-times`}>
             {rule.freq === "hourly" ? labels.from : labels.times}
           </span>
           <div className="ac-recur__times">
@@ -325,7 +330,6 @@ export function RecurrencePicker({
             {rule.freq !== "hourly" && (
               <Button
                 type="button"
-                size="sm"
                 variant="ghost"
                 icon="plus"
                 onClick={() => set({ times: [...rule.times, rule.times.at(-1) ?? "09:00"] })}
@@ -336,81 +340,80 @@ export function RecurrencePicker({
           </div>
         </div>
       )}
-      <div className="ac-recur__group">
-        <span className="ac-recur__label">{labels.period}</span>
-        {/* Two columns, labels above, every control 40px; the end's extra control sits below it. */}
-        <div className="ac-recur__period">
-          <div className="ac-recur__cell">
-            <span className="ac-recur__sublabel" id={`${id}-starts`}>
-              {labels.starts}
-            </span>
-            <DatePicker
-              value={rule.start}
-              onChange={(v) => set({ start: v })}
-              locale={locale}
-              labels={labels.date}
-              aria-label={labels.starts}
-            />
-          </div>
-          {rule.freq !== "once" && (
-            <div className="ac-recur__cell">
-              <span className="ac-recur__sublabel">{labels.ends}</span>
-              <Segmented
-                label={labels.ends}
-                value={ends}
-                className="ac-recur__ends"
-                onValueChange={(v) =>
-                  set(
-                    v === "never"
-                      ? { until: null, count: null }
-                      : v === "on"
-                        ? { until: rule.until ?? rule.start, count: null }
-                        : { until: null, count: rule.count ?? 10 },
-                  )
-                }
-                options={[
-                  { value: "never", label: labels.endsNever },
-                  { value: "on", label: labels.endsOn },
-                  { value: "after", label: labels.endsAfter },
-                ]}
-              />
-              {ends === "on" && (
-                <DatePicker
-                  value={rule.until ?? rule.start}
-                  onChange={(v) => set({ until: v })}
-                  locale={locale}
-                  labels={labels.date}
-                  min={rule.start}
-                  aria-label={labels.endsOn}
-                />
-              )}
-              {ends === "after" && (
-                <span className="ac-recur__inline">
-                  <Input
-                    className="ac-recur__n"
-                    inputMode="numeric"
-                    aria-label={`${labels.endsAfter} (${labels.occurrences})`}
-                    value={String(rule.count ?? 10)}
-                    onChange={(e) => set({ count: clampInt(e.target.value, 1, 999) })}
-                  />
-                  <span>{labels.occurrences}</span>
-                </span>
-              )}
-            </div>
-          )}
+      {/* Starts and Ends say what they are: the period is their group's name, not a third tier of labels. Two columns,
+          labels above, every control 40px; the end's extra control sits below it. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a group of two fields, not a form's fieldset */}
+      <div className="ac-recur__period" role="group" aria-label={labels.period}>
+        <div className="ac-recur__cell">
+          <span className="ac-field__label" id={`${id}-starts`}>
+            {labels.starts}
+          </span>
+          <DatePicker
+            value={rule.start}
+            onChange={(v) => set({ start: v })}
+            locale={locale}
+            labels={labels.date}
+            aria-label={labels.starts}
+          />
         </div>
+        {rule.freq !== "once" && (
+          <div className="ac-recur__cell">
+            <span className="ac-field__label">{labels.ends}</span>
+            <Segmented
+              label={labels.ends}
+              value={ends}
+              className="ac-recur__ends"
+              onValueChange={(v) =>
+                set(
+                  v === "never"
+                    ? { until: null, count: null }
+                    : v === "on"
+                      ? { until: rule.until ?? rule.start, count: null }
+                      : { until: null, count: rule.count ?? 10 },
+                )
+              }
+              options={[
+                { value: "never", label: labels.endsNever },
+                { value: "on", label: labels.endsOn },
+                { value: "after", label: labels.endsAfter },
+              ]}
+            />
+            {ends === "on" && (
+              <DatePicker
+                value={rule.until ?? rule.start}
+                onChange={(v) => set({ until: v })}
+                locale={locale}
+                labels={labels.date}
+                min={rule.start}
+                aria-label={labels.endsOn}
+              />
+            )}
+            {ends === "after" && (
+              <span className="ac-recur__inline">
+                <Input
+                  className="ac-recur__n"
+                  inputMode="numeric"
+                  aria-label={`${labels.endsAfter} (${labels.occurrences})`}
+                  value={String(rule.count ?? 10)}
+                  onChange={(e) => set({ count: clampInt(e.target.value, 1, 999) })}
+                />
+                <span>{labels.occurrences}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
       {!hideTimezone && renderTimezone && (
         <div className="ac-recur__group">
-          <span className="ac-recur__label" aria-hidden="true">
+          <span className="ac-field__label" aria-hidden="true">
             {labels.timezone}
           </span>
           {renderTimezone(rule.timezone, (v) => set({ timezone: v }))}
         </div>
       )}
       {upcoming && upcoming.length > 0 && (
-        <div className="ac-recur__upcoming">
-          <span className="ac-recur__label">{labels.upcoming}</span>
+        <div className="ac-recur__group ac-recur__upcoming">
+          <span className="ac-field__label">{labels.upcoming}</span>
           <ol>
             {upcoming.map((u) => (
               <li key={u} className="tabular">

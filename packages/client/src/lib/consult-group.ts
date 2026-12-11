@@ -16,7 +16,8 @@ import { reachHandoffs } from "./reach";
 
 /**
  * Where one question is. `waiting`: the consulted agent waits on a person; `offline`: for its computer or its AI
- * provider to come back (still out, paused, on no one); `handedOn`: its part done, it waits on agents it handed
+ * provider to come back, or its plan or budget to renew (still out, paused, on no one); `handedOn`: its part done, it
+ * waits on agents it handed
  * some to; `queued`: its run waits for a worker. Closed: `answered`; `delivered`, a heads-up that needed no answer;
  * `noReply`, its run ended without replying; `stopped`, by a person; `neverStarted`, no run of it got going; `failed`
  * or `expired` otherwise.
@@ -74,7 +75,8 @@ export function consultLineState(
   if (c.status === "failed" || c.status === "expired") return endedState(c.closeReason) ?? c.status;
   // Past its deadline the worker closes it within a minute: show it as it will be.
   if (Date.parse(c.expiresAt) < now) return "expired";
-  if (c.waiting === "computer" || c.waiting === "outage") return "offline";
+  if (c.waiting === "computer" || c.waiting === "outage" || c.waiting === "plan" || c.waiting === "budget")
+    return "offline";
   if (c.waiting === "agents") return "handedOn";
   if (c.waiting === "queued") return "queued";
   return c.waiting ? "waiting" : "working";
@@ -96,7 +98,11 @@ export function consultLineKey(state: ConsultLineState, c: Pick<RunConsultation,
     case "offline":
       return c.waiting === "outage"
         ? ("chat.consultGroup.waitingProvider" as const)
-        : ("chat.consultGroup.waitingComputer" as const);
+        : c.waiting === "plan"
+          ? ("chat.consultGroup.waitingPlan" as const)
+          : c.waiting === "budget"
+            ? ("chat.consultGroup.waitingBudget" as const)
+            : ("chat.consultGroup.waitingComputer" as const);
     case "handedOn":
       return "chat.consultGroup.waitingAgents" as const;
     case "queued":
@@ -264,7 +270,11 @@ function pairOpenKey(state: ConsultLineState, c: ConsultPairItem) {
     case "offline":
       return c.waiting === "outage"
         ? ("chat.consultPair.waitingProvider" as const)
-        : ("chat.consultPair.waitingComputer" as const);
+        : c.waiting === "plan"
+          ? ("chat.consultPair.waitingPlan" as const)
+          : c.waiting === "budget"
+            ? ("chat.consultPair.waitingBudget" as const)
+            : ("chat.consultPair.waitingComputer" as const);
     case "handedOn":
       return "chat.consultPair.handedOn" as const;
     case "queued":

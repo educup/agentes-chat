@@ -23,8 +23,8 @@
   flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
-  margin: 0 calc(-1 * var(--dialog-pad));
-  padding: 2px var(--dialog-pad);
+  margin: calc(2px - var(--ring-room)) calc(-1 * var(--dialog-pad));
+  padding: var(--ring-room) var(--dialog-pad);
   border: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -195,7 +195,6 @@ html:not([data-pointer]) .onb-ask__ai:focus-visible {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
   font-size: 13px;
-  resize: vertical;
 }
 .onb-ask__bad {
   margin: 0;

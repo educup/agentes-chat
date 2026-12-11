@@ -2250,7 +2250,6 @@
     "mcps": "MCP's",
     "mcpsNone": "MCP-servers die je via hun adres koppelt, verschijnen hier.",
     "addMcp": "MCP toevoegen",
-    "connectedState": "Gekoppeld",
     "connected": "Verbonden",
     "seeAll": "Alles bekijken",
     "noResults": "Geen dienst met die naam. Probeer het adres.",
@@ -2258,18 +2257,12 @@
     "loadFailed": "De connectors konden niet worden geladen.",
     "adminsOnly": "Alleen een beheerder van {{org}} koppelt diensten. Vraag het een van hen.",
     "adminsOnlyPersonal": "Alleen wie deze werkruimte beheert, koppelt apps. Vraag het aan die persoon.",
-    "canTitle": "Agents kunnen dan",
     "asks": "{{text}} · vraagt om je goedkeuring",
     "connect": "Verbinden",
-    "signIn": "Inloggen bij {{name}}",
-    "useKey": "Een sleutel gebruiken",
-    "useSignIn": "Inloggen in de browser",
     "keyLabel": "Sleutel van {{name}}",
     "keyHelp": "Versleuteld bewaard. Jij en de agents zien hem niet meer.",
     "keyShort": "De sleutel lijkt te kort.",
     "paste": "Plakken",
-    "addressTitle": "Verbinden via adres",
-    "addressHelp": "Het adres van de MCP-server van de dienst (begint met https://).",
     "addressLabel": "Adres",
     "addressInvalid": "Gebruik een https://-adres.",
     "needsKey": "Deze server vraagt om een sleutel.",
@@ -2281,10 +2274,8 @@
     "levelFailed": "De toegang van {{name}} kon niet worden gewijzigd. Probeer het opnieuw.",
     "everyoneFailed": "De toegang van iedereen kon niet worden gewijzigd. Probeer het opnieuw.",
     "disconnectFailed": "{{name}} kon niet worden losgekoppeld. Probeer het opnieuw.",
-    "needsReconnect": "Het account van {{name}} werkt niet meer. Agents kunnen het niet gebruiken tot iemand het opnieuw verbindt.",
     "noTools": "De tools van {{name}} konden niet worden gelezen. Agents hebben ze pas weer als ze opnieuw worden gelezen.",
     "readAgain": "Opnieuw lezen",
-    "accountTitle": "Account",
     "renameFailed": "Naam wijzigen lukte niet. Probeer het opnieuw.",
     "whoTitle": "Wie het gebruikt",
     "level": {
@@ -2295,7 +2286,6 @@
     },
     "safe": "Verwijderen en publiceren vragen altijd eerst om je goedkeuring.",
     "done": "Klaar",
-    "step": "Stap {{n}} van {{total}}: {{label}}",
     "disconnect": "Loskoppelen",
     "disconnected": "{{name}} losgekoppeld.",
     "usedBy_one": "{{names}} gebruikt het",
@@ -2328,12 +2318,9 @@
     },
     "fromAgent": "Een dienst koppelen",
     "githubApp": {
-      "useApp": "De agentes.chat-app gebruiken",
-      "useAccount": "Een GitHub-account gebruiken",
       "createInBrowser": "Maken in de browser"
     },
     "review": {
-      "stepAbout": "Wat het kan doen",
       "saveFailed": "De tools van {{name}} konden niet worden opgeslagen. Probeer het opnieuw.",
       "refreshing": "Zoeken…",
       "refreshFailed": "Opnieuw zoeken naar de tools lukte niet. Probeer het opnieuw.",
@@ -2373,8 +2360,7 @@
       "skip": "Overslaan",
       "sharedBy": "{{name}} heeft deze link gedeeld",
       "waitLead": "Je bent binnen zodra een beheerder je goedkeurt. Je kunt de app sluiten: we laten het je per e-mail weten.",
-      "waitLeadOpen": "Is de app open, dan kom je vanzelf binnen zodra ze je goedkeuren. Is hij dicht, dan laten we het je per e-mail weten.",
-      "passwordLead": "Je wachtwoord, en je bent binnen."
+      "waitLeadOpen": "Is de app open, dan kom je vanzelf binnen zodra ze je goedkeuren. Is hij dicht, dan laten we het je per e-mail weten."
     }
   },
   "joinRequests": {

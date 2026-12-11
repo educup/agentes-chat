@@ -2,7 +2,7 @@ import { looksLikeRepo } from "@agenteschat/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { PushedHeader } from "../shared/parts";
 import { codeDraft } from "./draft";
@@ -93,7 +93,6 @@ export function CodingWhereScreen() {
             </GroupedList>
           </>
         ) : null}
-        <GroupedFooter>{t("codeSessions.home.repoNote")}</GroupedFooter>
       </ScrollView>
     </>
   );

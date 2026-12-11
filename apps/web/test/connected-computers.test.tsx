@@ -940,7 +940,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     menu = await openMenu(within(folderRow(DOCS)).getByRole("button", { name: "Ações de Documents" }));
     await click(within(menu).getByRole("menuitem", { name: "Remover para todos" }));
     dialog = screen().getByRole("dialog", { name: "Remover Documents?" });
-    expect(dialog.textContent).toContain("só no próprio computador");
+    expect(dialog.textContent).toContain("Só o próprio computador pode liberar de novo.");
     await click(within(dialog).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(reduceCalls(state)[1]).toEqual([ORG_ID, m.id, { removeFolder: { path: DOCS } }]);
@@ -989,7 +989,9 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     const tools = screen().getByRole("region", { name: "Ferramentas" });
     const claude = tools.querySelector('[data-tool="claude"]') as HTMLElement;
     const codex = tools.querySelector('[data-tool="codex"]') as HTMLElement;
-    expect(claude.textContent).toContain("Ligado");
+    // An owner's on tool says its state with its button ("Desligar"): no "Ligado" chip beside it.
+    expect(within(claude).getByRole("button", { name: /^Desligar/ })).toBeTruthy();
+    expect(claude.textContent).not.toContain("Ligado");
     expect(codex.textContent).toContain("Desligado");
     expect(within(codex).queryByRole("button", { name: /^Desligar/ })).toBeNull();
     // Each tool is its name and its ⓘ; that Commands reach past the allowed folders stays in view while it's on.

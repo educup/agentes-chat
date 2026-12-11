@@ -253,6 +253,10 @@ export const cleanHandle = (value: string) =>
 /** The @ that follows the name while nobody edited it ("" for no name yet). */
 export const handleForName = (name: string) => (name.trim() ? handleFrom(name) : "");
 
+/** The Create button names the agent ("Create Ada") up to this many letters, then reads "Create agent": it keeps its
+ * size, and the card shows the name. */
+export const NAMED_CREATE = 16;
+
 export type HandleProblem = "empty" | "format" | "taken";
 
 /** Why a handle can't be used, if it can't: empty, the wrong shape, or someone's (agent or person) already. */

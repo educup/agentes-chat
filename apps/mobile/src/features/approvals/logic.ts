@@ -50,7 +50,7 @@ export function waitingApprovals(list: Approval[], now = Date.now()): Approval[]
  * `long`: every value whole (the request's sheet); else values over 60 characters stay out (cards).
  */
 export function approvalTable(
-  a: Pick<Approval, "tool" | "params" | "connector" | "connectorAccount" | "email">,
+  a: Pick<Approval, "tool" | "scope" | "detail" | "params" | "connector" | "connectorAccount" | "email">,
   max = 3,
   connectorName: (id: string) => string = (id) => id,
   long = false,

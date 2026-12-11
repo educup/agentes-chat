@@ -202,7 +202,13 @@ export function Rank({ spec, color }: { spec: RankSpec; color: AgentColorName })
             <View onLayout={slots.onSlot(i)} style={styles.rankBar} />
             {deltas ? <Delta delta={row.delta} style={styles.rankDelta} /> : null}
             {deltas && !row.delta ? <View style={styles.rankDelta} /> : null}
-            <Text variant="subhead" numberOfLines={1} style={[styles.valueRight, styles.rankValue, { color: c.ink }]}>
+            <Text
+              variant="subhead"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+              style={[styles.valueRight, styles.rankValue, { color: c.ink }]}
+            >
               {formatWidgetNumber(row.value, i18n.language)}
             </Text>
           </View>

@@ -8,7 +8,7 @@ import {
   useUpdateDashboard,
 } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
-import { newName, relativeTime } from "@agenteschat/client/lib/format";
+import { newName } from "@agenteschat/client/lib/format";
 import {
   Button,
   Dialog,
@@ -30,7 +30,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
 import { ProposalBanner } from "@/components/dashboards/ProposalBanner";
-import { OwnerLine, VisibilityChip } from "@/components/dashboards/parts";
+import { BoardFacts, VisibilityChip } from "@/components/dashboards/parts";
 import { ShareDashboardDialog } from "@/components/dashboards/ShareDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -38,7 +38,6 @@ import { BoardActions } from "@/components/widgets/parts";
 import { WidgetBoard } from "@/components/widgets/WidgetBoard";
 import { WidgetPanel } from "@/components/widgets/WidgetPanel";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useNow } from "@/hooks/useNow";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
@@ -115,10 +114,9 @@ function Board({
   widgetId: string | null;
   onWidget: (id: string | null) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const now = useNow(60_000);
   const [arranging, setArranging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -164,10 +162,11 @@ function Board({
                   {t("dashboards.share.action")}
                 </Button>
               )}
-              {board.canEdit && (
+              {/* Empty, the board's own "Add widget" is the one way in. */}
+              {board.canEdit && !empty && (
                 <BoardActions
                   arranging={arranging}
-                  onArrange={empty ? undefined : () => setArranging((a) => !a)}
+                  onArrange={() => setArranging((a) => !a)}
                   onAdd={() => setAdding(true)}
                 />
               )}
@@ -199,17 +198,7 @@ function Board({
         >
           <div className="db-meta">
             <VisibilityChip board={board} />
-            <OwnerLine owner={board.owner} mine={board.mine} />
-            <span className="db-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>{t("dashboards.meta.widgets", { count })}</span>
-            <span className="db-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              {t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, board.updatedAt, new Date(now)) })}
-            </span>
+            <BoardFacts owner={board.owner} mine={board.mine} widgets={count} updatedAt={board.updatedAt} />
           </div>
         </PageHeader>
       </div>

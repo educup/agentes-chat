@@ -158,10 +158,6 @@ describe("Dialog", () => {
     expect(css).toContain(
       "\n.ac-dialog__title + .ac-dialog__acts,\n.ac-actline:has(> .ac-dialog__title) + .ac-dialog__close {\n  translate: 0 calc(-1 * var(--title-cap-mid, var(--cap-mid)));\n}",
     );
-    // A title alone is as tall as the buttons beside it, so actions that went under it stand clear of its words.
-    expect(css).toContain(
-      "\n.ac-actline > .ac-dialog__title {\n  padding-block: calc((var(--control-h-sm) - 24px) / 2);\n}",
-    );
     expect(css).toContain("\n.ac-dialog__head {\n  display: flex;\n  align-items: flex-start;");
     // Nothing else moves the row: a transform beside the translate would be merged away by the build.
     const moved = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(

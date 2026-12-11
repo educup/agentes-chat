@@ -7,12 +7,13 @@ const MAX_STEP_MS = 100;
 
 /**
  * Drawings whose time steps 20 times a second instead of every display frame. Their cells are 4 points and what moves
- * in them is slow (the sky's glow and its stars' twinkle, the workspace sky's clouds at under 2 cells a second, the
- * computer sky's field), so a 50 ms step moves well under a cell and most display frames would draw the same pixels.
+ * in them is slow (the sky's glow and its stars' twinkle, the sign-in's too, the workspace sky's clouds at under 2
+ * cells a second, the computer sky's field), so a 50 ms step moves well under a cell and most display frames would draw
+ * the same pixels.
  * The fuse's flicker, the sweeps, the plan track's breathing, the splash's wave and the forming picture keep every
  * frame.
  */
-const PACED: Partial<Record<DitherKind, number>> = { sky: 20, workspace: 20, computer: 20 };
+const PACED: Partial<Record<DitherKind, number>> = { sky: 20, team: 20, workspace: 20, computer: 20 };
 
 /** The steps a second a drawing's clock needs (`useDrawingClock`'s `fps`); 0: every frame. */
 export const drawingFps = (kind: DitherKind): number => PACED[kind] ?? 0;

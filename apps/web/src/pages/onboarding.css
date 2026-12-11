@@ -54,10 +54,6 @@
   align-items: center;
   gap: var(--space-3);
 }
-.onb__big.ac-input {
-  height: var(--control-h-lg);
-  font-size: 17px;
-}
 .onb__help {
   margin: 0;
   padding: 0 var(--space-1);
@@ -84,8 +80,8 @@
 /* Side by side, one height: the logo's tile as tall as the name's field. */
 .onb__logo {
   flex: none;
-  width: var(--control-h-lg);
-  height: var(--control-h-lg);
+  width: var(--control-h-md);
+  height: var(--control-h-md);
   display: grid;
   place-items: center;
   padding: 0;
@@ -110,7 +106,7 @@ html:not([data-pointer]) .onb__logo:focus-visible {
   height: 100%;
   background: linear-gradient(180deg, #4b93ff, #2b74e6);
   color: #fff;
-  font-size: 20px;
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 /* A workspace that waits for its first plan elsewhere: a well sunk into the step, in both themes. */

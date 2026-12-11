@@ -315,7 +315,7 @@ function BoardWidget({
               </MenuItem>
             )}
             {editable && (
-              <MenuItem icon="repeat" onSelect={onChangeSchedule}>
+              <MenuItem icon="clock" onSelect={onChangeSchedule}>
                 {t("widgets.menu.schedule")}
               </MenuItem>
             )}

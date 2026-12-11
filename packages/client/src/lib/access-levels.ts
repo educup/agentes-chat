@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { ApiClient } from "../api/client";
 import type { AccessInput, AccessScope, AccessState, AccessTool, AgentAccess, ScopeGrant, ToolRef } from "../api/types";
 
@@ -164,6 +165,22 @@ export function toolsAt(r: Pick<AccessResource, "tools" | "readScopes">, level: 
   if (level === "custom") return r.tools.filter((t) => on(t.state));
   return [];
 }
+
+/**
+ * What a built-in area's level gives, in the agent's own words (`agentGrammar`), as the ⓘ beside the area says it on
+ * the web and on the phone; "" when the area has no sentence for that level.
+ */
+export const areaLevelText = (
+  t: TFunction,
+  area: string,
+  level: Level,
+  g: { name: string; context?: string | undefined },
+): string =>
+  (t as unknown as (key: string, options: Record<string, string>) => string)(`access.areaText.${area}.${level}`, {
+    name: g.name,
+    context: g.context ?? "",
+    defaultValue: "",
+  });
 
 /** The sensitive tools a level gives: they always ask a person. */
 export const asksAt = (r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState) =>

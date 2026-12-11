@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { ADA_ID, ATLAS_ID, ORG_ID, screen } from "../app";
 import { withoutAi } from "../onboarding/setup";
@@ -40,6 +40,32 @@ export const WithAgentNoAi: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_I
   },
   play: async () => {
     await expect(await onPage(".noai-banner")).toBeVisible();
+  },
+});
+
+/**
+ * The agent waits for its plan: under its name in Details, its own line leads with the pause mark, in its role's place.
+ * A phone opens Details over the conversation.
+ */
+export const WithAgentWaitingForPlan: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
+  state: (s) => {
+    seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 12, body: "The nightly backup finished without errors." });
+    s.agentStatuses = [
+      {
+        agentId: ATLAS_ID,
+        presence: "online",
+        status: { by: "auto", text: null, kind: "waiting_plan", subject: null, emoji: null, until: null },
+        activeAt: null,
+      },
+    ];
+    return s;
+  },
+  play: async () => {
+    if (!matchMedia("(min-width: 1100px)").matches) {
+      const [details] = await within(document.body).findAllByRole("button", { name: "Details" }, { timeout: 5000 });
+      await userEvent.click(details as HTMLElement);
+    }
+    await expect(await onPage(".dm-side__head .status-line__icon")).toBeVisible();
   },
 });
 

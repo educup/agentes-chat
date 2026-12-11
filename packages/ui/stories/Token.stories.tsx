@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
+import { Select } from "../src/components/Select";
 import { Token, TokenList } from "../src/components/Token";
 
 const meta = {
@@ -30,7 +31,21 @@ export const Fixed: Story = {
 export const Fresh: Story = { args: { fresh: true, children: "#acme-support" } };
 export const WithChoice: Story = {
   name: "With choice",
-  args: { choice: <span>Member ▾</span>, children: "joao@example.com" },
+  args: {
+    choice: (
+      <Select
+        size="sm"
+        aria-label="Role of joao@example.com"
+        value="member"
+        onValueChange={fn()}
+        options={[
+          { value: "member", label: "Member" },
+          { value: "admin", label: "Admin" },
+        ]}
+      />
+    ),
+    children: "joao@example.com",
+  },
 };
 export const LongLabel: Story = {
   name: "Long label",

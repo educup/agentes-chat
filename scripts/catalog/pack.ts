@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 
 /**
- * The built catalog as the one body the review site stores: a JSON list of its files, `{"<path>": [offset, length]}`,
+ * The built catalog as the one body the picture site stores: a JSON list of its files, `{"<path>": [offset, length]}`,
  * then each file gzipped on its own, at its offset after the list. The site sends any file as that range of bytes.
  */
 export function packCatalog(dir: string) {

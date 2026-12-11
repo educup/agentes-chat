@@ -20,8 +20,8 @@
   gap: 6px;
   overflow: auto;
   min-height: 0;
-  margin: 0 -6px;
-  padding: 2px 6px 12px;
+  margin: calc(2px - var(--ring-room)) -6px 0;
+  padding: var(--ring-room) 6px 12px;
 }
 /* The list and the card's body fade at an edge only while there is more to scroll that way (`useScrollEdges` sets the
    flags, as the sidebar's list does); the fade spares our scrollbar (the kit's strip). */
@@ -274,15 +274,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 5px;
+  gap: 0 var(--space-1);
   margin: 0;
   color: var(--ink);
   font-size: 17px;
   font-weight: 600;
   line-height: 24px;
-}
-.nac__hi > span:last-child {
-  margin-left: -5px;
 }
 .nac__name,
 .nac__what {
@@ -293,13 +290,15 @@
   border-radius: 6px;
   cursor: text;
 }
-/* As wide as its name, up to the bubble's line: a longer name scrolls inside it. */
+/* As wide as its name, up to the bubble's line: a longer name wraps inside it. */
 .nac__name {
   min-width: 3.2ch;
   max-width: 100%;
-  margin: 0 -3px;
-  padding: 0 3px;
+  padding: 0 2px;
+  overflow: hidden;
   color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .nac__name:focus {
@@ -441,7 +440,7 @@
   width: 100%;
 }
 /* How it works: its instructions read as text, a field on hover and focus (as the bubble's words), about eight lines
-   before they scroll (`HOW_MAX_HEIGHT`). */
+   before they scroll. */
 .nac__how {
   position: relative;
   display: block;
@@ -514,28 +513,16 @@
   list-style: none;
 }
 .nac-pick__row {
-  gap: 12px;
-  min-height: 52px;
   padding-block: var(--action-clear);
   border-top: 1px solid var(--line);
 }
 .nac-pick__row:first-child {
   border-top: 0;
 }
-.nac-pick__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.nac-pick__text b {
-  font-weight: 600;
-}
-.nac-pick__text small {
-  overflow: hidden;
+/* What the app reaches, whole: under the name's line, never cut. */
+.nac-pick__desc {
   color: var(--ink-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
 }
 .nac-pick__on {
   gap: 6px;
@@ -909,10 +896,7 @@
   }
 }
 
-/* From scratch, while it has no name: "Oi, eu sou …" with no closing period, and three ideas with a dice. */
-.nac__name:placeholder-shown + span {
-  display: none;
-}
+/* From scratch, while it has no name: three ideas with a dice. */
 .nac__names {
   display: flex;
   flex-wrap: wrap;

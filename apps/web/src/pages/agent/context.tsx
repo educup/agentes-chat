@@ -97,29 +97,23 @@ export function useAgentEdit() {
   return v;
 }
 
-/** "Alterado" and "Desfazer" for a changed card or row. */
+/** "Desfazer" for a changed card or row: the tab's count and the save bar already say that something changed. */
 export function ChangedTag({ changeKey }: { changeKey: string }) {
   const { t } = useTranslation();
   const { changeOf, revert } = useAgentEdit();
   const c = changeOf(changeKey);
   if (!c) return null;
   return (
-    <span className="agp-changed">
-      <span className="agp-tag">
-        <Icon name="edit" size={14} />
-        {t("agentPage.changed")}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon="undo"
-        className="agp-undo"
-        aria-label={t("agentPage.undoLabel", { what: c.label })}
-        onClick={() => revert(changeKey)}
-      >
-        {t("agentPage.undo")}
-      </Button>
-    </span>
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="undo"
+      className="agp-undo"
+      aria-label={t("agentPage.undoLabel", { what: c.label })}
+      onClick={() => revert(changeKey)}
+    >
+      {t("agentPage.undo")}
+    </Button>
   );
 }
 

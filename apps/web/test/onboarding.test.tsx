@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -17,12 +17,14 @@ import { CUSTOM_LOOK, FIRST_AREAS, type FirstArea } from "@agenteschat/client/li
 import { cardName } from "@agenteschat/client/lib/import/flow";
 import type { OnboardingStepId } from "@agenteschat/client/lib/onboarding";
 import { browserTimezone } from "@agenteschat/client/lib/routines";
+import { PHONE_QUERY } from "@agenteschat/ui";
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { CARD_MARK } from "@/lib/import-marks";
 import { setNavigateAway } from "@/lib/navigate";
 import { teamPhoto } from "@/pages/onboarding/team-photo";
+import { toasts } from "./catalog";
 import {
   ATLAS_ID,
   createFakeApi,
@@ -563,6 +565,30 @@ describe("the work its first agent does (ADR 0264)", () => {
     expect(footActs()).toEqual([]);
   });
 
+  test("on a phone, each work's apps stay on its title's line: nothing ends the row under its words", async () => {
+    const real = window.matchMedia.bind(window);
+    const media = spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      query === PHONE_QUERY
+        ? ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList)
+        : real(query),
+    );
+    try {
+      await open(settingUp());
+      const support = document.querySelector(".onb-areas__list > [data-option='support']") as HTMLElement;
+      expect(support.querySelector(".ac-optrow__title .onb-area__apps")).not.toBeNull();
+      expect(support.querySelector(".ac-optrow__side")).toBeNull();
+      // Read out as the work alone: the marks are decoration.
+      expect(within(support).getByRole("button", { name: "Atendimento" })).toBeTruthy();
+      expect(areaRows()[0]).toEqual({
+        title: "Atendimento",
+        line: "Responde e-mails e chamados de clientes",
+        marks: 1,
+      });
+    } finally {
+      media.mockRestore();
+    }
+  });
+
   test("a personal workspace's own works, its footer with the person's name", async () => {
     await open(settingUp({ personal: true }));
     expect(areaRows().map((r) => r.title)).toEqual([
@@ -670,20 +696,19 @@ describe("the work its first agent does (ADR 0264)", () => {
           line: r.querySelector(".ac-optrow__desc")?.textContent,
         }),
       );
-    // The assistants people use most, by their own names; every other one is "Another AI".
-    const ai = "Sugere o primeiro agente pelo que você já faz";
+    // The assistants people use most, by their own names alone (the button that opened the dialog said what they do);
+    // every other one is "Another AI", the names it stands for under it.
     expect(rows("A sua IA")).toEqual([
-      { title: "ChatGPT", line: ai },
-      { title: "Gemini", line: ai },
-      { title: "Claude", line: ai },
+      { title: "ChatGPT", line: undefined },
+      { title: "Gemini", line: undefined },
+      { title: "Claude", line: undefined },
       { title: "Outra IA", line: "Grok, Perplexity, Cursor e mais" },
     ]);
     // The agent apps by the import's own names, each led by its mark; every other one is "Another app".
-    const app = "Traz os agentes com as instruções e as rotinas";
     expect(rows("Agentes de outro app")).toEqual([
       ...(["grok-bot", "openbotrun", "openmausbot"] as const).map((c) => ({
         title: cardName(((k: string) => k) as never, c),
-        line: app,
+        line: undefined,
       })),
       { title: "Outro app", line: "Hermes Agent, OpenClaw, Paperclip e mais" },
     ]);
@@ -1045,17 +1070,15 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     expect(heading()).toBe("O time da Acme começa com a Iara");
   });
 
-  test("work that starts with no app: Continue at once, in her own words", async () => {
+  test("work that starts with no app: Continue at once", async () => {
     await open(settingUp({ area: "marketing" }));
     expect(heading()).toBe("Gabi, do marketing");
     expect(lead()).toBe("Acha o que falam da Acme na internet e traz o que pede resposta.");
-    expect(box().querySelector(".onb-apps__label")?.textContent).toBe(
-      "Ela já começa pela internet. Conecte para ir além",
-    );
+    expect(box().querySelector(".onb-apps__label")?.textContent).toBe("Conecte onde você posta");
     expect(continueOff()).toBe(false);
   });
 
-  test("back from an app's sign-in: its confirmation makes the routine for this agent, its first run left for later", async () => {
+  test("back from an app's sign-in: connecting makes the routine for this agent, its first run left for later", async () => {
     const state = settingUp({ area: "finance" });
     state.connections = [connection("stripe", "acme")];
     const api = createFakeApi(state);
@@ -1068,16 +1091,16 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     await renderApp("/onboarding?connected=stripe&outcome=connected", { api });
     await settle(20);
     expect(heading()).toBe("Caio, do financeiro");
-    // The connect flow reopens on its confirmation, with the routine the app brings, for this agent.
-    const flow = screen().getAllByRole("dialog").at(-1) as HTMLElement;
-    expect(within(flow).getByText("Pagamentos com problema")).toBeTruthy();
-    expect(within(flow).getByRole("combobox", { name: "Quem faz" }).textContent).toContain("Caio");
-    await click(within(flow).getByRole("button", { name: "Pronto" }), 16);
+    // Nothing to answer: the routine the app brings is made for this agent, and one notice says it connected.
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
     const made = (await api.routines.list(ORG_ID)).filter((x) => x.name === "Pagamentos com problema");
     expect(made.map((x) => x.agentId)).toEqual([agentIdOf("finance")]);
-    // Its first run is the first delivery: nothing runs now, and no toast says it started.
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]).toStartWith("stripe conectado.");
+    // Its first run is the first delivery: the notice says it was made, not that it started, and nothing runs now.
+    expect(toasts()[0]).toContain("Rotina criada: Pagamentos com problema");
+    expect(toasts()[0]).not.toContain("começou");
     expect(ran).toEqual([]);
-    expect(document.body.textContent).not.toContain("Rotina criada");
     // The row: the account and when its routine runs, and Connected as plain words.
     const [stripe] = appRows();
     expect(stripe?.name).toBe("Stripe");
@@ -1087,7 +1110,7 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     expect(continueOff()).toBe(false);
   });
 
-  test("an app signed in through its own MCP server (a server row, `custom:<id>`): Connected, and back from it its confirmation", async () => {
+  test("an app signed in through its own MCP server (a server row, `custom:<id>`): Connected, and back from it its notice", async () => {
     const state = settingUp({ area: "finance" });
     const api = createFakeApi(state);
     // Stripe's own server by its address: a server row, the catalog's app by that address.
@@ -1101,9 +1124,9 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     await renderApp(`/onboarding?connected=custom:${made.server.id}&outcome=connected`, { api });
     await settle(20);
     expect(heading()).toBe("Caio, do financeiro");
-    // The connect flow reopens on that server's confirmation; its tools came in working, so it ends on Pronto.
-    const done = screen().getByRole("dialog", { name: "Stripe conectado" });
-    await click(within(done).getByRole("button", { name: "Pronto" }));
+    // That server's notice; its tools came in working, so nothing is left to answer.
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
+    expect(toasts().some((t) => t.startsWith("Stripe conectado."))).toBe(true);
     // Its row says Connected, as for a catalog connection.
     expect(appRows()[0]).toMatchObject({ name: "Stripe", end: "Conectado" });
     expect(continueOff()).toBe(false);
@@ -1235,15 +1258,21 @@ describe("Search apps on the agent step: the app's picker over the catalog", () 
     ) as HTMLElement;
 
   test("Connect on an app there: the picker closes, the app lands on the list and its connect flow opens", async () => {
-    await open(settingUp({ area: "support" }));
+    const state = settingUp({ area: "support" });
+    await open(state);
     expect(heading()).toBe("Iara, do atendimento");
     expect(findMarkApps()).toEqual(["notion", "github", "stripe"]);
     await click(findApps(), 6);
     const picker = screen().getByRole("dialog", { name: "Apps da Iara" });
-    expect(picker.textContent).toContain("Um app conectado entra na lista na hora.");
+    // No line explaining the buttons: each row's own says what it does.
+    expect(picker.querySelector(".ac-dialog__desc")).toBeNull();
     await click(within(pickerRow(picker, "Notion")).getByRole("button", { name: "Conectar" }), 10);
     expect(screen().queryByRole("dialog", { name: "Apps da Iara" })).toBeNull();
-    expect(screen().getByRole("dialog", { name: "Conectar Notion" })).toBeTruthy();
+    // Its connect flow goes straight on: this server answers that it wants a key, so its dialog asks for that alone.
+    expect(calls(state, "customConnectors.connect")[0]?.args[1]).toMatchObject({
+      serverUrl: "https://mcp.notion.com/mcp",
+    });
+    expect(screen().getByRole("dialog", { name: "Notion" })).toBeTruthy();
     expect(appRows().map((a) => a.name)).toEqual(["Gmail", "Notion"]);
     // Listed now: no longer among the marks on Search apps, another app's in its place.
     expect(findMarkApps()).toEqual(["github", "stripe", "linear"]);
@@ -1281,7 +1310,10 @@ describe("Search apps on the agent step: the app's picker over the catalog", () 
     expect(calls(state, "firstAgents.start")).toEqual([]);
     await click(within(pickerRow(picker, "Linear")).getByRole("button", { name: "Conectar" }), 24);
     expect(calls(state, "firstAgents.start").map((c) => (c.args[1] as { name: string }).name)).toEqual(["Léo"]);
-    expect(screen().getByRole("dialog", { name: "Conectar Linear" })).toBeTruthy();
+    expect(calls(state, "customConnectors.connect")[0]?.args[1]).toMatchObject({
+      serverUrl: "https://mcp.linear.app/mcp",
+    });
+    expect(screen().getByRole("dialog", { name: "Linear" })).toBeTruthy();
     expect(heading()).toBe("Léo");
     expect(appRows().map((a) => a.name)).toEqual(["Linear"]);
   });
@@ -1314,6 +1346,23 @@ describe("the plan (agentes.chat Cloud, ADR 0079)", () => {
     expect(box().textContent).not.toMatch(/[Cc]ontrat/);
     await click(button(/^Assinar o plano Equipe/), 6);
     expect(calls(state, "orgs.billingLink").map((c) => c.args)).toEqual([[ORG_ID, "onboarding", "team"]]);
+  });
+
+  test("on a phone, Not now goes under the step's button, never over it", async () => {
+    plans(PLANS);
+    const real = window.matchMedia.bind(window);
+    const media = spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      query === PHONE_QUERY
+        ? ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList)
+        : real(query),
+    );
+    try {
+      await open(settingUp({ held: true, step: "agents", area: "support" }));
+      expect(footNote() ?? "").toBe("");
+      expect(footActs()).toEqual([expect.stringMatching(/^Assinar o plano Equipe/), "Agora não"]);
+    } finally {
+      media.mockRestore();
+    }
   });
 
   test("a personal workspace's: its agents begin with the one made, the plan for one person", async () => {
@@ -1507,7 +1556,8 @@ describe("back from Checkout: the AI the person already pays for", () => {
       "Chave de API",
       "Começar grátis",
     ]);
-    expect(footNote()).toBe("Sem uma IA, os agentes não respondem.");
+    // What waits without an AI is said by Connect later's question, not under the choices too.
+    expect(footNote() ?? "").toBe("");
     expect(footActs()).toEqual(["Conectar depois"]);
   });
 
@@ -1516,9 +1566,7 @@ describe("back from Checkout: the AI the person already pays for", () => {
     expect(heading()).toBe(AI);
     await click(button("Conectar depois"), 6);
     const ask = screen().getByRole("dialog", { name: "Continuar sem uma IA?" });
-    expect(ask.textContent).toContain(
-      "Sem uma IA, a Iara não faz a primeira entrega e não responde. Ela fica esperando até você conectar uma.",
-    );
+    expect(ask.textContent).toContain("Sem uma IA, a Iara não responde nem faz a primeira entrega.");
     await click(within(ask).getByRole("button", { name: "Conectar agora" }), 6);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(heading()).toBe(AI);

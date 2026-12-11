@@ -246,7 +246,7 @@ export function AgentStep({
         const when = on ? whenOf(app) : null;
         return (
           <li key={app.id} className="onb-row">
-            <ConnectorIcon def={app.def} label={app.label} size="lg" />
+            <ConnectorIcon def={app.def} label={app.label} />
             <span className="onb-row__text">
               <span className="onb-row__head">
                 <b className="onb-row__name">{app.label}</b>

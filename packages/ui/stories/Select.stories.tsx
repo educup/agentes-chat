@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { Avatar } from "../src/components/Avatar";
 import { Field } from "../src/components/Field";
 import { ChosenValue, Select } from "../src/components/Select";
+import { Icon } from "../src/icons/Icon";
 
 const meta = {
   title: "Kit/Forms/Select",
@@ -46,10 +48,10 @@ export const LeadingAndGroups: Story = {
   args: {
     value: "atlas",
     options: [
-      { value: "ada", label: "Ada", group: "Agents", leading: <span aria-hidden="true">A</span> },
-      { value: "atlas", label: "Atlas", group: "Agents", leading: <span aria-hidden="true">A</span> },
-      { value: "walter", label: "Walter", group: "People", leading: <span aria-hidden="true">W</span> },
-      { value: "new", label: "New category", action: true },
+      { value: "ada", label: "Ada", group: "Agents", leading: <Avatar kind="agent" name="Ada" size="sm" /> },
+      { value: "atlas", label: "Atlas", group: "Agents", leading: <Avatar kind="agent" name="Atlas" size="sm" /> },
+      { value: "walter", label: "Walter", group: "People", leading: <Avatar name="Walter" size="sm" /> },
+      { value: "new", label: "New category", action: true, leading: <Icon name="plus" size={16} /> },
     ],
   },
   play: Open.play,
@@ -69,7 +71,7 @@ export const AlignEnd: Story = {
   name: "List aligned to the end",
   args: {
     align: "end",
-    options: [{ value: "member", label: "Member, with a very long name that is wider than its trigger" }],
+    options: [{ value: "member", label: "Member, wider than its trigger" }],
   },
   decorators: [
     (Story) => (

@@ -67,10 +67,13 @@ const Consultation = z.object({
     .nullable()
     .openapi({ description: "The consulted agent's run: the cards it posts here carry it (`agentRunId`)." }),
   status: z.enum(["open", "answered", "expired", "failed"]),
-  waiting: z.enum(["approval", "input", "computer", "agents", "outage", "queued", "external"]).nullable().openapi({
-    description:
-      "Open, and the consulted agent waits: on a person (`approval`; `input`: an answer or a secret), for its computer to come back online (`computer`), for its AI provider to come back (`outage`: it retries by itself), for a worker to take its run (`queued`), or, its part done, on agents it handed some to (`agents`). `external`: the consulted agent is external and its answer comes through `/mcp` whenever it posts (ADR 0283 §13).",
-  }),
+  waiting: z
+    .enum(["approval", "input", "computer", "agents", "outage", "plan", "budget", "queued", "external"])
+    .nullable()
+    .openapi({
+      description:
+        "Open, and the consulted agent waits: on a person (`approval`; `input`: an answer or a secret), for its computer to come back online (`computer`), for its AI provider to come back (`outage`: it retries by itself), for its plan's limit or its budget to renew (`plan`, `budget`), for a worker to take its run or for its own long work to end (`queued`), or, its part done, on agents it handed some to (`agents`). `external`: the consulted agent is external and its answer comes through `/mcp` whenever it posts (ADR 0283 §13).",
+    }),
   waitingSince: z
     .string()
     .nullable()

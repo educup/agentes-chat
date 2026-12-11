@@ -384,7 +384,7 @@ export function ComposerFile({
         )}
       </span>
       <span className="ac-composer__file-text">
-        <span className="ac-composer__file-name" title={name}>
+        <span className="ac-composer__file-name ac-captop" title={name}>
           {name}
         </span>
         {(statusLabel || detail) && <span className="ac-composer__file-detail">{statusLabel ?? detail}</span>}

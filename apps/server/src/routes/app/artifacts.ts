@@ -1336,7 +1336,8 @@ export function artifactRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, folderId } = c.req.valid("param");
-      return c.json(await deleteFolder(artifacts(), c.get("user").id, orgId, folderId), 200);
+      const { trashed, kept } = await deleteFolder(artifacts(), c.get("user").id, orgId, folderId);
+      return c.json({ trashed, kept }, 200);
     },
   );
 

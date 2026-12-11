@@ -253,20 +253,23 @@ function NotebookPageView({
       ) : (
         <p className="muted">{t("agentPage.memory.notebook.empty")}</p>
       )}
-      <span className="agp-mem__meta">
-        {page.fromOutside && draft === null && (
-          <State icon="alert" waiting>
-            {t("agentPage.memory.notebook.fromOutside")}
-          </State>
-        )}
-        {page.by && draft === null && (
-          <span>
-            {page.by.kind === "person"
-              ? t("agentPage.memory.notebook.byPerson", { name: page.by.name, date })
-              : t("agentPage.memory.notebook.byAgent", { ...g, date })}
-          </span>
-        )}
-      </span>
+      {/* Who wrote it and from where, only when there is something to say: an empty line took a gap of its own. */}
+      {draft === null && (page.fromOutside || page.by) && (
+        <span className="agp-mem__meta">
+          {page.fromOutside && (
+            <State icon="alert" waiting>
+              {t("agentPage.memory.notebook.fromOutside")}
+            </State>
+          )}
+          {page.by && (
+            <span>
+              {page.by.kind === "person"
+                ? t("agentPage.memory.notebook.byPerson", { name: page.by.name, date })
+                : t("agentPage.memory.notebook.byAgent", { ...g, date })}
+            </span>
+          )}
+        </span>
+      )}
       <span className="agp-row">
         {draft === null ? (
           <Button variant="link" onClick={() => setDraft(page.content)}>
@@ -434,7 +437,8 @@ function RightHandLearningCard() {
           title={t("agentPage.memory.learning.forgetAll")}
           hint={t("agentPage.memory.learning.forgetAllHint")}
         >
-          <Button size="sm" variant="danger" onClick={() => setAsking(true)}>
+          {/* A plain button: the red is its confirmation's, where forgetting happens. */}
+          <Button size="sm" onClick={() => setAsking(true)}>
             {t("agentPage.memory.forget")}
           </Button>
         </SettingRow>

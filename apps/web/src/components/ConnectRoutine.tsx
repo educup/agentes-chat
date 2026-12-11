@@ -1,4 +1,4 @@
-import type { Agent } from "@agenteschat/client";
+import type { Agent, Routine } from "@agenteschat/client";
 import { keys, useRoutines } from "@agenteschat/client";
 import {
   type ConnectRoutine,
@@ -89,7 +89,8 @@ function useZone() {
 /**
  * Makes the routine and starts its first run at once, then says so with Undo. It outlives the dialog that asked for
  * it (the dialog closes on Done): the toast and the list are the app's, not the dialog's. Opened from the onboarding
- * (`firstRunLater`), it only makes it: the first delivery is its first run (ADR 0264).
+ * (`firstRunLater`), it only makes it: the first delivery is its first run (ADR 0264). `quiet`: the caller's own
+ * notice says it (connecting, which asks nothing first); the routine made comes back once it is made.
  */
 export function useStartRoutine() {
   const { t } = useTranslation();
@@ -100,11 +101,11 @@ export function useStartRoutine() {
   const timezone = useZone();
   // The onboarding's agent step: its first run waits for the first delivery, and its row says it was made.
   const later = useConnectHere().firstRunLater === true;
-  return (offer: RoutineOffer, mailbox?: string) => {
+  return (offer: RoutineOffer, mailbox?: string, quiet = false): Promise<Routine | null> => {
     const { routine, agent } = offer;
-    if (!routine || !agent || !offer.on) return;
+    if (!routine || !agent || !offer.on) return Promise.resolve(null);
     const rule = connectRoutineRules(routine)[offer.rule] ?? connectRoutineRules(routine)[0];
-    if (!rule) return;
+    if (!rule) return Promise.resolve(null);
     const input = connectRoutineInput(t, routine, {
       agentId: agent.id,
       rule,
@@ -112,12 +113,15 @@ export function useStartRoutine() {
       today: todayYmd(),
       ...(mailbox ? { mailbox } : {}),
     });
-    void (async () => {
+    return (async () => {
       try {
         const made = await api.routines.create(org.id, input);
         void qc.invalidateQueries({ queryKey: keys.routines(org.id) });
-        if (later) return;
-        await api.routines.runNow(org.id, made.id).catch(() => undefined);
+        if (later) return made;
+        const first = api.routines.runNow(org.id, made.id).catch(() => undefined);
+        // Connecting says it in its own notice: no second one.
+        if (quiet) return made;
+        await first;
         toast.show(
           t("connectFlow.routine.created", { name: made.name }),
           "success",
@@ -131,8 +135,10 @@ export function useStartRoutine() {
           },
           t("connectFlow.routine.createdDetail", { agent: agent.name }),
         );
+        return made;
       } catch {
         toast.show(t("connectFlow.routine.notCreated"), "error");
+        return null;
       }
     })();
   };

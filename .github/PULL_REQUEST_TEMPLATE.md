@@ -7,10 +7,8 @@
 ## UI
 
 <!-- Delete this section when no screen changed. Rules: AGENTS.md in packages/ui, apps/web, apps/mobile, apps/desktop.
-Add these where they apply, each on a line of its own, starting the line:
-- A line starting with the word Pictures and a colon, then the stories whose pictures you mean to change (globs over
-  their titles, such as Kit/Actions/Button or Web/Settings/*), or the word none.
-- `Phone: <why>` when the phone twin needs no change (`Web: <why>` for a phone-only change). Otherwise change both. -->
+Add `Phone: <why>` on a line of its own when the phone twin needs no change (`Web: <why>` for a phone-only change).
+Otherwise change both. -->
 
 Screens and states changed:
 

@@ -271,6 +271,7 @@ describe("the Group field on the agent's page", () => {
     cleanup();
     await go(asMember(withGroups()), `agents/${ATLAS_ID}?tab=settings&sec=identity`);
     expect(screen().queryByRole("combobox", { name: "Setor" })).toBeNull();
-    expect(document.querySelector(".agp-id")?.textContent).toContain("Integrations");
+    // Under the face and its name, the card's width.
+    expect(document.querySelector(".agp-id__more")?.textContent).toContain("Integrations");
   });
 });

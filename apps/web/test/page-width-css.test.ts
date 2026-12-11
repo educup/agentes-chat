@@ -76,9 +76,14 @@ test("what opens in a side panel is the panel's width: its view takes back the r
     expect(own(scroller).overflow ?? `${own(scroller)["overflow-x"]} ${own(scroller)["overflow-y"]}`).toBe(
       "hidden auto",
     );
-  // A scroller with side room of its own says how much; a conversation's right column is its scroller's container.
-  expect(own(".audit-panel__body")).toMatchObject({ "--pane-x": "24px", padding: "18px var(--pane-x) 28px" });
-  expect(own(".tm-panel__body")).toMatchObject({ "--pane-x": "18px", padding: "14px var(--pane-x) 18px" });
+  // A scroller with side room of its own says how much, on the panel header's edge (a phone's is its own rule); a
+  // conversation's right column is its scroller's container.
+  const wide = (selector: string) => Object.fromEntries(declarations(topLevel(panes), selector));
+  expect(wide(".audit-panel__body")).toMatchObject({
+    "--pane-x": "var(--space-6)",
+    padding: "18px var(--pane-x) 28px",
+  });
+  expect(wide(".tm-panel__body")).toMatchObject({ "--pane-x": "var(--space-6)", padding: "14px var(--pane-x) 18px" });
   expect(own(".members-side")).toMatchObject({ overflow: "hidden", "container-type": "inline-size" });
 });
 

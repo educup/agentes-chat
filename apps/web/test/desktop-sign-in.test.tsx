@@ -283,6 +283,8 @@ describe("in the browser, for the app", () => {
     await settle(3);
     expect(back.calls.some((c) => c.method === "desktopHandoff" && c.args[0] === request)).toBe(true);
     expect(heading()).toBe("Tudo certo.");
+    // Done is at rest: the face stops working once the hand-over answers.
+    expect(document.querySelector(".auth__ask .ac-avatar")?.getAttribute("data-state")).toBe("idle");
   });
 
   test("refused by the provider or the server: why, and back to the app, never the provider again", async () => {
@@ -292,11 +294,21 @@ describe("in the browser, for the app", () => {
       auth,
     });
     await settle(3);
-    expect(heading()).toBe("O login não terminou.");
-    expect(document.querySelector(".auth__lead")?.textContent).toBe(
-      "O login foi cancelado. Volte ao app para tentar de novo.",
-    );
+    // A cancel is the title itself, never "didn't finish" over "was cancelled".
+    expect(heading()).toBe("O login foi cancelado.");
+    expect(document.querySelector(".auth__lead")?.textContent).toBe("Volte ao app para tentar de novo.");
     expect(calls).toEqual([]);
+    cleanup();
+    await renderApp(`/desktop/sign-in?provider=github&request=${request}&error=email_not_found`, {
+      api: createFakeApi(seedState({ me: null })),
+      auth,
+    });
+    await settle(3);
+    expect(heading()).toBe("O login não terminou.");
+    // Its why ends in its own way on: no second one after it.
+    expect(document.querySelector(".auth__lead")?.textContent).toBe(
+      "Essa conta não informou um email confirmado. Tente outro jeito de entrar.",
+    );
   });
 
   test("an early-access token from the app's window goes on to the provider, for the sign-up it makes", async () => {
@@ -365,7 +377,12 @@ describe("in the browser, for the app", () => {
       });
       await settle(3);
       expect(assign.urls).toEqual([link]);
-      expect(screen().queryByRole("link", { name: "Abrir o app" })).toBeNull();
+      // No link of its own: the request is gone, the way back is the app brought forward, never the foreign link.
+      expect(heading()).toBe("Esse pedido expirou.");
+      expect(document.querySelector(".auth__lead")?.textContent).toBe("Volte ao app para tentar de novo.");
+      expect(screen().getByRole("link", { name: "Abrir o app" }).getAttribute("href")).toBe(
+        "agenteschat://desktop/signed-in",
+      );
     } finally {
       assign.restore();
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Manifest, Shot } from "./capture";
@@ -49,8 +49,9 @@ const head = manifest({
 
 describe("compare", () => {
   test("by hash: changed, added, removed, unstable and broken", () => {
-    const d = compare(head, base, null, false);
+    const d = compare(head, base);
     expect(d.base_commit).toBe("c0ffee");
+    expect(d.state).toBe("changed");
     expect(d.changed).toEqual([
       { story: "Button--Primary", mode: "dark-1280", before: "a2", after: "A2" },
       { story: "Button--Loading", mode: "light-1280", before: "b1", after: "B1" },
@@ -64,25 +65,12 @@ describe("compare", () => {
     ]);
   });
 
-  test.each([
-    ["nothing listed", null, false, "unlisted", 3],
-    ["all listed by title", ["Kit/Button", "Kit/Menu/*"], false, "listed", 0],
-    ["some listed", ["Kit/Button/*"], false, "unlisted", 1],
-    ["none listed", [], false, "unlisted", 3],
-    ["the kit changed, listed or not", ["Kit/**"], true, "needs_person", 0],
-  ] as const)("%s: %s", (_, listed, kit, state, unlisted) => {
-    const d = compare(head, base, listed ? [...listed] : null, kit);
-    expect(d.state).toBe(state);
-    expect(d.unlisted).toHaveLength(unlisted);
-    expect(d.listed).toEqual(listed ? [...listed] : null);
-  });
-
-  test("nothing changed is none, even in the kit and with pictures added", () => {
+  test("nothing changed is none, even with pictures added", () => {
     const same = manifest({
       ...Object.fromEntries(base.stories.map((s) => [s.id, s.shots])),
       "New--One": { x: h("n") },
     });
-    expect(compare(same, base, null, true).state).toBe("none");
+    expect(compare(same, base).state).toBe("none");
   });
 
   test.each([
@@ -93,7 +81,7 @@ describe("compare", () => {
       "chrome `HeadlessChrome/141` → `HeadlessChrome/140.0.0.0`",
     ],
   ])("%s: everything added, nothing changed, and the summary says why", (_, other, why) => {
-    const d = compare(head, other, null, true);
+    const d = compare(head, other);
     expect(d.changed).toEqual([]);
     expect(d.removed).toEqual([]);
     expect(d.added).toHaveLength(5);
@@ -104,9 +92,9 @@ describe("compare", () => {
   });
 
   test("main's first run, a push with no base: nothing changed, and the summary says there is nothing yet", () => {
-    const d = compare(head, null, null, false);
+    const d = compare(head, null);
     expect(d.state).toBe("none");
-    const text = summary(d, head, incomparable(head, null), { pr: false });
+    const text = summary(d, head, incomparable(head, null));
     expect(text).toContain("No picture changed.");
     expect(text).toContain("There are no pictures from main to compare with yet");
   });
@@ -119,7 +107,7 @@ describe("compare", () => {
       "its pictures were taken in another environment",
     ],
   ])("a pull request with %s is not compared, and never says that no picture changed", (_, other, why) => {
-    const d = compare(head, other, ["Kit/**"], true, undefined, [], true);
+    const d = compare(head, other, undefined, [], true);
     expect(d.state).toBe("not_compared");
     expect(d.not_compared).toBe(why);
     const text = summary(d, head, incomparable(head, other));
@@ -129,13 +117,13 @@ describe("compare", () => {
   });
 
   test("a pull request with a base it can compare with is compared as before", () => {
-    expect(compare(head, base, null, false, undefined, [], true).state).toBe("unlisted");
+    expect(compare(head, base, undefined, [], true).state).toBe("changed");
   });
 
-  test("the summary: titles people can paste into a Pictures line, and how to", () => {
-    const d = compare(head, base, null, false);
+  test("the summary: the changed stories by their titles", () => {
+    const d = compare(head, base);
     const text = summary(d, head, null);
-    expect(text).toContain("3 changed, 3 of them not listed by the author.");
+    expect(text).toContain("3 changed since `c0ffee`.");
     expect(text).toContain(
       "3 pictures changed, 1 added, 1 removed, 1 unstable, 1 broken, 0 blank.\n\nCompared with main at `c0ffee`.",
     );
@@ -143,7 +131,7 @@ describe("compare", () => {
     expect(text).toContain("- Kit/Button/Primary\n- Kit/Button/Loading\n- Kit/Menu/Open");
     expect(text).toContain("- Kit/Spinner/Spin (light-1280)");
     expect(text).toContain("- Kit/Broken/Throws (light-1280): storyThrewException: boom\n");
-    expect(text).toContain("`Pictures: Kit/Actions/Button`");
+    expect(text).not.toContain("Pictures:");
     expect(text).not.toContain("<img");
   });
 
@@ -155,8 +143,8 @@ describe("compare", () => {
       "Gap--Empty": flat,
     });
     (meant.stories.at(-1) as Manifest["stories"][number]).tags = ["renders-nothing"];
-    const d = compare(meant, base, ["Kit/**"], false);
-    expect(d.state).toBe("listed");
+    const d = compare(meant, base);
+    expect(d.state).toBe("changed");
     const text = summary(d, meant, null);
     expect(text).toContain("1 broken, 1 blank.");
     expect(text).toEndWith(
@@ -209,7 +197,7 @@ describe("a second take of what seems to have changed", () => {
   });
 
   test("changed only when it repeats; main's look again, another look, unstable, broken or missing: unstable", () => {
-    const d = compare(first, main, null, false, again);
+    const d = compare(first, main, again);
     expect(d.changed).toEqual([{ story: "Pixels--Same", mode: "m", before: "s1", after: "S1" }]);
     expect(d.unstable.map((x) => x.story).sort()).toEqual([
       "Pixels--Broken",
@@ -221,11 +209,10 @@ describe("a second take of what seems to have changed", () => {
     ]);
     expect(d.added).toEqual([]);
     expect(d.removed).toEqual([]);
-    expect(d.unlisted).toEqual([{ story: "Pixels--Same", mode: "m" }]);
   });
 
   test("a picture unstable on main is never compared, with or without a second take", () => {
-    const d = compare(first, main, null, false);
+    const d = compare(first, main);
     expect(d.unstable).toEqual([{ story: "Pixels--Restless", mode: "m" }]);
     expect(d.changed).toHaveLength(6);
     expect(d.added).toEqual([]);
@@ -233,7 +220,7 @@ describe("a second take of what seems to have changed", () => {
 
   test("a pull request whose only changes do not repeat changed nothing", () => {
     const repeatsMain = manifest(Object.fromEntries(main.stories.map((s) => [s.id, s.shots])));
-    const d = compare(first, main, null, true, repeatsMain);
+    const d = compare(first, main, repeatsMain);
     expect(d.changed).toEqual([]);
     expect(d.state).toBe("none");
     expect(summary(d, first, null, { base: main, again: repeatsMain })).toContain("No picture changed.");
@@ -244,7 +231,7 @@ describe("a second take of what seems to have changed", () => {
       ...Object.fromEntries(first.stories.map((s) => [s.id, s.shots])),
       "Spin--It": { m: { unstable: true } },
     });
-    const d = compare(head, main, null, false, again);
+    const d = compare(head, main, again);
     const shots = Object.fromEntries(kept(head, d, main, again).stories.map((s) => [s.id, s.shots.m]));
     expect(shots).toEqual({
       "Pixels--Same": h("S1"),
@@ -281,7 +268,7 @@ describe("a second take of what seems to have changed", () => {
       "Pixels--Third": { m: { ...h("T2"), differs: box } },
       "Pixels--Shaky": { m: { unstable: true, differs: box } },
     });
-    const d = compare(head, main, null, false, second);
+    const d = compare(head, main, second);
     const shots = Object.fromEntries(kept(head, d, main, second).stories.map((s) => [s.id, s.shots.m]));
     expect(shots["Pixels--Third"]).toEqual({ unstable: true, differs: box });
     expect(shots["Pixels--Shaky"]).toEqual({ unstable: true, differs: box });
@@ -301,7 +288,7 @@ describe("a second take of what seems to have changed", () => {
 
   test("a look an earlier run of main drew is no change, and is not pictured again", () => {
     const earlier = manifest({ "Pixels--Same": { m: h("S1") }, "Pixels--Main": { m: { unstable: true } } });
-    const d = compare(first, main, null, true, undefined, [earlier]);
+    const d = compare(first, main, undefined, [earlier]);
     expect(d.changed.map((x) => x.story)).not.toContain("Pixels--Same");
     expect(d.unstable).toContainEqual({ story: "Pixels--Same", mode: "m" });
     expect(summary(d, first, null, { base: main, seen: [earlier] })).toContain(
@@ -314,7 +301,7 @@ describe("a second take of what seems to have changed", () => {
   test("a blank picture the second take did not repeat stays blank", () => {
     const flat = { hash: "F1", width: 10, height: 10, flat: true as const };
     const head = manifest({ "Glow--Soft": { m: flat } });
-    const d = compare(head, manifest({ "Glow--Soft": { m: h("f1") } }), null, false, manifest({}));
+    const d = compare(head, manifest({ "Glow--Soft": { m: h("f1") } }), manifest({}));
     expect(d.unstable).toEqual([{ story: "Glow--Soft", mode: "m" }]);
     const keeps = kept(head, d, null, manifest({}));
     expect(keeps.stories[0]?.shots.m).toEqual({ unstable: true, flat: true });
@@ -331,15 +318,15 @@ describe("a second take of what seems to have changed", () => {
       ...Object.fromEntries(main.stories.map((s) => [s.id, s.shots])),
       "Glow--Soft": { m: h("f1") },
     });
-    const d = compare(head, withBlank, null, false, again);
-    const redone = compare(kept(head, d, withBlank, again), withBlank, null, false);
+    const d = compare(head, withBlank, again);
+    const redone = compare(kept(head, d, withBlank, again), withBlank);
     expect(redone.changed).toEqual(d.changed);
     expect(redone.state).toBe(d.state);
     expect(redone.unstable.map((x) => x.story).sort()).toEqual(d.unstable.map((x) => x.story).sort());
   });
 
   test("a second take from another environment is refused", () => {
-    expect(() => compare(first, main, null, false, manifest({}, { ...ENV, fonts: "other" }))).toThrow();
+    expect(() => compare(first, main, manifest({}, { ...ENV, fonts: "other" }))).toThrow();
   });
 });
 
@@ -352,17 +339,14 @@ describe("a pull request that changes the stories' sample data", () => {
       manifest(Object.fromEntries(Object.entries(shots).map(([id, shot]) => [id, { m: shot }])));
     return { mainApp: take(mainApp), mainData: take(mainData) };
   };
-  const compared = (swapped?: Swapped, listed: string[] | null = null) =>
-    compare(pull, main, listed, true, undefined, [], true, swapped);
+  const compared = (swapped?: Swapped) => compare(pull, main, undefined, [], true, swapped);
   const NONE = { newContent: [], mainContent: [], mixed: [] };
 
-  test("both apps draw both contents alike: no change, nobody is asked, listed apart", () => {
+  test("both apps draw both contents alike: no change, listed apart", () => {
     const d = compared(
       both({ "Drive--Grid": h("G2"), "Drive--List": h("L2") }, { "Drive--Grid": h("g1"), "Drive--List": h("l1") }),
-      [],
     );
     expect(d.changed).toEqual([]);
-    expect(d.unlisted).toEqual([]);
     expect(d.state).toBe("none");
     expect(d.sample).toEqual({
       only: [
@@ -377,18 +361,12 @@ describe("a pull request that changes the stories' sample data", () => {
   });
 
   test("main's app draws the new content differently: that picture is the before, the same content on both sides", () => {
-    const d = compared(both({ "Drive--Grid": h("G1"), "Drive--List": h("L2") }, { "Drive--List": h("l1") }), [
-      "Kit/Drive/List",
-    ]);
+    const d = compared(both({ "Drive--Grid": h("G1"), "Drive--List": h("L2") }, { "Drive--List": h("l1") }));
     expect(d.changed).toEqual([{ story: "Drive--Grid", mode: "m", before: "G1", after: "G2" }]);
-    // What only shows new content asks nothing of the author's line; what the app changed still does.
-    expect(d.unlisted).toEqual([{ story: "Drive--Grid", mode: "m" }]);
-    expect(d.state).toBe("needs_person");
+    expect(d.state).toBe("changed");
     expect(d.sample).toEqual({ only: [{ story: "Drive--List", mode: "m" }], ...NONE, newContent: ["Drive--Grid"] });
     const text = summary(d, pull, null);
-    expect(text).toContain(
-      "1 changed in the shared components. A person looks at those. 1 story only shows new sample content.",
-    );
+    expect(text).toContain("1 changed since `c0ffee`. 1 story only shows new sample content.");
     expect(text).toContain(
       "\n- Kit/Drive/Grid\n\nIn 1 of these, the picture before is main's app with this pull request's sample content, so only what the app changed differs.\n",
     );
@@ -398,11 +376,9 @@ describe("a pull request that changes the stories' sample data", () => {
   test("main's app draws the new content alike and this pull request's app draws main's otherwise: that picture is the after, main's content on both sides", () => {
     const d = compared(
       both({ "Drive--Grid": h("G2"), "Drive--List": h("L2") }, { "Drive--Grid": h("g3"), "Drive--List": h("l1") }),
-      ["Kit/Drive/List"],
     );
     expect(d.changed).toEqual([{ story: "Drive--Grid", mode: "m", before: "g1", after: "g3" }]);
-    expect(d.unlisted).toEqual([{ story: "Drive--Grid", mode: "m" }]);
-    expect(d.state).toBe("needs_person");
+    expect(d.state).toBe("changed");
     expect(d.sample).toEqual({ only: [{ story: "Drive--List", mode: "m" }], ...NONE, mainContent: ["Drive--Grid"] });
     expect(summary(d, pull, null)).toContain(
       "\n- Kit/Drive/Grid\n\nIn 1 of these, the picture after is this pull request's app with main's sample content, because the new content does not show what the app changed.\n",
@@ -432,7 +408,7 @@ describe("a pull request that changes the stories' sample data", () => {
     (_, mainApp, mainData) => {
       const d = compared(both({ "Drive--List": h("L2"), ...mainApp }, { "Drive--List": h("l1"), ...mainData }));
       expect(d.changed).toEqual([{ story: "Drive--Grid", mode: "m", before: "g1", after: "G2" }]);
-      expect(d.state).toBe("needs_person");
+      expect(d.state).toBe("changed");
       expect(d.sample).toEqual({ only: [{ story: "Drive--List", mode: "m" }], ...NONE, mixed: ["Drive--Grid"] });
       expect(summary(d, pull, null)).toContain(
         "\n- Kit/Drive/Grid\n\nIn 1 of these, the picture before is main's own with main's sample content: swapping the sample data could not tell new content from a change of the app.\n",
@@ -448,7 +424,7 @@ describe("a pull request that changes the stories' sample data", () => {
 
   test("a story whose pictures went three ways is counted in each", () => {
     const at = (a: string, b: string, c: string) => manifest({ "Drive--Grid": { a: h(a), b: h(b), c: h(c) } });
-    const d = compare(at("A2", "B2", "C2"), at("a1", "b1", "c1"), null, false, undefined, [], true, {
+    const d = compare(at("A2", "B2", "C2"), at("a1", "b1", "c1"), undefined, [], true, {
       mainApp: at("A1", "B2", "C2"),
       mainData: at("a1", "b3", "c1"),
     });
@@ -464,7 +440,7 @@ describe("a pull request that changes the stories' sample data", () => {
 
   test("a story with one picture the app changed counts as changed, with that picture alone", () => {
     const at = (light: string, dark: string) => manifest({ "Drive--Grid": { light: h(light), dark: h(dark) } });
-    const d = compare(at("L2", "D2"), at("l1", "d1"), null, false, undefined, [], true, {
+    const d = compare(at("L2", "D2"), at("l1", "d1"), undefined, [], true, {
       mainApp: at("L2", "D1"),
       mainData: at("l1", "d3"),
     });
@@ -477,7 +453,7 @@ test("too many unstable pictures: more than 1% and more than 5 of the run's own;
   const many = (n: number, shot: (i: number) => Shot) =>
     manifest(Object.fromEntries(Array.from({ length: n }, (_, i) => [`S--n${i}`, { m: shot(i) }])));
   const check = (head: Manifest, base: Manifest | null, again?: Manifest, seen: Manifest[] = []) =>
-    tooUnstable(compare(head, base, null, false, again, seen), head, unstableReason(head, base, again, seen));
+    tooUnstable(compare(head, base, again, seen), head, unstableReason(head, base, again, seen));
   const steady = many(200, (i) => h(`x${i}`));
   expect(
     check(
@@ -516,26 +492,17 @@ test("too many unstable pictures: more than 1% and more than 5 of the run's own;
 });
 
 describe("the headline", () => {
-  const d = compare(head, base, null, false);
+  const d = compare(head, base);
 
-  test("a pull request's says what the author did not list, and how to list it", () => {
-    const text = summary(d, head, null, { base, pr: true });
-    expect(text).toContain("\n3 changed, 3 of them not listed by the author.\n");
-    expect(text).toContain("`Pictures: Kit/Actions/Button`");
+  test("says what changed since the commit it was compared with", () => {
+    const text = summary(d, head, null, { base });
     expect(text).toStartWith("## Pictures\n");
-  });
-
-  test("the phone suite's has its own heading and example", () => {
-    const text = summary(d, head, null, { base, pr: true, suite: suiteOf("phone") });
-    expect(text).toStartWith("## Phone pictures\n");
-    expect(text).toContain("`Pictures: Phone/Chat/Conversation`");
-  });
-
-  test("a push's says what changed since the commit it was compared with, and nothing about listing", () => {
-    const text = summary(d, head, null, { base, pr: false });
     expect(text).toContain("\n3 changed since `c0ffee`.\n");
-    expect(text).not.toContain("not listed");
-    expect(text).not.toContain("Pictures:");
+  });
+
+  test("the phone suite's has its own heading", () => {
+    const text = summary(d, head, null, { base, suite: suiteOf("phone") });
+    expect(text).toStartWith("## Phone pictures\n");
   });
 });
 
@@ -571,7 +538,7 @@ test("the command: a push's second take, read from files", () => {
   }
 });
 
-test("the command: the takes with the sample data swapped count, and are kept, when sample data is among the files and its list is not, as main's code decides", () => {
+test("the command: the takes with the sample data swapped count when sample data is among the files and its list is not", () => {
   const dir = mkdtempSync(join(tmpdir(), "catalog-compare-"));
   try {
     const file = (name: string, text: string) => {
@@ -591,19 +558,16 @@ test("the command: the takes with the sample data swapped count, and are kept, w
         ...["--files", file("files.txt", files), "--out", out],
       ]);
       expect(ran.exitCode).toBe(0);
-      return {
-        diff: JSON.parse(readFileSync(join(out, "diff.json"), "utf8")),
-        kept: ["main-app.json", "main-data.json"].filter((name) => existsSync(join(out, name))),
-      };
+      return JSON.parse(readFileSync(join(out, "diff.json"), "utf8"));
     };
-    const data = run("apps/web/src/Card.tsx\napps/web/test/fake-api.ts\n");
-    expect(data.diff).toMatchObject({ changed: [], sample: { only: [{ story: "A--x", mode: "m" }] } });
-    expect(data.kept).toEqual(["main-app.json", "main-data.json"]);
+    expect(run("apps/web/src/Card.tsx\napps/web/test/fake-api.ts\n")).toMatchObject({
+      changed: [],
+      sample: { only: [{ story: "A--x", mode: "m" }] },
+    });
     for (const files of ["apps/web/src/Card.tsx\n", "apps/web/test/fake-api.ts\nscripts/catalog/sample-data.ts\n"]) {
-      const app = run(files);
-      expect(app.diff.changed).toEqual([{ story: "A--x", mode: "m", before: "a1", after: "A1" }]);
-      expect(app.diff).not.toHaveProperty("sample");
-      expect(app.kept).toEqual([]);
+      const diff = run(files);
+      expect(diff.changed).toEqual([{ story: "A--x", mode: "m", before: "a1", after: "A1" }]);
+      expect(diff).not.toHaveProperty("sample");
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -614,14 +578,12 @@ test("the command: a pull request's run with no base is not compared", () => {
   const dir = mkdtempSync(join(tmpdir(), "catalog-compare-"));
   try {
     writeFileSync(join(dir, "head.json"), JSON.stringify(manifest({ "A--x": { m: h("A1") } })));
-    writeFileSync(join(dir, "body.txt"), "Fixes the button.");
     const run = Bun.spawnSync([
       "bun",
       join(import.meta.dir, "compare.ts"),
       "--head",
       join(dir, "head.json"),
-      "--body",
-      join(dir, "body.txt"),
+      "--pr",
       "--out",
       join(dir, "out"),
     ]);

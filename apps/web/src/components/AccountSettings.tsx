@@ -463,7 +463,7 @@ export function EmailDialog({ open, onClose }: { open: boolean; onClose: () => v
                   labelAside={
                     <button
                       type="button"
-                      className="ac-link ac-link--muted small"
+                      className="ac-link ac-link--muted"
                       disabled={left > 0 || change.isPending}
                       onClick={() => change.mutate({ newEmail })}
                     >

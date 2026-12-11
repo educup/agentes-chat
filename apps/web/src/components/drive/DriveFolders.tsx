@@ -7,7 +7,7 @@ import {
   parseDriveDrag,
 } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { newName, relativeTime } from "@agenteschat/client/lib/format";
+import { keepWhole, newName, relativeTime } from "@agenteschat/client/lib/format";
 import {
   Button,
   Checkbox,
@@ -573,8 +573,8 @@ export function FolderRow(props: FolderItemProps) {
           </button>
           <span className="drive-row__sub">
             <span className="drive-row__subtext">
-              {t("drive.folder")}
-              <span className="drive-row__mobile">{` · ${name} · ${when}`}</span>
+              {keepWhole(t("drive.folder"))}
+              <span className="drive-row__mobile">{[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}</span>
             </span>
           </span>
         </span>

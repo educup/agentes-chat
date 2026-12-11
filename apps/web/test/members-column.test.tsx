@@ -315,6 +315,27 @@ describe("the members column", () => {
     expect(screen().getByRole("dialog", { name: "Perfil" }).textContent).toContain("4 conversas esperando");
   });
 
+  test("an agent waiting for its plan: the pause mark leads its line, centred on the words (CI's geometry measures it)", async () => {
+    widthIs(DESKTOP_QUERY);
+    const state = seedState({
+      agentStatuses: [
+        {
+          agentId: ADA_ID,
+          presence: "online",
+          status: { by: "auto", text: null, kind: "waiting_plan", subject: null, emoji: null, until: null },
+          activeAt: new Date().toISOString(),
+        },
+      ],
+    });
+    await open(state);
+    await settle(4);
+    const ada = row(column() as HTMLElement, "Ada") as HTMLElement;
+    const line = ada.querySelector(".members-side__line") as HTMLElement;
+    expect(line.classList.contains("ac-iconline")).toBe(true);
+    expect(line.firstElementChild?.matches(".status-line__icon")).toBe(true);
+    expect(line.textContent).toBe("Esperando o plano");
+  });
+
   test("agents out of office or paused sit under Offline, faded as the people there, saying why; a run brings one back", async () => {
     widthIs(DESKTOP_QUERY);
     const until = new Date(Date.now() + 60_000).toISOString();
@@ -448,6 +469,40 @@ test("on the phone's sheet the pins and the threads open as sheets of their own,
   await settle(3);
   expect(screen().getByRole("dialog", { name: "Threads em #eng" }).classList.contains("ac-dialog")).toBe(true);
   expect(document.querySelector(".thread-pop.ac-popover")).toBeNull();
+});
+
+test("the threads' sheet: each row's title and state on the kind tile's top line, what it holds under the title", async () => {
+  widthIs(COMPACT_QUERY);
+  const state = withRightHand(seedState());
+  const api = createFakeApi(state);
+  for (const [id, title] of [
+    ["th-short", "Deploy das 9h"],
+    ["th-long", "Revisar o contrato de fornecimento do escritório de Lisboa antes de sexta-feira"],
+  ])
+    await api.threads.create(ORG_ID, {
+      id,
+      channelId: ENG_ID,
+      firstMessageId: "m-1",
+      lastMessageId: "m-1",
+      title,
+    } as Parameters<typeof api.threads.create>[1]);
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(6);
+  await act(async () => fireEvent.click(toggle()));
+  await settle(2);
+  await act(async () => fireEvent.click(within(sheet() as HTMLElement).getByRole("button", { name: /^Threads/ })));
+  await settle(3);
+  const rows = [
+    ...screen().getByRole("dialog", { name: "Threads em #eng" }).querySelectorAll<HTMLElement>(".thread-pop__row"),
+  ];
+  expect(rows).toHaveLength(2);
+  for (const r of rows) {
+    expect(r.classList.contains("ac-mediarow--beside")).toBe(true);
+    // The variant's first line: the title and its state chip, which keeps the line from rising (the chip's rule).
+    expect(r.querySelector(":scope > .ac-mediarow__head.ac-captop")).toBeTruthy();
+    expect(r.querySelector(":scope > .ac-mediarow__end.ac-captop > .ac-chip")).toBeTruthy();
+    expect(r.querySelector(":scope > .ac-mediarow__body")?.textContent).toMatch(/mensage/);
+  }
 });
 
 describe("Adicionar pessoa ou agente at the bottom", () => {

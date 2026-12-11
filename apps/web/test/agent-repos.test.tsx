@@ -137,7 +137,11 @@ describe("agent page: GitHub repositories", () => {
     await click(within(dialog).getByRole("checkbox", { name: /acme\/api/ }));
     await click(within(dialog).getByRole("button", { name: /^Usar \d+ repositórios?$/ }));
     expect(screen().queryByRole("dialog", { name: "Repositórios da Ada" })).toBeNull();
-    expect(row.textContent).toContain("Começa por acme/app quando ninguém diz qual.");
+    // Where it starts is the pinned chip's tip, never a line of its own under the chips.
+    expect(row.textContent).not.toContain("quando ninguém diz qual");
+    expect(row.querySelector('[title="Começa por acme/app quando ninguém diz qual."]')?.textContent).toContain(
+      "acme/app",
+    );
     expect(saveBar()?.textContent).toContain("Repositórios do GitHub");
 
     await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));

@@ -43,7 +43,14 @@ import {
   type ToolImage,
   textOf,
 } from "@agenteschat/providers";
-import { autoPlanModel, droppedPlanModel, ownLimitsModel, planModel, planOf } from "@agenteschat/providers/plans";
+import {
+  autoPlanModel,
+  droppedPlanModel,
+  OWN_SIGN_IN,
+  ownLimitsModel,
+  planModel,
+  planOf,
+} from "@agenteschat/providers/plans";
 import { extraUsageLeft, PLAN_NOTICE, PLAN_PAUSE, planFull } from "@agenteschat/ui/plan-state";
 import { pendingConnectors } from "./access";
 import { linkRunActions, publishMessageActions } from "./agent-actions";
@@ -4127,7 +4134,7 @@ async function executeRunInner(
   const moved = transcript.accountMove;
   if (moved && brainPlan.kind !== "model" && brainPlan.session) {
     const there =
-      brainPlan.account?.id === moved.from && !agent.brainAccountPinned
+      (brainPlan.account?.id ?? OWN_SIGN_IN) === moved.from && !agent.brainAccountPinned
         ? await movedAccountPlan(
             deps,
             await planAgent(),
@@ -4338,7 +4345,8 @@ async function executeRunInner(
     // Read again only where the run's context found some (`workBrief`, read before the model call): none then, none now.
     const found = (transcript as Transcript | null)?.system.some((b) => b.text.startsWith(WORK_BRIEF_HEADING));
     if (run.workId || !found) return [];
-    return (await liveWorksHere(db, run).catch(() => [])).map((w) => w.title || "untitled background work");
+    const personId = (await runAuthority(db, run).catch(() => null))?.personId ?? null;
+    return (await liveWorksHere(db, run, personId).catch(() => [])).map((w) => w.title || "untitled background work");
   };
   /**
    * `working`: a subagent or a workflow the brain started still works (`tool_progress`): what it said meanwhile ("the
@@ -4730,12 +4738,15 @@ async function executeRunInner(
     room?: (usage: PlanUsage | null, accountId: string, paid: boolean) => boolean,
   ): Promise<NextAccount | null> => {
     const t = transcript as Transcript;
+    // No account: the computer's own sign-in, which the run may leave for the order's accounts too.
     const home = plan.account;
-    if (plan.kind === "model" || !home || t.spill) return null;
+    const homeMachine = plan.session?.machineId;
+    if (plan.kind === "model" || t.spill) return null;
     if (turnStaysOnItsComputer(t.interruptedTurn?.executed.length ?? 0, t.interruptedTurn?.cause)) return null;
+    const homeId = home?.id ?? OWN_SIGN_IN;
     const prev = t.accountMove;
-    const own = prev?.from ?? home.id;
-    triedThisClaim.add(home.id);
+    const own = prev?.from ?? homeId;
+    triedThisClaim.add(homeId);
     const tried = [...triedThisClaim];
     const person = isRightHand(agent) ? await rightHandPerson(db, agent, run) : null;
     const next = await nextAccountPlan(deps, await planAgent(), plan, tried, {
@@ -4746,40 +4757,53 @@ async function executeRunInner(
       asker: isRightHand(agent) ? null : await runAsker(db, agent, run),
       own,
     });
-    const to = next.plan?.account;
-    if (!next.plan || !to || !next.plan.session) return next;
+    if (!next.plan?.session) return next;
+    // No account: back on the computer's own sign-in it started on (`nextAccountPlan` offers it only as `own`).
+    const to = next.plan.account;
+    const toId = to?.id ?? OWN_SIGN_IN;
     await bindSession(db, run, next.plan.session.id);
     plan = next.plan;
-    triedThisClaim.add(to.id);
+    triedThisClaim.add(toId);
     // Left for a free account, not refused: it takes the run back when that one fills up.
-    if (cause === "extra") triedThisClaim.delete(home.id);
+    if (cause === "extra") triedThisClaim.delete(homeId);
     // Back on the agent's own account (it reset while the run waited on another): the run is no longer moved.
-    if (to.id === own) delete t.accountMove;
+    if (toId === own) delete t.accountMove;
     else
       t.accountMove = {
         from: own,
-        to: to.id,
+        to: toId,
         ...(next.lentBy ? { lentBy: next.lentBy } : {}),
-        tried: [...tried, to.id],
+        tried: [...tried, toId],
       };
     t.freshSession = next.plan.session.id;
     await noteMoved();
     later(() => addRunStep(db, run, "context", { accountMove: t.accountMove }));
     await deferred;
     // Someone else's account is named with its owner, either side: two people's accounts often share a label.
-    if (to.id !== own) {
+    if (to && to.id !== own) {
       let from = t.accountSwitch?.from;
       if (!from) {
-        const ownerId = (await planAgent()).ownerUserId;
-        const [row] = await db
-          .select({ createdBy: machineAccounts.createdBy, name: users.name })
-          .from(machineAccounts)
-          .leftJoin(users, eq(users.id, machineAccounts.createdBy))
-          .where(and(eq(machineAccounts.id, home.id), eq(machineAccounts.orgId, run.orgId)));
-        from = {
-          id: home.id,
-          name: row?.name && row.createdBy !== ownerId ? `${home.label} (${row.name})` : home.label,
-        };
+        if (home) {
+          const ownerId = (await planAgent()).ownerUserId;
+          const [row] = await db
+            .select({ createdBy: machineAccounts.createdBy, name: users.name })
+            .from(machineAccounts)
+            .leftJoin(users, eq(users.id, machineAccounts.createdBy))
+            .where(and(eq(machineAccounts.id, home.id), eq(machineAccounts.orgId, run.orgId)));
+          from = {
+            id: home.id,
+            name: row?.name && row.createdBy !== ownerId ? `${home.label} (${row.name})` : home.label,
+          };
+        } else {
+          // The computer's own sign-in goes by its computer's name: the apps say it as that computer's account.
+          const [row] = homeMachine
+            ? await db
+                .select({ name: machines.name })
+                .from(machines)
+                .where(and(eq(machines.id, homeMachine), eq(machines.orgId, run.orgId)))
+            : [];
+          from = { id: OWN_SIGN_IN, name: row?.name ?? "" };
+        }
       }
       t.accountSwitch = {
         from,
@@ -6319,7 +6343,13 @@ async function executeRunInner(
         if (back?.plan) continue;
         const machineId = plan.session?.machineId ?? agent.machineId;
         const own = machineId
-          ? await storedPlanUsage(db, run.orgId, machineId, plan.kind, moved.from).catch(() => null)
+          ? await storedPlanUsage(
+              db,
+              run.orgId,
+              machineId,
+              plan.kind,
+              moved.from === OWN_SIGN_IN ? undefined : moved.from,
+            ).catch(() => null)
           : null;
         ownReset = bindingReset(own, Date.now());
         await leaveMovedAccount();

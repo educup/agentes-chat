@@ -251,7 +251,7 @@ export function VaultSection() {
   };
 
   return (
-    <div className="vlt">
+    <div className="vlt ac-bulkbar-room">
       <SettingsHeadActions>
         {/* Two things come from a file: a passwords export (logins) and a .env (keys). */}
         <Menu

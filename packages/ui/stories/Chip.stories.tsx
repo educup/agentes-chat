@@ -57,3 +57,23 @@ export const LongText: Story = {
     </div>
   ),
 };
+/** On a row's hover or chosen plate, a neutral chip and a count still stand a step darker than the plate. */
+export const OnAHighlightedRow: Story = {
+  name: "On a highlighted row",
+  render: () => (
+    <div
+      style={{
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        padding: "8px 12px",
+        borderRadius: 10,
+        background: "var(--chosen-bg)",
+      }}
+    >
+      <span>Ship the onboarding copy</span>
+      <Chip icon="check">Lesson</Chip>
+      <CountChip>3</CountChip>
+    </div>
+  ),
+};

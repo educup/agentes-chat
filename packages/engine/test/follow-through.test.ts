@@ -27,15 +27,19 @@ import {
   JevOffError,
   joinChannel,
   listThreads,
+  moveRun,
   openAgentDm,
+  openDm,
   openPersonAgentDm,
   openTaskConversation,
   PLATFORM_CAP,
   pendingReturns,
   postPersonMessage,
+  RETURNS_BRIEF_HEADING,
   RIGHT_HAND,
   removeChannelMember,
   runAuthority,
+  runReturns,
   STRETCH,
   STRETCH_JOB,
   STRETCH_REFUSAL,
@@ -500,6 +504,90 @@ const lineState = async (fx: Fixture, id: string) => {
   const [line] = await fx.db.select().from(schema.messages).where(eq(schema.messages.id, id));
   return (line?.meta.notice as { refs?: { state?: string } } | undefined)?.refs?.state;
 };
+
+test("a return ends where its work is done: a run elsewhere for the same person sees it and cancels it by id", async () => {
+  f = await setup({ followUps: true });
+  await ask(f, "@dev me avisa quando o deploy terminar");
+  await drainOutbox(f.db, f.handlers);
+  const [first] = await f.db.select().from(schema.agentRuns);
+  if (!first) throw new Error("no run");
+  const line = await setFollowUp(f, first.id, 30);
+  const deps = { db: f.db, pubsub: f.pubsub, tools: f.tools };
+  const cancel = (runId: string) =>
+    invokeToolForRun(
+      deps,
+      { orgId: f.org.id, agentId: f.agent.id, runId, machineId: "" },
+      { id: `c-${runId}`, name: CANCEL_FOLLOW_UP_TOOL, input: { id: line } },
+    );
+  const latestRun = async () =>
+    (await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt)).at(-1)?.id ?? "";
+
+  // Someone else's run in that conversation neither sees it nor ends it.
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await joinChannel(f.db, bia.id, f.org.id, f.general.id);
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, f.handlers);
+  expect(systemText(f.provider.calls.at(-1)?.request.system ?? [])).not.toContain(RETURNS_BRIEF_HEADING);
+  expect((await cancel(await latestRun())).result.isError).toBe(true);
+  expect(await lineState(f, line)).toBe("pending");
+
+  // The same person in their direct message with the agent: listed there, with where it waits, and ended from there.
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "o deploy terminou" });
+  await drainOutbox(f.db, f.handlers);
+  const system = systemText(f.provider.calls.at(-1)?.request.system ?? []);
+  expect(system).toContain(RETURNS_BRIEF_HEADING);
+  expect(system).toContain(`- id ${line}: "ver o deploy", due `);
+  expect(system).toContain("in #general");
+  expect((await cancel(await latestRun())).result.content).toBe("Canceled 1 follow-up.");
+  expect(await lineState(f, line)).toBe("canceled");
+  expect(await pendingReturns(f.db, f.owner.id, f.org.id)).toEqual([]);
+});
+
+test("a run ends only its own person's returns elsewhere, even behind someone who may cancel others' by hand", async () => {
+  f = await setup({ followUps: true });
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await joinChannel(f.db, bia.id, f.org.id, f.general.id);
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "@dev me avisa" });
+  await drainOutbox(f.db, f.handlers);
+  const [first] = await f.db.select().from(schema.agentRuns);
+  if (!first) throw new Error("no run");
+  const line = await setFollowUp(f, first.id, 30);
+  // The owner, an admin who may cancel Bia's return in the list, asks in their own DM with the agent.
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "o deploy terminou" });
+  await drainOutbox(f.db, f.handlers);
+  const [latest] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.channelId, dm.id));
+  const out = await invokeToolForRun(
+    { db: f.db, pubsub: f.pubsub, tools: f.tools },
+    { orgId: f.org.id, agentId: f.agent.id, runId: latest?.id ?? "", machineId: "" },
+    { id: "c-owner", name: CANCEL_FOLLOW_UP_TOOL, input: { id: line } },
+  );
+  expect(out.result.isError).toBe(true);
+  expect(await lineState(f, line)).toBe("pending");
+});
+
+test("a run moved elsewhere after it set a follow-up still counts on it, and wakes where it answers now", async () => {
+  f = await setup({ followUps: true });
+  await ask(f, "@dev acompanha o deploy");
+  await drainOutbox(f.db, f.handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  if (!run) throw new Error("no run");
+  const line = await setFollowUp(f, run.id, 10);
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+  const to = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: dm.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "continua por aqui",
+  });
+  await moveRun({ db: f.db, pubsub: f.pubsub }, run, to);
+  const [moved] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+  if (!moved) throw new Error("no run");
+  expect((await runReturns(f.db, moved)).map((r) => r.id)).toEqual([line]);
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, run.id));
+  expect((await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, line))?.channelId).toBe(dm.id);
+});
 
 test("at its time, an agent no longer in the conversation, or for a person who left it, wakes nobody", async () => {
   f = await setup({ followUps: true });

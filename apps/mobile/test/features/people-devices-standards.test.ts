@@ -139,9 +139,9 @@ describe("every button does something the person sees", () => {
     expect(gallery).not.toContain("styles.pressed");
     // A list row of the kit, which lights a beat late so a scroll never flashes it.
     expect(gallery).toContain("<RowPressable");
-    const sheet = read("connectors/ConnectSheet.tsx");
-    expect(sheet).toMatch(/<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.connectors\.paste"\)\}/);
-    expect(sheet).not.toContain("styles.paste");
+    const form = read("connectors/ConnectForm.tsx");
+    expect(form).toMatch(/<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.connectors\.paste"\)\}/);
+    expect(form).not.toContain("styles.paste");
   });
 });
 
@@ -163,7 +163,7 @@ describe("rows and fields are the kit's", () => {
 
 describe("sheets read as the app's sheets", () => {
   test("a connector's sheets lead with the sheets' own title", () => {
-    for (const file of ["connectors/ConnectSheet.tsx", "connectors/MailboxSheet.tsx"]) {
+    for (const file of ["connectors/Access.tsx", "connectors/MailboxSheet.tsx"]) {
       const code = read(file);
       expect(code).toContain("<SheetTitle");
       expect(code).not.toContain("styles.head");

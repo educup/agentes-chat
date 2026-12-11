@@ -187,7 +187,9 @@ describe("the wiki", () => {
     // One column: what is around the page comes after its text, no side column.
     expect(screen().queryByRole("complementary", { name: "Sobre a página" })).toBeNull();
     const aside = screen().getByRole("region", { name: "Sobre a página" });
-    expect(aside.textContent).toContain("por Ada, a pedido de Walter");
+    // Its one version names who made it and for whom: no second "por Ada" line under it.
+    expect(aside.textContent).toContain("Ada a pedido de Walter");
+    expect(aside.textContent).not.toContain("por Ada, a pedido de Walter");
     expect(within(aside).getByRole("region", { name: "Agentes que usam esta página" }).textContent).toContain(
       "Nenhum agente consultou ainda",
     );
@@ -226,6 +228,39 @@ describe("the wiki", () => {
     expect(call?.args[1]).toBe("deploy");
     expect(call?.args[2]).toMatchObject({ baseVersion: 1 });
     expect(document.body.textContent).toContain("Página salva.");
+  });
+
+  test("the page's folder while editing: the folders with a search, a name not there made a folder, saved with the page", async () => {
+    const { state } = await go("wiki/deploy");
+    await click(screen().getByRole("button", { name: /^Editar/ }));
+    const props = document.querySelector(".wiki-props") as HTMLElement;
+    const options = () =>
+      within(screen().getByRole("listbox", { name: "Pasta (opcional)" }))
+        .getAllByRole("option")
+        .map((o) => [o.textContent, o.getAttribute("aria-selected")]);
+    await click(within(props).getByRole("button", { name: "Processos" }));
+    expect(options()).toEqual([
+      ["Sem pasta", "false"],
+      ["Processos", "true"],
+    ]);
+    const search = screen().getByRole("searchbox", { name: "Buscar pasta" });
+    await type(search, "Processos/RH");
+    expect(options()).toEqual([["Criar pasta “Processos/RH”", "false"]]);
+    await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+    expect(screen().queryByRole("listbox", { name: "Pasta (opcional)" })).toBeNull();
+    // The new folder is a choice under its parent at once.
+    await click(within(props).getByRole("button", { name: "Processos/RH" }));
+    expect(options()).toEqual([
+      ["Sem pasta", "false"],
+      ["Processos", "false"],
+      ["RH", "true"],
+    ]);
+    await act(async () =>
+      fireEvent.keyDown(screen().getByRole("searchbox", { name: "Buscar pasta" }), { key: "Escape" }),
+    );
+    await click(screen().getByRole("button", { name: /^Salvar/ }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "wiki.update")?.args[2]).toMatchObject({ folder: "Processos/RH" });
   });
 
   test("one column: the page's actions on its bar, who sees it under the title", async () => {

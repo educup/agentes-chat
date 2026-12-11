@@ -147,7 +147,10 @@ describe("IA e uso › Pessoas", () => {
     expect(text(joao)).toContain("US$ 30,00");
     expect(text(joao)).toContain("No limite");
     expect(text(joao)).toContain("Em conversa privada com Atlas");
-    expect(text(document.body)).toContain("0 perto do limite · 1 no limite · 1 sem uso no período");
+    // The counts are the filters' own, never a line repeating them.
+    expect(text(screen().getByRole("button", { name: /^No limite/ }))).toContain("1");
+    expect(text(screen().getByRole("button", { name: /^Sem uso/ }))).toContain("1");
+    expect(text(document.body)).not.toContain("no limite ·");
     expect(text(document.body)).toContain("Agora");
 
     await click(joao);

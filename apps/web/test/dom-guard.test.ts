@@ -73,6 +73,14 @@ describe("the kit's frames, not copies", () => {
     expect(disclosure).toContain("defaultOpen = false");
   });
 
+  test("a text box that grows with its words is the kit's useAutoGrow, never measured from a height of auto", () => {
+    // Shrunk to be measured, the box gives its room back for one layout: a list beside it, at its end, jumped in WebKit.
+    const measures = files("apps/{web,desktop}/src/**/*.{ts,tsx}").filter((p) =>
+      /\.style\.height = "auto"/.test(read(p)),
+    );
+    expect(measures).toEqual([]);
+  });
+
   test("one settings row and one bulk bar: no app copies of PrefRow, PrefCard, CardTitle or SelectionBar", () => {
     const copies = countBy(
       APP_SOURCE,

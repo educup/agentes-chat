@@ -1,4 +1,5 @@
 import { type ArtifactDetail, useArtifact } from "@agenteschat/client";
+import { whoSees } from "@agenteschat/client/lib/drive";
 import { mediaKindOfArtifact } from "@agenteschat/client/lib/files";
 import { keepWhole } from "@agenteschat/client/lib/format";
 import { Image } from "expo-image";
@@ -785,9 +786,12 @@ export function ViewerBars({
   const talkFile = mediaKindOfArtifact(detail) ? detail : undefined;
   const info = detail ? fileInfo(detail) : null;
   const author = detail ? dir.nameOf(detail.createdBy) : "";
+  const meId = useMeId() ?? "";
+  // Who sees a private file, early on its one line (a narrow bar cuts the line's end): Compartilhar below changes it.
+  const who = (detail && whoSees(t, detail, dir.nameOf, meId)) ?? "";
   const place = count > 1 ? t("mobile.files.place", { index: index + 1, count }) : "";
   const sub = detail
-    ? [place, author, savedWhen(savedAt(detail))].filter(Boolean).map(keepWhole).join(" · ")
+    ? [place, who, author, savedWhen(savedAt(detail))].filter(Boolean).map(keepWhole).join(" · ")
     : keepWhole(place);
   const prev = pageStep(index, -1, count);
   const next = pageStep(index, 1, count);

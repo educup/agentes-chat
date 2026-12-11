@@ -421,3 +421,12 @@ link ("The redirect_uri is not associated with this application").
 - The owner sees "Callback URL" on the server's app (a step to set up again, web and phone): the URL to copy, Open app
   settings, and Done, try again, which keeps it (`POST /github-app/settings/callback`) since GitHub can't be asked.
   Anyone else linking is told to ask the owner, with the URL to copy.
+
+## Addendum (2026-12-10): an event on a live work's item reaches that work
+
+"Events on an item go to its agent, in that conversation" (2026-11-08 above) started a run beside the agent's long work
+that opened the item: the work kept polling a pull request a person had merged meanwhile while the second run acted on
+it too. Now an event that would wake the agent, about an item whose recorded run is a live work run in that
+conversation, is delivered into that run (`deliverNoticeToRun`, read at its next step, `readOutside` as before). A work
+held on a decision (an approval, a question) reads nothing new until it comes, so there the event still starts a run of
+its own.

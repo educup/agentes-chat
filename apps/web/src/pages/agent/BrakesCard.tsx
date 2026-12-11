@@ -39,7 +39,13 @@ export function BrakesCard() {
   ];
   return (
     <Card as="section" className="agp-card" aria-labelledby="agp-brakes">
-      <CardHead id="agp-brakes" icon="shield" title={t("brakes.title")} subtitle={t("brakes.subtitle")} />
+      <CardHead
+        id="agp-brakes"
+        icon="shield"
+        title={t("brakes.title")}
+        subtitle={t("brakes.subtitle")}
+        hint={{ name: t("common.about", { label: t("brakes.title") }), text: t("brakes.peopleNote") }}
+      />
       <SettingRow
         title={t("brakes.costly")}
         hint={{ name: t("common.about", { label: t("brakes.costly") }), text: t("brakes.costlyHelp") }}
@@ -155,9 +161,6 @@ export function BrakesCard() {
           />
         </SettingRow>
       )}
-      <SettingNote icon="info" quiet>
-        {t("brakes.peopleNote")}
-      </SettingNote>
     </Card>
   );
 }

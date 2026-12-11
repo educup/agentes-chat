@@ -8,8 +8,8 @@ import type { TFunction } from "i18next";
  * (`tight`) a line keeps only its state word. The screens' lines also read in their hidden text alternative.
  */
 
-/** How a state word reads: well, needs someone, or off and away. */
-export type SummaryTone = "ok" | "warn" | "faint";
+/** How a state word reads: well, needs someone, failed, or off and away. */
+export type SummaryTone = "ok" | "warn" | "bad" | "faint";
 
 export interface SummaryPart {
   text: string;
@@ -50,7 +50,7 @@ export function changesSummary(
   room: SummaryRoom = {},
 ): Summary | null {
   if (session.worktree.state === "preparing") return summary([{ text: t("codeSessions.state.preparing") }]);
-  if (session.worktree.state === "failed") return summary([{ text: t("codeSessions.state.failed"), tone: "warn" }]);
+  if (session.worktree.state === "failed") return summary([{ text: t("codeSessions.state.failed"), tone: "bad" }]);
   const { stat } = session;
   // Never read yet: nothing to say.
   if (!stat.at) return null;

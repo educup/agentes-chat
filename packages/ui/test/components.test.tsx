@@ -55,6 +55,9 @@ describe("Button", () => {
         <Button variant="link" className="ac-link--danger" disabled>
           Remover a chave de um nome bem comprido
         </Button>
+        <Button variant="link" wrap>
+          Membros de #vendas-e-marketing-da-america-latina
+        </Button>
       </>,
     );
     const edit = getByRole("button", { name: "Editar" });
@@ -63,6 +66,20 @@ describe("Button", () => {
     const remove = getByRole("button", { name: /^Remover/ }) as HTMLButtonElement;
     expect(remove.className).toBe("ac-link ac-link--action ac-link--danger");
     expect(remove.disabled).toBe(true);
+    // A name of any length wraps within its line, never past it.
+    expect(getByRole("button", { name: /^Membros/ }).className).toBe("ac-link ac-link--action ac-link--wrap");
+  });
+
+  test("variant bare: the caller's words and classes, pressable, with none of a button's box or a link's look", () => {
+    const { getByRole } = render(
+      <Button variant="bare" size="sm" className="tm-state" data-wait="">
+        <b>Esperando o plano</b>
+      </Button>,
+    );
+    const state = getByRole("button", { name: "Esperando o plano" });
+    expect(state.className).toBe("ac-bare tm-state");
+    expect(state.getAttribute("type")).toBe("button");
+    expect(state.hasAttribute("data-wait")).toBe(true);
   });
 
   test("its words are one label a narrow place can cut, its icon and keys beside it; an element child stays as written", () => {
@@ -1070,6 +1087,14 @@ describe("Logo, Icon, Meter", () => {
     const meter = body().getByRole("meter", { name: "Orçamento usado" });
     expect(meter.getAttribute("aria-valuenow")).toBe("12.3");
     expect((meter.firstElementChild as HTMLElement).style.width).toBe("31%");
+    expect(meter.hasAttribute("data-over")).toBe(false);
+  });
+
+  test("a meter past its max says so (red), one at its max does not", () => {
+    render(<Meter value={55} max={40} label="Acima" />);
+    render(<Meter value={40} max={40} label="No limite" />);
+    expect(body().getByRole("meter", { name: "Acima" }).hasAttribute("data-over")).toBe(true);
+    expect(body().getByRole("meter", { name: "No limite" }).hasAttribute("data-over")).toBe(false);
   });
 
   test("step track: nodes carry no words, one line tells one step whole (the waiting one, else the pointed or pressed)", () => {

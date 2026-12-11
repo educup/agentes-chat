@@ -1,5 +1,5 @@
 import type { ApiRule, ProposedRoutine } from "@agenteschat/client";
-import { clockHour, dateFormat, formatWallTime, joinNames, toYmd } from "@agenteschat/client/lib/format";
+import { clockHour, dateFormat, formatWallTime, joinNames, ordinalText, toYmd } from "@agenteschat/client/lib/format";
 import { timezoneName } from "@agenteschat/client/lib/routines";
 import {
   BUSINESS_DAYS,
@@ -88,7 +88,8 @@ export function ruleSentence(
             ? t("recurrence.s.lastBusiness", { every })
             : t("recurrence.s.nth", {
                 every,
-                nth: rule.bySetPos === -1 ? t("recurrence.last") : t("recurrence.nth", { n: rule.bySetPos }),
+                nth:
+                  rule.bySetPos === -1 ? t("recurrence.last") : ordinalText(t, locale, "recurrence.nth", rule.bySetPos),
                 weekday: t(`recurrence.wd.${rule.byWeekday[0] as Weekday}.long`),
               });
       } else {

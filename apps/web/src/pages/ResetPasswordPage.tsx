@@ -36,7 +36,7 @@ export function ResetPasswordPage({ token }: { token?: string }) {
 
   // Before saving, no lead: the line under the field says what a password needs.
   const [title, lead]: [string, string?] = expired
-    ? [t("auth.reset.expired")]
+    ? [t("auth.reset.expired"), t("auth.reset.expiredLead")]
     : done
       ? [t("auth.reset.done"), t("auth.reset.doneLead")]
       : [t("auth.reset.title")];
@@ -72,6 +72,7 @@ export function ResetPasswordPage({ token }: { token?: string }) {
                       className="auth__big"
                       type={show ? "text" : "password"}
                       aria-label={t("auth.reset.title")}
+                      placeholder={t("auth.password")}
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

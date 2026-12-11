@@ -96,7 +96,7 @@ export function ChannelAccessChoice({
         }}
         labelAside={
           value.mode === "roles" && (
-            <button type="button" className="ac-link ac-link--muted small" onClick={() => setChoosing(true)}>
+            <button type="button" className="ac-link ac-link--muted" onClick={() => setChoosing(true)}>
               {pickedRoles.length > 0 ? t("newChannel.rolesChange") : t("newChannel.rolesChoose")}
             </button>
           )

@@ -42,9 +42,8 @@ deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git me
 - A new screen, dialog, menu or state gets a story in `stories/<area>/<Screen>.stories.tsx` (title
   `Web/<Area>/<Screen>`): `screen()` in `stories/app.tsx` mounts the real router on the tests' fake server, and `covers`
   names the route and the files whose dialogs and menus the story opens. Look at its picture before calling it done.
-  The pull request gets a `Pictures:` line naming the pictures it means to change. How: `tools/catalog/README.md`.
-  [the Catalog check fails on a story that no longer compiles, and on one this pull request broke; a changed picture
-  is reported, never blocks yet]
+  How: `tools/catalog/README.md`. [the Catalog check fails on a story that no longer compiles, and on one this pull
+  request broke; a changed picture is listed in its summary and blocks nothing]
 - Change the phone twin (`apps/mobile/src/features`) too, or say why with a `Phone:` line. [advisory]
 
 `bun scripts/ui-check.ts <files>` prints what a change adds against these rules. To run it after each edit, put this in

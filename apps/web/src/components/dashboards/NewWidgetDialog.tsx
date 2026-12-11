@@ -891,21 +891,8 @@ function NewWidgetBody({
         )}
         {mode === "ask" && bell}
       </div>
-      {stale && !editing && (
-        <Notice
-          tone="warn"
-          icon="info"
-          className="nwc__stale"
-          title={<>{t("dashboards.newWidget.stale")}.</>}
-          action={
-            <Button size="sm" icon="refresh" disabled={!canTest} onClick={runTest}>
-              {t("dashboards.newWidget.testAgain")}
-            </Button>
-          }
-        >
-          {t("dashboards.newWidget.staleHint")}
-        </Notice>
-      )}
+      {/* A quiet note: the footer's main button is "Test again" while it shows. */}
+      {stale && !editing && <Notice className="nwc__stale">{t("dashboards.newWidget.stale")}.</Notice>}
       <div className="wg__body">{body}</div>
       <div className="wg__foot">{foot}</div>
       {!asking && (
@@ -1003,7 +990,7 @@ function NewWidgetBody({
               <Icon name="grid" size={16} />
               <label htmlFor={`${id}-dest`}>{t("dashboards.newWidget.destination")}</label>
               <Locked when={busy}>
-                <Select id={`${id}-dest`} size="sm" value={dest} onValueChange={setDest} options={destOptions} />
+                <Select id={`${id}-dest`} value={dest} onValueChange={setDest} options={destOptions} />
               </Locked>
             </span>
           ) : undefined

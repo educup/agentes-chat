@@ -68,6 +68,7 @@ const EXPECTED: Record<string, Counts> = {
   "first-delivery.ts": { unlinked: ["a first delivery's brief: the person's own task and routine"] },
   "follow-through.ts": { linked: 1, stamped: 1 },
   "git/github-events.ts": {
+    stamped: 1, // GitHub activity delivered to the active run that opened the item.
     unlinked: ["GitHub's words and names", "GitHub's words and names", "GitHub's words and names"],
   },
   "hand-off.ts": { edit: 1, linked: 2 },

@@ -15,12 +15,15 @@ import {
   useMembers,
   useRoles,
 } from "@agenteschat/client";
+import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
 import {
+  FactLine,
   HintLine,
   Icon,
   type IconName,
+  type LineFact,
   Menu,
   MenuCheckboxItem,
   MenuHeading,
@@ -33,6 +36,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { useNow } from "@/hooks/useNow";
 
 /** Who sees and who edits a board, as the New dashboard and Share dialogs edit it (ADR 0135 §8). */
 export interface BoardAudience {
@@ -100,21 +104,43 @@ export function VisibilityChip({ board }: { board: Pick<DashboardSummary, "audie
   );
 }
 
-/** Who made a board: the agent's or the person's face, then "Created by Theo" (or "Created by you"). */
-export function OwnerLine({ owner, mine }: { owner: DashboardOwner | null; mine: boolean }) {
-  const { t } = useTranslation();
-  if (!owner) return null;
-  const you = mine && owner.kind === "person";
-  return (
-    <span className="db-by">
-      {owner.kind === "agent" ? (
-        <AgentAvatar agentId={owner.id} name={owner.name} size="xs" />
-      ) : (
-        <PersonAvatar id={owner.id} name={owner.name} size="xs" />
-      )}
-      <span>{you ? t("dashboards.meta.byYou") : t("dashboards.meta.by", { name: owner.name })}</span>
-    </span>
-  );
+/**
+ * Who made a board (the agent's or the person's face, "Created by Theo" or "Created by you"), how many widgets it holds
+ * and when it changed: the kit's line of facts, which wraps between facts and never leaves a separator behind.
+ */
+export function BoardFacts({
+  owner,
+  mine,
+  widgets,
+  updatedAt,
+}: {
+  owner: DashboardOwner | null;
+  mine: boolean;
+  widgets: number;
+  updatedAt: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const now = useNow(60_000);
+  const facts: LineFact[] = [];
+  if (owner)
+    facts.push({
+      key: "owner",
+      icon:
+        owner.kind === "agent" ? (
+          <AgentAvatar agentId={owner.id} name={owner.name} size="xs" />
+        ) : (
+          <PersonAvatar id={owner.id} name={owner.name} size="xs" />
+        ),
+      text:
+        mine && owner.kind === "person" ? t("dashboards.meta.byYou") : t("dashboards.meta.by", { name: owner.name }),
+    });
+  facts.push({ key: "widgets", icon: "grid", text: t("dashboards.meta.widgets", { count: widgets }) });
+  facts.push({
+    key: "updated",
+    icon: "clock",
+    text: t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, updatedAt, new Date(now)) }),
+  });
+  return <FactLine facts={facts} />;
 }
 
 const AUDIENCE_ICON: Record<DashboardAudience, IconName> = {

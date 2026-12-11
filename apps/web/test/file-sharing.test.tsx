@@ -80,6 +80,11 @@ const names = (dialog: HTMLElement) => [...dialog.querySelectorAll(".ac-access__
 const levelBox = (dialog: HTMLElement, name: string) =>
   within(dialog).getByRole("combobox", { name: `O que ${name} pode fazer` });
 const levelOf = (dialog: HTMLElement, name: string) => levelBox(dialog, name).textContent;
+/** A level shown to who may only look: its words, no list to open. */
+const levelWords = (dialog: HTMLElement, name: string) =>
+  [...dialog.querySelectorAll(".ac-access__row")]
+    .find((row) => row.querySelector(".ac-access__name")?.textContent === name)
+    ?.querySelector(".ac-access__level")?.textContent;
 const setAccessCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "artifacts.setAccess").map((c) => c.args.slice(1));
 
@@ -275,11 +280,10 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     await fromDetails("Plano de férias", "Compartilhar");
     const dialog = shareDialog("Plano de férias");
     expect(names(dialog)).toEqual(["João", "Todos no workspace", "Todos os agentes", "Walter (você)"]);
-    expect(levelOf(dialog, "Walter (você)")).toBe("Ver");
+    expect(levelWords(dialog, "Walter (você)")).toBe("Ver");
     expect(dialog.textContent).toContain("Só quem criou o arquivo e os administradores mudam quem vê.");
-    const boxes = within(dialog).getAllByRole("combobox");
-    expect(boxes.length).toBe(4);
-    expect(boxes.every((b) => b.hasAttribute("disabled"))).toBe(true);
+    expect(dialog.querySelectorAll(".ac-access__level").length).toBe(4);
+    expect(within(dialog).queryAllByRole("combobox")).toEqual([]);
     expect(within(dialog).queryByRole("button", { name: /^Tirar/ })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Salvar" })).toBeNull();
   });
@@ -368,11 +372,7 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
       "Walter (você)",
     ]);
     expect(dialog.textContent).toContain("Só quem está na conversa muda quem vê.");
-    expect(
-      within(dialog)
-        .getAllByRole("combobox")
-        .every((b) => b.hasAttribute("disabled")),
-    ).toBe(true);
+    expect(within(dialog).queryAllByRole("combobox")).toEqual([]);
     // Who may only look closes it: Fechar is the footer's only button.
     const close = within(dialog).getAllByRole("button", { name: "Fechar" });
     await click(close[close.length - 1] as HTMLElement);

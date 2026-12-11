@@ -162,7 +162,6 @@ export function NewCodingScreen() {
                   </View>
                 </GroupedField>
               </GroupedList>
-              <GroupedFooter>{t("codeSessions.home.repoNote")}</GroupedFooter>
             </>
           )}
         </Locked>

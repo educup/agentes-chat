@@ -10,12 +10,14 @@ import {
   dotTone,
   Icon,
   type IconName,
+  PHONE_QUERY,
   PixelSky,
   ProviderLogo,
   Radio,
   RadioGroup,
   teamGround,
   teamSky,
+  useMatchMedia,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -153,10 +155,11 @@ export function World({
 
 /**
  * The box: an optional header of its own (`cover`), the step's count or another line over the title (`eyebrow`), the
- * title (focused when the step changes, so it is read out), the lead, the answer, then the footer: `note` (else the
- * way back, `onBack`, labelled `backLabel` or "Back") and the step's buttons (`acts`). A step that draws its own
- * buttons passes neither: no footer. The box is never taller than the window: only the answer scrolls, inside it,
- * while the header, the title and the footer stay in view.
+ * title (focused when the step changes, so it is read out), the lead, the answer, then the footer: `note` (else a way
+ * out in words, `wayOut`, else the way back, `onBack`, labelled `backLabel` or "Back") and the step's buttons (`acts`).
+ * On a phone `wayOut` goes under the buttons instead, as a sheet's second choice. A step that draws its own buttons
+ * passes neither: no footer. The box is never taller than the window: only the answer scrolls, inside it, while the
+ * header, the title and the footer stay in view.
  */
 export function Box({
   cover,
@@ -165,6 +168,7 @@ export function Box({
   lead,
   children,
   note,
+  wayOut,
   onBack,
   backLabel,
   busy = false,
@@ -177,6 +181,8 @@ export function Box({
   lead?: ReactNode;
   children?: ReactNode;
   note?: ReactNode;
+  /** A quiet action in words ("Not now", the photo's download): the footer's start, under the buttons on a phone. */
+  wayOut?: ReactNode;
   onBack?: (() => void) | null;
   backLabel?: string;
   /** Something is saving: the way back waits. */
@@ -186,6 +192,7 @@ export function Box({
   label?: string;
 }) {
   const { t } = useTranslation();
+  const phone = useMatchMedia(PHONE_QUERY);
   // The kit's ghost button: beside the step's main one they are a pair, the way back a square on a phone.
   const back = onBack ? (
     <Button
@@ -199,8 +206,8 @@ export function Box({
       <span className="onbx__back-label">{backLabel ?? t("onboarding.back")}</span>
     </Button>
   ) : null;
-  // The footer only when it holds something: a note, the way back or the buttons.
-  const footNote = note ?? back ?? (acts ? "" : undefined);
+  // The footer only when it holds something: a note, a way out, the way back or the buttons.
+  const footNote = note ?? (phone ? undefined : wayOut) ?? back ?? (acts || wayOut ? "" : undefined);
   return (
     <section
       className="onbx"
@@ -218,7 +225,10 @@ export function Box({
       </header>
       {/* Only the answer scrolls, inside the box: the header and the footer stay. */}
       {children && <DialogBody className="onbx__body">{children}</DialogBody>}
-      <DialogFooter note={footNote}>{acts}</DialogFooter>
+      <DialogFooter note={footNote}>
+        {acts}
+        {phone && wayOut}
+      </DialogFooter>
     </section>
   );
 }
@@ -545,7 +555,7 @@ export function AppWall({ faces }: { faces: readonly ShellFace[] }) {
     });
   }, [catalog.data, faces]);
   return (
-    <div className="onb-wall" aria-hidden="true">
+    <div className="onb-wall" aria-hidden="true" style={{ "--rows": rows.length } as CSSProperties}>
       <div className="onb-wall__rows">
         {rows.map((row) => (
           <div key={row.id} className="onb-wall__row">

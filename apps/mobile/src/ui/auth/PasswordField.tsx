@@ -1,7 +1,8 @@
 import { passwordState } from "@agenteschat/client/lib/text";
-import { type ComponentRef, forwardRef, useState } from "react";
+import { type ComponentRef, forwardRef, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type TextInput, View } from "react-native";
+import { haptics } from "../haptics";
 import { IconButton } from "../IconButton";
 import { Text } from "../Text";
 import { useTheme } from "../theme";
@@ -78,11 +79,17 @@ export const PasswordField = forwardRef<ComponentRef<typeof TextInput>, Password
   );
 });
 
-/** One pixel per character up to the 8 needed, then "Senha ok." (the web's `PasswordHelp`). */
+/** One pixel per character up to the 8 needed, then "Senha ok." (the web's `PasswordHelp`), felt as it turns ok. */
 export function PasswordMeter({ password }: { password: string }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const state = passwordState(password);
+  // The eighth character fills the row: one tick as it turns green, not on every character after it.
+  const was = useRef(state);
+  useEffect(() => {
+    if (state === "ok" && was.current !== "ok") haptics.selection();
+    was.current = state;
+  }, [state]);
   const text =
     state === "empty"
       ? t("auth.passwordHelp")

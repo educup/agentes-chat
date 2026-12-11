@@ -455,11 +455,17 @@
 }
 
 /* ---------- 6. Routines: the clock at 9:00, the routine's card, then the ok it waits for ---------- */
+/* One under the other, so a card whose words wrap pushes the next one down and the picture grows with them. */
+.wiz-routine {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4) var(--space-4);
+}
 /* On the sky, whatever the theme: a white plate. */
 .wiz-clock {
-  position: absolute;
-  top: 20px;
-  left: 50%;
   display: grid;
   place-items: center;
   width: 108px;
@@ -471,7 +477,6 @@
   font-family: var(--font-dot);
   font-size: 28px;
   font-weight: 900;
-  transform: translateX(-50%);
 }
 .wiz-clock > span {
   grid-area: 1 / 1;
@@ -480,19 +485,16 @@
   opacity: 0;
 }
 .wiz-card {
-  position: absolute;
-  left: 50%;
   display: flex;
   align-items: center;
   gap: 10px;
-  width: min(404px, calc(100% - 32px));
+  width: min(404px, 100%);
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--raised);
   box-shadow:
     0 0 0 1px var(--line),
     0 14px 30px -14px rgb(0 20 60 / 0.5);
-  transform: translateX(-50%);
 }
 .wiz-card > .ac-avatar {
   flex: none;
@@ -513,12 +515,6 @@
 .wiz-card__text span {
   color: var(--muted);
   font-size: 12.5px;
-}
-.wiz-card--routine {
-  top: 82px;
-}
-.wiz-card--ask {
-  top: 154px;
 }
 .wiz-card__acts {
   display: flex;
@@ -564,17 +560,24 @@
   .wiz-pc__screen {
     height: 150px;
   }
+  /* A narrow screen's table: each task and how it stands, whole. */
+  .wiz-win__rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wiz-win__rows li > span:nth-child(2) {
+    display: none;
+  }
+  /* No room beside the screen for its line: the face alone, clear of the edge with what it wears. */
   .wiz-pc__who {
-    right: 14px;
-    bottom: 10px;
+    right: var(--space-6);
+    bottom: var(--space-3);
   }
   .wiz-pc__who > .ac-avatar {
     width: 48px;
     height: 48px;
   }
   .wiz-say.wiz-pc__say {
-    right: 0;
-    width: 160px;
+    display: none;
   }
   .wiz-chan {
     grid-template-columns: minmax(0, 1fr);
@@ -583,14 +586,21 @@
   .wiz-chan__list {
     display: none;
   }
+  /* The pages behind keep their edges in the picture and no title the front page would cut. */
   .wiz-sheet {
-    top: 24px;
+    top: var(--space-6);
+    left: calc(50% - 100px);
+    width: 200px;
+    height: 164px;
   }
   .wiz-sheet--left {
-    --x: -96px;
+    --x: -68px;
   }
   .wiz-sheet--right {
-    --x: 96px;
+    --x: 68px;
+  }
+  .wiz-sheet--back b {
+    visibility: hidden;
   }
   .wiz-note {
     --k: 0.42;
@@ -605,8 +615,21 @@
   .wiz-note[data-n="c"] {
     display: none;
   }
-  .wiz-card__acts > .ac-btn:first-child {
-    display: none;
+  /* Both answers stay: under the question, at the card's end. */
+  .wiz-routine {
+    gap: var(--space-2);
+    padding-top: var(--space-4);
+  }
+  .wiz-clock {
+    height: 40px;
+  }
+  .wiz-card--ask {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  .wiz-card--ask .wiz-card__acts {
+    flex-basis: 100%;
+    justify-content: flex-end;
   }
   .wiz-beta {
     font-size: 58px;
@@ -856,11 +879,7 @@
 @keyframes wiz-slide {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%);
+    transform: translateY(16px);
   }
 }
 @keyframes wiz-ping {

@@ -291,7 +291,10 @@ export function Joined({
           </span>
         </div>
         <ComputerShareSwitch machineId={joined.machineId} server={server} />
-        <p className="small muted">
+      </DialogBody>
+      {/* Its page beside Done, on the footer's line: not a row of its own under the switch. */}
+      <DialogFooter
+        note={
           <Link
             to="/org/$orgId/settings/devices/$deviceId"
             params={{ orgId: org.id, deviceId: joined.machineId }}
@@ -300,9 +303,8 @@ export function Joined({
           >
             {t("devices.link.openPage")}
           </Link>
-        </p>
-      </DialogBody>
-      <DialogFooter>
+        }
+      >
         <Button variant="primary" onClick={onClose}>
           {t("devices.done")}
         </Button>

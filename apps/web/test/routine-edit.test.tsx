@@ -111,7 +111,7 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     await click(screen().getByRole("button", { name: "Nova rotina" }));
     await settle(3);
     const fresh = screen().getByRole("dialog", { name: "Nova rotina" });
-    expect(shownText(fresh)).toContain("Só pede aprovação antes de apagar, enviar ou pagar.");
+    expect(shownText(fresh)).toContain("Só pede aprovação antes de enviar, pagar ou apagar de vez.");
     expect(hintOf("Faz sozinha", fresh).text).toContain("Nos apps conectados, ela faz as mudanças comuns sem pedir");
   });
 

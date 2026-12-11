@@ -17,8 +17,11 @@ const BACK_ON_NAME =
 
 describe("a password typed as the name, on the phone", () => {
   test("signing up: the name and the password on one screen, cleared there before the account", () => {
-    const steps = source("SignInSteps.tsx");
-    const name = steps.slice(steps.indexOf("export function NameStep("), steps.indexOf("export function ClosedStep("));
+    const stages = source("SignInStages.tsx");
+    const name = stages.slice(
+      stages.indexOf("export function NameStage("),
+      stages.indexOf("const styles = StyleSheet"),
+    );
     expect(name).toMatch(SAME_SCREEN("signUp"));
     expect(name).toContain("<NameHint name={name} />");
   });

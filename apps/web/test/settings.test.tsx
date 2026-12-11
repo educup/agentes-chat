@@ -8,7 +8,21 @@ import { localeInfo } from "@agenteschat/i18n/locale";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { detectedLocale } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
-import { connectedNames, connectionLine, openConnection, openStore, pick, searchStore } from "./catalog";
+import {
+  connectedNames,
+  connectionLine,
+  connectorDialog,
+  openConnection,
+  openMenu,
+  openRow,
+  openService,
+  openStore,
+  pick,
+  searchStore,
+  shownToolGroups,
+  toastAction,
+  toasts,
+} from "./catalog";
 import { createFakeApi, OPENROUTER_KEY, OPENROUTER_MODELS, ORG_ID, seedState } from "./fake-api";
 import { pick as pickOption } from "./new-agent-flow";
 import { shareRow, usageTab } from "./plan-rows";
@@ -34,6 +48,8 @@ const go = async (state = seedState(), path = "settings") => {
   return { ...r, state };
 };
 const click = (el: Element) => act(async () => fireEvent.click(el));
+/** The connectors store's page. */
+const storeOf = () => document.querySelector(".store") as HTMLElement;
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 /** The texts an element is described by, in order (an ⓘ's hidden text, a line under it). */
 const describedBy = (el: Element) =>
@@ -251,27 +267,27 @@ describe("Configurações do workspace", () => {
     expect(line.querySelector(".store-who")?.textContent).toBe("Nenhum agente ainda");
     expect(line.textContent).not.toContain("Conectado como");
     expect(within(section).queryByRole("button", { name: "Quem usa GitHub" })).toBeNull();
-    const page = await openConnection("GitHub");
-    expect(page.querySelector(".store-page__title p")?.textContent).toContain("Conectado");
-    expect(page.textContent).toContain("Conectado como acme");
-    expect(page.textContent).toContain("3 ferramentas");
-    expect(page.textContent).toContain("Nenhum agente ainda");
-    // Each line says what is set and has its own button.
-    expect(within(page).getByRole("button", { name: "Quem usa GitHub" }).textContent).toBe("Alterar");
-    expect(within(page).getByRole("button", { name: "Ferramentas de GitHub" }).textContent).toBe("Ver");
-    expect(within(page).getByRole("button", { name: "Reconectar GitHub" }).textContent).toBe("Reconectar");
-    await click(within(page).getByRole("button", { name: "Desconectar GitHub" }));
+    // Its line opens its dialog: the account under its name, then who uses it and what they can do.
+    const dialog = await openConnection("GitHub");
+    expect(dialog.querySelector(".ac-dialog__desc")?.textContent).toBe("Conectado como acme");
+    expect(within(dialog).getByRole("button", { name: /^Quem usa/ }).textContent).toContain("Nenhum agente ainda");
+    expect(within(dialog).getByRole("button", { name: /^O que podem fazer/ }).textContent).toContain("3 ferramentas");
+    // Signing in again and disconnecting are in its ⋯.
+    const menu = await openMenu("Mais ações de GitHub");
+    expect(within(menu).getByRole("menuitem", { name: "Reconectar" })).toBeTruthy();
+    await click(within(menu).getByRole("menuitem", { name: "Desconectar" }));
     await settle(2);
-    const dialog = screen().getByRole("dialog", { name: "Desconectar GitHub?" });
-    expect(dialog.textContent).toContain("Nenhum agente usa agora.");
-    await click(within(dialog).getByRole("button", { name: "Desconectar" }));
+    const ask = screen().getByRole("dialog", { name: "Desconectar GitHub?" });
+    expect(ask.textContent).toContain("Nenhum agente usa agora.");
+    await click(within(ask).getByRole("button", { name: "Desconectar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "connectors.disconnect")?.args).toEqual([ORG_ID, "conn-gh"]);
-    // Its page went with it: back on the list, which has nothing now.
+    // Its dialog went with it: back on the list, which has nothing now.
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
     expect((document.querySelector(".store") as HTMLElement).textContent).toContain("Conecte os apps do seu time");
   });
 
-  test("add a connector from the searchable store with an API key, then review what it does", async () => {
+  test("add a connector from the searchable store with an API key, then see what it does", async () => {
     const { state } = await go(seedState(), "settings/connectors");
     const store = await openStore();
     expect(within(store).getByRole("heading", { name: "Conectores" })).toBeTruthy();
@@ -280,33 +296,28 @@ describe("Configurações do workspace", () => {
     expect(within(store).getAllByRole("listitem")).toHaveLength(1);
     await pick(store, "Sentry");
     const connect = screen().getByRole("dialog", { name: "Conectar Sentry" });
-    // Sentry has no OAuth app on this server: API key only.
+    // Sentry has no OAuth app on this server: API key only, asked for at once.
     expect(within(connect).queryByRole("button", { name: "Continuar no Sentry" })).toBeNull();
-    await click(within(connect).getByRole("button", { name: "Conectar com a chave" }));
+    await click(within(connect).getByRole("button", { name: "Conectar" }));
     expect(connect.textContent).toContain("Cole a chave de API (pelo menos 8 caracteres).");
     await type(within(connect).getByLabelText("Chave de API"), "sntrys_abcdef123");
-    await click(within(connect).getByRole("button", { name: "Conectar com a chave" }));
+    await click(within(connect).getByRole("button", { name: "Conectar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "connectors.connectWithKey")?.args[1]).toEqual({
       connector: "sentry",
       apiKey: "[redacted]",
-      serverUrl: undefined,
     });
-    // Connecting ends on the confirmation; the tools are one step further, under Adjust.
-    await click(
-      within(screen().getByRole("dialog", { name: "Sentry conectado" })).getByRole("button", { name: "Ajustar" }),
+    // Connecting ends in one notice; what it does is in its dialog, under Ajustar.
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
+    expect(toasts().at(-1)).toStartWith("Sentry conectado.");
+    await toastAction("Ajustar");
+    await openRow("O que podem fazer");
+    // Built-in connector: the tools read-only, by what they do, readable names first; the technical one in its title.
+    expect(shownToolGroups()).toEqual([{ level: "Só consultam", count: 1, tools: ["Buscar issues"] }]);
+    expect((connectorDialog() as HTMLElement).querySelector(".conn-tool--still")?.getAttribute("title")).toContain(
+      "search_issues",
     );
-    await settle(2);
-    const tools = screen().getByRole("dialog", { name: "O que Sentry faz" });
-    // Built-in connector: the tools read-only, grouped by subject, readable names first.
-    const issues = within(tools).getByRole("region", { name: "Issues" });
-    expect(issues.textContent).toContain("1 ferramenta");
-    // The technical name only shows up when searched for.
-    await type(within(tools).getByRole("searchbox", { name: "Buscar ferramenta" }), "search_issues");
-    const hit = within(tools).getByRole("region", { name: "Issues" });
-    expect(hit.textContent).toContain("Buscar issues");
-    expect(hit.textContent).toContain("search_issues");
-    await click(within(tools).getByRole("button", { name: "Cancelar" }));
+    await click(within(connectorDialog() as HTMLElement).getByRole("button", { name: "Fechar" }));
     await settle(2);
     // In the store it now reads as connected; back in Settings it's on the list.
     expect(within(store).getByText("Conectado")).toBeTruthy();
@@ -315,17 +326,26 @@ describe("Configurações do workspace", () => {
     expect(connectedNames()).toContain("Sentry");
   });
 
-  test("Google Drive connects through Composio: its page, no address or key of ours", async () => {
+  test("Google Drive connects through Composio: straight to its page, no address or key of ours", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
     const { state } = await go(seedState({ connections: [] }), "settings/connectors");
     const store = await openStore();
-    await pick(store, "Google Drive");
-    const connect = screen().getByRole("dialog", { name: "Conectar Google Drive" });
-    expect(connect.textContent).toContain("Você entra na página da Composio, em inglês, e volta para cá.");
-    expect(within(connect).queryByLabelText("Endereço do servidor MCP")).toBeNull();
-    expect(within(connect).queryByLabelText("Chave de API")).toBeNull();
-    await click(within(connect).getByRole("button", { name: "Continuar na Composio" }));
+    // Its advanced settings say where it signs in, and ask for no address or key.
+    await click(
+      within(await openService(store, "Google Drive")).getByRole("button", { name: "Configurações avançadas" }),
+    );
+    await settle(4);
+    const form = screen().getByRole("dialog", { name: "Conectar Google Drive" });
+    expect(form.textContent).toContain("Você entra na página da Composio, em inglês, e volta para cá.");
+    expect(within(form).queryByLabelText("Endereço do servidor MCP")).toBeNull();
+    expect(within(form).queryByLabelText("Chave de API")).toBeNull();
+    expect(within(form).getByRole("button", { name: "Continuar na Composio" })).toBeTruthy();
+    await click(within(form).getByRole("button", { name: "Fechar" }));
+    await settle(2);
+    // Its Connect goes straight there.
+    await pick(storeOf(), "Google Drive");
+    expect(screen().queryAllByRole("dialog")).toEqual([]);
     expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
       serverUrl: "https://backend.composio.dev/api/v3.1/toolkits/googledrive",
       label: "Google Drive",

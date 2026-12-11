@@ -568,7 +568,7 @@ describe("Computadores", () => {
     const t = await translator("pt-BR");
     expect(reduceTexts(t, { kind: "folder", path: "/Users/dev/Projects/loja/" })).toEqual({
       title: "Remover loja?",
-      text: "Nenhum agente usa mais esta pasta neste computador. Para liberar de novo, só no próprio computador.",
+      text: "Nenhum agente daqui pode mais usar esta pasta. Só o próprio computador pode liberar de novo.",
       action: "Remover",
       done: "loja foi removida.",
       input: { removeFolder: { path: "/Users/dev/Projects/loja/" } },

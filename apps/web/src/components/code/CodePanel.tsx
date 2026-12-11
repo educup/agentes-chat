@@ -38,7 +38,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { CommandsPane, useCommandsLine } from "./CodeCommands";
 import { FilesPane } from "./CodeFiles";
-import { type GitOpened, GitPane } from "./CodeGit";
+import { type GitOpened, GitPane, NotReady } from "./CodeGit";
 import { ComputerScreenBody, PhoneScreenBody } from "./CodeScreen";
 import { CodeSection, type SectionAction, type SectionDrag, type SectionSlots } from "./CodeSection";
 import { CodeHorizon } from "./CodeSky";
@@ -506,7 +506,7 @@ export function CodeOverview({
             focusKey={focusKey}
           />
         ) : (
-          <p className="code-empty">{t("codeSessions.panel.notReady")}</p>
+          <NotReady session={session} />
         );
     }
   };

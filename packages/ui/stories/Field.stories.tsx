@@ -70,11 +70,11 @@ export const LabelAside: Story = {
 export const Disabled: Story = { args: { children: <Input defaultValue="Acme" disabled /> } };
 export const NearLimit: Story = {
   name: "Near the limit",
-  args: { label: "Description", children: <Textarea readOnly value={"A".repeat(112)} limit={limit} /> },
+  args: { label: "Description", children: <Textarea value={"A".repeat(112)} onChange={() => {}} limit={limit} /> },
 };
 export const OverLimit: Story = {
   name: "Over the limit",
-  args: { label: "Description", children: <Textarea readOnly value={"A".repeat(134)} limit={limit} /> },
+  args: { label: "Description", children: <Textarea value={"A".repeat(134)} onChange={() => {}} limit={limit} /> },
 };
 export const LongValue: Story = {
   name: "Long value",

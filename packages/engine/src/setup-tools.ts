@@ -2,7 +2,7 @@ import { createMemoryPubSub, holdEvents, type PubSub } from "@agenteschat/adapte
 import { and, count, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import { isKnownProvider, PROVIDERS } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
-import { actWithUndo, recordAgentActions } from "./agent-actions";
+import { actWithUndo, recordAgentActions, WORKSPACE_ACTION_KIND } from "./agent-actions";
 import {
   AGENT_PROPOSAL_CARD,
   type AgentProposalCard,
@@ -74,7 +74,6 @@ import {
   MAX_INVITES_PER_CARD,
   offerWorkspaceAction,
   type ServerLinks,
-  WORKSPACE_ACTION_KIND,
   workspaceAction,
   workspaceActionTool,
 } from "./workspace-actions";

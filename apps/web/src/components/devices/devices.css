@@ -481,6 +481,37 @@ a.dv-row__detail {
   color: var(--ink2);
   font-weight: 500;
 }
+/* Wide, a done step is one line: its title, and what it found at the line's end. One opened again (its extras
+   showing) reads as a step. */
+@media (width > 640px) {
+  .dv-step[data-state="done"]:not(:has(> .dv-step__more)) {
+    grid-template-columns: 24px auto minmax(0, 1fr);
+    grid-template-areas: "mark title text";
+  }
+  .dv-step[data-state="done"]:not(:has(> .dv-step__more)) .dv-step__text {
+    margin-top: 0;
+    text-align: end;
+  }
+}
+/* A phone: what it found follows the title on its line, or goes whole under it, the mark on the first line. */
+@media (width <= 640px) {
+  .dv-step[data-state="done"]:not(:has(> .dv-step__more)) .dv-step__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-self: start;
+    align-items: baseline;
+    column-gap: var(--space-2);
+    grid-area: title;
+    min-width: 0;
+  }
+  .dv-step[data-state="done"]:not(:has(> .dv-step__more)) .dv-step__text {
+    margin: 0;
+  }
+  .dv-step[data-state="done"]:not(:has(> .dv-step__more)) .dv-step__mark {
+    align-self: start;
+    translate: 0 calc((20px - 100%) / 2);
+  }
+}
 .dv-step[data-state="current"] .dv-step__mark {
   color: var(--ink);
   background: var(--raised);
@@ -741,10 +772,6 @@ a.dv-row__detail {
     flex-direction: column;
     gap: 0;
   }
-  /* A dialog's lone main button fills a phone's width (rule 23). */
-  .ac-dialog__foot > .ac-btn--primary:only-child {
-    flex: 1;
-  }
 }
 
 /* ---------- QR card --------------------------------------------------------------------
@@ -771,11 +798,6 @@ a.dv-row__detail {
   box-shadow: inset 0 0 0 1px var(--line);
   flex: none;
   overflow: hidden;
-}
-.dv-qr__code > svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 .dv-qr__text {
   display: flex;
@@ -1007,8 +1029,9 @@ a.dv-chiplink:hover {
   padding: 0 var(--space-4) var(--space-4);
 }
 
-/* A computer asking to join, on top of the list: its portrait and title (capitals at the portrait's top), Deny and Let
-   it join centred on the portrait, and what it says about itself under them at the row's full width. */
+/* A computer asking to join, on top of the list: its portrait and title (capitals at the portrait's top), what it says
+   about itself under the title, Deny and Let it join centred on both; a phone puts what it says and the buttons under
+   them at the row's full width. */
 .ac-list__row.dv-row--ask {
   grid-template-columns: 48px minmax(0, 1fr) auto;
   row-gap: var(--space-2);
@@ -1029,6 +1052,16 @@ a.dv-chiplink:hover {
   grid-column: 3;
   grid-row: 1;
   align-self: center;
+}
+/* Wide, the title and what it says stack beside the portrait as a list row's two lines, never a portrait's height
+   apart. */
+@media (width > 640px) {
+  .dv-row--ask > .dv-row__main {
+    display: flex;
+    grid-column: 2;
+    min-height: 0;
+    margin-block-start: 0;
+  }
 }
 @media (width <= 640px) {
   .dv-row--ask .dv-row__name {

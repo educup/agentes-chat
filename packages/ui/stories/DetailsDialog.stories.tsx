@@ -2,7 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "../src/components/Button";
 import { Chip } from "../src/components/Chip";
+import { CloseButton } from "../src/components/CloseButton";
 import { DetailsDialog, DetailsSection } from "../src/components/DetailsDialog";
+import { MenuItem, MoreMenu } from "../src/components/Menu";
 import { Icon } from "../src/icons/Icon";
 
 const body = (
@@ -51,7 +53,11 @@ export const WithActions: Story = {
         <Button size="sm">Edit</Button>
       </>
     ),
-    more: <Button size="sm" variant="ghost" iconOnly icon="close" aria-label="More actions" />,
+    more: (
+      <MoreMenu label="More actions">
+        <MenuItem onSelect={fn()}>Duplicate</MenuItem>
+      </MoreMenu>
+    ),
   },
 };
 export const Large: Story = { args: { size: "lg" } };
@@ -68,13 +74,17 @@ export const WithFooter: Story = {
     ),
   },
 };
+/** The side column brings its own close at the top right, as a task's conversation does. */
 export const WithSide: Story = {
   name: "With a side column",
   args: {
     size: "lg",
     side: (
-      <div style={{ padding: 16 }}>
-        <strong>Conversation</strong>
+      <div style={{ padding: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <strong>Conversation</strong>
+          <CloseButton label="Close the conversation" onClick={fn()} />
+        </div>
         <p>Ada: I added the Acme totals.</p>
         <p>Walter: Thanks, checking.</p>
       </div>
@@ -83,7 +93,7 @@ export const WithSide: Story = {
 };
 export const TitleHidden: Story = {
   name: "Title drawn by the content",
-  args: { eyebrow: <Chip>#42</Chip>, titleHidden: true, children: <h2 style={{ margin: 16 }}>Edited in place</h2> },
+  args: { eyebrow: <Chip>#42</Chip>, titleHidden: true, children: <h2 style={{ margin: 0 }}>Edited in place</h2> },
 };
 export const Unsaved: Story = {
   name: "Unsaved edits (Esc asks)",

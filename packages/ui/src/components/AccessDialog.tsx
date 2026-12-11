@@ -78,7 +78,7 @@ function AccessRow({
   onChange,
   onRemove,
   removeLabel,
-  disabled,
+  readOnly,
 }: {
   subject: AccessSubject;
   value: string;
@@ -87,7 +87,8 @@ function AccessRow({
   onChange: (value: string) => void;
   onRemove?: () => void;
   removeLabel?: string;
-  disabled?: boolean;
+  /** Only to look at: the level as words, with no select and no slot to take anyone out. */
+  readOnly?: boolean;
 }) {
   return (
     <div className="ac-access__row ac-actrow">
@@ -96,16 +97,24 @@ function AccessRow({
         <span className="ac-access__name">{subject.name}</span>
         {subject.detail && <span className="ac-access__detail">{subject.detail}</span>}
       </span>
-      <Select
-        size="sm"
-        aria-label={label}
-        value={value}
-        onValueChange={onChange}
-        options={options}
-        disabled={disabled || options.length < 2}
-      />
-      {/* A slot in every row, so the levels line up whether or not this one can be taken out. */}
-      <span className="ac-access__remove">{onRemove && <CloseButton label={removeLabel} onClick={onRemove} />}</span>
+      {readOnly ? (
+        <span className="ac-access__level">{options.find((o) => o.value === value)?.label}</span>
+      ) : (
+        <>
+          <Select
+            size="sm"
+            aria-label={label}
+            value={value}
+            onValueChange={onChange}
+            options={options}
+            disabled={options.length < 2}
+          />
+          {/* A slot in every row, so the levels line up whether or not this one can be taken out. */}
+          <span className="ac-access__remove">
+            {onRemove && <CloseButton label={removeLabel} onClick={onRemove} />}
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -181,7 +190,7 @@ export function AccessDialog<L extends string = string>({
                 options={b.levels}
                 label={labels.levelOf(b.name)}
                 onChange={(v) => b.onChange(v as L)}
-                disabled={readOnly}
+                readOnly={readOnly}
               />
             ))}
             {listed.map((s) => (
@@ -192,9 +201,9 @@ export function AccessDialog<L extends string = string>({
                 options={levelsFor(s)}
                 label={labels.levelOf(s.name)}
                 onChange={(v) => onLevelChange(s, v as L)}
-                onRemove={readOnly ? undefined : () => onLevelChange(s, null)}
+                onRemove={() => onLevelChange(s, null)}
                 removeLabel={labels.removeOf(s.name)}
-                disabled={readOnly}
+                readOnly={readOnly}
               />
             ))}
           </div>

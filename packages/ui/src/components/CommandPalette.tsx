@@ -128,7 +128,10 @@ export function CommandPalette({
           </div>
           <div className="ac-palette__list" role="listbox" id={listId} aria-label={listLabel}>
             {shown.length === 0 ? (
-              <p className="ac-palette__empty">{emptyText(q)}</p>
+              // "Nothing matches" answers a typed query: with none typed, the list just stays empty.
+              q.trim() ? (
+                <p className="ac-palette__empty">{emptyText(q)}</p>
+              ) : null
             ) : (
               shown.map((item, i) => {
                 const heading = item.group !== shown[i - 1]?.group;
@@ -151,8 +154,10 @@ export function CommandPalette({
                       onKeyDown={() => {}}
                     >
                       <span className="ac-menu__leading ac-palette__mark">{item.mark}</span>
-                      <span className="ac-palette__label">{item.label}</span>
-                      {item.sub && <span className="ac-palette__sub">{item.sub}</span>}
+                      <span className="ac-palette__text">
+                        <span className="ac-palette__label">{item.label}</span>
+                        {item.sub && <span className="ac-palette__sub">{item.sub}</span>}
+                      </span>
                       {i === current && <Kbd className="ac-palette__enter">↵</Kbd>}
                       {item.trail && <span className="ac-palette__trail">{item.trail}</span>}
                     </div>

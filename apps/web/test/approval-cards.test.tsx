@@ -162,6 +162,40 @@ describe("The inbox: the request beside the list", () => {
     expect(state.calls.find((c) => c.method === "approvals.approve")?.args).toEqual([ORG_ID, "ap-merge", undefined]);
   });
 
+  test("a move to the Drive's trash says what goes, warns of nothing, takes one click, and names its files", async () => {
+    const state = inbox(asked("ap-merge"));
+    const merge = state.approvals.find((a) => a.id === "ap-merge");
+    if (!merge) throw new Error("no approval");
+    Object.assign(merge, {
+      tool: "delete_files",
+      scope: "drive:write",
+      title: "Move 2 files and the folder Rascunhos antigos to the Drive's trash",
+      detail: "Rascunho do 3º trimestre, relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada.png",
+      connector: null,
+      params: {
+        artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"],
+        folders: ["Rascunhos antigos"],
+      },
+      why: "O Walter pediu para limpar os rascunhos antigos.",
+    });
+    await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+    await settle(6);
+    await click(row("ap-merge"));
+    expect(read().querySelector(".ib-read__title")?.textContent).toBe("Mover 3 itens para a lixeira do Drive");
+    // The trash keeps them 30 days: no "can't be undone", and a click approves (no hold).
+    expect(read().querySelector(".rqp__warning")).toBeNull();
+    expect(read().querySelector(".ap-hold")).toBeNull();
+    await click(within(read()).getByRole("button", { name: "Detalhes do pedido" }));
+    // Its files by title, never by id (the technical details keep the call as it was sent).
+    expect(read().querySelector(".ap-exact__rows")?.textContent).toBe(
+      "FilesRascunho do 3º trimestre, relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada.pngFoldersRascunhos antigos",
+    );
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    const acts = read().querySelector(".rqp__acts") as HTMLElement;
+    await click(acts.querySelector('[data-approve="ap-merge"]') as HTMLElement);
+    expect(state.calls.find((c) => c.method === "approvals.approve")?.args).toEqual([ORG_ID, "ap-merge", undefined]);
+  });
+
   test("a request that names no place it acts has no line with the service's mark alone under its title", async () => {
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(inbox(asked("ap-deploy", ATLAS_ID))) });
     await settle(6);

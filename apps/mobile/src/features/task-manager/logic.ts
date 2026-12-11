@@ -10,6 +10,7 @@ import {
   tasksOf,
   taskWaitWords,
   taskWhere,
+  waitLeadOf,
   waitsFor,
   waitsOnPerson,
 } from "@agenteschat/client/lib/task-manager";
@@ -75,6 +76,22 @@ export function taskStateWords(
   if (state === "queued") return { state: t("taskManager.state.queued"), next: null };
   if (state === "stopping") return { state: t("taskManager.state.stopping"), next: null };
   return taskWaitWords(t, locale, task, now) ?? { state: t("taskManager.state.answer"), next: null };
+}
+
+/**
+ * A task's screen: the row to what holds it when no person does (`waitLeadOf`), its plan or budget's usage, its
+ * computer while away. A computer's line has its own row (`linePlace`).
+ */
+export function heldRow(
+  t: TFunction,
+  task: Parameters<typeof waitLeadOf>[0] & Pick<ManagedTask, "agentId" | "line">,
+  state: RowState,
+): { icon: "chart" | "laptop"; label: string; href: AppHref } | null {
+  const lead = state === "stopping" ? null : waitLeadOf(task);
+  if (lead?.to === "usage") return { icon: "chart", label: t("taskManager.capacity.usage"), href: "/usage" };
+  if (lead?.to === "computer" && !linePlace(task))
+    return { icon: "laptop", label: t("queue.openComputer"), href: `/computer/${task.agentId}` };
+  return null;
 }
 
 /**
