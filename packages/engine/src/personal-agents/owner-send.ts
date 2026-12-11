@@ -12,11 +12,30 @@ export async function ownerAloneHolds(
   db: Executor,
   ctx: { orgId: string; agentId: string; runId?: string | null; channelId?: string | null },
   owner: string,
+  /** A send from a mailbox (forty-first round): it must be `owner`'s alone too (`mailboxOwnerAlone`). */
+  options: { mailbox?: string } = {},
 ): Promise<boolean> {
   if (!ctx.runId || !ctx.channelId) return false;
   const kept = await storedAudience(db, ctx.orgId, ctx.runId);
   if (kept?.length !== 1 || kept[0] !== owner) return false;
+  if (options.mailbox && !(await mailboxOwnerAlone(db, ctx.orgId, options.mailbox, owner))) return false;
   return ownerDmAlone(db, ctx, owner);
+}
+
+/**
+ * Whether mailbox `accountId` is `owner`'s alone (forty-first round): no agent but `owner`'s own personal agents holds
+ * a mail grant on it, so what a send leaves there (its copy in Sent, Bcc included) is read by no one else. An
+ * organization's mailbox (ADR 0038: `support@`, connected by one person and given to workspace agents) is not. A mail
+ * grant takes the audience lock (`agent_scopes_audience_lock`), so this holds through the send's transaction.
+ */
+export async function mailboxOwnerAlone(db: Executor, orgId: string, accountId: string, owner: string) {
+  const others = rowsOf<{ id: string }>(
+    await db.execute(sql`select s.id from agent_scopes s join agents a on a.id = s.agent_id
+      where s.org_id = ${orgId}::uuid and s.connection_id = ${accountId}::uuid and s.scope like 'mail:%'
+        and not (a.scope = 'personal' and a.owner_user_id = ${owner})
+      limit 1`),
+  );
+  return others.length === 0;
 }
 
 /**

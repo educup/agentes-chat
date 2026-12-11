@@ -414,7 +414,14 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
               notice: {
                 kind: "follow_up",
                 text: note,
-                refs: { runId: run.id, at, about, state: "pending", ...(personId ? { personId } : {}) },
+                refs: {
+                  runId: run.id,
+                  heldFrom: run.id,
+                  at,
+                  about,
+                  state: "pending",
+                  ...(personId ? { personId } : {}),
+                },
               },
             },
           });

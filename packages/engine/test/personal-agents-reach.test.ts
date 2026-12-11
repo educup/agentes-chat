@@ -879,8 +879,8 @@ describe("round 2 review fixes (ADR 0283 phase 2)", () => {
         sql`select count(*)::int as n from pg_trigger where tgname like '%_audience_lock' and not tgisinternal`,
       ),
     );
-    // Nine since the twentieth round: sealing a thread takes it too.
-    expect(triggers?.n).toBe(9);
+    // Nine since the twentieth round: sealing a thread takes it too; ten since the forty-first, a mail grant.
+    expect(triggers?.n).toBe(10);
   });
 
   test("a consultation's saved answer is withheld where its audience grew, and its detail shows only to its readers", async () => {

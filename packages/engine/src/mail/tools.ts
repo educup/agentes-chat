@@ -1009,7 +1009,9 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
               // send goes. The audience lock first, then the run's row (R9, twenty-seventh round).
               if (personal) await lockAudience(tx, ctx.orgId);
               const gated = await runReachedLocked(tx, ctx.orgId, ctx.runId);
-              if (gated && !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner)))) throw new MailHeld();
+              // The mailbox its owner's alone, read under that lock too (forty-first round).
+              if (gated && !(ctx.approved && owner && (await ownerAloneHolds(tx, ctx, owner, { mailbox: account.id }))))
+                throw new MailHeld();
               return withMailbox({ ...ctx, db: tx }, account, send(gated), false, false);
             });
           } catch (error) {

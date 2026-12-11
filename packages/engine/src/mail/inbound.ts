@@ -23,7 +23,7 @@ import {
 } from "./accounts";
 import { agentMailPolicy, mailPolicyRefusal } from "./policies";
 import { formatAddress, matchesAddressRules, oneLine } from "./text";
-import { type MailFilter, watchesFor } from "./watches";
+import { checkWatchFolder, type MailFilter, watchesFor } from "./watches";
 
 const { mailWatches, mailSeen, mailAccounts, routines, routineRuns } = schema;
 
@@ -328,7 +328,7 @@ export async function pollMailWatches(
   const errorBefore = new Date(now.getTime() - options.intervalMs * ERROR_BACKOFF_INTERVALS);
   const claimed = await deps.db.transaction(async (tx) => {
     const rows = await tx
-      .select({ watch: mailWatches })
+      .select({ watch: mailWatches, agentId: routines.agentId })
       .from(mailWatches)
       .innerJoin(mailAccounts, eq(mailAccounts.id, mailWatches.accountId))
       .innerJoin(routines, eq(routines.id, mailWatches.routineId))
@@ -355,7 +355,7 @@ export async function pollMailWatches(
     if (ids.length > 0) {
       await tx.update(mailWatches).set({ lastCheckedAt: now }).where(inArray(mailWatches.id, ids));
     }
-    return rows.map((r) => r.watch);
+    return rows.map((r) => ({ ...r.watch, agentId: r.agentId }));
   });
   let fired = 0;
   let failed = 0;
@@ -366,6 +366,9 @@ export async function pollMailWatches(
       const poller = account ? pollers[account.via] : undefined;
       if (!account || !poller) continue;
       try {
+        // A folder its agent's mailbox policy left out since stays that watch's error, never polled nor made active
+        // again; one allowed again is polled (forty-first round).
+        await checkWatchFolder(deps.db, account.orgId, w.agentId, account.id, w.folder);
         const ref = await accountRef(deps, account);
         const state =
           w.lastUid !== null && w.uidValidity !== null ? { lastUid: w.lastUid, uidValidity: w.uidValidity } : null;
@@ -395,12 +398,14 @@ export async function pollMailWatches(
         } else {
           await deps.db
             .update(mailWatches)
-            .set({ status: "error", lastError: String(error).slice(0, 300), updatedAt: now })
+            .set({ status: "error", lastError: errorOf(error).slice(0, 300), updatedAt: now })
             .where(eq(mailWatches.id, w.id));
         }
       }
     }
   };
+  const errorOf = (error: unknown) =>
+    (error as { code?: unknown }).code === "mail.folder_not_allowed" ? "mail.folder_not_allowed" : String(error);
   await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 5) }, worker));
   return { checked: claimed.length, fired, failed };
 }

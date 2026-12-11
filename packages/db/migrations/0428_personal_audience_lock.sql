@@ -23,6 +23,10 @@ CREATE TRIGGER artifacts_audience_lock BEFORE UPDATE OF share, share_user_ids, s
   ON artifacts FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
 CREATE TRIGGER org_roles_audience_lock BEFORE UPDATE OF permissions ON org_roles
   FOR EACH ROW EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
+-- Forty-first round: a mail grant widens who reads what a send leaves in a mailbox (its Sent folder), which an owner's
+-- send on their card checks under this lock (`mailboxOwnerAlone`).
+CREATE TRIGGER agent_scopes_audience_lock BEFORE INSERT OR UPDATE ON agent_scopes
+  FOR EACH ROW WHEN (NEW.scope LIKE 'mail:%') EXECUTE FUNCTION personal_audience_lock();--> statement-breakpoint
 -- Twentieth round: sealing a thread (ADR 0190) changes what a held run may publish from it, as a widening write does:
 -- it waits for a publication holding the lock (`proposeFromItem`) and that one for it.
 CREATE TRIGGER confidential_threads_audience_lock BEFORE INSERT ON confidential_threads
@@ -339,7 +343,11 @@ BEGIN
         (OLD.meta -> 'sayNow' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'sayNow' ->> 'runId')
         OR (OLD.meta -> 'notice' ->> 'kind') IS DISTINCT FROM (NEW.meta -> 'notice' ->> 'kind')
         OR (OLD.meta -> 'notice' -> 'refs' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'runId')
-        OR (OLD.meta -> 'notice' -> 'refs' ->> 'wake') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'wake')) THEN
+        OR (OLD.meta -> 'notice' -> 'refs' ->> 'wake') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'wake')
+        -- Forty-first round: whose reach it carries (`run_provenance_of`) is fixed too.
+        OR (OLD.meta -> 'notice' -> 'refs' ->> 'heldFrom') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'heldFrom')
+        OR (OLD.meta -> 'choiceReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'choiceReply' ->> 'id')
+        OR (OLD.meta -> 'blockReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'blockReply' ->> 'id')) THEN
       RAISE EXCEPTION 'message.meta_immutable' USING ERRCODE = 'P0001';
     END IF;
     -- A stored audience is never removed nor widened: a held message stays held, to the same people or fewer.
@@ -560,6 +568,15 @@ BEGIN
   END IF;
   RETURN r;
 END $$;--> statement-breakpoint
+-- The runs that produced a file (forty-first round, one definition for every reader, `fileProducersSql` in the
+-- engine): its versions, its live document's changes, the ones a compaction folded or a copy carried
+-- (`live_docs.folded_run_ids`), and the runs that stored its pictures, fonts and screens (`live_assets`).
+CREATE OR REPLACE FUNCTION file_producers(a uuid) RETURNS SETOF uuid LANGUAGE sql STABLE AS $$
+  select v.run_id from artifact_versions v where v.artifact_id = a and v.run_id is not null
+  union select u.run_id from live_doc_updates u where u.artifact_id = a and u.run_id is not null
+  union select unnest(d.folded_run_ids) from live_docs d where d.artifact_id = a
+  union select s.run_id from live_assets s where s.artifact_id = a and s.run_id is not null
+$$;--> statement-breakpoint
 -- What a message carries into the run that reads it.
 CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE sql STABLE AS $$
   select (case when m.audience is null then '{}'::jsonb else jsonb_build_object('audience', to_jsonb(m.audience)) end)
@@ -578,13 +595,14 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
       -- Thirty-ninth round: words moved out of a reached run's conversation to its owner's DM carry its reach: a notice
       -- held from that run (`notice.refs.heldFrom`: a poll's result, a wiki page's), and an answer to a card a reached
       -- run made (`choiceReply.id`, `blockReply.id`: it copies the card's questions and labels).
+      -- Forty-first round: so does every line written for a run with its words (`forRunId`, no `agent_run_id`): a
+      -- `say_now` line (`sayNow.runId`) and every notice written for a run (`notice.refs.heldFrom`, stamped by each
+      -- writer: a poll's result in place, a follow-up, a proposal's or a hand-back's outcome).
       or exists (select 1 from agent_runs hr where hr.personal_reached
-        and hr.id::text = m.meta->'notice'->'refs'->>'heldFrom')
-      or exists (select 1 from agent_runs fr where fr.personal_reached and fr.id in (
-        select v.run_id from artifact_versions v
-          where v.artifact_id::text = coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')
-        union select u.run_id from live_doc_updates u
-          where u.artifact_id::text = coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')))
+        and hr.id::text in (m.meta->'notice'->'refs'->>'heldFrom', m.meta->'sayNow'->>'runId'))
+      or exists (select 1 from agent_runs fr where fr.personal_reached and fr.id in (select fp from file_producers(
+        case when coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          then coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')::uuid end) fp))
       then '{"reached": true}'::jsonb else '{}'::jsonb end)
 $$;--> statement-breakpoint
 -- What a run carries into the one that goes on from it (its transcript carried over).

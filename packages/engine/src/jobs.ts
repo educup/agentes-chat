@@ -23,7 +23,7 @@ import { type ArtifactDeps, announceFileConversation } from "./artifacts";
 import { PLAN_OPENED_JOB } from "./audience";
 import { routinePostRun, runAuthorityById } from "./authority";
 import { AUTONOMY_REPORT_JOB, queueAutonomyEmail } from "./autonomy-report";
-import { closePoll, POLL_CLOSE_JOB } from "./blocks";
+import { closePoll, POLL_CLOSE_JOB, pollRetryAt } from "./blocks";
 import { PLAN_LENT_JOB } from "./brain-settings";
 import { type BrakeReport, brakeWakes, callableAgents, LATER_JOB, notCallableWhy } from "./brakes";
 import { HANDOFF_REMIND_JOB, remindBrowserHandoff } from "./browser/handoff";
@@ -978,7 +978,22 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A vote's time came: it closes and the agent hears the result (ADR 0113).
     [POLL_CLOSE_JOB]: async (job) => {
       if (!deps.artifacts) throw new Error("Files are unavailable");
-      await closePoll(deps.artifacts, orgOf(job), String(job.payload.artifactId));
+      const artifactId = String(job.payload.artifactId);
+      try {
+        await closePoll(deps.artifacts, orgOf(job), artifactId);
+      } catch (error) {
+        // Within its window its job is queued again, whatever its attempts (forty-first round); past it, the close
+        // stands heard by nobody, so a failure here is the job's own.
+        const next = await pollRetryAt(deps.db, orgOf(job), artifactId);
+        if (!next) throw error;
+        await enqueue(deps.db, {
+          orgId: orgOf(job),
+          kind: POLL_CLOSE_JOB,
+          payload: { artifactId },
+          dedupeKey: `${POLL_CLOSE_JOB}:${artifactId}:${next.getTime()}`,
+          runAt: next,
+        });
+      }
     },
     // Something landed where a waiting run would read it: its asks, or its own requests, are checked now.
     [EARLY_CHECK_JOB]: async (job) => {

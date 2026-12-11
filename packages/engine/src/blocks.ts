@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
+import { and, count, type Database, type Executor, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
 import { type ApprovalView, listApprovals } from "./approvals";
 import {
@@ -45,8 +45,29 @@ export const SHOW_BLOCK_TOOL = "show_block";
 export const START_POLL_TOOL = "start_poll";
 export const ASK_CHOICES_TOOL = "ask_choices";
 export const POLL_CLOSE_JOB = "poll.close";
-/** How long past its time a poll's result waits for somewhere to go before it closes, heard by nobody. */
+/**
+ * How long past its time a poll's result keeps trying to be read and heard (forty-first round: whatever stops it, and
+ * whatever its job's attempts): its job is queued again until then (`pollRetryAt`); after that it closes, heard by
+ * nobody.
+ */
 export const POLL_RESULT_PATIENCE_MS = 2 * 3600_000;
+/** How often, within that window, a poll whose result couldn't be heard tries again. */
+export const POLL_RESULT_RETRY_MS = 10 * 60_000;
+
+/**
+ * When a poll whose close failed tries again (forty-first round): within its window (`POLL_RESULT_PATIENCE_MS` past
+ * its time), every `POLL_RESULT_RETRY_MS` and once right after the window ends. Null: closed, gone or past its window.
+ */
+export async function pollRetryAt(db: Executor, orgId: string, artifactId: string, now = Date.now()) {
+  const [row] = await db
+    .select({ closesAt: polls.closesAt, closedAt: polls.closedAt })
+    .from(polls)
+    .where(and(eq(polls.artifactId, artifactId), eq(polls.orgId, orgId)));
+  if (!row || row.closedAt) return null;
+  const end = row.closesAt.getTime() + POLL_RESULT_PATIENCE_MS;
+  if (now > end) return null;
+  return new Date(Math.min(now + POLL_RESULT_RETRY_MS, end + 1000));
+}
 
 const DEFAULT_POLL_HOURS = 24;
 const MAX_POLL_HOURS = 7 * 24;
@@ -260,51 +281,77 @@ export async function closePoll(deps: ArtifactDeps, orgId: string, artifactId: s
       const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, row.channelId);
       return { poll, channelId: row.channelId, delivered: null };
     }
-    // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
-    // run keeps, so it reads its own poll.
-    const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
-    const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
-    if (a.content.kind !== "poll" || !a.channelId) return null;
-    const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
-    const notice: Notice = {
-      kind: "poll_result",
-      from: "Your poll",
-      text: await resultText(tx as unknown as Database, a.content, poll),
-      refs: { artifactId, runId: run.id },
-    };
-    let delivered = await deliverNoticeIfHeard(tx, run, notice);
-    if (!delivered) {
-      // Its conversation grew past the run's readers since (thirty-seventh round): the result goes to the personal
-      // agent's owner's DM with it, held to the run's audience; with no such place, the close rolls back and its job
-      // tries again later, never a poll closed whose result nobody heard.
-      const place = await heldAnswerPlace(tx, orgId, run.agentId, null);
-      if (!place) {
-        // Nowhere to go, long past its time (the agent no longer personal, its owner gone): it closes, heard by nobody,
-        // as with no run, instead of taking votes forever (thirty-ninth round).
-        if (Date.now() - closed.closesAt.getTime() > POLL_RESULT_PATIENCE_MS)
-          return { poll, channelId: a.channelId, delivered: null };
-        throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
-      }
-      delivered = await deliverNotice(tx, {
-        orgId,
-        agentId: run.agentId,
-        channelId: place.channelId,
-        threadId: null,
-        hop: run.hop,
-        stretchId: null,
-        // Held from the run that asked (thirty-ninth round): who reads it carries what that run reached.
-        notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
-        body: forPeople(notice),
-        trigger: "dm",
-        forRunId: run.id,
-      });
+    // Past its window (forty-first round), whatever stops its result being read or heard closes it, heard by nobody:
+    // tried in a savepoint, so what failed is undone and the close stands.
+    const patient = Date.now() - closed.closesAt.getTime() <= POLL_RESULT_PATIENCE_MS;
+    const channelId = row.channelId;
+    const asked = { agentId: row.agentId, channelId };
+    if (!patient) {
+      const heard = await tx
+        .transaction((sp) => hearPoll(sp, deps, orgId, artifactId, run, asked, closed))
+        .catch(() => null);
+      return (
+        heard ?? {
+          poll: await loadPollView(tx as unknown as Database, orgId, artifactId, channelId),
+          channelId,
+          delivered: null,
+        }
+      );
     }
-    return { poll, channelId: a.channelId, delivered };
+    return hearPoll(tx, deps, orgId, artifactId, run, asked, closed);
   });
   if (!out) return null;
   await publishChannelEvent(deps.pubsub, { type: "poll.updated", channelId: out.channelId, poll: out.poll });
   if (out.delivered) await publishDelivery(deps.pubsub, out.delivered).catch(() => {});
   return out.poll;
+}
+
+/** A closed poll's result, read as the run that asked and delivered where its readers alone read (`closePoll`). */
+async function hearPoll(
+  tx: Executor,
+  deps: ArtifactDeps,
+  orgId: string,
+  artifactId: string,
+  run: typeof agentRuns.$inferSelect,
+  row: { agentId: string; channelId: string },
+  closed: { runId: string; closesAt: Date },
+) {
+  // Read as the run that asked (thirty-fifth round): a poll a reached run made is held to its audience, which that
+  // run keeps, so it reads its own poll.
+  const actor = { type: "agent" as const, agentId: row.agentId, channelId: row.channelId, runId: closed.runId };
+  const a = await getArtifact({ ...deps, db: tx as unknown as Database }, actor, orgId, artifactId);
+  if (a.content.kind !== "poll" || !a.channelId) return null;
+  const poll = await loadPollView(tx as unknown as Database, orgId, artifactId, a.channelId);
+  const notice: Notice = {
+    kind: "poll_result",
+    from: "Your poll",
+    text: await resultText(tx as unknown as Database, a.content, poll),
+    refs: { artifactId, runId: run.id },
+  };
+  let delivered = await deliverNoticeIfHeard(tx, run, notice);
+  if (!delivered) {
+    // Its conversation grew past the run's readers since (thirty-seventh round): the result goes to the personal
+    // agent's owner's DM with it, held to the run's audience; with no such place, the close rolls back and its job
+    // tries again later, never a poll closed whose result nobody heard.
+    const place = await heldAnswerPlace(tx, orgId, run.agentId, null);
+    // Nowhere to go (the agent no longer personal, its owner gone): tried again within its window, then closed,
+    // heard by nobody (thirty-ninth and forty-first rounds).
+    if (!place) throw new ConflictError("The poll's result can't be delivered yet", "poll.result_pending");
+    delivered = await deliverNotice(tx, {
+      orgId,
+      agentId: run.agentId,
+      channelId: place.channelId,
+      threadId: null,
+      hop: run.hop,
+      stretchId: null,
+      // Held from the run that asked (thirty-ninth round): who reads it carries what that run reached.
+      notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
+      body: forPeople(notice),
+      trigger: "dm",
+      forRunId: run.id,
+    });
+  }
+  return { poll, channelId: a.channelId, delivered };
 }
 
 type ReplyDeps = ArtifactDeps & { pubsub: PubSub; judge?: Judge; talker?: Talker };
