@@ -356,7 +356,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} ist dein Code zum Anmelden bei agentes.chat`,
+    subject: (code) => `${code} ist dein Code zum Anmelden bei ${brand.name}`,
     preheader: "Gib ihn auf der Anmeldeseite ein. Er gilt 10 Minuten lang.",
     headline: "Dein Anmeldecode",
     body: (email) => ["Gib diesen Code auf der Anmeldeseite ein, um dich beim Konto ", { b: email }, " anzumelden."],
@@ -367,7 +367,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "Er gilt 10 Minuten lang. Wenn du das nicht warst, gib ihn niemandem und sag den Leuten Bescheid, die diesen Server betreiben.",
-    why: "Du erhältst diese E-Mail, weil jemand einen Code angefordert hat, um sich bei deinem agentes.chat-Konto anzumelden.",
+    why: `Du erhältst diese E-Mail, weil jemand einen Code angefordert hat, um sich bei deinem ${brand.name}-Konto anzumelden.`,
   },
   emailChange: {
     code: {
@@ -775,7 +775,7 @@ export const words: EmailWords = {
         "Das bist nicht du? Gib diesen Code niemandem. Wer ihn eingibt, spricht in deinem Namen mit deinem Assistenten.",
       small: "Er gilt 10 Minuten lang. Wenn du das nicht warst, ignoriere diese E-Mail. Nichts wird verknüpft.",
       why: (surface) =>
-        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein agentes.chat-Konto zu verknüpfen.`,
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein ${brand.name}-Konto zu verknüpfen.`,
     },
     unavailable: {
       subject: (surface) => `Dein Assistent kann auf ${surface} noch nicht mit dir sprechen`,
@@ -787,10 +787,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Um ihn zu nutzen, bitte einen Admin deines Workspace, den Assistenten mit dir sprechen zu lassen. Frag dann im Chat noch einmal.",
-      button: "agentes.chat öffnen",
+      button: `${brand.name} öffnen`,
       small: "Wenn du das nicht warst, ignoriere diese E-Mail.",
       why: (surface) =>
-        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein agentes.chat-Konto zu verknüpfen.`,
+        `Du erhältst diese E-Mail, weil jemand auf ${surface} darum gebeten hat, dein ${brand.name}-Konto zu verknüpfen.`,
       picture: "Dein Assistent, noch nicht auf deinem Handy",
     },
   },

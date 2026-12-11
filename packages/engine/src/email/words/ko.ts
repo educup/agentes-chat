@@ -328,7 +328,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code}: agentes.chat 로그인 코드입니다`,
+    subject: (code) => `${code}: ${brand.name} 로그인 코드입니다`,
     preheader: "로그인 페이지에 입력하세요. 10분 동안 유효합니다.",
     headline: "로그인 코드",
     body: (email) => ["로그인 페이지에 이 코드를 입력하면 ", { b: email }, " 계정으로 로그인됩니다."],
@@ -339,7 +339,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "10분 동안 유효합니다. 본인이 요청하지 않았다면 아무에게도 알려주지 말고 이 서버 관리자에게 알려 주세요.",
-    why: "누군가 agentes.chat 계정에 로그인하기 위한 코드를 요청해서 이 메일을 보냈습니다.",
+    why: `누군가 ${brand.name} 계정에 로그인하기 위한 코드를 요청해서 이 메일을 보냈습니다.`,
   },
   emailChange: {
     code: {
@@ -713,7 +713,7 @@ export const words: EmailWords = {
       onlyYou:
         "본인이 아닌가요? 이 코드를 누구에게도 알려 주지 마세요. 코드를 입력한 사람이 내 이름으로 어시스턴트와 대화하게 됩니다.",
       small: "10분 동안 유효합니다. 본인이 아니라면 이 이메일을 무시하세요. 아무것도 연결되지 않습니다.",
-      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+      why: (surface) => `${surface}에서 누군가 ${brand.name} 계정 연결을 요청해서 이 이메일을 보냅니다.`,
     },
     unavailable: {
       subject: (surface) => `어시스턴트가 아직 ${surface}에서 대화할 수 없습니다`,
@@ -725,9 +725,9 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "사용하려면 워크스페이스 관리자에게 어시스턴트가 나와 대화할 수 있게 해 달라고 요청하세요. 그런 다음 채팅에서 다시 요청하세요.",
-      button: "agentes.chat 열기",
+      button: `${brand.name} 열기`,
       small: "본인이 아니라면 이 이메일을 무시하세요.",
-      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+      why: (surface) => `${surface}에서 누군가 ${brand.name} 계정 연결을 요청해서 이 이메일을 보냅니다.`,
       picture: "아직 휴대폰에 없는 어시스턴트",
     },
   },

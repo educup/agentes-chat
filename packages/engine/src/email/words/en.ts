@@ -376,7 +376,7 @@ export const en = {
   },
   /** A sign-in for an account with no password (`sign_in_code`): the code to type on the sign-in page. */
   signInCode: {
-    subject: (code: string) => `${code} is your code to sign in to agentes.chat`,
+    subject: (code: string) => `${code} is your code to sign in to ${brand.name}`,
     preheader: "Type it on the sign-in page. It works for 10 minutes.",
     headline: "Your sign-in code",
     body: (email: string): Text => ["Type this code on the sign-in page to sign in to the account ", { b: email }, "."],
@@ -387,7 +387,7 @@ export const en = {
     ],
     noSupport:
       "It works for 10 minutes. If it wasn't you, don't share it and tell the people who run this server." as Text,
-    why: "You got this email because someone asked to sign in to your agentes.chat account with a code.",
+    why: `You got this email because someone asked to sign in to your ${brand.name} account with a code.`,
   },
   emailChange: {
     code: {
@@ -817,7 +817,7 @@ export const en = {
       onlyYou: "Not you? Give this code to nobody. Whoever types it talks to your assistant as you.",
       small: "It works for 10 minutes. If it wasn't you, ignore this email. Nothing is linked.",
       why: (surface: string) =>
-        `You got this email because someone on ${surface} asked to link your agentes.chat account.`,
+        `You got this email because someone on ${surface} asked to link your ${brand.name} account.`,
     },
     /** A sender asked to link an account whose workspaces' assistants may not talk to it (`requestLink`). */
     unavailable: {
@@ -830,10 +830,10 @@ export const en = {
       ],
       askAdmin:
         "To use it, ask an admin of your workspace to let the assistant talk to you. Then ask again from the chat.",
-      button: "Open agentes.chat",
+      button: `Open ${brand.name}`,
       small: "If it wasn't you, ignore this email.",
       why: (surface: string) =>
-        `You got this email because someone on ${surface} asked to link your agentes.chat account.`,
+        `You got this email because someone on ${surface} asked to link your ${brand.name} account.`,
       /** The picture's alt text: the assistant beside the phone, switched off. */
       picture: "Your assistant, not on your phone yet",
     },

@@ -344,7 +344,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} è il tuo codice per accedere ad agentes.chat`,
+    subject: (code) => `${code} è il tuo codice per accedere ad ${brand.name}`,
     preheader: "Inseriscilo nella pagina di accesso. Vale 10 minuti.",
     headline: "Il tuo codice di accesso",
     body: (email) => ["Inserisci questo codice nella pagina di accesso per entrare nell'account ", { b: email }, "."],
@@ -354,7 +354,7 @@ export const words: EmailWords = {
       ".",
     ],
     noSupport: "Vale 10 minuti. Se non sei stato tu, non darlo a nessuno e avvisa chi gestisce questo server.",
-    why: "Ricevi questa email perché qualcuno ha chiesto un codice per accedere al tuo account agentes.chat.",
+    why: `Ricevi questa email perché qualcuno ha chiesto un codice per accedere al tuo account ${brand.name}.`,
   },
   emailChange: {
     code: {
@@ -757,7 +757,7 @@ export const words: EmailWords = {
       onlyYou: "Non sei tu? Non dare questo codice a nessuno. Chi lo scrive parla con il tuo assistente a nome tuo.",
       small: "Vale per 10 minuti. Se non sei stato tu, ignora questa email. Non viene collegato nulla.",
       why: (surface) =>
-        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account agentes.chat.`,
+        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account ${brand.name}.`,
     },
     unavailable: {
       subject: (surface) => `Il tuo assistente non può ancora parlarti su ${surface}`,
@@ -769,10 +769,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Per usarlo, chiedi a un admin del tuo spazio di lavoro di lasciare che l'assistente ti parli. Poi chiedi di nuovo dalla chat.",
-      button: "Apri agentes.chat",
+      button: `Apri ${brand.name}`,
       small: "Se non sei stato tu, ignora questa email.",
       why: (surface) =>
-        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account agentes.chat.`,
+        `Ricevi questa email perché qualcuno su ${surface} ha chiesto di collegare il tuo account ${brand.name}.`,
       picture: "Il tuo assistente, non ancora sul tuo telefono",
     },
   },

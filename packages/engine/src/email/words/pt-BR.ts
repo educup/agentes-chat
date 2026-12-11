@@ -328,7 +328,7 @@ export const ptBR: Words = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} é seu código para entrar no agentes.chat`,
+    subject: (code) => `${code} é seu código para entrar no ${brand.name}`,
     preheader: "Digite na página de entrada. Vale por 10 minutos.",
     headline: "Seu código para entrar",
     body: (email) => ["Digite este código na página de entrada para entrar na conta ", { b: email }, "."],
@@ -338,7 +338,7 @@ export const ptBR: Words = {
       ".",
     ],
     noSupport: "Vale por 10 minutos. Se não foi você, não passe para ninguém e avise quem cuida deste servidor.",
-    why: "Você recebeu este e-mail porque alguém pediu um código para entrar na sua conta do agentes.chat.",
+    why: `Você recebeu este e-mail porque alguém pediu um código para entrar na sua conta do ${brand.name}.`,
   },
   emailChange: {
     code: {
@@ -734,7 +734,7 @@ export const ptBR: Words = {
       onlyYou: "Não foi você? Não passe este código para ninguém. Quem digitar fala com seu assistente como você.",
       small: "Vale por 10 minutos. Se não foi você, ignore este e-mail. Nada é vinculado.",
       why: (surface) =>
-        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do ${brand.name}.`,
     },
     unavailable: {
       subject: (surface) => `Seu assistente ainda não pode falar com você no ${surface}`,
@@ -746,10 +746,10 @@ export const ptBR: Words = {
       ],
       askAdmin:
         "Para usar, peça a um admin do seu workspace para deixar o assistente falar com você. Depois peça de novo na conversa.",
-      button: "Abrir o agentes.chat",
+      button: `Abrir o ${brand.name}`,
       small: "Se não foi você, ignore este e-mail.",
       why: (surface) =>
-        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do agentes.chat.`,
+        `Você recebeu este e-mail porque alguém no ${surface} pediu para vincular sua conta do ${brand.name}.`,
       picture: "Seu assistente, ainda não no seu celular",
     },
   },

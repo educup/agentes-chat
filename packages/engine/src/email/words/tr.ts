@@ -355,7 +355,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code}, agentes.chat'e giriş kodun`,
+    subject: (code) => `${code}, ${brand.name}'e giriş kodun`,
     preheader: "Giriş sayfasına yaz. 10 dakika geçerli.",
     headline: "Giriş kodun",
     body: (email) => ["Bu kodu giriş sayfasına yazarak ", { b: email }, " hesabına giriş yap."],
@@ -365,7 +365,7 @@ export const words: EmailWords = {
       ".",
     ],
     noSupport: "10 dakika geçerli. Sen değilsen kimseyle paylaşma ve bu sunucuyu yönetenlere haber ver.",
-    why: "Bu e-postayı, biri agentes.chat hesabına kodla giriş yapmak istediği için aldın.",
+    why: `Bu e-postayı, biri ${brand.name} hesabına kodla giriş yapmak istediği için aldın.`,
   },
   emailChange: {
     code: {
@@ -751,7 +751,7 @@ export const words: EmailWords = {
       ],
       onlyYou: "Sen değil misin? Bu kodu kimseye verme. Kodu yazan kişi senin adına asistanınla konuşur.",
       small: "10 dakika geçerli. Sen değilsen bu e-postayı yok say. Hiçbir şey bağlanmaz.",
-      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden ${brand.name} hesabını bağlamak istediği için aldın.`,
     },
     unavailable: {
       subject: (surface) => `Asistanın henüz ${surface} üzerinden seninle konuşamıyor`,
@@ -763,9 +763,9 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Kullanmak için çalışma alanının bir yöneticisinden asistanın seninle konuşmasına izin vermesini iste. Sonra sohbetten yeniden iste.",
-      button: "agentes.chat'i aç",
+      button: `${brand.name}'i aç`,
       small: "Sen değilsen bu e-postayı yok say.",
-      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden ${brand.name} hesabını bağlamak istediği için aldın.`,
       picture: "Asistanın, henüz telefonunda değil",
     },
   },

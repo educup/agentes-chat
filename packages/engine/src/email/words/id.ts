@@ -331,7 +331,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} adalah kode untuk masuk ke agentes.chat`,
+    subject: (code) => `${code} adalah kode untuk masuk ke ${brand.name}`,
     preheader: "Ketik di halaman masuk. Berlaku 10 menit.",
     headline: "Kode masukmu",
     body: (email) => ["Ketik kode ini di halaman masuk untuk masuk ke akun ", { b: email }, "."],
@@ -341,7 +341,7 @@ export const words: EmailWords = {
       ".",
     ],
     noSupport: "Berlaku 10 menit. Kalau bukan kamu, jangan berikan ke siapa pun dan beri tahu pengelola server ini.",
-    why: "Kamu menerima email ini karena seseorang meminta kode untuk masuk ke akun agentes.chat milikmu.",
+    why: `Kamu menerima email ini karena seseorang meminta kode untuk masuk ke akun ${brand.name} milikmu.`,
   },
   emailChange: {
     code: {
@@ -727,7 +727,7 @@ export const words: EmailWords = {
         "Bukan kamu? Jangan berikan kode ini kepada siapa pun. Siapa pun yang mengetiknya bicara dengan asistenmu atas namamu.",
       small: "Berlaku 10 menit. Kalau bukan kamu, abaikan email ini. Tidak ada yang ditautkan.",
       why: (surface) =>
-        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun agentes.chat kamu.`,
+        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun ${brand.name} kamu.`,
     },
     unavailable: {
       subject: (surface) => `Asistenmu belum bisa bicara denganmu di ${surface}`,
@@ -739,10 +739,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Untuk memakainya, minta admin ruang kerjamu agar asisten boleh bicara denganmu. Lalu minta lagi dari chat.",
-      button: "Buka agentes.chat",
+      button: `Buka ${brand.name}`,
       small: "Kalau bukan kamu, abaikan email ini.",
       why: (surface) =>
-        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun agentes.chat kamu.`,
+        `Kamu menerima email ini karena seseorang di ${surface} meminta menautkan akun ${brand.name} kamu.`,
       picture: "Asistenmu, belum ada di ponselmu",
     },
   },

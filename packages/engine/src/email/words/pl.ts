@@ -380,7 +380,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} to Twój kod do logowania w agentes.chat`,
+    subject: (code) => `${code} to Twój kod do logowania w ${brand.name}`,
     preheader: "Wpisz go na stronie logowania. Działa przez 10 minut.",
     headline: "Twój kod do logowania",
     body: (email) => ["Wpisz ten kod na stronie logowania, aby zalogować się na konto ", { b: email }, "."],
@@ -391,7 +391,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "Działa przez 10 minut. Jeśli to nie Ty, nikomu go nie podawaj i daj znać osobom, które prowadzą ten serwer.",
-    why: "Dostajesz tę wiadomość, bo ktoś poprosił o kod do logowania na Twoje konto agentes.chat.",
+    why: `Dostajesz tę wiadomość, bo ktoś poprosił o kod do logowania na Twoje konto ${brand.name}.`,
   },
   emailChange: {
     code: {
@@ -826,7 +826,7 @@ export const words: EmailWords = {
       onlyYou: "To nie Ty? Nie podawaj nikomu tego kodu. Kto go wpisze, rozmawia z Twoim asystentem w Twoim imieniu.",
       small: "Działa przez 10 minut. Jeśli to nie Ty, zignoruj tego e-maila. Nic nie zostanie połączone.",
       why: (surface) =>
-        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta agentes.chat.`,
+        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta ${brand.name}.`,
     },
     unavailable: {
       subject: (surface) => `Twój asystent nie może jeszcze rozmawiać z Tobą w ${surface}`,
@@ -838,10 +838,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Aby z niego korzystać, poproś administratora swojej przestrzeni roboczej, żeby pozwolił asystentowi rozmawiać z Tobą. Potem poproś ponownie z czatu.",
-      button: "Otwórz agentes.chat",
+      button: `Otwórz ${brand.name}`,
       small: "Jeśli to nie Ty, zignoruj tego e-maila.",
       why: (surface) =>
-        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta agentes.chat.`,
+        `Ten e-mail trafił do Ciebie, bo ktoś w ${surface} poprosił o połączenie Twojego konta ${brand.name}.`,
       picture: "Twój asystent, jeszcze nie w Twoim telefonie",
     },
   },

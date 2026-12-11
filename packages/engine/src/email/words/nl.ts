@@ -354,7 +354,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} is je code om in te loggen bij agentes.chat`,
+    subject: (code) => `${code} is je code om in te loggen bij ${brand.name}`,
     preheader: "Typ hem op de inlogpagina. Hij werkt 10 minuten.",
     headline: "Je inlogcode",
     body: (email) => ["Typ deze code op de inlogpagina om in te loggen op het account ", { b: email }, "."],
@@ -365,7 +365,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "Hij werkt 10 minuten. Was jij dit niet? Geef hem aan niemand en laat het weten aan wie deze server beheert.",
-    why: "Je krijgt deze e-mail omdat iemand een code vroeg om in te loggen op je agentes.chat-account.",
+    why: `Je krijgt deze e-mail omdat iemand een code vroeg om in te loggen op je ${brand.name}-account.`,
   },
   emailChange: {
     code: {
@@ -763,7 +763,7 @@ export const words: EmailWords = {
       onlyYou: "Ben jij dit niet? Geef deze code aan niemand. Wie hem typt, praat namens jou met je assistent.",
       small: "Hij werkt 10 minuten. Was jij het niet? Negeer deze e-mail. Er wordt niets gekoppeld.",
       why: (surface) =>
-        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je agentes.chat-account te koppelen.`,
+        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je ${brand.name}-account te koppelen.`,
     },
     unavailable: {
       subject: (surface) => `Je assistent kan nog niet met je praten op ${surface}`,
@@ -775,10 +775,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Wil je hem gebruiken? Vraag een beheerder van je werkruimte om de assistent met je te laten praten. Vraag het daarna opnieuw vanuit de chat.",
-      button: "agentes.chat openen",
+      button: `${brand.name} openen`,
       small: "Was jij het niet? Negeer deze e-mail.",
       why: (surface) =>
-        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je agentes.chat-account te koppelen.`,
+        `Je krijgt deze e-mail omdat iemand op ${surface} vroeg om je ${brand.name}-account te koppelen.`,
       picture: "Je assistent, nog niet op je telefoon",
     },
   },

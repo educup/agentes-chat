@@ -334,7 +334,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} は agentes.chat にログインするためのコードです`,
+    subject: (code) => `${code} は ${brand.name} にログインするためのコードです`,
     preheader: "ログインページに入力してください。有効期限は10分です。",
     headline: "ログインコード",
     body: (email) => ["ログインページでこのコードを入力すると、アカウント ", { b: email }, " にログインできます。"],
@@ -345,7 +345,7 @@ export const words: EmailWords = {
     ],
     noSupport:
       "有効期限は10分です。心当たりがない場合は、コードを誰にも教えず、このサーバーの管理者に知らせてください。",
-    why: "あなたの agentes.chat アカウントへのログインコードがリクエストされたため、このメールをお送りしています。",
+    why: `あなたの ${brand.name} アカウントへのログインコードがリクエストされたため、このメールをお送りしています。`,
   },
   emailChange: {
     code: {
@@ -741,7 +741,7 @@ export const words: EmailWords = {
         "心当たりがありませんか？このコードは誰にも教えないでください。入力した人が、あなたとしてアシスタントと話せるようになります。",
       small: "有効期限は 10 分です。心当たりがなければ、このメールは無視してください。何も連携されません。",
       why: (surface) =>
-        `${surface} でどなたかが agentes.chat アカウントの連携を依頼したため、このメールをお送りしています。`,
+        `${surface} でどなたかが ${brand.name} アカウントの連携を依頼したため、このメールをお送りしています。`,
     },
     unavailable: {
       subject: (surface) => `アシスタントはまだ ${surface} であなたと話せません`,
@@ -753,10 +753,10 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "使うには、ワークスペースの管理者に、アシスタントがあなたと話せるよう設定してもらってください。そのあと、チャットからもう一度依頼してください。",
-      button: "agentes.chat を開く",
+      button: `${brand.name} を開く`,
       small: "心当たりがなければ、このメールは無視してください。",
       why: (surface) =>
-        `${surface} でどなたかが agentes.chat アカウントの連携を依頼したため、このメールをお送りしています。`,
+        `${surface} でどなたかが ${brand.name} アカウントの連携を依頼したため、このメールをお送りしています。`,
       picture: "まだスマートフォンにいないアシスタント",
     },
   },

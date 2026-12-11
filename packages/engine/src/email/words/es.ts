@@ -348,7 +348,7 @@ export const words: EmailWords = {
     },
   },
   signInCode: {
-    subject: (code) => `${code} es tu código para entrar en agentes.chat`,
+    subject: (code) => `${code} es tu código para entrar en ${brand.name}`,
     preheader: "Escríbelo en la página de inicio de sesión. Vale 10 minutos.",
     headline: "Tu código para entrar",
     body: (email) => [
@@ -362,7 +362,7 @@ export const words: EmailWords = {
       ".",
     ],
     noSupport: "Vale 10 minutos. Si no fuiste tú, no se lo des a nadie y avisa a quien administra este servidor.",
-    why: "Recibes este correo porque alguien pidió un código para entrar en tu cuenta de agentes.chat.",
+    why: `Recibes este correo porque alguien pidió un código para entrar en tu cuenta de ${brand.name}.`,
   },
   emailChange: {
     code: {
@@ -756,7 +756,7 @@ export const words: EmailWords = {
       ],
       onlyYou: "¿No fuiste tú? No le des este código a nadie. Quien lo escriba habla con tu asistente en tu nombre.",
       small: "Es válido por 10 minutos. Si no fuiste tú, ignora este correo. No se vincula nada.",
-      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de agentes.chat.`,
+      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de ${brand.name}.`,
     },
     unavailable: {
       subject: (surface) => `Tu asistente aún no puede hablar contigo en ${surface}`,
@@ -768,9 +768,9 @@ export const words: EmailWords = {
       ],
       askAdmin:
         "Para usarlo, pide a un admin de tu espacio de trabajo que deje que el asistente hable contigo. Luego pídelo otra vez desde el chat.",
-      button: "Abrir agentes.chat",
+      button: `Abrir ${brand.name}`,
       small: "Si no fuiste tú, ignora este correo.",
-      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de agentes.chat.`,
+      why: (surface) => `Recibiste este correo porque alguien en ${surface} pidió vincular tu cuenta de ${brand.name}.`,
       picture: "Tu asistente, todavía no en tu teléfono",
     },
   },
