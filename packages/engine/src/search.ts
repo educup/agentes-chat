@@ -608,7 +608,7 @@ export function thinTrigger(m: { body: string; authorType: string; meta?: Record
  * What a run's memory searches by (its wiki shares the vector): its trigger's words (cut to `RUN_QUERY_CHARS` where
  * searched), or for a thin one (`thinTrigger`) those plus its files' names and the last messages before it in the same
  * conversation, which say what it continues. Only messages its history shows anyway: the same channel and thread, none
- * confidential.
+ * confidential, and no personal agent's owner-only card.
  */
 export async function runQueryText(
   db: Executor,
@@ -629,6 +629,8 @@ export async function runQueryText(
         lt(messages.createdAt, trigger.createdAt),
         isNull(messages.deletedAt),
         sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
+        // A personal agent's owner-only card (ADR 0283) never reaches the workspace's embedding or other readers.
+        visibleMessageSql(null),
       ),
     )
     .orderBy(desc(messages.createdAt))

@@ -595,6 +595,46 @@ describe("use (retrieval into prompts)", () => {
     expect(await runQueryText(f.db, full)).toBe(full.body);
   });
 
+  test("runQueryText: a personal agent's owner-only card in a shared thread never joins the query (ADR 0283)", async () => {
+    f = await setup();
+    const [base] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    if (!base) throw new Error("no agent");
+    const mine = crypto.randomUUID();
+    await f.db.insert(schema.agents).values({
+      ...base,
+      id: mine,
+      name: "Mine",
+      handle: "mine",
+      scope: "personal",
+      ownerUserId: f.owner.id,
+      ownerRoleId: null,
+      builtin: null,
+      audienceMode: "owner",
+      audienceUserIds: [],
+      audienceRoleIds: [],
+      consultable: false,
+      planForOthers: false,
+      editorUserIds: [],
+      editorRoleIds: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const root = await post(f, "The launch plan");
+    const card = await post(f, "PRIVATE owner-only card body", root.id);
+    await f.db
+      .update(schema.messages)
+      .set({ authorType: "agent", authorUserId: null, authorAgentId: mine, meta: { machineTask: { id: "t1" } } })
+      .where(eq(schema.messages.id, card.id));
+    const [trigger] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, (await post(f, "and now?", root.id)).id));
+    if (!trigger) throw new Error("no message");
+    const text = await runQueryText(f.db, trigger);
+    expect(text).toContain("The launch plan");
+    expect(text).not.toContain("PRIVATE owner-only card body");
+  });
+
   test("pinned and relevant items are injected with labels; private context never leaks into another channel", async () => {
     f = await setup();
     const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secret", visibility: "private" });
