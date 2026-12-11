@@ -148,7 +148,12 @@ test(`after ${CONFIDENTIAL_KEEP_DAYS} days the thread's messages, its run's step
 
   // A day short of it: everything is there.
   await age(w, CONFIDENTIAL_KEEP_DAYS - 1);
-  expect(await pruneConfidential({ db: w.db, pubsub: w.f.pubsub })).toEqual({ sealed: 0, messages: 0, runs: 0 });
+  expect(await pruneConfidential({ db: w.db, pubsub: w.f.pubsub })).toEqual({
+    sealed: 0,
+    messages: 0,
+    runs: 0,
+    failed: 0,
+  });
   expect(await w.tablesHolding(CANARY)).toEqual(expect.arrayContaining(["agent_run_steps", "agent_runs", "approvals"]));
 
   // A day past it.
@@ -162,7 +167,7 @@ test(`after ${CONFIDENTIAL_KEEP_DAYS} days the thread's messages, its run's step
   unsubscribe();
   const inThread = (await w.stored()).filter((m) => m.id === asked.id || m.threadId === asked.id);
   const ofThread = (await w.runs()).filter((r) => r.threadRootId === asked.id);
-  expect(pruned).toEqual({ sealed: 0, messages: inThread.length, runs: ofThread.length });
+  expect(pruned).toEqual({ sealed: 0, messages: inThread.length, runs: ofThread.length, failed: 0 });
   expect(inThread.length).toBeGreaterThanOrEqual(4);
 
   // No table holds a word of it any more: the root's and a person's reply's included.
@@ -231,7 +236,7 @@ test(`after ${CONFIDENTIAL_KEEP_DAYS} days the thread's messages, its run's step
   expect((await w.steps([other?.id ?? ""])).some((s) => s.data.pruned)).toBe(false);
 
   // A second pass finds nothing left; a message written in the thread afterwards goes at the next.
-  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0 });
+  expect(await pruneConfidential({ db: w.db })).toEqual({ sealed: 0, messages: 0, runs: 0, failed: 0 });
   await w.say(`one more thing: ${REPLY}`, { threadId: asked.id });
   expect((await pruneConfidential({ db: w.db })).messages).toBe(1);
   expect(await w.tablesHolding(REPLY)).toEqual([]);
@@ -360,4 +365,75 @@ test("work another agent handed over: the copy of its report where the person as
   await pruneConfidential({ db: w.db });
   expect((await copyOf())?.meta).toMatchObject({ pruned: true, bodyCode: CONFIDENTIAL_REMOVED_CODE });
   expect(await w.tablesHolding(CANARY)).toEqual([]);
+});
+
+test("forty-fifth round: a pruned message keeps whose words it was and whose reach it carries, never its words", async () => {
+  const { w, asked, run } = await scenario();
+  const { insertMessage } = await import("../src");
+  const file = crypto.randomUUID();
+  const agentLine = (body: string, meta: Record<string, unknown>) =>
+    insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author: { type: "agent", agentId: run.agentId, runId: null, hop: 0, stretchId: null },
+      body,
+      meta,
+    });
+  const lines = [
+    await agentLine("SECRETPRUNE report", { producerRunIds: [run.id] }),
+    await agentLine("SECRETPRUNE notice", {
+      notice: { kind: "follow_up", text: "SECRETPRUNE", refs: { runId: run.id, heldFrom: run.id, wake: "1" } },
+    }),
+    await agentLine("SECRETPRUNE line", { sayNow: { runId: run.id } }),
+    await insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author: { type: "person", userId: w.owner.id },
+      body: "SECRETPRUNE choice",
+      meta: { choiceReply: { id: file, title: "SECRETPRUNE?" } },
+    }),
+    await insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: w.channelId,
+      threadId: asked.id,
+      author: { type: "person", userId: w.owner.id },
+      body: "SECRETPRUNE block",
+      meta: { blockReply: { id: file, label: "SECRETPRUNE" } },
+    }),
+  ];
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  const pruned = await pruneConfidential({ db: w.db });
+  expect(pruned.failed).toBe(0);
+  const rows = await w.db.select().from(schema.messages);
+  const after = (id: string) => rows.find((m) => m.id === id);
+  for (const line of lines) {
+    const row = after(line.id);
+    expect(row?.body).toBe(CONFIDENTIAL_STUB);
+    expect(JSON.stringify(row?.meta)).not.toContain("SECRETPRUNE");
+    expect(row?.meta.pruned).toBe(true);
+  }
+  expect(after(lines[0]?.id ?? "")?.meta.producerRunIds).toEqual([run.id]);
+  expect(after(lines[1]?.id ?? "")?.meta.notice).toEqual({
+    kind: "follow_up",
+    refs: { runId: run.id, heldFrom: run.id, wake: "1" },
+  });
+  expect(after(lines[2]?.id ?? "")?.meta.sayNow).toEqual({ runId: run.id });
+  expect(after(lines[3]?.id ?? "")?.meta.choiceReply).toEqual({ id: file });
+  expect(after(lines[4]?.id ?? "")?.meta.blockReply).toEqual({ id: file });
+});
+
+test("forty-fifth round: a thread that can't be pruned now is counted, never stops the pass", async () => {
+  const { w, asked } = await scenario();
+  await w.db.execute(sql`create function refuse_prune() returns trigger language plpgsql as $$
+    begin if NEW.meta->>'pruned' = 'true' then raise exception 'refused'; end if; return NEW; end $$`);
+  await w.db.execute(
+    sql`create trigger refuse_prune before update on messages for each row execute function refuse_prune()`,
+  );
+  await age(w, CONFIDENTIAL_KEEP_DAYS + 1);
+  const pruned = await pruneConfidential({ db: w.db });
+  expect(pruned.failed).toBe(1);
+  const [root] = await w.db.select().from(schema.messages).where(eq(schema.messages.id, asked.id));
+  expect(root?.meta.pruned).toBeUndefined();
 });

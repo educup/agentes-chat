@@ -322,6 +322,32 @@ END $$;--> statement-breakpoint
 -- audience (the bound: never null, never wider) and none of its words: its body and meta go to `message_held_text`, its
 -- row keeps an empty body and its meta with free text blanked (`held_meta_redacted`), so only the readers that ask
 -- for held words get them. A deleted message, and an update that changes none of its words or its place, pass.
+-- Whose words a message is and whose reach it carries (thirty-seventh to forty-third rounds): the meta paths no update
+-- may change (`personal_audience_gate`), and what a writer that blanks a message keeps of them (`meta_provenance_part`,
+-- the confidential prune). One list, forty-fifth round.
+CREATE OR REPLACE FUNCTION meta_fixed_paths() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+  select '{sayNow.runId,notice.kind,notice.refs.runId,notice.refs.wake,notice.refs.heldFrom,choiceReply.id,blockReply.id}'::text[]
+$$;--> statement-breakpoint
+-- Of a message's meta, only those paths and the runs it names (`producerRunIds`), as they are: what may never go.
+CREATE OR REPLACE FUNCTION meta_provenance_part(m jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  out jsonb := '{}'::jsonb;
+  fp text;
+  p text[];
+  i int;
+BEGIN
+  IF coalesce(jsonb_typeof(m), '') <> 'object' THEN RETURN out; END IF;
+  FOREACH fp IN ARRAY meta_fixed_paths() || '{producerRunIds}'::text[] LOOP
+    p := string_to_array(fp, '.');
+    IF m #> p IS NOT NULL THEN
+      FOR i IN 1 .. cardinality(p) - 1 LOOP
+        IF jsonb_typeof(out #> p[1:i]) IS DISTINCT FROM 'object' THEN out := jsonb_set(out, p[1:i], '{}'::jsonb); END IF;
+      END LOOP;
+      out := jsonb_set(out, p, m #> p);
+    END IF;
+  END LOOP;
+  RETURN out;
+END $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION personal_audience_gate() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   bound text[];
@@ -339,16 +365,11 @@ BEGIN
     IF NEW.deleted_at IS NOT NULL THEN RETURN NEW; END IF;
     -- Whose words a message is (`runOfHeld`: a `say_now` line's run, a notice's kind, run and wake) is fixed as it is
     -- written (thirty-seventh round): the unreached exception reads them, so no update may change them.
+    -- Forty-first round: whose reach it carries (`run_provenance_of`) too; the paths are `meta_fixed_paths`, the one
+    -- list (forty-fifth round). The runs whose words it carries (`producerRunIds`, R19) are only ever added to.
     IF TG_OP = 'UPDATE' AND (
-        (OLD.meta -> 'sayNow' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'sayNow' ->> 'runId')
-        OR (OLD.meta -> 'notice' ->> 'kind') IS DISTINCT FROM (NEW.meta -> 'notice' ->> 'kind')
-        OR (OLD.meta -> 'notice' -> 'refs' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'runId')
-        OR (OLD.meta -> 'notice' -> 'refs' ->> 'wake') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'wake')
-        -- Forty-first round: whose reach it carries (`run_provenance_of`) is fixed too.
-        OR (OLD.meta -> 'notice' -> 'refs' ->> 'heldFrom') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'heldFrom')
-        OR (OLD.meta -> 'choiceReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'choiceReply' ->> 'id')
-        OR (OLD.meta -> 'blockReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'blockReply' ->> 'id')
-        -- Forty-third round (R19): the runs whose words it carries are only ever added to.
+        EXISTS (SELECT 1 FROM unnest(meta_fixed_paths()) fp
+          WHERE (OLD.meta #> string_to_array(fp, '.')) IS DISTINCT FROM (NEW.meta #> string_to_array(fp, '.')))
         OR NOT (coalesce(NEW.meta -> 'producerRunIds', '[]'::jsonb) @> coalesce(OLD.meta -> 'producerRunIds', '[]'::jsonb))) THEN
       RAISE EXCEPTION 'message.meta_immutable' USING ERRCODE = 'P0001';
     END IF;
