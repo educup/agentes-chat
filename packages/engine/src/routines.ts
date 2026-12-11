@@ -84,6 +84,15 @@ import { can, getMembership, requirePermission } from "./organizations";
 import { PermanentJobError } from "./outbox";
 import { maySql } from "./permissions";
 import { publicReset } from "./personal-agents/plan-quotas";
+import {
+  activePersonalRoutines,
+  isPersonalRoutineAgent,
+  personalReportError,
+  personalReportRefusal,
+  personalSourceRefusal,
+  placePersonalReport,
+  type RoutineSource,
+} from "./personal-agents/routines";
 import { firstIn, productEvent } from "./product-events";
 import { isRightHand } from "./right-hand";
 import {
@@ -1489,19 +1498,28 @@ async function checkTarget(
   target: RoutineTarget,
   creatorId: string | null,
 ) {
+  const agent = await getAgent(db, orgId, agentId);
+  if (isPersonalRoutineAgent(agent)) {
+    // A personal agent's routine (ADR 0283 §14): only its owner makes it, and it reports in their DM with it or where
+    // they may post; never a widget (dashboards keep no audience).
+    if (creatorId && creatorId !== agent.ownerUserId) {
+      throw new ForbiddenError("Only the agent's owner can do this", "personal_agent.owner_only");
+    }
+    if (target.type === "widget") throw personalReportError("place");
+    if (target.type !== "channel" && target.type !== "conversation") return;
+    const refused = await personalReportRefusal(db, orgId, agent, {
+      channelId: target.channelId,
+      threadId: target.type === "conversation" ? target.threadId : null,
+    });
+    if (refused) throw personalReportError(refused);
+    return;
+  }
   if (target.type !== "channel" && target.type !== "conversation") return;
-  // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it (eighteenth round, R4).
-  const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
-  const reaches =
-    (await isPersonalAgentId(db, orgId, agentId)) &&
-    (await personalReach(db, { id: agentId, orgId }, [target.channelId])).includes(target.channelId);
-  const [row] = reaches
-    ? [{ id: target.channelId }]
-    : await db
-        .select({ id: channelMembers.id })
-        .from(channelMembers)
-        .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-        .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
+  const [row] = await db
+    .select({ id: channelMembers.id })
+    .from(channelMembers)
+    .innerJoin(channels, eq(channels.id, channelMembers.channelId))
+    .where(and(eq(channels.id, target.channelId), eq(channels.orgId, orgId), eq(channelMembers.agentId, agentId)));
   if (!row)
     throw new ValidationError(
       "Add the agent to the channel before creating the routine",
@@ -1573,6 +1591,34 @@ async function checkRoutineCap(db: Database, orgId: string, agentId: string, exc
       { max: MAX_ACTIVE_ROUTINES },
     );
   }
+  await checkPersonalRoutineCap(db, orgId, agentId, exceptId);
+}
+
+/** A personal agent's routines also count in its owner's (ADR 0283 §14): across all of their personal agents. */
+async function checkPersonalRoutineCap(db: Database, orgId: string, agentId: string, exceptId?: string) {
+  const agent = await getAgent(db, orgId, agentId);
+  if (isPersonalRoutineAgent(agent)) {
+    const { PERSONAL_LIMITS } = await import("./personal-agents/manage");
+    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`personal-routines:${orgId}:${agent.ownerUserId}`}))`);
+    if ((await activePersonalRoutines(db, orgId, agent.ownerUserId, exceptId)) >= PERSONAL_LIMITS.routines) {
+      throw new ValidationError(
+        `You have ${PERSONAL_LIMITS.routines} active routines on your personal agents: pause or delete one first`,
+        "personal_agent.routine_limit",
+        { limit: PERSONAL_LIMITS.routines },
+      );
+    }
+  }
+}
+
+/**
+ * Refuses a personal agent's routine a source the workspace shares, unless its owner manages it (ADR 0283 §14,
+ * `personalSourceRefusal`). Any other agent's routine passes.
+ */
+async function checkPersonalSource(db: Database, orgId: string, agentId: string, source: RoutineSource) {
+  const agent = await getAgent(db, orgId, agentId);
+  if (!isPersonalRoutineAgent(agent)) return;
+  const refusal = await personalSourceRefusal(db, orgId, agent.ownerUserId, source);
+  if (refusal) throw refusal;
 }
 
 /**
@@ -1640,13 +1686,18 @@ export async function createRoutine(
   await checkTarget(db, orgId, agent.id, input.target, actorId);
   const trigger = await resolveTrigger(deps, actorId, orgId, input.trigger);
   checkFrequency(trigger, input.target);
-  if (!input.paused && startsRuns(trigger.triggerType, input.target)) await checkRoutineCap(db, orgId, agent.id);
+  const counts = !input.paused && startsRuns(trigger.triggerType, input.target);
   if (input.trigger.type === "email") {
     await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
     // Its folder too, before the routine is written (thirty-seventh round, M7): never a routine without its watch.
     await checkWatchFolder(db, orgId, agent.id, input.trigger.accountId, emailWatch(input.trigger).folder);
   }
   if (input.trigger.type === "connector") await checkConnectorTrigger(db, orgId, agent.id, input.trigger, actorId);
+  await checkPersonalSource(db, orgId, agent.id, {
+    event: trigger.event,
+    connectionId: input.trigger.type === "connector" ? input.trigger.connectionId : null,
+    mailboxId: input.trigger.type === "email" ? input.trigger.accountId : null,
+  });
   if (trigger.eventFilter && isGitHubPrEvent(trigger.event))
     await checkGitHubFilter(db, orgId, agent.id, githubFilterOf(trigger.eventFilter));
   const chat = chatTriggerOf(trigger);
@@ -1659,6 +1710,7 @@ export async function createRoutine(
       await lockChatWatches(tx, orgId);
       await checkChatTrigger(tx, orgId, { agentId: agent.id, creatorId: actorId, filter: chat.filter });
     }
+    if (counts) await checkRoutineCap(tx, orgId, agent.id);
     const [created] = await tx
       .insert(routines)
       .values({
@@ -1879,8 +1931,13 @@ async function loadRoutine(db: Database, orgId: string, id: string, options: { d
 /** Edit: its creator, or who manages the agent's routines (`managesRoutinesOf`, ADR 0085 addendum of 2026-11-17). */
 async function requireRoutineEditor(db: Database, actorId: string, orgId: string, routine: RoutineRow) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  if (routine.createdByUserId === actorId) return;
   const agent = await getAgent(db, orgId, routine.agentId);
+  // A personal agent's routine is its owner's alone (ADR 0283 §14), whoever's name its row still carries.
+  if (agent?.scope === "personal") {
+    if (agent.ownerUserId === actorId) return;
+    throw new ForbiddenError("Only the agent's owner can do this", "personal_agent.owner_only");
+  }
+  if (routine.createdByUserId === actorId) return;
   if (!agent || !managesRoutinesOf(agent, actorId, membership)) {
     throw new ForbiddenError(
       "Only who created the routine, the agent's owner or an admin can change it",
@@ -2075,6 +2132,15 @@ export async function updateRoutine(
   if (connectorTrigger && (patch.trigger?.type === "connector" || set.agentId)) {
     await checkConnectorTrigger(db, orgId, agentId, connectorTrigger, current.createdByUserId);
   }
+  // A personal agent's routine waits on what the workspace shares only while its owner manages it (ADR 0283 §14):
+  // checked as it is set, moved to such an agent, or turned on again.
+  if (patch.trigger !== undefined || set.agentId || (patch.active === true && !current.active)) {
+    await checkPersonalSource(db, orgId, agentId, {
+      event: event ?? null,
+      connectionId: connectorTrigger?.connectionId ?? null,
+      mailboxId: mailTrigger?.accountId ?? null,
+    });
+  }
   // Only its person reads what such a trigger asks (`views`), so only they change it: anyone else would save it blank.
   if (patch.trigger !== undefined) {
     for (const c of [hadConnector, patch.trigger.type === "connector" ? connectorTrigger : null]) {
@@ -2099,7 +2165,8 @@ export async function updateRoutine(
   if (patch.trigger !== undefined || patch.target !== undefined || resuming) {
     checkFrequency({ ...current, ...set } as RoutineRow, target);
   }
-  if (resuming && startsRuns(triggerType, target)) await checkRoutineCap(db, orgId, agentId, current.id);
+  const counts =
+    active && startsRuns(triggerType, target) && (resuming || !startsRuns(current.triggerType, targetOf(current)));
   // Next slot: from the (new) trigger, only while active; paused routines have none.
   if (patch.trigger !== undefined || patch.active !== undefined) {
     set.nextRunAt = !active
@@ -2130,6 +2197,7 @@ export async function updateRoutine(
     ) {
       throw new ConflictError("The routine changed. Reload and try again.", "action.changed_since");
     }
+    if (counts) await checkRoutineCap(tx, orgId, agentId, current.id);
     if (chat && (patch.trigger !== undefined || set.agentId)) {
       await checkChatTrigger(tx, orgId, {
         agentId,
@@ -2272,6 +2340,13 @@ export async function duplicateRoutine(
   if (!canTalkTo(agent, actorId, await speakerFor(db, orgId, actorId))) throw await audienceError(db, agent, actorId);
   // Whoever copies it becomes its creator: they must be able to post where it reports.
   await checkTarget(db, orgId, agent.id, targetOf(current), actorId);
+  const copied = await connectorOf(db, current.id);
+  const copiedWatch = (await watchesOf(db, [current.id])).get(current.id);
+  await checkPersonalSource(db, orgId, agent.id, {
+    event: current.event,
+    connectionId: copied?.connectionId ?? null,
+    mailboxId: copiedWatch?.accountId ?? null,
+  });
   // An in-chat trigger's copy hears only what its new creator reads, and takes places of its own (ADR 0284).
   const chat = chatTriggerOf(current);
   if (chat) rejectAppOnlyChatFilter(chat.filter);
@@ -2341,12 +2416,33 @@ export async function setRoutineActive(
   // Turned on again, its mail watch's folder is checked before it is written (thirty-ninth round).
   const watching = active && !current.active ? (await watchesOf(deps.db, [current.id])).get(current.id) : undefined;
   if (watching) await checkWatchFolder(deps.db, orgId, current.agentId, watching.accountId, watching.folder);
+  // A personal agent's routine turned on again: its source and its owner's cap (ADR 0283 §14).
+  if (active && !current.active) {
+    await checkPersonalSource(deps.db, orgId, current.agentId, {
+      event: current.event,
+      connectionId: waitsOn?.connectionId ?? (await connectorOf(deps.db, current.id))?.connectionId ?? null,
+      mailboxId: watching?.accountId ?? null,
+    });
+  }
   const nextRunAt = active && current.triggerType === "schedule" ? nextRoutineTime(current, new Date()) : null;
-  const [row] = await deps.db
-    .update(routines)
-    .set({ active, nextRunAt, updatedAt: new Date(), ...(active ? { pausedReason: null, failuresInRow: 0 } : {}) })
-    .where(eq(routines.id, id))
-    .returning();
+  const [row] = await deps.db.transaction(async (tx) => {
+    const [latest] = await tx
+      .select()
+      .from(routines)
+      .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
+      .for("update");
+    if (!latest || latest.deletedAt) throw new NotFoundError("Routine not found");
+    if (canonicalJson(latest) !== canonicalJson(current))
+      throw new ConflictError("The routine changed. Reload and try again.", "action.changed_since");
+    if (active && !latest.active && startsRuns(latest.triggerType, targetOf(latest))) {
+      await checkPersonalRoutineCap(tx, orgId, latest.agentId, latest.id);
+    }
+    return tx
+      .update(routines)
+      .set({ active, nextRunAt, updatedAt: new Date(), ...(active ? { pausedReason: null, failuresInRow: 0 } : {}) })
+      .where(eq(routines.id, id))
+      .returning();
+  });
   if (!active) {
     await haltRoutineRuns(deps, orgId, id, { code: "paused", byUserId: actorId });
     await cancelRoutineAhead(deps, orgId, id, actorId);
@@ -2753,9 +2849,21 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   )
     return skip("chat_sources_unavailable");
 
+  // A personal agent's routine reports where its owner may post now, else in their DM with it (ADR 0283 §14).
+  const personalPlace =
+    target.type === "channel" || target.type === "conversation"
+      ? await placePersonalReport(db, routine.orgId, agent, {
+          channelId: target.channelId,
+          threadId: target.type === "conversation" ? target.threadId : null,
+        })
+      : null;
+  if (personalPlace && !(await personCanPost(db, routine.orgId, creator, personalPlace.channelId)))
+    return paused("creator_no_access");
+
   if (target.type === "conversation" && target.reminder) {
     // A plain reminder: the agent's own message, mentioning the person; no run.
     const who = target.forUserId ?? creator;
+    const remindIn = personalPlace ?? { channelId: target.channelId, threadId: target.threadId };
     const [member] = await db
       .select({ handle: schema.organizationMembers.handle })
       .from(schema.organizationMembers)
@@ -2767,8 +2875,8 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
         tx,
         {
           orgId: routine.orgId,
-          channelId: target.channelId,
-          threadId: target.threadId,
+          channelId: remindIn.channelId,
+          threadId: remindIn.threadId,
           author: { type: "agent", agentId: agent.id, runId: null, hop: 0, stretchId: null },
           body: `${mention}Reminder: ${routine.prompt}`,
           meta: {
@@ -2799,7 +2907,7 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     for (const userId of message.mentionedUserIds) {
       await publishUserEvent(deps.pubsub, routine.orgId, userId, {
         type: "mention",
-        channelId: target.channelId,
+        channelId: remindIn.channelId,
         messageId: message.id,
         threadId: message.threadId,
         byAgentId: agent.id,
@@ -2828,7 +2936,12 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
 
   // Where it reports: its channel or the conversation it was asked in, else the creator's DM with the agent.
   let deliverTo: RoutineBrief["deliverTo"];
-  if (target.type === "channel" || target.type === "conversation") {
+  let movedFromChannelId: string | undefined;
+  if (personalPlace) {
+    // Its owner is its creator and the only one it answers (`canTalkTo` above): their reach was checked by the place.
+    deliverTo = { channelId: personalPlace.channelId, threadId: personalPlace.threadId };
+    movedFromChannelId = personalPlace.movedFromChannelId;
+  } else if (target.type === "channel" || target.type === "conversation") {
     if (!(await personCanPost(db, routine.orgId, creator, target.channelId))) return paused("creator_no_access");
     // Its run is the creator calling the agent there: a channel exception that takes that away pauses it (ADR 0134).
     const [talks] = await db
@@ -2836,18 +2949,10 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       .from(agents)
       .where(eq(agents.id, agent.id));
     if (!talks?.ok) return paused("audience");
-    // A personal agent is in no channel (ADR 0283 §5): it reports where its owner's reach takes it, the rule its target
-    // was checked by (`checkTarget`, nineteenth round).
-    const { isPersonalAgentId, personalReach } = await import("./personal-agents/reach");
-    const reaches =
-      (await isPersonalAgentId(db, routine.orgId, agent.id)) &&
-      (await personalReach(db, { id: agent.id, orgId: routine.orgId }, [target.channelId])).includes(target.channelId);
-    const [member] = reaches
-      ? [{ id: target.channelId }]
-      : await db
-          .select({ id: channelMembers.id })
-          .from(channelMembers)
-          .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
+    const [member] = await db
+      .select({ id: channelMembers.id })
+      .from(channelMembers)
+      .where(and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.agentId, agent.id)));
     if (!member) return paused("agent_not_in_channel");
     deliverTo = { channelId: target.channelId, threadId: target.type === "conversation" ? target.threadId : null };
   } else {
@@ -2885,6 +2990,7 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     name: routine.name,
     creatorUserId: creator,
     deliverTo,
+    ...(movedFromChannelId ? { movedFromChannelId } : {}),
     ...(target.type === "artifact" ? { toDrive: true } : {}),
     access: routineAccessOf(routine.access),
     report: routineReportOf(routine.report),

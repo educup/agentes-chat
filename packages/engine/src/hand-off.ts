@@ -19,6 +19,7 @@ import {
 import { runReadOutsideById } from "./outside";
 import { asEditingRun, audienceFirst, gateMessage } from "./personal-agents/gate";
 import { storedAudience } from "./personal-agents/reach";
+import { placePersonalReport } from "./personal-agents/routines";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
@@ -34,7 +35,7 @@ export const HAND_OFF_TOOL = "hand_off";
 /** A report, not a transcript: long enough for findings, why and what next. */
 export const MAX_HAND_OFF = 8000;
 
-const { agentRuns, messages, routines, routineRuns } = schema;
+const { agentRuns, agents, messages, routines, routineRuns } = schema;
 
 /** How long a routine's post grows with what it says again the same day: past it, the next goes as a new message. */
 export const ROUTINE_POST_MAX = MAX_HAND_OFF * 4;
@@ -89,6 +90,19 @@ export type HandOffBlock = "deleted" | "paused" | "creator_no_access" | "handoff
  * since the routine may have changed while its run worked. Null when it may.
  */
 export async function routineDeliveryBlock(tx: Executor, brief: RoutineBrief): Promise<HandOffBlock | null> {
+  const placed = await routineDelivery(tx, brief);
+  return "block" in placed ? placed.block : null;
+}
+
+/**
+ * Where a routine's report goes now (`routineDeliveryBlock`'s checks), or why it can't. A personal agent's routine is
+ * placed again, fresh (ADR 0283 §14): a place its owner can no longer post in moves the report to its owner's DM with
+ * it (`movedFromChannelId`), never a pause.
+ */
+export async function routineDelivery(
+  tx: Executor,
+  brief: RoutineBrief,
+): Promise<{ block: HandOffBlock } | { brief: RoutineBrief }> {
   const [routine] = await tx
     .select({
       orgId: routines.orgId,
@@ -96,15 +110,38 @@ export async function routineDeliveryBlock(tx: Executor, brief: RoutineBrief): P
       deletedAt: routines.deletedAt,
       triggerType: routines.triggerType,
       creator: routines.createdByUserId,
+      agentId: agents.id,
+      scope: agents.scope,
+      ownerUserId: agents.ownerUserId,
     })
     .from(routines)
+    .innerJoin(agents, eq(agents.id, routines.agentId))
     .where(eq(routines.id, brief.routineId));
-  if (!routine || routine.deletedAt) return "deleted";
-  if (!routine.active && brief.trigger !== "manual" && routine.triggerType !== "once") return "paused";
+  if (!routine || routine.deletedAt) return { block: "deleted" };
+  if (!routine.active && brief.trigger !== "manual" && routine.triggerType !== "once") return { block: "paused" };
   // Its creator now (an admin or the agent's owner may have taken it over since it fired).
-  if (!routine.creator) return "creator_no_access";
-  if (!(await personCanPost(tx, routine.orgId, routine.creator, brief.deliverTo.channelId))) return "creator_no_access";
-  return null;
+  if (!routine.creator) return { block: "creator_no_access" };
+  let placed = brief;
+  if (routine.scope === "personal") {
+    // Only its owner's routine speaks for it, where they may post now (ADR 0283 §14).
+    if (routine.creator !== routine.ownerUserId) return { block: "creator_no_access" };
+    const place = await placePersonalReport(
+      tx,
+      routine.orgId,
+      { id: routine.agentId, scope: routine.scope, ownerUserId: routine.ownerUserId },
+      brief.deliverTo,
+    );
+    if (!place) return { block: "creator_no_access" };
+    const moved = place.movedFromChannelId ?? brief.movedFromChannelId;
+    placed = {
+      ...brief,
+      deliverTo: { channelId: place.channelId, threadId: place.threadId },
+      ...(moved ? { movedFromChannelId: moved } : {}),
+    };
+  }
+  if (!(await personCanPost(tx, routine.orgId, routine.creator, placed.deliverTo.channelId)))
+    return { block: "creator_no_access" };
+  return { brief: placed };
 }
 
 /**
@@ -167,7 +204,7 @@ export async function deliverRoutineReport(
     // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
     // reach them: a message of its own.
     const today =
-      input.gif || parseMentionHandles(text).length > 0
+      input.gif || brief.movedFromChannelId || parseMentionHandles(text).length > 0
         ? null
         : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
     if (today) {
@@ -233,7 +270,13 @@ export async function deliverRoutineReport(
       author: { type: "agent", agentId: run.agentId, runId: null, hop: 0, stretchId: null },
       body: text,
       meta: {
-        routine: { id: brief.routineId, name: brief.name, runId: brief.routineRunId },
+        routine: {
+          id: brief.routineId,
+          name: brief.name,
+          runId: brief.routineRunId,
+          // A personal agent's routine moved here from a place its owner left (ADR 0283 §14): the apps say why.
+          ...(brief.movedFromChannelId ? { movedToOwner: true } : {}),
+        },
         // The run whose words it is (R19, forty-third round): who reads it carries that run's reach.
         producerRunIds: [run.id],
         // Kept as `send_gif` keeps it: no URL, and its title never reaches the model (ADR 0091 §6).
@@ -270,6 +313,7 @@ export async function deliverRoutineReport(
         routineRunId: brief.routineRunId,
         routineName: brief.name,
         report: brief.report,
+        ...(brief.movedFromChannelId ? { movedToOwner: "true" } : {}),
       },
     },
   });
@@ -706,12 +750,18 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
               "You already handed off this run's message; it was delivered and can't be changed. Finish now: nothing else is posted.",
           };
         }
-        const block = await routineDeliveryBlock(tx, brief);
-        if (block) {
-          await blockRoutineRun(tx, brief, run.orgId, block);
-          return { refused: `Nothing was delivered: ${BLOCKED[block]}. Finish now: nothing else is posted.` };
+        const place = await routineDelivery(tx, brief);
+        if ("block" in place) {
+          await blockRoutineRun(tx, brief, run.orgId, place.block);
+          return { refused: `Nothing was delivered: ${BLOCKED[place.block]}. Finish now: nothing else is posted.` };
         }
-        const delivered = await deliverRoutineReport(tx, { run, brief, text, wake: input.wake_me === true, gif });
+        const delivered = await deliverRoutineReport(tx, {
+          run,
+          brief: place.brief,
+          text,
+          wake: input.wake_me === true,
+          gif,
+        });
         if (!delivered) return { refused: `Nothing was delivered: ${BLOCKED.stopped}. Finish now.` };
         return { delivered };
       });
