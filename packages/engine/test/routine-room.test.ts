@@ -358,6 +358,8 @@ test("hand_off with wake_me delivers to the conversation the routine reports to,
     from: "Routine «Avaliações»",
     refs: {
       runId: background?.id,
+      // Its run's words: they carry its reach (forty-first round).
+      heldFrom: background?.id,
       routineId: routine.id,
       routineRunId: rr?.id,
       routineName: "Avaliações",

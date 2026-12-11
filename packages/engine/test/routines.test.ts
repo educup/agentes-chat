@@ -542,6 +542,8 @@ describe("routines", () => {
       from: "Routine «Avaliações»",
       refs: {
         runId: runs[0]?.id,
+        // Its run's words: they carry its reach (forty-first round).
+        heldFrom: runs[0]?.id,
         routineId: routine.id,
         routineRunId: routineRun?.id,
         routineName: "Avaliações",
