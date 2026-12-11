@@ -667,7 +667,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
       group: view.canUsePlans || r.free ? "yours" : "others",
       name: r.title,
       ...(r.about ? { meta: r.about } : {}),
-      mark: r.mark,
+      mark: r.kind === "own" ? <ProviderLogo id={r.brain} size="xs" /> : r.mark,
       usage: r.usage,
       onPick: () => confirm(r),
     }));
