@@ -57,6 +57,15 @@ test("every server reader of a held notice's or card's meta reads an allowlisted
   expect(Object.keys(EXEMPT).filter((k) => !read.has(k))).toEqual([]);
 });
 
+test("the allowlist's notice kinds are exactly `NoticeKind`, so a new kind keeps its kind on a held row", async () => {
+  const rules = await allowlist();
+  const source = await Bun.file(`${import.meta.dir}/../src/notices.ts`).text();
+  const start = source.indexOf("export type NoticeKind =");
+  const kinds = [...source.slice(start, source.indexOf(";", start)).matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+  expect(kinds.length).toBeGreaterThan(0);
+  expect((rules["notice.kind"] ?? "").replace(/^enum:/, "").split("|").sort()).toEqual([...kinds].sort());
+});
+
 test("a follow-up's and a say_now line's keys the server decides by are allowlisted", async () => {
   const rules = await allowlist();
   for (const key of [
