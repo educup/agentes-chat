@@ -1828,7 +1828,8 @@ async function goOnBetween(deps: Deps, asker: AgentRun) {
       threadId: replyThreadOf(asker),
       hop: asker.hop,
       stretchId: runStretchOf(asker),
-      notice,
+      // Written for the asker: it carries the asker's reach too (`heldFrom`, forty-first round).
+      notice: { ...notice, refs: { ...notice.refs, heldFrom: asker.id } },
       trigger: "dm",
       forRunId: asker.id,
       after: asker,

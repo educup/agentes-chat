@@ -260,6 +260,8 @@ export async function deliverRoutineReport(
       from: brief.name ? `Routine «${brief.name}»` : "Routine",
       refs: {
         runId: run.id,
+        // The run's own words: they carry its reach (`run_provenance_of`, forty-first round).
+        heldFrom: run.id,
         routineId: brief.routineId,
         routineRunId: brief.routineRunId,
         routineName: brief.name,

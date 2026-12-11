@@ -266,10 +266,11 @@ export async function deliverNoticeToRun(
     threadId: report ? report.threadId : replyThreadOf(run),
     hop: run.hop,
     stretchId: runStretchOf(run),
-    notice,
     body: forPeople(notice),
     trigger: run.trigger === "dm" ? ("dm" as const) : ("mention" as const),
     forRunId: run.id,
+    // Written for the run, with what it said or did: it carries that run's reach (`heldFrom`, forty-first round).
+    notice: { ...notice, refs: { ...notice.refs, heldFrom: run.id } },
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: run }),
     ...(options.audience ? { audience: options.audience } : {}),

@@ -247,3 +247,66 @@ describe("thirty-ninth round: a poll's result with nowhere to go (C2)", () => {
     expect(closed?.closedAt).not.toBeNull();
   });
 });
+
+describe("forty-first round: a line written for a reached run carries its reach (core M)", () => {
+  /** A later run of the agent in `channelId`, its audience taken: what it reads there. */
+  async function laterRun(channelId: string) {
+    const ctx = await runIn(channelId);
+    const { ensurePersonalAudience } = await import("../src/personal-agents/reach");
+    await ensurePersonalAudience(fx().db, { orgId: fx().org.id, id: ctx.runId, agentId: fx().agent.id });
+    return ctx;
+  }
+  const readAsRun = async (...args: Parameters<typeof import("../src/personal-agents/admit").readAsRun>) =>
+    (await import("../src/personal-agents/admit")).readAsRun(...args);
+
+  test("a poll's result delivered in place: the run that reads it reached what the poll's run reached", async () => {
+    const { notes, ctx: asker, pollId } = await heldPoll();
+    await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    const results = (
+      await fx().db.select().from(schema.messages).where(eq(schema.messages.channelId, notes.id))
+    ).filter((row) => (row.meta as { notice?: { kind?: string } }).notice?.kind === "poll_result");
+    expect(results.length).toBe(1);
+    expect(JSON.stringify(results[0]?.meta)).toContain(`"heldFrom":"${asker.runId}"`);
+    const later = await laterRun(notes.id);
+    expect(await heldReached(fx().db, fx().org.id, later.runId)).toBeNull();
+    await readAsRun(fx().db, fx().org.id, later.runId, results);
+    expect(await heldReached(fx().db, fx().org.id, later.runId)).not.toBeNull();
+  });
+
+  test("a say_now line: the run that reads it reached what the run that said it reached", async () => {
+    await personal();
+    const notes = await createChannel(fx().db, fx().owner.id, fx().org.id, { name: "notas", visibility: "private" });
+    const said = await runIn(notes.id);
+    await absorb(fx().db, fx().org.id, said.runId, { audience: [fx().owner.id], reached: true });
+    const line = await insertMessage(fx().db, {
+      orgId: fx().org.id,
+      channelId: notes.id,
+      author: { type: "agent", agentId: fx().agent.id, runId: null, hop: 0, stretchId: null, forRunId: said.runId },
+      body: "SECRETSAY: já vejo",
+      meta: { sayNow: { runId: said.runId } },
+    });
+    const later = await laterRun(notes.id);
+    expect(await heldReached(fx().db, fx().org.id, later.runId)).toBeNull();
+    await readAsRun(fx().db, fx().org.id, later.runId, [line]);
+    expect(await heldReached(fx().db, fx().org.id, later.runId)).not.toBeNull();
+  });
+
+  test("whose reach a message carries can't change after it is written (B)", async () => {
+    const { notes, pollId } = await heldPoll();
+    await closePoll(fx().artifactDeps, fx().org.id, pollId);
+    const [result] = (
+      await fx().db.select().from(schema.messages).where(eq(schema.messages.channelId, notes.id))
+    ).filter((row) => (row.meta as { notice?: { kind?: string } }).notice?.kind === "poll_result");
+    if (!result) throw new Error("no result");
+    const other = await runIn(notes.id);
+    for (const change of [
+      sql`jsonb_set(meta, '{notice,refs,heldFrom}', to_jsonb(${other.runId}::text))`,
+      sql`meta #- '{notice,refs,heldFrom}'`,
+      sql`meta || jsonb_build_object('choiceReply', jsonb_build_object('id', ${other.runId}::text))`,
+      sql`meta || jsonb_build_object('blockReply', jsonb_build_object('id', ${other.runId}::text))`,
+    ])
+      await expect(
+        (async () => fx().db.execute(sql`update messages set meta = ${change} where id = ${result.id}::uuid`))(),
+      ).rejects.toThrow();
+  });
+});

@@ -339,7 +339,11 @@ BEGIN
         (OLD.meta -> 'sayNow' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'sayNow' ->> 'runId')
         OR (OLD.meta -> 'notice' ->> 'kind') IS DISTINCT FROM (NEW.meta -> 'notice' ->> 'kind')
         OR (OLD.meta -> 'notice' -> 'refs' ->> 'runId') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'runId')
-        OR (OLD.meta -> 'notice' -> 'refs' ->> 'wake') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'wake')) THEN
+        OR (OLD.meta -> 'notice' -> 'refs' ->> 'wake') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'wake')
+        -- Forty-first round: whose reach it carries (`run_provenance_of`) is fixed too.
+        OR (OLD.meta -> 'notice' -> 'refs' ->> 'heldFrom') IS DISTINCT FROM (NEW.meta -> 'notice' -> 'refs' ->> 'heldFrom')
+        OR (OLD.meta -> 'choiceReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'choiceReply' ->> 'id')
+        OR (OLD.meta -> 'blockReply' ->> 'id') IS DISTINCT FROM (NEW.meta -> 'blockReply' ->> 'id')) THEN
       RAISE EXCEPTION 'message.meta_immutable' USING ERRCODE = 'P0001';
     END IF;
     -- A stored audience is never removed nor widened: a held message stays held, to the same people or fewer.
@@ -578,8 +582,11 @@ CREATE OR REPLACE FUNCTION run_provenance_of(m messages) RETURNS jsonb LANGUAGE 
       -- Thirty-ninth round: words moved out of a reached run's conversation to its owner's DM carry its reach: a notice
       -- held from that run (`notice.refs.heldFrom`: a poll's result, a wiki page's), and an answer to a card a reached
       -- run made (`choiceReply.id`, `blockReply.id`: it copies the card's questions and labels).
+      -- Forty-first round: so does every line written for a run with its words (`forRunId`, no `agent_run_id`): a
+      -- `say_now` line (`sayNow.runId`) and every notice written for a run (`notice.refs.heldFrom`, stamped by each
+      -- writer: a poll's result in place, a follow-up, a proposal's or a hand-back's outcome).
       or exists (select 1 from agent_runs hr where hr.personal_reached
-        and hr.id::text = m.meta->'notice'->'refs'->>'heldFrom')
+        and hr.id::text in (m.meta->'notice'->'refs'->>'heldFrom', m.meta->'sayNow'->>'runId'))
       or exists (select 1 from agent_runs fr where fr.personal_reached and fr.id in (
         select v.run_id from artifact_versions v
           where v.artifact_id::text = coalesce(m.meta->'choiceReply'->>'id', m.meta->'blockReply'->>'id')
