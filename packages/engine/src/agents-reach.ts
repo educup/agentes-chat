@@ -1,5 +1,11 @@
 import { and, desc, type Executor, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { personalActivityVisibleSql } from "./audience";
 import { lentOnlyOffline, machineOnline } from "./machines";
+import {
+  workspaceAccountFailureAt,
+  workspaceAccountFailureCause,
+  workspaceAccountSuccessAt,
+} from "./personal-agents/operator";
 import { runState } from "./run-state";
 
 const { agentRuns, machineAccounts, machines } = schema;
@@ -200,14 +206,28 @@ export async function operatorAgentsReach(db: Executor, orgId: string, now = new
       online: machineOnline(byId.get(id) ?? { online: false, lastSeenAt: null, deletedAt: null }, now),
     }),
   };
-  const waits = await noInternetWaits(db, orgId);
+  // Operators count only the runs a workspace may see: a personal agent's waits stay its owner's (ADR 0283).
+  const waits = await db
+    .select({ machineId: agentRuns.waitingMachineId, runs: sql<number>`count(*)`.mapWith(Number) })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.status, "waiting_input"),
+        isNotNull(agentRuns.waitingMachineId),
+        sql`${runState}->'waitingForBrain' ? 'noInternet'`,
+        personalActivityVisibleSql(sql`${agentRuns.orgId}`, sql`${agentRuns.agentId}`, null),
+      ),
+    )
+    .groupBy(agentRuns.waitingMachineId);
+  // The sign-ins' last workspace turns, never a personal agent's (`turnActivity`'s workspace projections).
   const accounts = await db
     .select({
       machineId: machineAccounts.machineId,
       lastNetworkFailureAt: sql<
         Date | string | null
-      >`max(${machineAccounts.lastFailureAt}) filter (where ${machineAccounts.lastFailureCause} = 'network')`,
-      lastSuccessAt: sql<Date | string | null>`max(${machineAccounts.lastSuccessAt})`,
+      >`max(${workspaceAccountFailureAt}) filter (where ${workspaceAccountFailureCause} = 'network')`,
+      lastSuccessAt: sql<Date | string | null>`max(${workspaceAccountSuccessAt})`,
     })
     .from(machineAccounts)
     .where(eq(machineAccounts.orgId, orgId))
@@ -216,13 +236,17 @@ export async function operatorAgentsReach(db: Executor, orgId: string, now = new
   const out = [];
   for (const m of rows) {
     const reach = await agentsReach({ db, machines: status }, orgId, m.id);
-    const cut = reach.ok ? null : reach;
+    // A cut read only from the runs waiting on the computer is said when a workspace run waits there: a personal
+    // agent's wait alone stays its owner's (ADR 0283).
+    const fromWaits = !reach.ok && reachFamily(reach.cause) !== "lent" && !(m.kind === "managed" && m.egressWaitingAt);
+    const visible = waits.find((w) => w.machineId === m.id)?.runs ?? 0;
+    const cut = reach.ok || (fromWaits && visible === 0) ? null : reach;
     const lender = cut && reachFamily(cut.cause) === "lent" ? byId.get(cut.machineId) : undefined;
     const facts = accounts.find((a) => a.machineId === m.id);
     out.push({
       machineId: m.id,
       kind: m.kind,
-      ok: reach.ok,
+      ok: cut === null,
       cause: cut?.cause ?? null,
       since: cut?.since ?? null,
       causeMachineId: cut?.machineId ?? null,
@@ -235,7 +259,7 @@ export async function operatorAgentsReach(db: Executor, orgId: string, now = new
             pairedByUserId: lender.pairedByUserId,
           }
         : null,
-      waitingRuns: cut ? (waits.get(cut.machineId)?.runs ?? 0) : 0,
+      waitingRuns: cut ? (waits.find((w) => w.machineId === cut.machineId)?.runs ?? 0) : 0,
       lastNetworkFailureAt: at(facts?.lastNetworkFailureAt),
       lastSuccessAt: at(facts?.lastSuccessAt),
       fix: { code: cut?.cause ?? ("ok" as const), words: REACH_FIX[cut?.cause ?? "ok"] },

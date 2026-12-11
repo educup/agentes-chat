@@ -51,15 +51,30 @@ beforeAll(async () => {
     .returning({ id: schema.machines.id });
   const [cutOwn, lentOwn, laptop, fineOwn, blipOwn, desk] = machines.map((m) => m.id);
   Object.assign(ids, { cutOwn, lentOwn, laptop, fineOwn, blipOwn, desk });
-  const account = (n: number, orgId: string, machineId: string, over: object) => ({
-    id: id(n),
-    orgId,
-    machineId,
-    kind: "claude_code",
-    label: "Claude",
-    status: "active",
-    ...over,
-  });
+  // EducUp fork: operators read a sign-in's workspace turns (`turnActivity`), never a personal agent's (ADR 0283).
+  const account = (
+    n: number,
+    orgId: string,
+    machineId: string,
+    over: { lastFailureCause?: string; lastFailureAt?: Date; lastSuccessAt?: Date | null },
+  ) => {
+    const turn = { agentId: crypto.randomUUID(), runId: crypto.randomUUID() };
+    return {
+      id: id(n),
+      orgId,
+      machineId,
+      kind: "claude_code",
+      label: "Claude",
+      status: "active",
+      ...over,
+      turnActivity: {
+        ...(over.lastSuccessAt ? { workspaceSuccess: { ...turn, at: over.lastSuccessAt.toISOString() } } : {}),
+        ...(over.lastFailureAt
+          ? { workspaceFailure: { ...turn, at: over.lastFailureAt.toISOString(), cause: over.lastFailureCause } }
+          : {}),
+      },
+    };
+  };
   const ago = (minutes: number) => new Date(now - minutes * MINUTE);
   await t.db.insert(schema.machineAccounts).values([
     // Two sign-ins on one computer: the newest success of either counts.

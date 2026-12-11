@@ -6,7 +6,11 @@ import { operatorMachineActivity } from "./machine-wake";
 import { egressViaNow, inStandby, machineOnline, machinePause } from "./machines";
 import { operatorAccountColumns } from "./operator-lookups";
 import { codeOf } from "./operator-paging";
-import { workspaceAccountSuccessAt } from "./personal-agents/operator";
+import {
+  workspaceAccountFailureAt,
+  workspaceAccountFailureCause,
+  workspaceAccountSuccessAt,
+} from "./personal-agents/operator";
 
 /**
  * Computers for the operator API (ADR 0056 §10): whether each is there, what runs on it and what waits for it.
@@ -189,10 +193,11 @@ const atOrNull = (v: Date | string | null) => (v === null ? null : new Date(v));
  * them carries now. Null where it doesn't.
  */
 export async function machineNetworkFailures(db: Database, since: Date, now = new Date()) {
+  // The sign-ins' last workspace turns, never a personal agent's (`turnActivity`'s workspace projections, ADR 0283).
   const lastNetworkFailure = sql<
     Date | string | null
-  >`max(${machineAccounts.lastFailureAt}) filter (where ${machineAccounts.lastFailureCause} = 'network')`;
-  const lastSuccess = sql<Date | string | null>`max(${machineAccounts.lastSuccessAt})`;
+  >`max(${workspaceAccountFailureAt}) filter (where ${workspaceAccountFailureCause} = 'network')`;
+  const lastSuccess = sql<Date | string | null>`max(${workspaceAccountSuccessAt})`;
   const failing = await db
     .select({
       machineId: machineAccounts.machineId,
