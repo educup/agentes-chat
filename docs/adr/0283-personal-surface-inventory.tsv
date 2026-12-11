@@ -512,6 +512,7 @@ event-publisher	packages/engine/src/executor.ts#executeRunInner/publishQueueChan
 event-publisher	packages/engine/src/executor.ts#executeRunInner/publishQueueChanged(dynamic):2	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#fail/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#failPersonLimit/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
+event-publisher	packages/engine/src/executor.ts#failPersonalBudget/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	The funding notice follows the run's audience.
 event-publisher	packages/engine/src/executor.ts#finishBackground/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#finished/publishChannelEvent(agent.idle):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#finished/publishChannelEvent(message.handled):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -1506,7 +1507,7 @@ route	ALL /.well-known/oauth-protected-resource/mcp	not-personal-reachable	sourc
 route	ALL /.well-known/openid-configuration	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
 route	ALL /*	not-personal-reachable	source:2e02823e1ace	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/*	not-personal-reachable	source:925e4a1effe3	Registered middleware or fallback handles request framing, response headers or dispatch.
-route	ALL /api/app/*	not-personal-reachable	source:193a0098926c	Registered middleware or fallback handles request framing, response headers or dispatch.
+route	ALL /api/app/*	not-personal-reachable	source:73f3d496e67f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/account	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/account/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/agent-images/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
@@ -1553,7 +1554,7 @@ route	ALL /api/app/organizations/{orgId}/tokens	not-personal-reachable	source:e7
 route	ALL /api/app/organizations/{orgId}/tokens/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/organizations/{orgId}/vault/import	not-personal-reachable	source:ff08273614a3	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/organizations/{orgId}/vault/keys	not-personal-reachable	source:ff08273614a3	Registered middleware or fallback handles request framing, response headers or dispatch.
-route	ALL /api/app/organizations/*	not-personal-reachable	source:45727d678054	Registered middleware or fallback handles request framing, response headers or dispatch.
+route	ALL /api/app/organizations/*	not-personal-reachable	source:12f17950394d	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/phone-sign-in	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/plugins/x-api/callback	not-personal-reachable	source:a23778d071ee	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	ALL /api/app/problem-reports/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
@@ -1644,6 +1645,7 @@ route	DELETE /api/app/organizations/{orgId}/messages/{messageId}	personal-safe	g
 route	DELETE /api/app/organizations/{orgId}/messages/{messageId}/reactions	personal-safe	guard:requirePersonalCardRead	requirePersonalCardRead is called on this path.
 route	DELETE /api/app/organizations/{orgId}/missions/{missionId}/command-rules/{ruleId}	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
 route	DELETE /api/app/organizations/{orgId}/missions/{missionId}/participants/{userId}	personal-safe	guard:channelActivityForViewers	Channel fanout projects shared replies and keeps run internals and private cards on the owner view.
+route	DELETE /api/app/organizations/{orgId}/personal-keys/{credentialId}	personal-safe	guard:destroyKeys	Revokes and wipes the current person's key only.
 route	DELETE /api/app/organizations/{orgId}/plugins/{pluginId}	not-personal-reachable	source:f8b5e4c7dd8f	plugins serves its own account, integration or system resource under its route permissions
 route	DELETE /api/app/organizations/{orgId}/reminders/{reminderId}	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 route	DELETE /api/app/organizations/{orgId}/roles/{roleId}	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -1887,6 +1889,7 @@ route	GET /api/app/organizations/{orgId}/notifications/count	personal-safe	guard
 route	GET /api/app/organizations/{orgId}/outcomes	personal-safe	guard:personalActivityVisibleSql	owner-filtered memory, search scope checks and personalActivityVisibleSql on outcomes
 route	GET /api/app/organizations/{orgId}/overview	personal-safe	guard:approvalDecisionSql	approvalDecisionSql is called on this path.
 route	GET /api/app/organizations/{orgId}/people	personal-safe	guard:getMembership	getMembership is called on this path.
+route	GET /api/app/organizations/{orgId}/personal-keys	personal-safe	guard:listPersonalKeys	Lists the current person's credentials and their own usage.
 route	GET /api/app/organizations/{orgId}/plugins	not-personal-reachable	source:b30c5a2cb9b2	plugins serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/plugins/{pluginId}	not-personal-reachable	source:cbb401f6d057	plugins serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/plugins/catalog	not-personal-reachable	source:770572f30283	plugins serves its own account, integration or system resource under its route permissions
@@ -2013,6 +2016,9 @@ route	GET /mcp	not-personal-reachable	source:d2646962938e	MCP entry point delega
 route	GET /mcp/	not-personal-reachable	source:d2646962938e	MCP entry point delegates to a principal-specific tool registry inventoried independently.
 route	GET /migrate.ps1	not-personal-reachable	source:76a110b69c08	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /migrate.sh	not-personal-reachable	source:cffda09a14d8	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
+route	POST /api/app/organizations/{orgId}/personal-keys	personal-safe	guard:requireKeyHolder	The new key belongs to the authenticated member.
+route	POST /api/app/organizations/{orgId}/personal-keys/{credentialId}/check	personal-safe	guard:checkPersonalKey	Tests a key after checking that the current person owns it.
+route	PUT /api/app/organizations/{orgId}/personal-keys/{credentialId}	personal-safe	guard:ownKey	Resolves and rotates keys scoped to their owner.
 route	operator ALL /api/operator/v1/*	not-personal-reachable	source:6b259c6dcc03	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	operator DELETE /api/operator/v1/hosts/{host}	personal-safe	guard:safeEqual	safeEqual is called on this path.
 route	operator DELETE /api/operator/v1/orgs/{orgId}/machines/{machineId}	personal-safe	guard:safeEqual	safeEqual is called on this path.

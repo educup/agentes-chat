@@ -6,9 +6,11 @@ import {
   useComputerSetup,
   useCredentials,
   useJoinRequests,
+  usePersonalKeyOverview,
   usePlatformKey,
   useRemoveCredential,
   useRemoveCredentialCopies,
+  useRemovePersonalKey,
   useRotateCredential,
   useServerTelemetry,
   useSetServerTelemetry,
@@ -947,6 +949,86 @@ function KeysGroup() {
   );
 }
 
+function PersonalKeysGroup() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const keys = usePersonalKeyOverview(org.id);
+  const remove = useRemovePersonalKey(org.id);
+  const hold = usePlanHold();
+  const [editing, setEditing] = useState<{ credential?: Credential } | null>(null);
+  const [removing, setRemoving] = useState<Credential | null>(null);
+  if (!keys.data) return null;
+  return (
+    <section className="aa-keys" aria-label={t("settings.personalKeysTitle")}>
+      <div className="aa-group__head">
+        <p className="aa-group__label">{t("settings.personalKeysTitle")}</p>
+        {!hold && (
+          <Button size="sm" variant="ghost" icon="plus" onClick={() => setEditing({})}>
+            {t("settings.addKey")}
+          </Button>
+        )}
+      </div>
+      <p className="small muted">{t("settings.personalKeysHelp")}</p>
+      <p className="small muted">
+        {t("settings.personalKeysUsage", {
+          tokens: new Intl.NumberFormat(i18n.language).format(keys.data.usage.tokens),
+          cost: formatUsd(i18n.language, keys.data.usage.costUsd),
+        })}
+      </p>
+      <List className="key-list">
+        {keys.data.credentials.map((key) => (
+          <div key={key.id} className="ac-list__row key-row ac-mediarow ac-mediarow--row">
+            <span className="ac-mediarow__face">
+              <ProviderLogo id={key.provider} size="sm" />
+            </span>
+            <span className="ac-mediarow__head">
+              <b>{key.label}</b>
+            </span>
+            <span className="ac-mediarow__body small muted">{t("settings.keyEndsIn", { hint: key.keyHint })}</span>
+            <span className="ac-mediarow__end">
+              <MoreMenu label={t("settings.keyMore", { label: key.label })}>
+                {!hold && (
+                  <MenuItem icon="key" onSelect={() => setEditing({ credential: key })}>
+                    {t("settings.rotate")}
+                  </MenuItem>
+                )}
+                <MenuItem icon="trash" onSelect={() => setRemoving(key)}>
+                  {t("settings.remove")}
+                </MenuItem>
+              </MoreMenu>
+            </span>
+          </div>
+        ))}
+      </List>
+      <KeyDialog
+        personal
+        mode={editing ? (editing.credential ? "rotate" : "add") : null}
+        cred={editing?.credential}
+        onClose={() => setEditing(null)}
+      />
+      <Dialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={t("settings.removeTitle", { label: removing?.label ?? "" })}
+        description={t("settings.personalKeyRemoval")}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
+          <Button
+            variant="danger"
+            loading={remove.isPending}
+            onClick={() => removing && remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })}
+          >
+            {t("settings.remove")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    </section>
+  );
+}
+
 /**
  * Adds or rotates a key. The Connect dialog (`ConnectAi`) opens it to add one with the provider it
  * guessed, or the key a person pasted in the chat, and hears when it was saved (`onAdded`).
@@ -959,6 +1041,7 @@ export function KeyDialog({
   apiKey: pasted,
   title,
   onAdded,
+  personal = false,
 }: {
   mode: "add" | "rotate" | null;
   cred: Credential | undefined;
@@ -967,12 +1050,13 @@ export function KeyDialog({
   apiKey?: string;
   title?: string;
   onAdded?: (cred: Credential) => void;
+  personal?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
-  const add = useAddCredential(org.id, true);
-  const rotate = useRotateCredential(org.id, true);
+  const add = useAddCredential(org.id, true, undefined, personal);
+  const rotate = useRotateCredential(org.id, true, personal);
   const [refused, setRefused] = useState<ReturnType<typeof keyRefusal>>(null);
   const failed = (e: unknown) => {
     setRefused(keyRefusal(t, e));
@@ -995,7 +1079,7 @@ export function KeyDialog({
     setApiKey(pasted ?? "");
     setWorkspaceId("");
     setProvider(providerGuess(pasted, suggested ?? cred?.provider));
-    setCustom(mode === "add" && suggested === CUSTOM_PROVIDER);
+    setCustom(!personal && mode === "add" && suggested === CUSTOM_PROVIDER);
     setTouched(false);
     setRefused(null);
   }, [mode, cred]);
@@ -1014,6 +1098,7 @@ export function KeyDialog({
   const providerSelect = (
     <Field label={t("settings.provider")} id="key-provider">
       <ProviderKeySelect
+        allowEndpoint={!personal}
         value={custom ? CUSTOM_PROVIDER : provider}
         disabled={pending}
         onChange={(v) => {
@@ -1160,7 +1245,14 @@ function UsageTabsSection({ person }: { person?: string }) {
       {...(person ? { person } : {})}
       accounts={
         <>
-          <AiAccountsTab keys={<KeysGroup />} />
+          <AiAccountsTab
+            keys={
+              <>
+                <PersonalKeysGroup />
+                <KeysGroup />
+              </>
+            }
+          />
           <WhoPicksSection />
         </>
       }

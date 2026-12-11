@@ -1496,3 +1496,30 @@ test("someone's archived personal agent stays nameable to members: name, look an
   expect(await former(w.bruno)).toMatchObject({ id: dot.id, scope: "personal", ownerUserId: expect.any(String) });
   expect(await former(w.bruno)).not.toHaveProperty("listed");
 });
+
+test("personal key routes show keys only to their owner and reject workspace default selection", async () => {
+  const w = await workspace();
+  const secret = "sk-ant-fake-private-key";
+  const made = await w.bruno("/personal-keys", {
+    json: { provider: "anthropic", label: "Private key", apiKey: secret },
+  });
+  expect(made.status).toBe(201);
+  const key = (await made.json()) as { id: string };
+  expect(key).toMatchObject({ owned: true, label: "Private key", keyHint: "-key" });
+  expect(JSON.stringify(key)).not.toContain(secret);
+  const list = await w.bruno("/personal-keys");
+  expect(await list.json()).toMatchObject({
+    credentials: [{ id: key.id }],
+    usage: { tokens: expect.any(Number), costUsd: expect.any(Number) },
+  });
+  expect(await (await w.owner("/personal-keys")).json()).toMatchObject({
+    credentials: [],
+    usage: { tokens: 0, costUsd: 0 },
+  });
+  expect(await (await w.carla("/personal-keys")).json()).toMatchObject({ credentials: [] });
+  expect((await w.owner(`/credentials/${key.id}/make-default`, { json: {} })).status).toBe(404);
+  expect((await w.owner(`/personal-keys/${key.id}`, { method: "DELETE" })).status).toBe(404);
+  expect((await w.carla(`/personal-keys/${key.id}/check`, { json: {} })).status).toBe(404);
+  expect((await w.bruno(`/personal-keys/${key.id}`, { method: "DELETE" })).status).toBe(200);
+  expect(await (await w.bruno("/personal-keys")).json()).toMatchObject({ credentials: [] });
+});

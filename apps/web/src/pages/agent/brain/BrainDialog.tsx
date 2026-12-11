@@ -318,10 +318,12 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
           // A key kept earlier may have run out of credit: "now thinks with it" has to be true. Whoever may not try
           // keys gets no answer here, and the run says it if it fails.
           // One saved here a moment ago was just tested.
-          if (key && !row.credential)
-            await api.agents.checkCredential(org.id, key).catch((e) => {
+          if (key && !row.credential) {
+            const check = agent.scope === "personal" ? api.agents.checkPersonalKey : api.agents.checkCredential;
+            await check?.(org.id, key).catch((e) => {
               if (keyRefusal(t, e)) throw e;
             });
+          }
           const cred = row.credential ?? s.credentials.find((c) => c.id === key);
           // The agent's model where the key runs it, else one the key does (an endpoint's own for an endpoint key).
           await update.mutateAsync({
@@ -351,7 +353,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
    * person's agents still on the account it left (when the new one thinks for all of them).
    */
   const switchTo = async (row: BrainRow, fresh = false) => {
-    const team = s.takesTeam(row) ? s.team.map((a) => ({ id: a.id, name: a.name })) : [];
+    const team = agent.scope !== "personal" && s.takesTeam(row) ? s.team.map((a) => ({ id: a.id, name: a.name })) : [];
     const idle = idleFor(row);
     const from = s.currentAccount ? accountInLine(t, s.currentAccount) : (s.currentRow?.title ?? "");
     setBusy(true);
@@ -405,7 +407,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
       home();
       // Off the plan it still answers only its owner: one click lets back in whoever it answered before. "Só algumas
       // pessoas ou cargos" with nobody picked has no one to let back in: no action.
-      if (row.kind === "key" && view.brain !== "model" && view.onlyOwner) {
+      if (agent.scope !== "personal" && row.kind === "key" && view.brain !== "model" && view.onlyOwner) {
         const people = (agent.audience?.userIds?.length ?? 0) + (agent.audience?.roleIds?.length ?? 0);
         toast.show(
           t("aiAccounts.share.backOnApi", g),
@@ -440,7 +442,7 @@ function BrainFlow({ view, onClose, at: link }: { view: AgentBrain; onClose: () 
       row.kind === "key"
         ? row.keyId !== undefined && row.keyId !== DEFAULT_KEY
         : row.kind === "own" || (row.kind === "account" && row.account?.shared === true && row.act === "use");
-    if (!empty || !serves || !agent.ownerUserId) return [];
+    if (!empty || !serves || !agent.ownerUserId || agent.scope === "personal") return [];
     const roles = directory.rolesOf(me.user.id);
     return directory.agents
       .filter(

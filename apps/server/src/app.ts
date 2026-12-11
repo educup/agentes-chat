@@ -77,6 +77,7 @@ import { memoryRoutes } from "./routes/app/memory";
 import { missionRoutes } from "./routes/app/missions";
 import { notificationRoutes } from "./routes/app/notifications";
 import { personUsageRoutes } from "./routes/app/person-usage";
+import { personalKeyRoutes } from "./routes/app/personal-keys";
 import { planUsageRoutes } from "./routes/app/plan-usage";
 import { pluginRoutes } from "./routes/app/plugins";
 import { problemReportRoutes } from "./routes/app/problem-reports";
@@ -242,6 +243,7 @@ export function createApp(options: AppOptions) {
     );
     api.route("/app", accessRoutes(deps));
     api.route("/app", agentRoutes(deps));
+    api.route("/app", personalKeyRoutes(deps));
     api.route("/app", chatRoutes(deps));
     api.route("/app", gifRoutes(deps));
     // Link previews (ADR 0278): the card under an address in a message, read by this server.

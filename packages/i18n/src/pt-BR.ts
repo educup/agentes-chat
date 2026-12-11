@@ -21164,6 +21164,11 @@ export const ptBR = {
     defaultFor: "Padrão para {{provider}}",
     removeDefaultBlocked: "Escolha outra chave padrão antes de apagar esta.",
     provider: "Provedor",
+    personalKeysTitle: "Suas chaves",
+    personalKeysHelp: "Chaves que só você pode ver e usar nos seus agentes pessoais.",
+    personalKeyAssign: "Usar em um agente",
+    personalKeysUsage: "Neste mês com suas chaves: {{tokens}} tokens, {{cost}}",
+    personalKeyRemoval: "Os agentes que usam esta chave precisarão de uma nova para continuar.",
     keysTitle: "Chaves de provedor",
     keysSubtitle:
       "Ficam cifradas no servidor e nunca aparecem no navegador. Os agentes usam a chave que você escolher.",

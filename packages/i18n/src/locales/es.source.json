@@ -43121,11 +43121,11 @@
   "errors.surface.digitsNeeded": {
     "value": "Type the two digits the chat app shows you, then confirm."
   },
-  "errors.export.tooLarge": {
-    "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
-  },
   "errors.surface.digitsShared": {
     "value": "Another request was waiting with the same digits, so the requests were canceled. Ask again from the chat app, or make a code here."
+  },
+  "errors.export.tooLarge": {
+    "value": "This workspace doesn't fit in one export file (up to {{maxMb}} MB), even without its memory, skills and routines. Archive the agents you no longer use or shorten their instructions, then export again."
   },
   "errors.wallpaper.notYours": {
     "value": "That photo isn't yours."
@@ -49870,6 +49870,21 @@
   "settings.provider": {
     "value": "Provider"
   },
+  "settings.personalKeysTitle": {
+    "value": "Your keys"
+  },
+  "settings.personalKeysHelp": {
+    "value": "Keys only you can see and use with your personal agents."
+  },
+  "settings.personalKeyAssign": {
+    "value": "Use for an agent"
+  },
+  "settings.personalKeysUsage": {
+    "value": "This month on your keys: {{tokens}} tokens, {{cost}}"
+  },
+  "settings.personalKeyRemoval": {
+    "value": "Agents using this key will need a new key to keep working."
+  },
   "settings.keysTitle": {
     "value": "Provider keys"
   },
@@ -53054,6 +53069,9 @@
   },
   "chat.body.no_ai": {
     "value": "I can't answer yet: I have no AI connected."
+  },
+  "chat.body.personal_budget": {
+    "value": "Your personal agents used this month's budget on the workspace key. Pick a key of your own or try again next month."
   },
   "chat.body.person_limit": {
     "value": "The person who asked reached their usage limit for this month."

@@ -2,13 +2,17 @@ import type { AccountOrderGroup, AiAccounts as AiAccountsView, Credential } from
 import {
   keys,
   useAccountOrder,
+  useAgents,
   useAiAccounts,
   useAiStatus,
   useApi,
   useCredentials,
   useMachines,
+  useModels,
   useMoveAccountInOrder,
+  usePersonalKeyOverview,
   usePlatformKey,
+  useRemovePersonalKey,
   useSettings,
   useUpdateSettings,
 } from "@agenteschat/client";
@@ -36,7 +40,7 @@ import {
 } from "@agenteschat/client/lib/ai-accounts";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
-import { joinNames, relativeTime } from "@agenteschat/client/lib/format";
+import { formatUsd, joinNames, relativeTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentAi, aiStateOf, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -49,9 +53,10 @@ import {
   keyName,
   keyNamedAfterProvider,
   keySource,
+  PROVIDERS,
   shownKeys,
 } from "@agenteschat/client/lib/providers";
-import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { agentOnKey, isRightHand } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
@@ -350,6 +355,7 @@ function AiAccounts() {
             <GroupedList>{connect}</GroupedList>
           </>
         ) : null}
+        <PersonalKeysSection />
         {can(org, "manage_credentials") ? <KeysSection locale={i18n.language} /> : null}
         <JevCard />
         <PersonalParts />
@@ -586,6 +592,151 @@ function PersonalParts() {
           />
         ))}
       </GroupedList>
+    </>
+  );
+}
+
+function PersonalKeysSection() {
+  const { t, i18n } = useTranslation();
+  const { org, orgId } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const sheet = useSheet();
+  const toast = useToast();
+  const keysQuery = usePersonalKeyOverview(orgId);
+  const agents = useAgents(orgId);
+  const models = useModels();
+  const me = useMeId();
+  const remove = useRemovePersonalKey(orgId);
+  const held = usePlanHold(orgId, org) !== null;
+  if (!keysQuery.data) return null;
+
+  const fail = (error: unknown) => toast({ title: errorText(t, error), icon: "x" });
+  const saved = async () => {
+    await qc.invalidateQueries({ queryKey: keys.personalKeys(orgId) });
+    void qc.invalidateQueries({ queryKey: keys.models });
+    void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
+    sheet.close();
+  };
+  const add = () =>
+    choose(
+      t("settings.provider"),
+      PROVIDERS.map((provider) => ({
+        label: provider.label,
+        onPress: () =>
+          sheet.open(
+            <KeyPrompt
+              title={t("settings.addKey")}
+              intro={provider.label}
+              submitLabel={t("settings.saveKey")}
+              onSubmit={async (apiKey) => {
+                try {
+                  if (!api.agents.addPersonalKey) return;
+                  await api.agents.addPersonalKey(orgId, { provider: provider.id, label: provider.label, apiKey });
+                  await saved();
+                } catch (error) {
+                  fail(error);
+                }
+              }}
+            />,
+          ),
+      })),
+      t("common.cancel"),
+    );
+  const assign = (key: Credential) => {
+    const mine = (agents.data ?? []).filter(
+      (agent) => agent.scope === "personal" && agent.ownerUserId === me && !agent.external,
+    );
+    choose(
+      key.label,
+      mine.map((agent) => ({
+        label: agent.name,
+        onPress: () => {
+          void agentOnKey(
+            api,
+            orgId,
+            { id: agent.id, model: agent.model, brain: agent.brain?.kind },
+            key,
+            models.data?.models ?? [],
+          ).then(async () => {
+            void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+            void qc.invalidateQueries({ queryKey: keys.agentPages(orgId) });
+            void qc.invalidateQueries({ queryKey: keys.agentBrain(orgId, agent.id) });
+            await saved();
+          }, fail);
+        },
+      })),
+      t("common.cancel"),
+    );
+  };
+  return (
+    <>
+      <Gap />
+      <GroupedHeader>{t("settings.personalKeysTitle")}</GroupedHeader>
+      <GroupedList>
+        {keysQuery.data.credentials.map((key) => (
+          <GroupedRow
+            key={key.id}
+            leading={<ProviderLogo id={key.provider} size="sm" />}
+            label={key.label}
+            sub={t("settings.keyEndsIn", { hint: key.keyHint })}
+            more
+            onPress={() =>
+              choose(
+                key.label,
+                [
+                  ...(held
+                    ? []
+                    : [
+                        { label: t("settings.personalKeyAssign"), onPress: () => assign(key) },
+                        {
+                          label: t("settings.rotate"),
+                          onPress: () =>
+                            sheet.open(
+                              <KeyPrompt
+                                title={t("settings.rotateTitle", { label: key.label })}
+                                intro={t("settings.rotateHelp")}
+                                submitLabel={t("settings.saveKey")}
+                                onSubmit={async (apiKey) => {
+                                  try {
+                                    if (!api.agents.rotatePersonalKey) return;
+                                    await api.agents.rotatePersonalKey(orgId, key.id, { apiKey });
+                                    await saved();
+                                  } catch (error) {
+                                    fail(error);
+                                  }
+                                }}
+                              />,
+                            ),
+                        },
+                      ]),
+                  {
+                    label: t("settings.remove"),
+                    destructive: true,
+                    onPress: () =>
+                      Alert.alert(t("settings.removeTitle", { label: key.label }), t("settings.personalKeyRemoval"), [
+                        { text: t("common.cancel"), style: "cancel" },
+                        {
+                          text: t("settings.remove"),
+                          style: "destructive",
+                          onPress: () => remove.mutate(key.id, { onError: fail }),
+                        },
+                      ]),
+                  },
+                ],
+                t("common.cancel"),
+              )
+            }
+          />
+        ))}
+        {!held && <GroupedRow icon="plus" label={t("settings.addKey")} onPress={add} />}
+      </GroupedList>
+      <GroupedFooter>
+        {t("settings.personalKeysUsage", {
+          tokens: new Intl.NumberFormat(i18n.language).format(keysQuery.data.usage.tokens),
+          cost: formatUsd(i18n.language, keysQuery.data.usage.costUsd),
+        })}
+      </GroupedFooter>
     </>
   );
 }

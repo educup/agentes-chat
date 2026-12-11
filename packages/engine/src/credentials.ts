@@ -57,8 +57,17 @@ import { billingHold } from "./standing";
 
 const { providerCredentials } = schema;
 
-/** Associated data binding a sealed key to its organization and row. */
-const aadFor = (orgId: string, credentialId: string) => `provider-credential|${orgId}|${credentialId}`;
+/**
+ * Associated data binding a sealed key to its organization and row, and a person's own key to its owner too (ADR 0283
+ * §8): a row turned into the workspace's, or moved to another person, in the database no longer opens.
+ */
+export const credentialAad = (orgId: string, credentialId: string, ownerUserId?: string | null) =>
+  ownerUserId
+    ? `provider-credential|${orgId}|${credentialId}|${ownerUserId}`
+    : `provider-credential|${orgId}|${credentialId}`;
+
+/** SQL: the workspace's keys, never a person's own (ADR 0283 §8). Every read for the workspace's calls takes it. */
+export const workspaceKeySql = () => isNull(providerCredentials.ownerUserId);
 
 /** Public view of a credential. The key itself is never returned by any API. */
 export interface CredentialSummary {
@@ -90,7 +99,7 @@ export interface CredentialSummary {
 /** What a test call could say of a key that was kept. */
 export type KeyCheckState = "ok" | "unchecked";
 
-const summary = (row: typeof providerCredentials.$inferSelect): CredentialSummary => ({
+export const credentialSummary = (row: typeof providerCredentials.$inferSelect): CredentialSummary => ({
   id: row.id,
   provider: row.provider as ProviderId,
   label: row.label,
@@ -102,7 +111,7 @@ const summary = (row: typeof providerCredentials.$inferSelect): CredentialSummar
   revokedAt: row.revokedAt,
 });
 
-function cleanWorkspaceId(id: string | null | undefined) {
+export function cleanKeyWorkspaceId(id: string | null | undefined) {
   const v = id?.trim();
   if (!v) return null;
   if (!/^[A-Za-z0-9_-]{4,128}$/.test(v)) throw new ValidationError("workspaceId looks invalid");
@@ -193,7 +202,7 @@ export function pickerVercel(info: ModelInfo) {
  * An OpenRouter key is checked with OpenRouter before it is stored (no model call): a refused key or one that only
  * manages keys is never kept. A check that gets no answer either way lets it be saved.
  */
-async function checkKey(provider: string, apiKey: string, http?: typeof fetch) {
+export async function checkProviderKey(provider: string, apiKey: string, http?: typeof fetch) {
   if (provider === "vercel" && !/^[\x21-\x7e]+$/.test(apiKey))
     throw new ValidationError("The provider didn't accept this key.", "provider_key_invalid");
   if (provider !== "openrouter") return;
@@ -210,7 +219,7 @@ export type KeyVerifier = ModelGateway["verifyKey"];
  * What a test call means for a key. A refusal (no such key, no credit, no permission) is never kept: it comes back with
  * the provider's name and words. A provider that gives no answer about the key doesn't stop anything.
  */
-function passedCheck(providerId: string, result: KeyCheck | undefined) {
+export function passedKeyCheck(providerId: string, result: KeyCheck | undefined) {
   if (result?.state === "refused") {
     const provider = PROVIDERS[providerId as ProviderId]?.label ?? providerId;
     throw new ValidationError(`${provider} refused this key.`, `provider_key_${result.refusal}`, {
@@ -222,7 +231,7 @@ function passedCheck(providerId: string, result: KeyCheck | undefined) {
 }
 
 /** A key is no way around a billing hold: it would only sit there reading as ready. */
-async function assertKeysOpen(db: Database, orgId: string) {
+export async function assertKeysOpen(db: Database, orgId: string) {
   if (await billingHold(db, orgId)) {
     throw new ForbiddenError("API keys open with the workspace's agentes.chat plan", "credentials.plan_hold");
   }
@@ -293,7 +302,7 @@ export async function setVercelRouting(
     return saved;
   });
   caches.credentials.delete(`${orgId}:${credentialId}`);
-  return summary(row);
+  return credentialSummary(row);
 }
 
 /** Stores an org's provider API key, encrypted (envelope encryption). */
@@ -338,15 +347,15 @@ export async function createCredential(
     models: cleanEndpointModels(input.endpoint.models),
     ...(input.endpoint.backgroundTasks !== undefined ? { backgroundTasks: input.endpoint.backgroundTasks } : {}),
   };
-  await checkKey(input.provider, apiKey, opts.fetch);
+  await checkProviderKey(input.provider, apiKey, opts.fetch);
   if (input.gateway && input.provider !== "vercel")
     throw invalidVercelRouting("Only a Vercel AI Gateway key has this policy");
   const gateway = input.gateway && (await validateVercelRouting(input.gateway));
-  const options = cleanOptions(input);
-  const workspaceId = cleanWorkspaceId(input.workspaceId);
+  const options = cleanKeyOptions(input);
+  const workspaceId = cleanKeyWorkspaceId(input.workspaceId);
   const passed = custom
     ? null
-    : passedCheck(
+    : passedKeyCheck(
         input.provider,
         await opts.verify?.({
           orgId,
@@ -361,12 +370,12 @@ export async function createCredential(
     workspaceId,
     options: { ...options, ...(endpoint ? { endpoint } : {}), ...(gateway ? { gateway } : {}) },
   };
-  const [same] = await savedCopies(db, opts.keyWrappers ?? [keyWrapper], orgId, fresh, apiKey);
+  const [same] = await savedKeyCopies(db, opts.keyWrappers ?? [keyWrapper], orgId, fresh, apiKey);
   const row = same
     ? await resave(db, actorId, orgId, same, { ...input, endpoint, gateway })
     : await db.transaction(async (tx) => {
         const id = crypto.randomUUID();
-        const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, id));
+        const sealed = await sealSecret(keyWrapper, apiKey, credentialAad(orgId, id));
         const [r] = await tx
           .insert(providerCredentials)
           .values({
@@ -403,7 +412,7 @@ export async function createCredential(
       first: { event: "first_ai_account_connected", is: firstIn.aiAccount(orgId) },
     });
   return {
-    ...summary(row),
+    ...credentialSummary(row),
     isDefault:
       input.makeDefault === true || (same !== undefined && isDefaultOf(await defaultCredentials(db, orgId), row)),
     ...(custom ? {} : { check: passed ? ("ok" as const) : ("unchecked" as const) }),
@@ -411,8 +420,8 @@ export async function createCredential(
   };
 }
 
-type CredentialRow = typeof providerCredentials.$inferSelect;
-type KeyShape = Pick<CredentialRow, "provider" | "keyHint" | "workspaceId" | "options">;
+export type CredentialRow = typeof providerCredentials.$inferSelect;
+export type KeyShape = Pick<CredentialRow, "provider" | "keyHint" | "workspaceId" | "options">;
 
 /**
  * What must match, besides the secret, for two saved keys to be the same key: the provider, its last characters, the
@@ -430,12 +439,12 @@ const shapeOf = (r: KeyShape) =>
   ]);
 
 /** A saved key's secret, or null when no wrapper here opens it (then it is never taken for a copy). */
-async function secretOf(keyWrappers: KeyWrapper[], row: CredentialRow) {
+export async function credentialSecretOf(keyWrappers: KeyWrapper[], row: CredentialRow) {
   try {
     return await openSecret(
       keyWrappers,
       { ciphertext: row.secretCiphertext, wrappedDataKey: row.wrappedDataKey, kekId: row.kekId },
-      aadFor(row.orgId, row.id),
+      credentialAad(row.orgId, row.id, row.ownerUserId),
     );
   } catch {
     return null;
@@ -443,10 +452,18 @@ async function secretOf(keyWrappers: KeyWrapper[], row: CredentialRow) {
 }
 
 /**
- * The workspace's live keys that are `key` with this `secret`, oldest first. Only rows of the same shape are opened,
- * so a list with no look-alikes opens none.
+ * The workspace's live keys that are `key` with this `secret`, oldest first, or with `owner` that person's own (ADR 0283
+ * §8: a person's key is never a copy of the workspace's, nor theirs of it). Only rows of the same shape are opened, so a
+ * list with no look-alikes opens none.
  */
-async function savedCopies(db: Executor, keyWrappers: KeyWrapper[], orgId: string, key: KeyShape, secret: string) {
+export async function savedKeyCopies(
+  db: Executor,
+  keyWrappers: KeyWrapper[],
+  orgId: string,
+  key: KeyShape,
+  secret: string,
+  owner: string | null = null,
+) {
   const rows = await db
     .select()
     .from(providerCredentials)
@@ -456,12 +473,13 @@ async function savedCopies(db: Executor, keyWrappers: KeyWrapper[], orgId: strin
         eq(providerCredentials.provider, key.provider),
         eq(providerCredentials.keyHint, key.keyHint),
         isNull(providerCredentials.revokedAt),
+        owner ? eq(providerCredentials.ownerUserId, owner) : workspaceKeySql(),
       ),
     )
     .orderBy(asc(providerCredentials.createdAt));
   const shape = shapeOf(key);
   const out: CredentialRow[] = [];
-  for (const r of rows) if (shapeOf(r) === shape && (await secretOf(keyWrappers, r)) === secret) out.push(r);
+  for (const r of rows) if (shapeOf(r) === shape && (await credentialSecretOf(keyWrappers, r)) === secret) out.push(r);
   return out;
 }
 
@@ -540,12 +558,12 @@ export async function checkCredential(
   await requirePermission(db, actorId, orgId, "manage_credentials");
   const stored = await gateway.verifyStoredKey(orgId, credentialId);
   if (!stored) throw new NotFoundError("Credential not found");
-  const passed = passedCheck(stored.provider, stored.result);
+  const passed = passedKeyCheck(stored.provider, stored.result);
   await passed?.record(credentialId);
   return passed ? "ok" : "unchecked";
 }
 
-function cleanOptions(input: { organization?: string | null; project?: string | null }) {
+export function cleanKeyOptions(input: { organization?: string | null; project?: string | null }) {
   const out: { organization?: string; project?: string } = {};
   for (const key of ["organization", "project"] as const) {
     const v = input[key]?.trim();
@@ -596,13 +614,14 @@ export async function makeDefaultCredential(db: Database, actorId: string, orgId
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        workspaceKeySql(),
       ),
     );
   if (!row) throw new NotFoundError("Credential not found");
   await setDefault(db, orgId, row.provider, credentialId);
   await auditCredential(db, orgId, actorId, "credential.default_changed", row);
   invalidateDefaults(orgId);
-  return { ...summary(row), isDefault: true };
+  return { ...credentialSummary(row), isDefault: true };
 }
 
 /** The workspace's default keys: per provider, plus the legacy single default. */
@@ -674,9 +693,10 @@ export async function listCredentials(
     db
       .select()
       .from(providerCredentials)
-      .where(eq(providerCredentials.orgId, orgId))
+      .where(and(eq(providerCredentials.orgId, orgId), workspaceKeySql()))
       .orderBy(asc(providerCredentials.createdAt)),
     defaultCredentials(db, orgId),
+    // The workspace's agents: a personal agent on the workspace's key is its owner's to know of (ADR 0283 §9).
     db
       .select({
         id: schema.agents.id,
@@ -686,7 +706,9 @@ export async function listCredentials(
         brain: schema.agents.brain,
       })
       .from(schema.agents)
-      .where(and(eq(schema.agents.orgId, orgId), isNull(schema.agents.archivedAt))),
+      .where(
+        and(eq(schema.agents.orgId, orgId), isNull(schema.agents.archivedAt), eq(schema.agents.scope, "workspace")),
+      ),
     orgModelProvider(db, orgId),
   ]);
   // An agent with no key of its own thinks with its provider's key all the same: removing that one changes it too.
@@ -696,7 +718,7 @@ export async function listCredentials(
     return providerKeyOf(rows, defaults, isAutoModel(a.model) ? autoProvider : modelProvider(a.model))?.id;
   };
   const usedBy = (id: string) => agents.filter((a) => keyOf(a) === id).map((a) => ({ id: a.id, name: a.name }));
-  const out = rows.map((r) => ({ ...summary(r), isDefault: isDefaultOf(defaults, r), usedBy: usedBy(r.id) }));
+  const out = rows.map((r) => ({ ...credentialSummary(r), isDefault: isDefaultOf(defaults, r), usedBy: usedBy(r.id) }));
   if (!keyWrappers) return out;
   const byId = new Map(out.map((k) => [k.id, k]));
   const rank = (k: CredentialSummary) => (k.isDefault ? 1_000_000 : 0) + (k.usedBy?.length ?? 0);
@@ -718,7 +740,7 @@ async function copyGroups(keyWrappers: KeyWrapper[], rows: readonly CredentialRo
     if (alike.length < 2) continue;
     const bySecret = new Map<string, CredentialRow[]>();
     for (const r of alike) {
-      const secret = await secretOf(keyWrappers, r);
+      const secret = await credentialSecretOf(keyWrappers, r);
       if (secret !== null) bySecret.set(secret, [...(bySecret.get(secret) ?? []), r]);
     }
     groups.push(...[...bySecret.values()].filter((g) => g.length > 1));
@@ -738,6 +760,7 @@ export async function revokeCredential(db: Database, actorId: string, orgId: str
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        workspaceKeySql(),
       ),
     )
     .returning();
@@ -749,9 +772,20 @@ export async function revokeCredential(db: Database, actorId: string, orgId: str
 
 /**
  * A credential that isn't revoked, as stored (its key still sealed). Org-scoped. The row is cached;
- * the key is decrypted per call and never cached.
+ * the key is decrypted per call and never cached. A person's own key (ADR 0283 §8) is found only for `owner` (its
+ * owner's personal agents): every other caller reads the workspace's keys alone.
  */
-export async function usableCredentialRow(db: Executor, orgId: string, credentialId: string) {
+export async function usableCredentialRow(
+  db: Executor,
+  orgId: string,
+  credentialId: string,
+  owner: string | null = null,
+) {
+  const row = await credentialRowCached(db, orgId, credentialId);
+  return row && (row.ownerUserId === null || row.ownerUserId === owner) ? row : null;
+}
+
+async function credentialRowCached(db: Executor, orgId: string, credentialId: string) {
   return (await caches.credentials.getOrLoad(`${orgId}:${credentialId}`, async () => {
     const [r] = await db
       .select()
@@ -770,25 +804,30 @@ export async function usableCredentialRow(db: Executor, orgId: string, credentia
 /**
  * Decrypts a credential for a model call. Backend-only: the Model Gateway, and
  * Jev's key route when a server's owner hands Jev the workspace's OpenRouter key
- * (ADR 0073 §9). Org-scoped: a credential id from another org is not found.
+ * (ADR 0073 §9). Org-scoped: a credential id from another org is not found, and a
+ * person's own key (ADR 0283 §8) only for `owner`, the gateway's call for one of
+ * that person's personal agents.
  */
 export async function decryptCredential(
   db: Database,
   keyWrappers: KeyWrapper[],
   orgId: string,
   credentialId: string,
+  owner: string | null = null,
 ): Promise<{
   provider: ProviderId;
   apiKey: string;
   workspaceId?: string;
   options?: CredentialRow["options"];
+  /** A person's own key: its owner (ADR 0283 §8). Null: the workspace's. */
+  ownerUserId?: string | null;
 } | null> {
-  const row = await usableCredentialRow(db, orgId, credentialId);
+  const row = await usableCredentialRow(db, orgId, credentialId, owner);
   if (!row) return null;
   const apiKey = await openSecret(
     keyWrappers,
     { ciphertext: row.secretCiphertext, wrappedDataKey: row.wrappedDataKey, kekId: row.kekId },
-    aadFor(orgId, row.id),
+    credentialAad(orgId, row.id, row.ownerUserId),
   ).catch((error) => {
     // Permanent: a retry opens it no better, so the run fails at once saying what to do.
     if (error instanceof SealedValueError) throw new MissingCredentialError(UNREADABLE_KEY);
@@ -799,6 +838,7 @@ export async function decryptCredential(
     apiKey,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),
     options: row.options ?? {},
+    ownerUserId: row.ownerUserId,
   };
 }
 
@@ -829,17 +869,17 @@ export async function rotateCredential(
   // The values are checked before the credential is read: a bad one is refused whatever the credential.
   const values = {
     ...(input.label ? { label: input.label } : {}),
-    ...(input.workspaceId !== undefined ? { workspaceId: cleanWorkspaceId(input.workspaceId) } : {}),
-    ...(input.organization !== undefined || input.project !== undefined ? { options: cleanOptions(input) } : {}),
+    ...(input.workspaceId !== undefined ? { workspaceId: cleanKeyWorkspaceId(input.workspaceId) } : {}),
+    ...(input.organization !== undefined || input.project !== undefined ? { options: cleanKeyOptions(input) } : {}),
   };
   const current = await usableCredentialRow(db, orgId, credentialId);
   if (!current) throw new NotFoundError("Credential not found");
-  await checkKey(current.provider, apiKey, opts.fetch);
+  await checkProviderKey(current.provider, apiKey, opts.fetch);
   const custom = current.provider === "custom";
   const scoped = values.workspaceId ?? current.workspaceId;
   const passed = custom
     ? null
-    : passedCheck(
+    : passedKeyCheck(
         current.provider,
         await opts.verify?.({
           orgId,
@@ -847,12 +887,12 @@ export async function rotateCredential(
           key: {
             apiKey,
             ...(scoped ? { workspaceId: scoped } : {}),
-            ...cleanOptions(values.options ?? current.options),
+            ...cleanKeyOptions(values.options ?? current.options),
             ...(current.options.gateway ? { gateway: current.options.gateway } : {}),
           },
         }),
       );
-  const sealed = await sealSecret(keyWrapper, apiKey, aadFor(orgId, credentialId));
+  const sealed = await sealSecret(keyWrapper, apiKey, credentialAad(orgId, credentialId));
   const endpoint = current.options.endpoint;
   const [row] = await db
     .update(providerCredentials)
@@ -882,6 +922,7 @@ export async function rotateCredential(
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        workspaceKeySql(),
         ...(endpoint
           ? [
               eq(providerCredentials.options, current.options),
@@ -897,7 +938,7 @@ export async function rotateCredential(
   caches.credentials.delete(`${orgId}:${credentialId}`);
   invalidateDefaults(orgId);
   await passed?.record(row.id);
-  return { ...summary(row), ...(custom ? {} : { check: passed ? ("ok" as const) : ("unchecked" as const) }) };
+  return { ...credentialSummary(row), ...(custom ? {} : { check: passed ? ("ok" as const) : ("unchecked" as const) }) };
 }
 
 /**
@@ -938,7 +979,7 @@ export async function deleteCredential(
     if (options.release) await dropDefault(tx, orgId, credentialId);
     return tx
       .delete(providerCredentials)
-      .where(and(eq(providerCredentials.id, credentialId), eq(providerCredentials.orgId, orgId)))
+      .where(and(eq(providerCredentials.id, credentialId), eq(providerCredentials.orgId, orgId), workspaceKeySql()))
       .returning({
         id: providerCredentials.id,
         provider: providerCredentials.provider,
@@ -975,12 +1016,13 @@ export async function removeCredentialCopies(
         eq(providerCredentials.id, credentialId),
         eq(providerCredentials.orgId, orgId),
         isNull(providerCredentials.revokedAt),
+        workspaceKeySql(),
       ),
     );
   if (!kept) throw new NotFoundError("Credential not found");
-  const secret = await secretOf(keyWrappers, kept);
+  const secret = await credentialSecretOf(keyWrappers, kept);
   const copies =
-    secret === null ? [] : (await savedCopies(db, keyWrappers, orgId, kept, secret)).filter((r) => r.id !== kept.id);
+    secret === null ? [] : (await savedKeyCopies(db, keyWrappers, orgId, kept, secret)).filter((r) => r.id !== kept.id);
   if (copies.length === 0) return { removed: 0 };
   const ids = copies.map((r) => r.id);
   const { agents, usageRecords, organizationSettings } = schema;
@@ -1109,7 +1151,7 @@ export async function availableProviders(
   const rows = await db
     .select({ provider: providerCredentials.provider })
     .from(providerCredentials)
-    .where(and(eq(providerCredentials.orgId, orgId), isNull(providerCredentials.revokedAt)));
+    .where(and(eq(providerCredentials.orgId, orgId), isNull(providerCredentials.revokedAt), workspaceKeySql()));
   const own = new Set(rows.map((r) => r.provider));
   const out = new Map<string, { own: boolean; platform: boolean }>();
   for (const p of providers) {

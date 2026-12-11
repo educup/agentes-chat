@@ -1156,6 +1156,17 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       models: () => request<{ models: Model[]; defaultModel: string }>("/api/app/models"),
       credentials: async (orgId) =>
         (await request<{ credentials: Credential[] }>(`${org(orgId)}/credentials`)).credentials,
+      personalKeys: (orgId) =>
+        request<{ credentials: Credential[]; usage: { tokens: number; costUsd: number } }>(
+          `${org(orgId)}/personal-keys`,
+        ),
+      addPersonalKey: (orgId, input) => request<Credential>(`${org(orgId)}/personal-keys`, { json: input }),
+      checkPersonalKey: (orgId, id) =>
+        request<{ check: "ok" | "unchecked" }>(`${org(orgId)}/personal-keys/${enc(id)}/check`, { json: {} }),
+      rotatePersonalKey: (orgId, id, input) =>
+        request<Credential>(`${org(orgId)}/personal-keys/${enc(id)}`, { method: "PUT", json: input }),
+      removePersonalKey: (orgId, id) =>
+        request<{ ok: true }>(`${org(orgId)}/personal-keys/${enc(id)}`, { method: "DELETE" }),
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
       endpointModels: (orgId, input) =>

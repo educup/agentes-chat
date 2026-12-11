@@ -36,11 +36,13 @@ export function ProviderKeySelect({
   onChange,
   id,
   disabled,
+  allowEndpoint = true,
 }: {
   value: ProviderId | typeof CUSTOM_PROVIDER;
   onChange: (provider: ProviderId | typeof CUSTOM_PROVIDER) => void;
   id?: string;
   disabled?: boolean;
+  allowEndpoint?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -52,12 +54,16 @@ export function ProviderKeySelect({
       {...(disabled ? { disabled } : {})}
       options={[
         ...PROVIDERS.map((p) => ({ value: p.id, label: p.label, leading: <ProviderLogo id={p.id} size="xs" /> })),
-        {
-          value: CUSTOM_PROVIDER,
-          label: t("endpoint.option"),
-          description: t("endpoint.optionSub"),
-          leading: <ProviderLogo id={CUSTOM_PROVIDER} size="xs" />,
-        },
+        ...(allowEndpoint
+          ? [
+              {
+                value: CUSTOM_PROVIDER as typeof CUSTOM_PROVIDER,
+                label: t("endpoint.option"),
+                description: t("endpoint.optionSub"),
+                leading: <ProviderLogo id={CUSTOM_PROVIDER} size="xs" />,
+              },
+            ]
+          : []),
       ]}
     />
   );
