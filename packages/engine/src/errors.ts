@@ -117,6 +117,21 @@ export class PersonLimitError extends Error {
   }
 }
 
+/**
+ * A person's personal agents used this month's budget on the workspace's key (ADR 0283 §8,
+ * `personal_agents.monthlyBudgetNanoUsd`): their own key, or next month, goes on.
+ */
+export class PersonalBudgetError extends Error {
+  constructor(
+    public readonly personId: string,
+    public readonly spentNanoUsd: number,
+    public readonly budgetNanoUsd: number,
+  ) {
+    super("This person's personal agents used this month's budget on the workspace's key");
+    this.name = "PersonalBudgetError";
+  }
+}
+
 /** No usable provider credential (none configured, revoked, or no platform key in this edition). */
 export class MissingCredentialError extends Error {
   /** A job that hits it fails at once: retrying can't add a key (the outbox reads this flag). */

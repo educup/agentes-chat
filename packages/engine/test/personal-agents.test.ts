@@ -538,7 +538,8 @@ describe("what it costs the workspace (ADR 0283 §8)", () => {
     await drainOutbox(f.db, f.handlers);
     const [refused] = await runsOf(dot.id);
     expect(refused?.status).toBe("failed");
-    expect(refused?.error ?? "").toContain("doesn't lend its key to personal agents");
+    expect(refused?.error).toBe("no_ai");
+    expect(f.provider.calls).toHaveLength(0);
 
     await f.db
       .insert(schema.organizationSettings)

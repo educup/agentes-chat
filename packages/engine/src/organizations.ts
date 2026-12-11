@@ -1839,6 +1839,14 @@ export async function deleteAccount(
       .where(and(eq(agents.ownerUserId, userId), eq(agents.scope, "personal"), isNull(agents.deletedAt)));
     const deletionDeps = { db: tx, pubsub: createMemoryPubSub() };
     for (const a of personal) await eraseAgent(deletionDeps, userId, a.orgId, a.id);
+    // Their own API keys (ADR 0283 §6, §8), in every workspace: revoked with their secrets wiped, then gone with the
+    // account (`owner_user_id` cascades), never left as anyone else's.
+    const { revokePersonalKeysOf } = await import("./personal-agents/keys");
+    const keyOrgs = await tx
+      .selectDistinct({ orgId: schema.providerCredentials.orgId })
+      .from(schema.providerCredentials)
+      .where(eq(schema.providerCredentials.ownerUserId, userId));
+    for (const { orgId } of keyOrgs) await revokePersonalKeysOf(tx, orgId, userId, null);
     await tx.delete(users).where(eq(users.id, userId));
     for (const org of plan.leaves) await followOwner(tx, org.id);
     // The owner's own TypeSafe account would go on getting, and paying for, every workspace's Jev calls; and their

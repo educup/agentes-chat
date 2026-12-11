@@ -92,10 +92,22 @@ export const providerCredentials = pgTable(
     /** Last 4 characters of the key, so people can tell keys apart. */
     keyHint: text().notNull(),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /**
+     * A person's own key (ADR 0283 §8): it serves only that person's personal agents, never a workspace default, the
+     * router, summaries, embeddings nor another agent; only its owner lists, rotates or removes it. Null: the
+     * workspace's, as every key was before. Its seal's associated data names the owner too, so a row turned into a
+     * workspace key here no longer opens. Gone with the account (a key never becomes the workspace's).
+     */
+    ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp({ withTimezone: true }),
   },
-  (t) => [index().on(t.orgId)],
+  (t) => [
+    index().on(t.orgId),
+    index().on(t.orgId, t.ownerUserId),
+    // A person's key is a provider's key: an endpoint (ADR 0146) reaches addresses only admins may choose.
+    check("provider_credentials_owned_provider", sql`${t.ownerUserId} is null or ${t.provider} <> 'custom'`),
+  ],
 );
 
 /**
@@ -549,8 +561,8 @@ export const organizationSettings = pgTable("organization_settings", {
   devicesHelp: boolean().notNull().default(true),
   /**
    * Personal agents (ADR 0283 §2, §8, §9): `enabled` lets any member create agents of their own (on without a row or
-   * without the key); the rest (`workspaceKey`, `monthlyBudgetNanoUsd`, `perPerson`) is read by later phases of that
-   * ADR. Validated in code (`personalAgentSettings`).
+   * without the key); `workspaceKey` lends the workspace's default key to them, within `monthlyBudgetNanoUsd` per
+   * person a month; `perPerson` is read by a later phase of that ADR. Validated in code (`personalAgentSettings`).
    */
   personalAgents: jsonb().$type<PersonalAgentSettings>().notNull().default({}),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -586,8 +598,9 @@ export interface PersonalReachSettings {
 
 /**
  * The workspace's switches for personal agents (ADR 0283 §9), each optional: a missing one is its default.
- * `enabled` (on): members may create them, and off holds every one at read. `workspaceKey` (off) with
- * `monthlyBudgetNanoUsd` and `perPerson` belong to later phases of that ADR.
+ * `enabled` (on): members may create them, and off holds every one at read. `workspaceKey` (off): they may think on the
+ * workspace's default key, each person's spend on it within `monthlyBudgetNanoUsd` a month (null or absent: no budget
+ * of its own; the person's limit still counts it). `perPerson` belongs to a later phase of that ADR.
  */
 export interface PersonalAgentSettings {
   enabled?: boolean;

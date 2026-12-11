@@ -19,8 +19,9 @@ export interface LeftPersonalAgent {
  * an heir (`heirOf` skips them). In the caller's transaction, each live one is archived and audited `agent.archived`
  * (reason `owner_left`); an archived one keeps its row for its messages and its handle in its owner's namespace, so an
  * owner invited back finds and may restore them. What it holds outside this row ends here as each arrives: its
- * `agx_` token and connections (ADR 0281 §4, `revokeAppGrants` by `agent_id`) and its owner's personal keys (§8) come
- * with the phases that bring them. Its work stops after the transaction (`stopLeftPersonalAgents`).
+ * `agx_` token and connections (ADR 0281 §4, `revokeAppGrants` by `agent_id`), and its owner's own API keys (§8),
+ * revoked with their sealed secrets deleted (`revokePersonalKeysOf`), whether or not an agent thinks with them. Its
+ * work stops after the transaction (`stopLeftPersonalAgents`).
  */
 export async function archivePersonalAgentsOf(
   tx: Executor,
@@ -43,6 +44,8 @@ export async function archivePersonalAgentsOf(
       details: { name: a.name, handle: a.handle, reason: "owner_left" },
     });
   }
+  const { revokePersonalKeysOf } = await import("./keys");
+  for (const orgId of orgIds) await revokePersonalKeysOf(tx, orgId, ownerUserId, null);
   return gone.map((a) => ({ id: a.id, orgId: a.org_id, name: a.name, ownerUserId }));
 }
 

@@ -249,6 +249,14 @@ export const SHOTS: Shot[] = [
   },
   {
     area: "AI accounts",
+    screen: "Your keys",
+    state: "With a key",
+    world: "personal-keys",
+    route: "(app)/(main,sheet)/ai-accounts.tsx",
+    path: "/ai-accounts",
+  },
+  {
+    area: "AI accounts",
     screen: "Connect an AI",
     state: "Start",
     world: "team",

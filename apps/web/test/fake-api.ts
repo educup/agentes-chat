@@ -972,6 +972,23 @@ export function withPersonalAgents(state: FakeState): FakeState {
   return state;
 }
 
+/** Sample keys for the web catalog and phone pictures. No secret is stored by the fake. */
+export function withExamplePersonalKeys(api: ApiClient) {
+  api.agents.personalKeys = async () => ({
+    credentials: [
+      {
+        id: "00000000-0000-4000-8000-000000000061",
+        provider: "anthropic",
+        label: "Claude personal",
+        keyHint: "0000",
+        createdAt: NOW.toISOString(),
+        revokedAt: null,
+      },
+    ],
+    usage: { tokens: 4200, costUsd: 0.21 },
+  });
+}
+
 export function seedState(overrides: Partial<FakeState> = {}): FakeState {
   const walter: Member = {
     userId: "u-walter",

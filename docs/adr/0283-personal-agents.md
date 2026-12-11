@@ -105,6 +105,11 @@ The right hand (ADR 0137) is the nearest precedent: it is in no channel, an @men
 - **External** personal agents cost nothing here (ADR 0281).
 - **Abuse limits.** Beyond §2's counts: the person's runs share the agents' run limits and the hop and stretch brakes; a key's check call (`checkCredential`) at most 10 an hour per person; `/mcp` limits as ADR 0281 §4 per personal external agent. A personal agent's routines (§14) count in its owner's 50.
 
+#### Phase 5 as built
+
+A member manages their own API keys under Your keys on web and phone. The personal key routes and monthly usage are owner-only. The Model Gateway resolves a personal key only for a personal agent of the same owner and records the charge against that owner. Workspace defaults, summaries and embeddings continue to use workspace keys. A personal agent's calls on a lent workspace key count toward the workspace's budget per person for personal agents. The chat explains when that budget is exhausted. Revocation invalidates the key without clearing the agent's choice, so a revoked key cannot trigger an unplanned fallback. Leaving the workspace revokes and wipes the member's keys.
+
+
 ### 9. What admins see and can stop
 
 - Settings gets a section "Agentes pessoais" (`settings-sections.ts`, for `administrator` and `manage_agents`). It shows each personal agent's name, face, owner, brain kind, reach modes, creation and last-active dates, and hold. Search by owner.

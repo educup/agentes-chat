@@ -3,7 +3,7 @@ import { and, type Database, type Executor, eq, gte, inArray, rowsOf, schema, sq
 import { nanoUsdToUsd } from "@agenteschat/providers";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
-import { ConflictError, ForbiddenError, PersonLimitError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, PersonalBudgetError, PersonLimitError, ValidationError } from "./errors";
 import { publishMessageCreated } from "./events";
 import { messageView } from "./messages";
 import { notify, resolveNotifications } from "./notifications";
@@ -186,23 +186,74 @@ export async function assertPersonUnderLimit(db: Executor, orgId: string, person
 }
 
 /**
+ * The workspace's monthly budget for each person's personal agents on its key (ADR 0283 §8,
+ * `personal_agents.monthlyBudgetNanoUsd`), in nano-USD; null: none of its own (the person's limit still counts it).
+ */
+export async function personalAgentsBudget(db: Executor, orgId: string): Promise<number | null> {
+  const [row] = await db
+    .select({ budget: sql<unknown>`${organizationSettings.personalAgents} -> 'monthlyBudgetNanoUsd'` })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.orgId, orgId));
+  return row?.budget === 0 ? 0 : nano(row?.budget);
+}
+
+/** What a person's personal agents spent on the workspace's key this month (`person_usage_months.personal_nano_usd`). */
+export async function personalSpend(db: Executor, orgId: string, personId: string, at = new Date()) {
+  const [row] = await db
+    .select({ spent: personUsageMonths.personalNanoUsd })
+    .from(personUsageMonths)
+    .where(
+      and(
+        eq(personUsageMonths.orgId, orgId),
+        eq(personUsageMonths.personId, personId),
+        eq(personUsageMonths.periodStart, periodOf(at)),
+      ),
+    );
+  return row?.spent ?? 0;
+}
+
+/**
+ * The Model Gateway's check before a personal agent's call on the workspace's key (ADR 0283 §8, beside
+ * `assertPersonUnderLimit`): throws `PersonalBudgetError` once the person's personal agents spent the month's budget.
+ * ponytail: checked, not reserved, as the person's limit is: calls in flight together may pass it by one step each.
+ */
+export async function assertPersonalUnderBudget(db: Executor, orgId: string, personId: string, at = new Date()) {
+  const budget = await personalAgentsBudget(db, orgId);
+  if (budget === null) return;
+  const spent = await personalSpend(db, orgId, personId, at);
+  if (spent >= budget) throw new PersonalBudgetError(personId, spent, budget);
+}
+
+/**
  * Adds what a call made for a person cost (or would have cost through the API, for a plan) to their month, and
  * queues their 80% and the admins' 100% notices when it crossed one. Never throws: the call already happened.
+ * `personal`: a personal agent's call on the workspace's key, also counted against the budget for personal agents.
  */
 export async function addPersonSpend(
   db: Executor,
-  input: { orgId: string; personId: string; amountNanoUsd: number; at?: Date },
+  input: { orgId: string; personId: string; amountNanoUsd: number; at?: Date; personal?: boolean },
 ) {
   const at = input.at ?? new Date();
   const amount = Math.max(0, Math.round(input.amountNanoUsd));
   if (amount === 0) return;
+  const personal = input.personal ? amount : 0;
   try {
     const [row] = await db
       .insert(personUsageMonths)
-      .values({ orgId: input.orgId, personId: input.personId, periodStart: periodOf(at), spentNanoUsd: amount })
+      .values({
+        orgId: input.orgId,
+        personId: input.personId,
+        periodStart: periodOf(at),
+        spentNanoUsd: amount,
+        personalNanoUsd: personal,
+      })
       .onConflictDoUpdate({
         target: [personUsageMonths.orgId, personUsageMonths.personId, personUsageMonths.periodStart],
-        set: { spentNanoUsd: sql`${personUsageMonths.spentNanoUsd} + ${amount}`, updatedAt: at },
+        set: {
+          spentNanoUsd: sql`${personUsageMonths.spentNanoUsd} + ${amount}`,
+          personalNanoUsd: sql`${personUsageMonths.personalNanoUsd} + ${personal}`,
+          updatedAt: at,
+        },
       })
       .returning({ spent: personUsageMonths.spentNanoUsd });
     if (row) await personSpendAdded(db, { ...input, amountNanoUsd: amount, at }, row.spent);

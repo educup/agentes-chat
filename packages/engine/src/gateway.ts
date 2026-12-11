@@ -81,7 +81,7 @@ import { publishUserEvent } from "./events";
 import { cutTextEnd, getOrMake } from "./format";
 import { contextBudgetTokens } from "./input-budget";
 import { maySql, type RolePermission } from "./permissions";
-import { addPersonSpend, assertPersonUnderLimit, personSpendAdded } from "./person-usage";
+import { addPersonSpend, assertPersonalUnderBudget, assertPersonUnderLimit, personSpendAdded } from "./person-usage";
 import { assertCanWork, standingRefusal } from "./standing";
 import { maskValues, redactCredentials } from "./tool-detail";
 import { budgetPercent, monthStartUtc, budgetPeriodOf as periodOf, withEffectiveBudget } from "./usage";
@@ -346,7 +346,8 @@ export interface KeyToVerify {
 
 /** What a test call said of a key. `said`: the provider's words, with no secret in them. */
 export type KeyCheck =
-  | { state: "ok"; record(credentialId: string): Promise<void> }
+  /** `record`: what the test call used, once the key has its row; `owner` for a person's own key (billed to them). */
+  | { state: "ok"; record(credentialId: string, owner?: string | null): Promise<void> }
   | { state: "unchecked" }
   | { state: "refused"; refusal: KeyRefusal; said: string };
 
@@ -470,6 +471,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     gateway?: VercelRoutingPolicy;
     endpointSettings?: schema.StoredEndpoint;
     credentialId: string | null;
+    /**
+     * A person's own key (ADR 0283 §8): its owner, the only one whose personal agents it serves. Its calls are that
+     * person's money: no agent budget, no person limit, no workspace cap, billed `person`. Null: the workspace's or
+     * the platform's.
+     */
+    owner: string | null;
   };
   const label = (provider: string) => (PROVIDERS as Record<string, { label: string }>)[provider]?.label ?? provider;
   const noKey = (provider: string) =>
@@ -489,6 +496,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
               }
             : {}),
           credentialId,
+          owner: c.ownerUserId ?? null,
         }
       : null;
 
@@ -498,9 +506,15 @@ export function createModelGateway(deps: ModelGatewayDeps) {
    * that provider, else the org's newest key of that provider) → the platform
    * key for that provider, only if configured. Never a silent failure.
    */
-  async function resolveKey(orgId: string, provider: string, agentCredentialId?: string | null): Promise<Key> {
+  async function resolveKey(
+    orgId: string,
+    provider: string,
+    agentCredentialId?: string | null,
+    /** The personal agent's owner the call is for: their own key opens only for it (ADR 0283 §8). */
+    owner: string | null = null,
+  ): Promise<Key> {
     if (agentCredentialId) {
-      const credential = await decryptCredential(db, deps.keyWrappers, orgId, agentCredentialId);
+      const credential = await decryptCredential(db, deps.keyWrappers, orgId, agentCredentialId, owner);
       if (!credential) {
         throw new MissingCredentialError("This agent's API key was revoked. Pick another one in the agent's settings.");
       }
@@ -518,7 +532,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     }
     const platform = await deps.platformCredentials.resolve(orgId, provider);
     if (!platform) throw noKey(provider);
-    return { apiKey: platform.apiKey, workspaceId: platform.workspaceId, credentialId: null };
+    return { apiKey: platform.apiKey, workspaceId: platform.workspaceId, credentialId: null, owner: null };
   }
 
   /** The org's default credential for a provider (cached; invalidated when keys or settings change). */
@@ -536,6 +550,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           and(
             eq(providerCredentials.id, organizationSettings.defaultCredentialId),
             isNull(providerCredentials.revokedAt),
+            isNull(providerCredentials.ownerUserId),
           ),
         )
         .where(eq(organizationSettings.orgId, orgId));
@@ -550,6 +565,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
             eq(providerCredentials.orgId, orgId),
             eq(providerCredentials.provider, provider),
             isNull(providerCredentials.revokedAt),
+            // A person's own key is never the workspace's default, not even its newest (ADR 0283 §8).
+            isNull(providerCredentials.ownerUserId),
           ),
         )
         .orderBy(desc(providerCredentials.createdAt))
@@ -561,17 +578,32 @@ export function createModelGateway(deps: ModelGatewayDeps) {
   /** A workspace endpoint's model names its own credential (ADR 0146): that key, whatever the agent's. */
   const pinnedKey = (model: string) => parseCustomModel(model)?.credentialId ?? null;
   const agentKey = async (agent: Agent, provider: string) => {
-    if (agent.scope === "personal") return personalWorkspaceKey(agent.orgId, provider, agent.model, agent.credentialId);
+    if (agent.scope === "personal") return personalKey(agent, provider);
     return resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
   };
 
-  async function personalWorkspaceKey(orgId: string, provider: string, model: string, credentialId?: string | null) {
+  /**
+   * A personal agent's key (ADR 0283 §8): the key it points at when it is its owner's own, else the workspace's default
+   * of its provider while the admins lend it. A named workspace key, or someone else's, is never one.
+   */
+  async function personalKey(agent: Agent, provider: string): Promise<Key> {
+    const named = pinnedKey(agent.model) ?? agent.credentialId;
+    if (!named) return personalWorkspaceKey(agent.orgId, provider, agent.model);
+    const owner = agent.ownerUserId;
+    const row = owner ? await usableCredentialRow(db, agent.orgId, named, owner) : null;
+    if (!row?.ownerUserId) {
+      if (row) throw namedWorkspaceKey();
+      throw new MissingCredentialError("This agent's API key was removed. Pick another one in the agent's settings.");
+    }
+    return resolveKey(agent.orgId, provider, named, row.ownerUserId);
+  }
+
+  const namedWorkspaceKey = () =>
+    new ForbiddenError("A personal agent doesn't think on a named workspace key", "personal_agent.workspace_key");
+
+  async function personalWorkspaceKey(orgId: string, provider: string, model: string) {
     await refuseWorkspaceKeyForPersonal({ orgId, scope: "personal" });
-    if (pinnedKey(model) || credentialId)
-      throw new ForbiddenError(
-        "A personal agent doesn't think on a named workspace key",
-        "personal_agent.workspace_key",
-      );
+    if (pinnedKey(model)) throw namedWorkspaceKey();
     const defaultId = await orgDefaultCredentialId(orgId, provider);
     if (!defaultId) throw noKey(provider);
     return resolveKey(orgId, provider, defaultId);
@@ -579,8 +611,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
 
   /**
    * A personal agent costs the workspace nothing unless its admins lend it their key (ADR 0283 §8,
-   * `personal_agents.workspaceKey`, off by default). Its owner's own keys come in a later phase: until then every key
-   * is the workspace's, so a personal agent on the API thinks only while that switch is on.
+   * `personal_agents.workspaceKey`, off by default): on the workspace's key it thinks only while that switch is on. Its
+   * owner's own key (`personalKey`) needs no switch.
    */
   async function refuseWorkspaceKeyForPersonal(agent: Pick<Agent, "orgId" | "scope"> | null) {
     if (agent?.scope !== "personal") return;
@@ -592,7 +624,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       .where(eq(organizationSettings.orgId, agent.orgId));
     if (!row?.lent) {
       throw new MissingCredentialError(
-        "This personal agent has no API key of its own, and this workspace doesn't lend its key to personal agents",
+        "This personal agent has no API key of its own, and this workspace doesn't lend its key to personal agents.",
       );
     }
   }
@@ -602,6 +634,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     auxiliary = false,
     /** The call goes to a provider the workspace configures, not the agent's own model (pictures, nineteenth round). */
     workspaceProvider = false,
+    /** The call goes on its owner's own key (ADR 0283 §8): no workspace key is lent for it. */
+    ownedKey = false,
   ) {
     if (!call.agentId && !call.runId) return false;
     const { agents, agentRuns, messages } = schema;
@@ -635,7 +669,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       );
     // Either identity can identify the personal source, even when the caller supplies both.
     for (const source of sources) {
-      if (source.scope === "personal") await refuseWorkspaceKeyForPersonal(source);
+      if (source.scope === "personal" && !ownedKey) await refuseWorkspaceKeyForPersonal(source);
       if (source.sealed && (auxiliary || source.scope === "personal")) {
         throw new ForbiddenError("This model call cannot read a confidential conversation");
       }
@@ -857,6 +891,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       gatewayUsage?: VercelUsage;
       vercelRouting?: VercelRouting;
       partial: boolean;
+      /** `person`: a person's own key paid (ADR 0283 §8); absent: the workspace (`org`). */
+      billedTo?: "person";
     },
   ) {
     const cost = settledCost(input, input.requestedModel);
@@ -879,6 +915,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         costNanoUsd: cost,
         gatewayUsage: input.gatewayUsage,
         partial: input.partial,
+        ...(input.billedTo ? { billedTo: input.billedTo } : {}),
         createdAt: now(),
       })
       .returning({ id: usageRecords.id });
@@ -961,7 +998,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           // pictures (`agentSpendThisMonth`).
           spentNanoUsd: sql`(select coalesce(sum(${usageRecords.costNanoUsd}), 0) from ${usageRecords}
             where ${usageRecords.orgId} = ${agent.orgId} and ${usageRecords.agentId} = ${agent.id}
-            and ${usageRecords.kind} in ('agent', 'image', 'video')
+            and ${usageRecords.kind} in ('agent', 'image', 'video') and ${usageRecords.billedTo} <> 'person'
             and ${usageRecords.createdAt} >= ${monthStartUtc(at).toISOString()}::timestamptz)`,
         })
         .onConflictDoNothing();
@@ -1085,6 +1122,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      */
     kind?: "agent" | "image" | "video";
     requestedModel?: string;
+    /**
+     * A personal agent's call on the workspace's key (ADR 0283 §8): its cost also counts in the person's spend on
+     * personal agents (`person_usage_months.personal_nano_usd`), checked against the workspace's budget for them.
+     */
+    personal?: boolean;
   }) {
     const { agent, usage } = input;
     const kind = input.kind ?? "agent";
@@ -1122,10 +1164,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           where org_id = ${agent.orgId}::uuid and user_id = ${input.personId ?? null}::text and ${cost}::bigint > 0
           for key share
         ), m as (
-          insert into ${personUsageMonths} (org_id, person_id, period_start, spent_nano_usd, updated_at)
-          select org_id, user_id, ${periodOf(now())}::date, ${cost}::bigint, ${at}::timestamptz from member
+          insert into ${personUsageMonths} (org_id, person_id, period_start, spent_nano_usd, personal_nano_usd, updated_at)
+          select org_id, user_id, ${periodOf(now())}::date, ${cost}::bigint, ${input.personal ? cost : 0}::bigint,
+            ${at}::timestamptz from member
           on conflict (org_id, person_id, period_start) do update set
             spent_nano_usd = ${personUsageMonths}.spent_nano_usd + excluded.spent_nano_usd,
+            personal_nano_usd = ${personUsageMonths}.personal_nano_usd + excluded.personal_nano_usd,
             updated_at = excluded.updated_at
           returning spent_nano_usd
         )
@@ -1179,7 +1223,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
    * else the workspace's default for it, else the platform's.
    */
   async function imageKey(orgId: string, provider: string, model: string, agent: Agent | null): Promise<Key> {
-    if (agent?.scope === "personal") return personalWorkspaceKey(orgId, provider, model, agent.credentialId);
+    // A personal agent's pictures and clips go on the workspace's key, while lent (ADR 0283 §8): its owner's own key is
+    // for its turns, of one provider.
+    if (agent?.scope === "personal") return personalWorkspaceKey(orgId, provider, model);
     const pinned = pinnedKey(model);
     if (pinned) return resolveKey(orgId, provider, pinned);
     const own = agent?.credentialId ? await usableCredentialRow(db, orgId, agent.credentialId) : null;
@@ -1261,12 +1307,24 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * No call is made and no key is decrypted: a page load must not unwrap every
      * key (a network call per key with a KMS wrapper).
      */
-    async hasModelCredential(agent: Pick<Agent, "orgId" | "model" | "credentialId">): Promise<boolean> {
+    async hasModelCredential(
+      agent: Pick<Agent, "orgId" | "model" | "credentialId"> & Partial<Pick<Agent, "scope" | "ownerUserId">>,
+    ): Promise<boolean> {
       const provider = modelProvider(agent.model);
       if (!provider || !deps.providers[provider]) return false;
       const usable = async (id: string) => (await usableCredentialRow(db, agent.orgId, id))?.provider === provider;
       try {
         const own = pinnedKey(agent.model) ?? agent.credentialId;
+        // A personal agent (ADR 0283 §8): its owner's own key, else the workspace's default while it is lent.
+        if (agent.scope === "personal") {
+          if (own) {
+            const row = agent.ownerUserId ? await usableCredentialRow(db, agent.orgId, own, agent.ownerUserId) : null;
+            return row?.ownerUserId === agent.ownerUserId && row?.provider === provider;
+          }
+          await refuseWorkspaceKeyForPersonal({ orgId: agent.orgId, scope: "personal" });
+          const defaultId = await orgDefaultCredentialId(agent.orgId, provider);
+          return defaultId !== null && (await usable(defaultId));
+        }
         if (own) return await usable(own);
         const defaultId = await orgDefaultCredentialId(agent.orgId, provider);
         if (defaultId && (await usable(defaultId))) return true;
@@ -1293,6 +1351,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       if (!providerId) throw new ValidationError(`Model ${agent.model} is not in the catalog`);
       const provider = providerFor(providerId);
       const key = await agentKey(agent, providerId);
+      // Its owner's own key (ADR 0283 §8): their money, so none of the workspace's brakes on money apply to it.
+      const owned = key.owner !== null;
       const info = await infoFor(agent.orgId, agent.model);
       const vercelRouting = providerId === "vercel" ? await vercelRoutingFor(agent.model, key.gateway) : undefined;
 
@@ -1321,20 +1381,26 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         request.cacheTtl === "1h" && (providerId === "anthropic" || agent.model.startsWith("vercel:anthropic/"));
       // ponytail: the person's month is checked, not reserved, so calls in flight together can pass the limit by
       // one step each (as a plan's can, ADR 0141); a reservation like the agent's would close it.
-      const personId = call.personId ?? null;
-      if (personId) await assertPersonUnderLimit(db, agent.orgId, personId, now());
-      const { reservation, maxTokens } = await reserve(
-        agent,
-        vercelRouting?.models.map(({ info }) => info) ?? [info],
-        promptTokens,
-        request.maxTokens,
-        longCache,
-      ).catch(async (error: unknown) => {
-        // The refusal itself is when the budget ran out for the owner (spend rarely crosses it on a call).
-        if (error instanceof BudgetExceededError && !error.byReservations)
-          await budgetExhausted(agent, error.spentNanoUsd).catch(() => {});
-        throw error;
-      });
+      // A personal agent's calls are its owner's, whoever is behind them (ADR 0283 §8, `accountablePerson`).
+      const personId = (agent.scope === "personal" ? agent.ownerUserId : call.personId) ?? null;
+      // On the workspace's key a personal agent also spends its owner's budget for personal agents (§8).
+      const personal = agent.scope === "personal" && !owned;
+      if (personId && !owned) await assertPersonUnderLimit(db, agent.orgId, personId, now());
+      if (personId && personal) await assertPersonalUnderBudget(db, agent.orgId, personId, now());
+      const { reservation, maxTokens } = owned
+        ? { reservation: null, maxTokens: request.maxTokens }
+        : await reserve(
+            agent,
+            vercelRouting?.models.map(({ info }) => info) ?? [info],
+            promptTokens,
+            request.maxTokens,
+            longCache,
+          ).catch(async (error: unknown) => {
+            // The refusal itself is when the budget ran out for the owner (spend rarely crosses it on a call).
+            if (error instanceof BudgetExceededError && !error.byReservations)
+              await budgetExhausted(agent, error.spentNanoUsd).catch(() => {});
+            throw error;
+          });
       request.maxTokens = maxTokens;
 
       // If writing usage fails, release the hold separately. A failed database connection still has the reservation's TTL.
@@ -1348,7 +1414,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       };
       let result: ModelResult;
       const beforeDispatch = async () => {
-        if (agent.scope === "personal") await checkModelSource(call);
+        if (agent.scope === "personal") await checkModelSource(call, false, false, owned);
       };
       try {
         result = await streamWithinCap(
@@ -1390,15 +1456,46 @@ export function createModelGateway(deps: ModelGatewayDeps) {
                 gatewayUsage: served?.usage,
                 vercelRouting,
                 partial: true,
+                ...(owned ? { billedTo: "person" as const } : {}),
               });
               actual = record.cost;
             }
-            await settle(tx, reservation, actual, agent);
+            if (!owned) await settle(tx, reservation, actual, agent);
           }),
         );
-        if (personId && usage)
-          await addPersonSpend(db, { orgId: agent.orgId, personId, amountNanoUsd: actual, at: now() });
+        if (personId && usage && !owned)
+          await addPersonSpend(db, { orgId: agent.orgId, personId, amountNanoUsd: actual, at: now(), personal });
         throw masked(error, label(providerId), key);
+      }
+
+      // On its owner's own key: the call is recorded as theirs (`person`), and nothing of the workspace's moves.
+      if (owned) {
+        const record = await recordUsage(db, {
+          orgId: call.orgId,
+          agentId: agent.id,
+          kind: "agent",
+          runId: call.runId,
+          personId,
+          credentialId: key.credentialId,
+          provider: providerId,
+          model: result.model,
+          requestedModel: agent.model,
+          usage: result.usage,
+          reportedCost: result.costNanoUsd,
+          gatewayUsage: result.gatewayUsage,
+          vercelRouting,
+          partial: false,
+          billedTo: "person",
+        });
+        return {
+          ...result,
+          ...(result.thinking?.refused
+            ? { thinking: { ...result.thinking, refused: withoutKey(result.thinking.refused, key.apiKey) } }
+            : {}),
+          usageRecordId: record.id,
+          costNanoUsd: record.cost,
+          maxTokens: request.maxTokens,
+        };
       }
 
       const { record, spent, personSpent } = await settleSafely(() =>
@@ -1414,6 +1511,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           reportedCost: result.costNanoUsd,
           gatewayUsage: result.gatewayUsage,
           vercelRouting,
+          personal,
         }),
       );
       await checkThresholds(agent, spent, record.cost);
@@ -1478,8 +1576,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint && key.endpoint.style !== "openai")
         throw new ValidationError("This endpoint makes no pictures", "images.model_unavailable");
-      const personId = call.personId ?? null;
+      const personal = agent?.scope === "personal";
+      const personId = (personal ? agent?.ownerUserId : call.personId) ?? null;
       if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      if (personId && personal) await assertPersonalUnderBudget(db, call.orgId, personId, now());
       const worst = maxImageCostNanoUsd(model, request, endpointPrices);
       const { reservation } = agent
         ? await reserveBudget(
@@ -1544,6 +1644,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           usage,
           reportedCost: cost,
           kind: "image",
+          personal,
         });
         usageRecordId = record.id;
         await checkThresholds(agent, spent, record.cost);
@@ -1638,8 +1739,9 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           ? await personalWorkspaceKey(call.orgId, info.provider, model)
           : await imageKey(call.orgId, info.provider, model, agent);
       if (key.endpoint) throw new ValidationError("This endpoint makes no videos", "videos.model_unavailable");
-      const personId = call.personId ?? null;
+      const personId = (agent.scope === "personal" ? agent.ownerUserId : call.personId) ?? null;
       if (personId) await assertPersonUnderLimit(db, call.orgId, personId, now());
+      if (personId && agent.scope === "personal") await assertPersonalUnderBudget(db, call.orgId, personId, now());
       const worst = maxVideoCostNanoUsd(model, request);
       const { reservation } = await reserveBudget(
         agent,
@@ -1752,6 +1854,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
         reportedCost: cost,
         kind: "video",
+        personal: agent.scope === "personal",
       });
       await checkThresholds(agent, spent, record.cost);
       if (input.personId && personSpent !== null)
@@ -1919,6 +2022,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * (`record`), as a `summary` call of the organization.
      */
     async verifyKey(input: KeyToVerify): Promise<KeyCheck> {
+      // ponytail: `record(id, owner)` bills a person's own key's test call to them (ADR 0283 §8).
       const provider = deps.providers[input.provider];
       if (!provider || (await standingRefusal(db, input.orgId))) return { state: "unchecked" };
       if (input.provider === "openrouter") await ensureOpenRouterModels().catch(() => {});
@@ -1931,7 +2035,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         const result = await provider.stream(request, { ...input.key, vercelRouting, onDelta: () => {} });
         return {
           state: "ok",
-          record: async (credentialId) => {
+          record: async (credentialId, owner) => {
             await recordUsage(db, {
               orgId: input.orgId,
               agentId: null,
@@ -1945,6 +2049,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
               gatewayUsage: result.gatewayUsage,
               vercelRouting,
               partial: false,
+              ...(owner ? { billedTo: "person" as const, personId: owner } : {}),
             });
           },
         };
@@ -1959,9 +2064,12 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       }
     },
 
-    /** `verifyKey` on a stored key; null when the org has no such key. The key stays here, only the result leaves. */
-    async verifyStoredKey(orgId: string, credentialId: string) {
-      const credential = await decryptCredential(db, deps.keyWrappers, orgId, credentialId);
+    /**
+     * `verifyKey` on a stored key; null when the org has no such key. The key stays here, only the result leaves. A
+     * person's own key is found only with its `owner` (ADR 0283 §8).
+     */
+    async verifyStoredKey(orgId: string, credentialId: string, owner: string | null = null) {
+      const credential = await decryptCredential(db, deps.keyWrappers, orgId, credentialId, owner);
       if (!credential) return null;
       const { provider, apiKey, workspaceId, options } = credential;
       // A workspace endpoint has no cheap catalog model to test its key with (`keyCheckRequest`): what its own models'

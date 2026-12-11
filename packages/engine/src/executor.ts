@@ -277,6 +277,7 @@ import {
   dataExceptionMessage,
   MissingCredentialError,
   NotFoundError,
+  PersonalBudgetError,
   PersonLimitError,
   ValidationError,
 } from "./errors";
@@ -2157,6 +2158,24 @@ async function executeRunInner(
       if (view) await publishMessageCreated(deps.pubsub, view);
     }
     await fail(PERSON_LIMIT);
+  };
+
+  const failPersonalBudget = async () => {
+    if (!run.background) {
+      const card = await db.transaction((tx) =>
+        post(
+          tx,
+          replyThreadId,
+          "Your personal agents used this month's workspace-key budget.",
+          bodyCode("personal_budget"),
+          undefined,
+          true,
+        ),
+      );
+      const [view] = await withWikiLinks(db, run.orgId, [messageView(card)]);
+      if (view) await publishMessageCreated(deps.pubsub, view);
+    }
+    await fail("personal_budget");
   };
 
   // A workspace on hold or suspended, or this agent held (`standing.ts`): the run ends here and says why,
@@ -7135,6 +7154,7 @@ async function executeRunInner(
           if (handled === "waited" || handled === "failed") return;
         }
         // The person behind it is at their monthly limit (ADR 0141): the agent says so with "Pedir mais" and stops.
+        if (error instanceof PersonalBudgetError) return failPersonalBudget();
         if (error instanceof PersonLimitError) return failPersonLimit(error.personId);
         // The agent's monthly budget: the run waits for the next month or a raise.
         if (error instanceof BudgetExceededError) {
