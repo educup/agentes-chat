@@ -2,7 +2,7 @@ import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNotNull, lt, notInArray, or, schema, sql } from "@agenteschat/db";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { UUID } from "./authority";
-import { CONFIDENTIAL_KEEP_DAYS, CONFIDENTIAL_STUB, sealStragglers } from "./confidential";
+import { CONFIDENTIAL_KEEP_DAYS, sealStragglers } from "./confidential";
 import { publishMessageCreated } from "./events";
 import { type Message, messageView } from "./messages";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
@@ -28,8 +28,11 @@ export const CONFIDENTIAL_REMOVED_CODE = "confidential_removed";
 /** What such a message says where an app has no words of its own for the code. */
 export const CONFIDENTIAL_REMOVED_TEXT = `Removed: confidential text is kept for ${CONFIDENTIAL_KEEP_DAYS} days.`;
 
-/** The whole meta of a message the prune blanked: nothing it carried before is left. */
-const REMOVED_META = {
+/**
+ * The meta of a message the prune blanked, but whose words it was (`meta_provenance_part`): the database's
+ * `confidential_removed_meta`, which it writes from; pinned equal to it by a test.
+ */
+export const CONFIDENTIAL_REMOVED_META = {
   confidential: true,
   pruned: true,
   bodyCode: CONFIDENTIAL_REMOVED_CODE,
@@ -62,12 +65,7 @@ export async function pruneConfidential(
       await pruneThread(deps, thread, now, result);
     } catch (error) {
       result.failed++;
-      const code =
-        (error as { code?: unknown; cause?: { code?: unknown } })?.cause?.code ?? (error as { code?: unknown }).code;
-      console.warn("confidential prune: a thread failed", {
-        threadId: thread.rootMessageId,
-        code: String(code ?? "unknown"),
-      });
+      console.warn("confidential prune: a thread failed", { threadId: thread.rootMessageId, code: failureCode(error) });
     }
   }
   return result;
@@ -117,10 +115,9 @@ async function pruneThread(
         .update(messages)
         // Whose words each was and whose reach it carries stay (forty-fifth round, `meta_provenance_part`): no update may
         // change them, and nothing of its words is in them.
-        .set({
-          body: CONFIDENTIAL_STUB,
-          meta: sql`${JSON.stringify(REMOVED_META)}::jsonb || meta_provenance_part(${messages.meta})`,
-        })
+        // As the database defines it (`confidential_stub`, `confidential_removed_meta`): a held message's gate knows it
+        // exactly, and blanks what is held for it whole (forty-seventh round).
+        .set({ body: sql`confidential_stub()`, meta: sql`confidential_removed_meta(${messages.meta})` })
         .where(kept)
         .returning();
       await tx
@@ -223,4 +220,18 @@ async function pruneThread(
     if (deps.pubsub) for (const row of blanked) await publishMessageCreated(deps.pubsub, messageView(row));
   }
   return result;
+}
+
+/**
+ * What a failed thread's prune is logged as (forty-seventh round): the server's own id when the database refused it
+ * (`personal_agent.*`, `message.*`), else the error's code. Never its message's other words.
+ */
+export function failureCode(error: unknown): string {
+  for (let e: unknown = error, i = 0; e && i < 5; e = (e as { cause?: unknown }).cause, i++) {
+    const id = String((e as { message?: unknown }).message ?? "").match(/\b(?:personal_agent|message)\.[a-z_]+\b/);
+    if (id) return id[0];
+  }
+  const code =
+    (error as { cause?: { code?: unknown }; code?: unknown })?.cause?.code ?? (error as { code?: unknown })?.code;
+  return String(code ?? "unknown");
 }

@@ -514,6 +514,32 @@ describe("forty-fifth round: an unreached run's routine report opens to who read
   test("an unreached run's report: open, as a workspace agent's", async () => {
     expect(await opened(false)).toBe(true);
   });
+  test("a day post two of its unreached runs wrote: open, as a workspace agent's (forty-seventh round)", async () => {
+    const { openToChannel } = await import("../src/personal-agents/held-text");
+    const { report } = await digest();
+    await report("Nada novo.", false);
+    const added = await report("Ainda nada.", false);
+    expect(added?.added).toBe(true);
+    const rows = await fx()
+      .db.select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, added?.message.id ?? ""));
+    expect(rows[0]?.meta.producerRunIds).toHaveLength(2);
+    expect((await openToChannel(fx().db, fx().org.id, rows)).has(added?.message.id ?? "")).toBe(true);
+  });
+
+  test("a day post one of whose runs reached: kept for who it was checked for", async () => {
+    const { openToChannel } = await import("../src/personal-agents/held-text");
+    const { report } = await digest();
+    await report("Nada novo.", false);
+    const added = await report("SECRETMAIL digest", true);
+    const rows = await fx()
+      .db.select()
+      .from(schema.messages)
+      .where(eq(schema.messages.id, added?.message.id ?? ""));
+    expect((await openToChannel(fx().db, fx().org.id, rows)).has(added?.message.id ?? "")).toBe(false);
+  });
+
   test("a reached run's report: kept for who it was checked for", async () => {
     expect(await opened(true)).toBe(false);
   });

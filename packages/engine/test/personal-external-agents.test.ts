@@ -66,6 +66,8 @@ import {
   wakeExternalInThread,
   wakeJsonSchema,
 } from "../src";
+import { CONFIDENTIAL_KEEP_DAYS } from "../src/confidential";
+import { pruneConfidential } from "../src/confidential-prune";
 import type { ConsultationOrigin } from "../src/consultation-origins";
 import { lockAudience } from "../src/consultation-origins";
 import { enqueueRunJob } from "../src/mission-runs";
@@ -2962,6 +2964,30 @@ describe("a personal external agent's answer goes on only where its owner alone 
       await f.db.execute(sql`select run_provenance_of(m) as p from messages m where m.id = ${post.id}::uuid`),
     );
     expect(carried?.p.reached).toBe(true);
+  });
+
+  test("its relayed answer, held to its owner, prunes whole once its thread is confidential (phase 2's forty-seventh round)", async () => {
+    const { notice } = await dotAnswers("dm", "onTime");
+    expect(notice.audience).not.toBeNull();
+    const root = notice.threadId ?? notice.id;
+    await f.db.transaction((tx) =>
+      markThreadConfidential(tx, { orgId: f.org.id, channelId: notice.channelId, rootId: root }),
+    );
+    await f.db
+      .update(schema.confidentialThreads)
+      .set({ markedAt: new Date(Date.now() - (CONFIDENTIAL_KEEP_DAYS + 1) * 86_400_000) });
+    const pruned = await pruneConfidential({ db: f.db });
+    expect(pruned.failed).toBe(0);
+    const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, notice.id));
+    expect(row?.meta.pruned).toBe(true);
+    // Whose words they were stays (the asking run); the words and phase 4's sources go with the rest.
+    expect((row?.meta.notice as { refs?: { runId?: string } } | undefined)?.refs?.runId).toBeDefined();
+    expect(row?.meta.noticeOrigins).toBeUndefined();
+    const [held] = await f.db
+      .select()
+      .from(schema.messageHeldText)
+      .where(eq(schema.messageHeldText.messageId, notice.id));
+    expect(JSON.stringify([row, held ?? null])).not.toContain("Dot says: it is 42");
   });
 
   test("its relayed answer stays in its owner's history and out of anyone else's (phase 2's thirty-first round)", async () => {

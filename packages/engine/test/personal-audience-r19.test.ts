@@ -6,19 +6,21 @@ import { Glob } from "bun";
  * links that run through a key `run_provenance_of` reads (`agent_run_id`, `sayNow.runId`, `notice.refs.heldFrom`,
  * `choiceReply.id`/`blockReply.id`, a consultation's keys, `producerRunIds`), so the run that reads it carries what that
  * run reached. Every writer of an agent's message is listed here, statically, per file, by what the call itself says
- * (its balanced parentheses, nothing around it):
+ * (its balanced parentheses, nothing around it, comments taken out):
  * - `run`: written as its run (`runId` set: `agent_run_id`);
  * - `linked`: no run as author, and the call names its producer (`producerRunIds`, `heldFrom`, `sayNow`, a
  *   consultation's id);
  * - `stamped`: `deliverNoticeToRun`/`deliverNoticeIfHeard`, which stamp `heldFrom` on every notice (a consultation's
  *   keep their own keys);
  * - `edit`: an edit made as a run (`asEditingRun`), which must name that run too;
+ * - a mission's line (`tellMainSession`) and a message written directly (`.insert(messages)`), each by its callers or
+ *   its values (forty-seventh round);
  * - every other one, with why it carries no reached run's words.
  * A new writer, or one that stops naming its producer, fails until it is classified.
  */
 const LINK = /producerRunIds|heldFrom|sayNow|consultationId/;
 const WRITER =
-  /(?<![\w.])(insertMessage|insertMessageWithRuns|deliverNotice|deliverNoticeToRun|deliverNoticeIfHeard|asEditingRun)\(/g;
+  /(?<![\w.])(insertMessage|insertMessageWithRuns|deliverNotice|deliverNoticeToRun|deliverNoticeIfHeard|asEditingRun|tellMainSession)\(|(\.insert)\(/g;
 
 type Counts = { run?: number; linked?: number; stamped?: number; edit?: number; unlinked?: string[] };
 
@@ -73,6 +75,9 @@ const EXPECTED: Record<string, Counts> = {
     unlinked: ["a reply mirrored to its task: a personal agent is never a task's assignee"],
   },
   "live/comment-tools.ts": { run: 1 },
+  "live/conversation.ts": {
+    unlinked: ["a file conversation's root: its title, the file's, read only through the file's own gate"],
+  },
   "machine-access.ts": { stamped: 1, linked: 2 },
   "machine-tasks.ts": {
     linked: 2,
@@ -81,8 +86,19 @@ const EXPECTED: Record<string, Counts> = {
     ],
   },
   "media-tools.ts": { run: 1 },
-  "missions-engine.ts": { linked: 1 },
-  "missions.ts": { unlinked: ["a mission's post: mission tools are refused to a reached run"] },
+  "missions-engine.ts": {
+    linked: 1,
+    unlinked: ["a mission's queued texts: people's and the mission's own", "the keep-going prompt: fixed text"],
+  },
+  "missions.ts": {
+    unlinked: [
+      "a mission's post: mission tools are refused to a reached run",
+      "the plan prompt: the mission's goal, a person's",
+      "a text to the main session: a person's or the mission's",
+      "the plan prompt again, for a new brain",
+    ],
+  },
+  "mission-sync.ts": { linked: 1 },
   "no-ai.ts": { run: 2 },
   "parked-asks.ts": { unlinked: ["fixed text and a name"] },
   "proxy-card.ts": { run: 1, stamped: 1 },
@@ -100,6 +116,12 @@ const EXPECTED: Record<string, Counts> = {
   "setup-tools.ts": { run: 5 },
   "skill-tools.ts": { run: 1 },
   "stretch.ts": { unlinked: ["a pause card: names and limits"] },
+  "task-conversation.ts": {
+    unlinked: [
+      "a task conversation's root: its title; a held run makes no task, one made from a held message carries none of it",
+      "a task's comments moved to its conversation: `comment_issue` is refused to a reached run",
+    ],
+  },
   "talker.ts": { unlinked: ["the quick line: never for a personal agent's run"] },
   "team-map.ts": { unlinked: ["a person's reason for a move"] },
   "team-proposals.ts": { run: 1, stamped: 1, unlinked: ["a template's text (runs pass their own id)"] },
@@ -129,7 +151,18 @@ function callEnd(text: string, open: number) {
 }
 
 /** What one writer call is, by its own text; null when it writes no agent's message. */
-export function classify(kind: string, call: string): keyof Omit<Counts, "unlinked"> | "unlinked" | null {
+export function classify(kind: string, raw: string): keyof Omit<Counts, "unlinked"> | "unlinked" | null {
+  // A link in a comment is no link.
+  const call = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/[^\n]*/g, "$1");
+  if (kind === ".insert") {
+    if (!/^\.insert\((schema\.)?messages\)/.test(call)) return null;
+    // Its rows built elsewhere count as an agent's until classified.
+    const literal = /\.values\(\s*\{/.test(call);
+    if (literal ? !/authorType:[^,\n]*"agent"/.test(call) : !/\.values\(/.test(call)) return null;
+    if (/agentRunId: (?!null)/.test(call)) return "run";
+    return LINK.test(call) ? "linked" : "unlinked";
+  }
+  if (kind === "tellMainSession") return LINK.test(call) ? "linked" : "unlinked";
   if (kind === "deliverNoticeToRun" || kind === "deliverNoticeIfHeard") return "stamped";
   if (kind === "asEditingRun") return LINK.test(call) ? "edit" : "unlinked";
   if (kind === "deliverNotice") return LINK.test(call) ? "linked" : "unlinked";
@@ -149,12 +182,16 @@ async function writers() {
       const at = m.index ?? 0;
       const line = text.slice(text.lastIndexOf("\n", at) + 1, text.indexOf("\n", at));
       if (/function |import |^\s*\*|^\s*\/\//.test(line)) continue;
-      const kind = classify(m[1] ?? "", text.slice(at, callEnd(text, at)));
+      // A direct insert is read with the values it writes.
+      const name = m[1] ?? m[2] ?? "";
+      const values = name === ".insert" ? text.indexOf(".values(", at) : -1;
+      const end = values > at && values - at < 300 ? callEnd(text, values) : callEnd(text, at);
+      const kind = classify(name, text.slice(at, end));
       if (!kind) continue;
-      const name = file.replace(/^src\//, "");
-      const counts = out[name] ?? {};
+      const key = file.replace(/^src\//, "");
+      const counts = out[key] ?? {};
       counts[kind] = (counts[kind] ?? 0) + 1;
-      out[name] = counts;
+      out[key] = counts;
     }
   }
   return out;
@@ -194,5 +231,11 @@ describe("R19: a run's words name their run (forty-third and forty-fifth rounds)
     expect(classify("deliverNotice", "deliverNotice(tx, { forRunId: run.id, notice })")).toBe("unlinked");
     expect(classify("insertMessage", "insertMessage(tx, { author, body })")).toBe("unlinked");
     expect(classify("insertMessage", `insertMessage(tx, { author: { type: "person", userId } })`)).toBeNull();
+    // A link only in a comment, or a writer whose callers must pass it.
+    expect(
+      classify("insertMessage", `insertMessage(tx, { author: { type: "agent", runId: null }, // producerRunIds\n })`),
+    ).toBe("unlinked");
+    expect(classify("tellMainSession", "tellMainSession(deps, m, text, { kind })")).toBe("unlinked");
+    expect(classify(".insert", `.insert(messages).values({ authorType: "agent", body })`)).toBe("unlinked");
   });
 });
