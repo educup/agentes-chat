@@ -1196,3 +1196,14 @@ Only findings introduced by this PR. Round 46: core approved; files, memory and 
 - **A day post of several runs (memory and core L, R4).** It opens to who reads its conversation when every run it names is unreached and keeps an audience, and all are one agent's; a reached one keeps it held.
 - **The R19 inventory (core L2, L3).** A mission's line (`tellMainSession`) is read by its callers, so only the task end's caller names a run; a link written only in a comment is no link (comments are taken out before matching); messages written directly (`.insert(messages)`) are listed by their values (a task conversation's root and moved comments, a file conversation's root: none carries a reached run's words). Removing, or commenting out, the link at any of the sixteen linked writers fails it (32 mutations, each caught).
 - **Stricter by a type (computers note).** The fixed paths are compared as JSON (`#>`), where the earlier checks compared text (`->>`): a value changed only in type (`"1"` to `1`) is a change now.
+
+### Phase 2 review fixes, forty-ninth round: lows (phase 2 approved by all four areas at cb5badbf67)
+
+Round 48 approved core, memory, files and computers at cb5badbf67, with no High or Medium: phase 2's review loop is done. This round takes its Lows only.
+
+- **A pruned message stays pruned (computers and core L).** A browser hand-over card live when its thread was pruned wrote its instructions and note back through `setCardState`, into what is held for a held card, and a pruned row is never pruned again. The gate now keeps a pruned message pruned whatever writes it: its body stays the stub, its meta only what the allowlist keeps (with its provenance, `pruned` and the fixed sentence), and what is held for it is never written again. No card writer has to know.
+- **Only a whole refusal id is logged (memory L).** `failureCode` logs a database refusal's id only when it is the error's whole message and one of the ids the migrations raise; an id inside other words is those words, and the SQLSTATE code is logged instead.
+- **The prune's write moves nothing (core L1).** The gate's pruning transition also requires the same thread and the same run; a write that moves one is checked as any write.
+- **The R19 inventory (core L3).** A row written directly is a person's only when its literal says so (`authorType: "person"`); an author from a variable or a spread counts as an agent's until classified. The mutation check still catches all 32 mutations at its 16 linked writers.
+- **One malformed producer id (core L4).** A day post naming a malformed run id stays held (fail closed).
+- **The ADR restored.** The forty-seventh round's commit had overwritten this file with its own section alone (a script opened it for writing before reading it); it was restored whole from 4dcd42fde0 with that section added, so against 4dcd42fde0 it shows only additions.
