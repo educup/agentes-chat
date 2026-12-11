@@ -52,7 +52,7 @@ the browser-DOM tests (`apps/web`, `packages/ui`) in a process of their own, apa
 tests (`packages/*`, `apps/server`) and the phone and desktop tests (`apps/mobile/test`,
 `apps/desktop/test`); run them the same way, or just the files you touched
 (`bun test packages/engine/test/router.test.ts`). A pull request that touches the server, the web
-app, a package or the Docker files also boots the image with `docker-compose.yml`.
+app, a package or the Docker files also boots the image with `docker-compose.yml`. Run tests from the repository root or the app or package root. Both load the same test preloads.
 
 ## Conventions that matter
 
