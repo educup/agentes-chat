@@ -730,7 +730,7 @@
       "confirmYes": "Oui, connecter l'app",
       "confirmNo": "Ce n'était pas moi",
       "done": "Tout est prêt.",
-      "doneLead": "Vous êtes connecté à l'app agentes.chat. Vous pouvez fermer cet onglet.",
+      "doneLead": "Vous êtes connecté à l'app {{brandName}}. Vous pouvez fermer cet onglet.",
       "back": "Retour à l'app.",
       "openApp": "Ouvrir l'app",
       "expired": "Cette demande a expiré.",

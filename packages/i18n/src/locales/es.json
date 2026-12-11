@@ -730,7 +730,7 @@
       "confirmYes": "Sí, iniciar sesión en la app",
       "confirmNo": "No fui yo",
       "done": "Todo listo.",
-      "doneLead": "Iniciaste sesión en la app de agentes.chat. Puedes cerrar esta pestaña.",
+      "doneLead": "Iniciaste sesión en la app de {{brandName}}. Puedes cerrar esta pestaña.",
       "back": "Volviendo a la app.",
       "openApp": "Abrir la app",
       "expired": "Esta solicitud venció.",

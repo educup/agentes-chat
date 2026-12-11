@@ -696,7 +696,7 @@
       "confirmYes": "是的，让应用登录",
       "confirmNo": "不是我",
       "done": "全部就绪。",
-      "doneLead": "你已登录 agentes.chat 应用，可以关闭这个标签页了。",
+      "doneLead": "你已登录 {{brandName}} 应用，可以关闭这个标签页了。",
       "back": "正在返回应用。",
       "openApp": "打开应用",
       "expired": "这个请求已过期。",

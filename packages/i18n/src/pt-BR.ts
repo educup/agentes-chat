@@ -751,7 +751,7 @@ export const ptBR = {
       confirmYes: "Sim, entrar no app",
       confirmNo: "Não fui eu",
       done: "Tudo certo.",
-      doneLead: "Você entrou no app agentes.chat. Pode fechar esta aba.",
+      doneLead: "Você entrou no app {{brandName}}. Pode fechar esta aba.",
       back: "Voltando para o app.",
       openApp: "Abrir o app",
       expired: "Esse pedido expirou.",

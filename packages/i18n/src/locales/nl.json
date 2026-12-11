@@ -713,7 +713,7 @@
       "confirmYes": "Ja, log de app in",
       "confirmNo": "Dit was ik niet",
       "done": "Helemaal klaar.",
-      "doneLead": "Je bent ingelogd in de agentes.chat-app. Je kunt dit tabblad sluiten.",
+      "doneLead": "Je bent ingelogd in de {{brandName}}-app. Je kunt dit tabblad sluiten.",
       "back": "Terug naar de app.",
       "openApp": "App openen",
       "expired": "Dit verzoek is verlopen.",

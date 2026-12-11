@@ -713,7 +713,7 @@
       "confirmYes": "Evet, uygulamada giriş yap",
       "confirmNo": "Bu ben değildim",
       "done": "Her şey hazır.",
-      "doneLead": "agentes.chat uygulamasında giriş yaptınız. Bu sekmeyi kapatabilirsiniz.",
+      "doneLead": "{{brandName}} uygulamasında giriş yaptınız. Bu sekmeyi kapatabilirsiniz.",
       "back": "Uygulamaya dönülüyor.",
       "openApp": "Uygulamayı aç",
       "expired": "Bu isteğin süresi doldu.",

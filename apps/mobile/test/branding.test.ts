@@ -11,7 +11,10 @@ import watchIcon from "../watch/AgentesWatch/Assets.xcassets/AppIcon.appiconset/
 import pairingIcon from "../watch/AgentesWatch/Assets.xcassets/Vilin.imageset/Contents.json";
 
 const merged = withMobileKeys(resources, FEATURES);
-const fallback = merged.en?.translation?.mobile as { me: { addWorkspaceCreateSub: string } };
+const fallback = merged.en?.translation?.mobile as {
+  auth: { server: { menuCloud: string } };
+  me: { addWorkspaceCreateSub: string };
+};
 
 test.each(LOCALE_CODES)("%s mobile UI names the service that the add-workspace action opens", (locale) => {
   const mobile = merged[locale]?.translation?.mobile as typeof fallback;
@@ -19,6 +22,7 @@ test.each(LOCALE_CODES)("%s mobile UI names the service that the add-workspace a
   expect(rawBrandSignature(MOBILE[locale] ?? {}, policy)).toBe(legacy.mobile[locale]);
   expect(rawBrandSignature(FEATURES[locale] ?? {}, policy)).toBe(legacy.mobileFeatures[locale]);
   expect(upstreamBrandLeaks(mobile, policy)).toEqual([]);
+  expect(mobile.auth.server.menuCloud).toBe(brand.upstreamCloudName);
   expect(mobile.me?.addWorkspaceCreateSub ?? fallback.me.addWorkspaceCreateSub).toContain(brand.upstreamCloudName);
 });
 

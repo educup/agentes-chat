@@ -696,7 +696,7 @@
       "confirmYes": "Ya, masukkan aplikasinya",
       "confirmNo": "Ini bukan aku",
       "done": "Beres.",
-      "doneLead": "Kamu sudah masuk di aplikasi agentes.chat. Kamu bisa menutup tab ini.",
+      "doneLead": "Kamu sudah masuk di aplikasi {{brandName}}. Kamu bisa menutup tab ini.",
       "back": "Kembali ke aplikasi.",
       "openApp": "Buka aplikasi",
       "expired": "Permintaan ini sudah kedaluwarsa.",

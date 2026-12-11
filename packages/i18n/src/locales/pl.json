@@ -747,7 +747,7 @@
       "confirmYes": "Tak, zaloguj aplikację",
       "confirmNo": "To nie ja",
       "done": "Wszystko gotowe.",
-      "doneLead": "Zalogowano w aplikacji agentes.chat. Możesz zamknąć tę kartę.",
+      "doneLead": "Zalogowano w aplikacji {{brandName}}. Możesz zamknąć tę kartę.",
       "back": "Wracamy do aplikacji.",
       "openApp": "Otwórz aplikację",
       "expired": "Ta prośba wygasła.",

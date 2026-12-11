@@ -696,7 +696,7 @@
       "confirmYes": "네, 앱에 로그인할게요",
       "confirmNo": "제가 한 게 아니에요",
       "done": "모두 끝났어요.",
-      "doneLead": "agentes.chat 앱에 로그인했어요. 이 탭은 닫아도 돼요.",
+      "doneLead": "{{brandName}} 앱에 로그인했어요. 이 탭은 닫아도 돼요.",
       "back": "앱으로 돌아가는 중입니다.",
       "openApp": "앱 열기",
       "expired": "이 요청은 만료됐어요.",
