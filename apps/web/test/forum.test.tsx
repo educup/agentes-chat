@@ -24,10 +24,10 @@ async function show() {
 }
 test("a forum opens the existing thread beside its board", async () => {
   await show();
-  await click(screen().getByRole("button", { name: "Quadro" }));
+  await click(screen().getByRole("radio", { name: "Quadro" }));
   await click(screen().getByText("Planning the next release"));
   expect(screen().queryByRole("complementary", { name: "Thread" })).toBeTruthy();
-  expect(screen().queryByRole("button", { name: "Lista" })).toBeTruthy();
+  expect(screen().queryByRole("radio", { name: "Lista" })).toBeTruthy();
 });
 test("a new post needs a title, a description and the required template fields", async () => {
   await show();
@@ -64,7 +64,7 @@ test("moving a linked post to resolved waits for confirmation and then shows pen
   });
   await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(8);
-  await click(screen().getByRole("button", { name: "Quadro" }));
+  await click(screen().getByRole("radio", { name: "Quadro" }));
   const dataTransfer = { setData: () => {} };
   await act(async () => fireEvent.dragStart(screen().getByRole("article"), { dataTransfer }));
   await act(async () => fireEvent.drop(screen().getByRole("group", { name: "Resolvido" }), { dataTransfer }));
@@ -79,11 +79,13 @@ test("automation configuration requires a name and can add a second action", asy
   await show();
   await click(screen().getByRole("button", { name: "Configurações do fórum" }));
   const dialog = within(screen().getByRole("dialog"));
+  await click(dialog.getByRole("radio", { name: /Automações/ }));
   await click(dialog.getByRole("button", { name: "Adicionar automação" }));
   const save = dialog.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   const name = dialog.getAllByLabelText("Nome").at(-1) as HTMLElement;
   await act(async () => fireEvent.change(name, { target: { value: "Escalate" } }));
+  expect(name.closest("details")?.open).toBe(true);
   await click(dialog.getByRole("button", { name: "Adicionar ação" }));
   expect(dialog.getAllByText("Ação")).toHaveLength(2);
   expect(save.disabled).toBe(false);
@@ -174,4 +176,55 @@ test("an unavailable action shows a refusal and stops offering decisions", async
   expect(thread.getByText("Solicitação inválida. Peça uma nova ação.")).toBeTruthy();
   expect(thread.getByRole("alert")).toBeTruthy();
   expect(thread.queryByRole("button", { name: "Aprovar" })).toBeNull();
+});
+
+test("view selection is exclusive and supports arrow keys", async () => {
+  await show();
+  const list = screen().getByRole("radio", { name: "Lista", checked: true });
+  await act(async () => fireEvent.keyDown(list, { key: "ArrowRight" }));
+  expect(screen().getByRole("radio", { name: "Quadro", checked: true })).toBeTruthy();
+  expect(list.getAttribute("aria-checked")).toBe("false");
+  await click(list);
+  expect(list.getAttribute("aria-checked")).toBe("true");
+});
+test("filters live in a popover and clearing them preserves the search", async () => {
+  await show();
+  const input = screen().getByRole("searchbox", { name: "Buscar publicações" }) as HTMLInputElement;
+  await act(async () => fireEvent.change(input, { target: { value: "Planning" } }));
+  for (const name of ["Remover Não lidas", "Limpar filtros"]) {
+    await click(screen().getByRole("button", { name: "Filtros" }));
+    const panel = within(screen().getByRole("dialog", { name: "Filtros" }));
+    await click(panel.getByRole("button", { name: "Não lidas" }));
+    await click(panel.getByRole("button", { name: "Concluir" }));
+    expect(screen().queryByRole("dialog", { name: "Filtros" })).toBeNull();
+    await click(screen().getByRole("button", { name }));
+    expect(input.value).toBe("Planning");
+    expect(screen().getByText("Planning the next release")).toBeTruthy();
+  }
+});
+test("a failed settings save preserves edits for retry", async () => {
+  const state = seedState();
+  const api = createFakeApi(state);
+  forumFixture(api, state);
+  if (!api.forum) throw new Error("Missing forum");
+  const endpoint = api.forum(ORG_ID, ENG_ID);
+  let attempts = 0;
+  api.forum = () => ({
+    ...endpoint,
+    save: async (patch) => {
+      if (!attempts++) throw new ApiError(409, "conflict", "Unavailable");
+      return endpoint.save(patch);
+    },
+  });
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(8);
+  await click(screen().getByRole("button", { name: "Configurações do fórum" }));
+  const dialog = within(screen().getByRole("dialog"));
+  await click(dialog.getByRole("button", { name: "Remover Design" }));
+  await click(dialog.getByRole("button", { name: "Salvar" }));
+  expect(dialog.getByRole("alert")).toBeTruthy();
+  expect((dialog.getByLabelText("Etiquetas separadas por vírgulas") as HTMLInputElement).value).toBe("Feedback");
+  await click(dialog.getByRole("button", { name: "Salvar" }));
+  expect(screen().getByText("Configurações do fórum salvas")).toBeTruthy();
+  expect((await endpoint.settings()).tags).toEqual(["Feedback"]);
 });

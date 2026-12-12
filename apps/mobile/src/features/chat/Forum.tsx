@@ -13,6 +13,7 @@ import {
 import {
   type Control,
   filterControls,
+  type SettingsItem,
   usePostControls,
   usePostDraft,
   useSettingsDraft,
@@ -21,7 +22,20 @@ import { useMessageApproval } from "@agenteschat/client/lib/message-approval";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
-import { Button, EmptyState, GroupedList, GroupedRow, Locked, Segmented, SkeletonList, Text } from "@/ui";
+import {
+  Button,
+  EmptyState,
+  GroupedList,
+  GroupedRow,
+  Locked,
+  SearchField,
+  Segmented,
+  Sheet,
+  SheetBar,
+  SkeletonList,
+  Text,
+  Toggle,
+} from "@/ui";
 import { LabeledInput } from "@/ui/LabeledInput";
 import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
@@ -105,6 +119,8 @@ function Controls({ items }: { items: Control[] }) {
           </Text>
         );
       case "action":
+        if (item.mode === "toggle")
+          return <Toggle key={key} label={item.label} value={item.active} onChange={item.run} />;
         return (
           <Button
             key={key}
@@ -147,6 +163,80 @@ function Controls({ items }: { items: Control[] }) {
     }
   });
 }
+function Item({ item, rule }: { item: SettingsItem; rule: boolean }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(!item.name);
+  const c = useColors();
+  return (
+    <View style={[styles.card, { backgroundColor: c.sunken }]}>
+      <GroupedList>
+        <GroupedRow
+          label={item.name.trim() || t(rule ? "forum.rule" : "forum.template")}
+          sub={item.error}
+          chevron
+          onPress={() => setExpanded(!expanded)}
+        />
+      </GroupedList>
+      {expanded && (
+        <>
+          <Controls items={item.rows.flat()} />
+          {item.conditions && (
+            <>
+              <Text variant="cardTitle">{t("forum.conditions")}</Text>
+              <Controls items={item.conditions} />
+              <Text variant="cardTitle">{t("forum.actions")}</Text>
+            </>
+          )}
+          <Controls items={item.entries.flat()} />
+          <Button
+            variant="secondary"
+            label={t(rule ? "forum.addAction" : "forum.addField")}
+            disabled={item.entries.length >= (rule ? 8 : 24)}
+            onPress={item.add}
+          />
+          <Button
+            variant="text"
+            label={`${t("forum.remove")} · ${t(rule ? "forum.rule" : "forum.template")}`}
+            onPress={item.remove}
+          />
+        </>
+      )}
+    </View>
+  );
+}
+function Settings({ config }: { config: ReturnType<typeof useSettingsDraft> }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Text variant="title3">{t("forum.tags")}</Text>
+      <Text tone="muted">{t("forum.tagsHint")}</Text>
+      <LabeledInput multiline={false} label={t("forum.tagList")} value={config.raw} onChangeText={config.setRaw} />
+      {(["templates", "rules"] as const).map((kind) => {
+        const rule = kind === "rules";
+        return (
+          <View style={styles.stack} key={kind}>
+            <Text variant="title3">{t(rule ? "forum.rules" : "forum.templates")}</Text>
+            <Text tone="muted">{t(rule ? "forum.rulesHint" : "forum.templatesHint")}</Text>
+            {config[kind].map((item) => (
+              <Item key={item.id} item={item} rule={rule} />
+            ))}
+            <Button
+              variant="secondary"
+              label={t(rule ? "forum.addRule" : "forum.addTemplate")}
+              disabled={config[kind].length >= (rule ? 32 : 20)}
+              onPress={rule ? config.addRule : config.addTemplate}
+            />
+          </View>
+        );
+      })}
+      {config.error && (
+        <Text tone="danger" accessibilityLiveRegion="polite">
+          {config.error}
+        </Text>
+      )}
+    </>
+  );
+}
 function Editor({
   f,
   settings,
@@ -170,7 +260,7 @@ function Editor({
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
       <Text variant="title">{t(settings ? "forum.settings" : "forum.new")}</Text>
       <Locked when={mutation.isPending} style={styles.stack}>
-        <Controls items={form.controls} />
+        {settings ? <Settings config={config} /> : <Controls items={draft.controls} />}
       </Locked>
       {mutation.error && <Text tone="danger">{errorText(t, mutation.error)}</Text>}
       <Button
@@ -228,7 +318,7 @@ export function ForumView({ channel }: { channel: string }) {
       />
     );
   if (f.list.isPending || f.settings.isPending) return <SkeletonList rows={4} />;
-  const fields = filterControls(t, f);
+  const { fields, chips, clear, search, sort, sorts } = filterControls(t, f);
   const columns = f.columns.map((status) => {
     const posts = f.posts.filter(({ p }) => !status || status === p.status);
     return (
@@ -258,7 +348,7 @@ export function ForumView({ channel }: { channel: string }) {
               <GroupedList>
                 <GroupedRow
                   label={p.title}
-                  sub={m.body.slice(0, 180)}
+                  sub={m.body.replace(/\s+/g, " ").trim().slice(0, 180)}
                   subLines={3}
                   chevron
                   onPress={() => open(m.id)}
@@ -307,10 +397,9 @@ export function ForumView({ channel }: { channel: string }) {
           <Button
             variant="secondary"
             size="sm"
-            label={t(f.board ? "forum.list" : "forum.board")}
-            onPress={() => f.setBoard(!f.board)}
+            label={t("forum.filters") + (chips.length ? ` (${chips.length})` : "")}
+            onPress={() => setFilters(true)}
           />
-          <Button variant="secondary" size="sm" label={t("forum.filters")} onPress={() => setFilters(!filters)} />
           {f.settings.data.canManage && (
             <Button
               variant="text"
@@ -323,7 +412,54 @@ export function ForumView({ channel }: { channel: string }) {
             />
           )}
         </View>
-        <Controls items={filters ? fields : fields.slice(0, 1)} />
+        <Segmented
+          wide
+          size="page"
+          value={f.board ? "board" : "list"}
+          onChange={(v) => f.setBoard(v === "board")}
+          items={[
+            { key: "list", label: t("forum.list"), icon: "list" },
+            { key: "board", label: t("forum.board"), icon: "chart" },
+          ]}
+        />
+        <SearchField
+          placeholder={t("forum.search")}
+          accessibilityLabel={t("forum.search")}
+          value={f.filters.search}
+          onChangeText={search}
+        />
+        <Button
+          variant="text"
+          size="sm"
+          label={`${t("forum.sort")} · ${sorts.find((x) => x.value === f.filters.sort)?.label}`}
+          onPress={() =>
+            chooseAction(
+              t("forum.sort"),
+              sorts.map((o) => ({ label: o.label, onPress: () => sort(o.value) })),
+              t("common.cancel"),
+            )
+          }
+        />
+        {chips.length > 0 && (
+          <View style={styles.row}>
+            {chips.map((chip) => (
+              <Button
+                size="sm"
+                wrap
+                key={chip.label}
+                variant="secondary"
+                label={`${chip.label} ×`}
+                onPress={chip.remove}
+              />
+            ))}
+            <Button size="sm" variant="text" label={t("forum.clear")} onPress={clear} />
+          </View>
+        )}
+        {f.save.isSuccess && (
+          <Text tone="ok" accessibilityLiveRegion="polite">
+            {t("forum.saved")}
+          </Text>
+        )}
         {f.board ? (
           <ScrollView horizontal contentContainerStyle={styles.board}>
             {columns}
@@ -340,6 +476,12 @@ export function ForumView({ channel }: { channel: string }) {
           />
         )}
       </ScrollView>
+      <Sheet open={filters} onClose={() => setFilters(false)}>
+        <SheetBar title={t("forum.filters")} onClose={() => setFilters(false)} />
+        <Controls items={fields} />
+        <Button variant="text" label={t("forum.clear")} disabled={!chips.length} onPress={clear} />
+        <Button variant="primary" label={t("forum.done")} onPress={() => setFilters(false)} />
+      </Sheet>
       {editor && <Editor f={f} settings={editor === "settings"} close={() => setEditor(null)} open={open} />}
     </>
   );
