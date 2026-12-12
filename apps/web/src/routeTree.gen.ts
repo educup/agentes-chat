@@ -55,6 +55,7 @@ import { Route as OrgOrgIdTeamRouteImport } from './routes/org.$orgId.team'
 import { Route as OrgOrgIdUnreadsRouteImport } from './routes/org.$orgId.unreads'
 import { Route as OrgOrgIdWaitingRouteImport } from './routes/org.$orgId.waiting'
 import { Route as OrgOrgIdWikiRouteImport } from './routes/org.$orgId.wiki'
+import { Route as OrgOrgIdAgentsIndexRouteImport } from './routes/org.$orgId.agents.index'
 import { Route as OrgOrgIdAgentsNewRouteImport } from './routes/org.$orgId.agents.new'
 import { Route as OrgOrgIdCChannelIdRouteImport } from './routes/org.$orgId.c.$channelId'
 import { Route as OrgOrgIdCodeIndexRouteImport } from './routes/org.$orgId.code.index'
@@ -311,6 +312,11 @@ const OrgOrgIdWikiRoute = OrgOrgIdWikiRouteImport.update({
   path: '/wiki',
   getParentRoute: () => OrgOrgIdRoute,
 } as any)
+const OrgOrgIdAgentsIndexRoute = OrgOrgIdAgentsIndexRouteImport.update({
+  id: '/agents/',
+  path: '/agents/',
+  getParentRoute: () => OrgOrgIdRoute,
+} as any)
 const OrgOrgIdAgentsNewRoute = OrgOrgIdAgentsNewRouteImport.update({
   id: '/agents/new',
   path: '/agents/new',
@@ -503,6 +509,7 @@ export interface FileRoutesByFullPath {
   '/org/$orgId/skills/$skillId': typeof OrgOrgIdSkillsSkillIdRoute
   '/org/$orgId/threads/$threadId': typeof OrgOrgIdThreadsThreadIdRoute
   '/org/$orgId/wiki/$slug': typeof OrgOrgIdWikiSlugRoute
+  '/org/$orgId/agents/': typeof OrgOrgIdAgentsIndexRoute
   '/org/$orgId/code/': typeof OrgOrgIdCodeIndexRoute
   '/org/$orgId/dashboards/': typeof OrgOrgIdDashboardsIndexRoute
   '/org/$orgId/issues/': typeof OrgOrgIdIssuesIndexRoute
@@ -575,6 +582,7 @@ export interface FileRoutesByTo {
   '/org/$orgId/skills/$skillId': typeof OrgOrgIdSkillsSkillIdRoute
   '/org/$orgId/threads/$threadId': typeof OrgOrgIdThreadsThreadIdRoute
   '/org/$orgId/wiki/$slug': typeof OrgOrgIdWikiSlugRoute
+  '/org/$orgId/agents': typeof OrgOrgIdAgentsIndexRoute
   '/org/$orgId/code': typeof OrgOrgIdCodeIndexRoute
   '/org/$orgId/dashboards': typeof OrgOrgIdDashboardsIndexRoute
   '/org/$orgId/issues': typeof OrgOrgIdIssuesIndexRoute
@@ -649,6 +657,7 @@ export interface FileRoutesById {
   '/org/$orgId/skills/$skillId': typeof OrgOrgIdSkillsSkillIdRoute
   '/org/$orgId/threads/$threadId': typeof OrgOrgIdThreadsThreadIdRoute
   '/org/$orgId/wiki_/$slug': typeof OrgOrgIdWikiSlugRoute
+  '/org/$orgId/agents/': typeof OrgOrgIdAgentsIndexRoute
   '/org/$orgId/code/': typeof OrgOrgIdCodeIndexRoute
   '/org/$orgId/dashboards/': typeof OrgOrgIdDashboardsIndexRoute
   '/org/$orgId/issues/': typeof OrgOrgIdIssuesIndexRoute
@@ -724,6 +733,7 @@ export interface FileRouteTypes {
     | '/org/$orgId/skills/$skillId'
     | '/org/$orgId/threads/$threadId'
     | '/org/$orgId/wiki/$slug'
+    | '/org/$orgId/agents/'
     | '/org/$orgId/code/'
     | '/org/$orgId/dashboards/'
     | '/org/$orgId/issues/'
@@ -796,6 +806,7 @@ export interface FileRouteTypes {
     | '/org/$orgId/skills/$skillId'
     | '/org/$orgId/threads/$threadId'
     | '/org/$orgId/wiki/$slug'
+    | '/org/$orgId/agents'
     | '/org/$orgId/code'
     | '/org/$orgId/dashboards'
     | '/org/$orgId/issues'
@@ -869,6 +880,7 @@ export interface FileRouteTypes {
     | '/org/$orgId/skills/$skillId'
     | '/org/$orgId/threads/$threadId'
     | '/org/$orgId/wiki_/$slug'
+    | '/org/$orgId/agents/'
     | '/org/$orgId/code/'
     | '/org/$orgId/dashboards/'
     | '/org/$orgId/issues/'
@@ -1241,6 +1253,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgOrgIdWikiRouteImport
       parentRoute: typeof OrgOrgIdRoute
     }
+    '/org/$orgId/agents/': {
+      id: '/org/$orgId/agents/'
+      path: '/agents'
+      fullPath: '/org/$orgId/agents/'
+      preLoaderRoute: typeof OrgOrgIdAgentsIndexRouteImport
+      parentRoute: typeof OrgOrgIdRoute
+    }
     '/org/$orgId/agents/new': {
       id: '/org/$orgId/agents/new'
       path: '/agents/new'
@@ -1448,6 +1467,7 @@ interface OrgOrgIdRouteChildren {
   OrgOrgIdSkillsSkillIdRoute: typeof OrgOrgIdSkillsSkillIdRoute
   OrgOrgIdThreadsThreadIdRoute: typeof OrgOrgIdThreadsThreadIdRoute
   OrgOrgIdWikiSlugRoute: typeof OrgOrgIdWikiSlugRoute
+  OrgOrgIdAgentsIndexRoute: typeof OrgOrgIdAgentsIndexRoute
   OrgOrgIdCodeIndexRoute: typeof OrgOrgIdCodeIndexRoute
   OrgOrgIdDashboardsIndexRoute: typeof OrgOrgIdDashboardsIndexRoute
   OrgOrgIdIssuesIndexRoute: typeof OrgOrgIdIssuesIndexRoute
@@ -1494,6 +1514,7 @@ const OrgOrgIdRouteChildren: OrgOrgIdRouteChildren = {
   OrgOrgIdSkillsSkillIdRoute: OrgOrgIdSkillsSkillIdRoute,
   OrgOrgIdThreadsThreadIdRoute: OrgOrgIdThreadsThreadIdRoute,
   OrgOrgIdWikiSlugRoute: OrgOrgIdWikiSlugRoute,
+  OrgOrgIdAgentsIndexRoute: OrgOrgIdAgentsIndexRoute,
   OrgOrgIdCodeIndexRoute: OrgOrgIdCodeIndexRoute,
   OrgOrgIdDashboardsIndexRoute: OrgOrgIdDashboardsIndexRoute,
   OrgOrgIdIssuesIndexRoute: OrgOrgIdIssuesIndexRoute,

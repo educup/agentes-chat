@@ -279,7 +279,17 @@ function Settings({
       {current === "access" && <AccessMatrixSection />}
       {current === "integrations" && <IntegrationAppsSection />}
       {current === "external" && <ExternalAgentsSection />}
-      {current === "personal_agents" && <PersonalAgentsAdminSection />}
+      {current === "personal_agents" && (
+        <>
+          <p className="muted">
+            {tabs.length > 0 && t(settingsSectionTextKey(org, "personal_agents"))}{" "}
+            <Link className="ac-link" to="/org/$orgId/agents" params={{ orgId: org.id }}>
+              {t("agentHubWeb.browse")}
+            </Link>
+          </p>
+          <PersonalAgentsAdminSection />
+        </>
+      )}
       {current === "connectors" && (
         <ConnectorsSection
           connected={connected}

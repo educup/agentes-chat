@@ -55,7 +55,7 @@ export const SIDEBAR_TOOLS = {
   drive: { to: "/org/$orgId/drive", icon: "drive" },
   routines: { to: "/org/$orgId/routines", icon: "routines" },
   calendar: { to: "/org/$orgId/calendar", icon: "calendar" },
-  team: { to: "/org/$orgId/team", icon: "agent" },
+  team: { to: "/org/$orgId/team", icon: "members" },
   skills: { to: "/org/$orgId/skills", icon: "bolt" },
   dashboards: { to: "/org/$orgId/dashboards", icon: "chart" },
   taskManager: { to: "/org/$orgId/task-manager", icon: "stageProgress" },

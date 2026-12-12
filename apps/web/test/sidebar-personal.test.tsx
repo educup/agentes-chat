@@ -107,10 +107,10 @@ describe("a personal workspace's sidebar", () => {
     expect(menu.textContent).toContain("Seus workspaces");
   });
 
-  test("only the inbox in sight; one More at the end with Início, Go to and every other tool", async () => {
+  test("Agents and inbox in sight; one More at the end with Início, Go to and every other tool", async () => {
     await go(personal());
     const inSight = [...nav().querySelectorAll(".sidebar__tools .sidebar__item-label")].map((l) => l.textContent);
-    expect(inSight).toEqual(["Caixa de entrada"]);
+    expect(inSight).toEqual(["Agentes", "Caixa de entrada"]);
     expect(nav().querySelector(".sidebar__jump")).toBeNull();
     const more = nav().querySelector(".sidebar__end .sidebar__more") as HTMLElement;
     expect(more).not.toBeNull();
@@ -141,11 +141,11 @@ describe("a personal workspace's sidebar", () => {
   test("a tool set to show when there's something comes into sight beside the inbox while something waits", async () => {
     const rows = () => [...nav().querySelectorAll(".sidebar__tools .sidebar__item-label")].map((l) => l.textContent);
     await go({ ...personal(), sidebarItems: { threads: "auto" } });
-    expect(rows()).toEqual(["Caixa de entrada"]);
+    expect(rows()).toEqual(["Agentes", "Caixa de entrada"]);
     cleanup();
     // A thread I follow has a reply I haven't read: Threads has something.
     await go({ ...personal(), sidebarItems: { threads: "auto" }, unreadThreads: 1 });
-    expect(rows()).toEqual(["Caixa de entrada", "Threads"]);
+    expect(rows()).toEqual(["Agentes", "Caixa de entrada", "Threads"]);
   });
 
   test("the agents have no header; New agent sits right under them and opens the new agent's card (ADR 0164)", async () => {
