@@ -175,9 +175,9 @@
   gap: var(--space-2);
 }
 .hub-title {
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .hub-effect {
   margin-inline-start: auto;
@@ -202,9 +202,6 @@
   .hub-tool-summary {
     flex-wrap: wrap;
     gap: var(--space-1);
-  }
-  .hub-title {
-    white-space: normal;
   }
   .hub-effect {
     margin-inline-start: 0;

@@ -318,9 +318,7 @@ function ToolInfo({ tool }: { tool: HubTool }) {
     <Disclosure
       summary={
         <span className="hub-tool-summary">
-          <span className="hub-title" title={tool.title}>
-            {tool.title}
-          </span>
+          <span className="hub-title">{tool.title}</span>
           <span className="hub-effect" data-effect={tool.effect}>
             {t(`agentHubWeb.${tool.effect}`)}
           </span>
@@ -330,7 +328,6 @@ function ToolInfo({ tool }: { tool: HubTool }) {
     >
       {details && (
         <div className="hub-tool-details">
-          <strong>{tool.title}</strong>
           {tool.title !== tool.name && <code>{tool.name}</code>}
           <span>{tool.description}</span>
           <span className="hub-meta">
