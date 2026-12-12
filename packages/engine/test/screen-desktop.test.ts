@@ -142,7 +142,7 @@ describe("a desktop's plan and report", () => {
     expect(text.summary).toStartWith(
       "Clicked button (e25), but the screen doesn't show \"the home folder shows\". It was done: don't do it again; look at what the screen shows.",
     );
-    expect(text.screen).toStartWith("Now in desktop://thunar/main — Files - Thunar\nNothing changed on the screen.");
+    expect(text.screen).toStartWith("Now in desktop://thunar/main · Files - Thunar\nNothing changed on the screen.");
     const lost = await runPlan({ judge, ...ids, surface, scope: "a" }, [
       { do: "click", target: "the Trash icon" },
       { do: "read" },
@@ -196,7 +196,7 @@ describe("a desktop's plan and report", () => {
     });
     const save = o.elements.find((e) => e.ref === "e3");
     expect(describeElement(save as NonNullable<typeof save>)).toBe(
-      'button "Save" — in dialog "Save As" › window "Report.odt - Writer"',
+      'button "Save" · in dialog "Save As" › window "Report.odt - Writer"',
     );
     expect(screenOverview(o).text).toContain('- window "agentes.chat - Chromium" [agent browser: use browser_do]');
     expect(o.title).toBe("Save As");
