@@ -9,6 +9,7 @@ import {
 import { startInFlight } from "@agenteschat/adapters/in-flight";
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, schema, sql } from "@agenteschat/db";
 import { auditsCall, callSubject, callTitle, recordToolCall, type ToolCallSubject } from "../agent-audit";
+import { hubEnrolled, managedPolicy, workspaceTools } from "../agent-hub/gateway";
 import { getAgentCached } from "../agents";
 import {
   COMMAND_RULE_TOOL,
@@ -386,12 +387,14 @@ export function aheadRefusal(tool: ToolDefinition, input: Record<string, unknown
 
 /** Hash an approval is bound to: tool, scope, connection and the exact parameters. */
 export const actionHash = (action: {
+  policyStamp?: string;
   tool: string;
   scope: string;
   connectionId: string | null;
   params: Record<string, unknown>;
 }) => sha256(canonicalJson(action));
 
+const MANAGED_APPROVAL_TTL_MS = 15 * 60_000;
 export const APPROVAL_TTL_MS = 24 * 3600_000;
 /** How much of a call's `describe().detail` an approval card keeps. */
 export const APPROVAL_DETAIL_CHARS = 2000;
@@ -810,11 +813,15 @@ export function createToolGateway(deps: {
       const key = level === "risky" && !outsideWrite(authority, t) ? wholeToolKey(t) : null;
       return key !== null && rules.has(key);
     };
+    const managed = await managedPolicy(ctx, authority);
     return [...all.values()]
       .filter((t) => isAllowed(accessWithNeeds(keys, t).state))
       .flatMap((t) => {
+        const access = managed(t);
+        if (access.decision === "deny") return [];
         const decision = policyFor(authority, t, level, decides);
         if (decision.action !== "refuse") {
+          if (access.decision === "approval") return [asListed(t, { action: "approve" })];
           return [asListed(t, decision, unaskedAtNever(level, t, authority), ruled(t))];
         }
         heldBack?.push(t.name);
@@ -985,6 +992,7 @@ export function createToolGateway(deps: {
     const tool = (await allTools(ctx)).get(request.tool.trim());
     if (!tool)
       return no(`No tool named "${request.tool}": use its exact name (a big connector's find_tools gives it).`);
+    if (await hubEnrolled(ctx.db, ctx)) return no("This agent needs a live request.");
     const input = takeWhy(tool.inputSchema, request.input).input;
     const refusal = aheadRefusal(tool, input);
     if (refusal) return no(refusal);
@@ -1404,13 +1412,16 @@ export function createToolGateway(deps: {
   async function runApproved(ctx: ToolContext, approval: Approval, toolUseId: string): Promise<ToolOutput> {
     if (approval.status !== "approved") return { content: "This action was not approved", isError: true };
     if (approval.executedAt || approval.result?.notRunReason === "chat_sources_unavailable") return ranBefore(approval);
+    const tool = (await allTools(ctx)).get(approval.tool);
+    const authority = await authorityOf(ctx);
+    const accessNow = tool ? (await managedPolicy(ctx, authority))(tool) : null;
     const expected = actionHash({
+      ...(accessNow?.stamp ? { policyStamp: accessNow.stamp } : {}),
       tool: approval.tool,
       scope: approval.scope,
       connectionId: approval.connectionId,
       params: approval.params,
     });
-    const tool = (await allTools(ctx)).get(approval.tool);
     /** The run's thread was confidential before this action ran (ADR 0190). */
     let locked = false;
     // Why the approved action can't run any more; null = it may.
@@ -1422,6 +1433,16 @@ export function createToolGateway(deps: {
       }
       if (!tool || tool.scope !== approval.scope || (tool.connectionId ?? null) !== approval.connectionId)
         return `The tool ${approval.tool} is no longer available (its connector was removed or changed since the approval): say so, and that once it's connected again, asking again runs it`;
+      if (
+        accessNow?.decision === "deny" ||
+        (accessNow?.decision !== "unmanaged" &&
+          (approval.requestedByUserId !== authority?.personId ||
+            approval.runId !== ctx.runId ||
+            approval.agentId !== ctx.agentId ||
+            approval.orgId !== ctx.orgId ||
+            approval.createdAt.getTime() + MANAGED_APPROVAL_TTL_MS <= now().getTime()))
+      )
+        return "This action is no longer allowed";
       const access = accessWithNeeds(await freshGrantedKeys(ctx.db, ctx.orgId, ctx.agentId), tool);
       if (!isAllowed(access.state))
         return `Not allowed: this agent lost the scope ${access.of.scope} since the approval. An admin can give it back on the agent's page in ${place("agent_access")}; then asking again runs it`;
@@ -1551,6 +1572,7 @@ export function createToolGateway(deps: {
   }
 
   return {
+    workspace: workspaceTools(deps.sources, run),
     list,
     granted,
     /**
@@ -1598,6 +1620,7 @@ export function createToolGateway(deps: {
       if (!all.has(call.name)) {
         const usable = await grantedFor(ctx, authority, all);
         const blocked = async () => {
+          if (await hubEnrolled(ctx.db, ctx)) return { tools: [], ask: null, connectors: [] };
           const [tools, connectors] = await Promise.all([
             notAllowed(ctx, authority, all).catch(() => []),
             deps.catalog
@@ -1746,6 +1769,13 @@ export function createToolGateway(deps: {
         if (lost) return finish({ content: lost, isError: true, data: { code: "tool.personal_lost" } });
         return finish({ content: unknownInDirectory ?? `Unknown tool ${call.name}`, isError: true, data: unknown });
       }
+      const hub = directoryTool ? null : (await managedPolicy(ctx, authority))(tool);
+      if (hub?.decision === "deny")
+        return finish(
+          { content: "Not allowed by the agent policy", isError: true, data: { code: "tool.not_allowed" } },
+          "refused",
+        );
+      const requiresCard = hub?.decision === "approval";
       // A tool that runs other actions (Composio's executor): a call whose actions all only read is the
       // connection's read, when the agent may read the connection. Everything below then sees a read.
       if (tool.actions && tool.readScope) {
@@ -1776,7 +1806,7 @@ export function createToolGateway(deps: {
       const builtIn = isBuiltIn(tool);
       const decides = level === "risky" && (await creatorDecides(ctx, authority));
       // A call that only looks is judged as at the default level: an agent that always asks asks for changes.
-      const decision = policyFor(
+      let decision = policyFor(
         authority,
         tool,
         tool.looksOnly?.(call.input) ? DEFAULT_APPROVALS_LEVEL : level,
@@ -1788,6 +1818,7 @@ export function createToolGateway(deps: {
           "refused",
         );
       }
+      if (requiresCard) decision = { action: "approve" };
       // A confidential thread's lock (ADR 0190), before anything asks a person: a card is what an agent that never
       // asks would have lifted.
       if (sealed?.connectionIds && !lockAllows(tool, sealed.connectionIds, asksOut)) {
@@ -1822,7 +1853,7 @@ export function createToolGateway(deps: {
       // A call that asks a person says why (shown on its card); the tool itself never sees it. It is
       // asked for last: a call refused for any other reason (its input, a repository outside the agent's
       // list) gets that reason first.
-      const never = unaskedAtNever(level, tool, authority);
+      const never = !requiresCard && unaskedAtNever(level, tool, authority);
       // A `whyAsks` tool's own `why` never makes a call ask: whether a command waits for a person is what the
       // command does, judged by the computer (held below), the same with or without a reason.
       const wouldAsk = needsApproval(tool, decision);
@@ -1885,7 +1916,7 @@ export function createToolGateway(deps: {
       // A run a routine's reading feeds never sends a credential anywhere (ADR 0053 §3): a key it read on its
       // computer (a sandbox that can't keep it from being read) can't leave through any tool, on any brain. Any
       // other run uses the agent's own grants, as a person's does.
-      if (fedByRoutine(authority) && carriesCredential(call.input)) {
+      if ((hub?.stamp || fedByRoutine(authority)) && carriesCredential(call.input)) {
         return finish(
           { content: CREDENTIAL_REFUSAL, isError: true, data: { code: "tool.credential", refusal: "credential" } },
           "refused",
@@ -1924,7 +1955,7 @@ export function createToolGateway(deps: {
         }
         return false;
       };
-      const kinds = approves ? await rememberKinds(tool, call.input, authority, level) : [];
+      const kinds = approves && !requiresCard ? await rememberKinds(tool, call.input, authority, level) : [];
       const remember = kinds[0] ?? null;
       if (!ownerOnly && (await coveredBy(kinds))) approves = false;
       // The routine's own job: an action its creator allowed when they set it up runs like an allowed one, every run,
@@ -1971,7 +2002,7 @@ export function createToolGateway(deps: {
             : null;
       if (mergeAlone) approves = false;
       // A send its owner alone may approve always asks them (twenty-fourth round): no saved rule, no "never asks".
-      if (ownerOnly) {
+      if (ownerOnly || requiresCard) {
         approves = true;
         unasked = false;
       }
@@ -2108,10 +2139,14 @@ export function createToolGateway(deps: {
             )
           : null;
         if (asked && !asked.ok) return finish({ content: asked.message, isError: true }, "refused");
-        const described = tool.describe?.(call.input, ctx) ?? {
-          title: `${tool.name}`,
-          detail: canonicalJson(call.input),
-        };
+        if (requiresCard && canonicalJson(call.input).length > APPROVAL_DETAIL_CHARS)
+          return finish({ content: TOO_LONG_FOR_A_CARD, isError: true }, "refused");
+        const described = requiresCard
+          ? { title: tool.name, detail: canonicalJson(call.input) }
+          : (tool.describe?.(call.input, ctx) ?? {
+              title: `${tool.name}`,
+              detail: canonicalJson(call.input),
+            });
         // A card that can't show exactly what would go (thirty-first round): none is made.
         if (described.refused) return finish({ content: described.refused, isError: true }, "refused");
         // A card that can't name what it takes still asks: the detail is only words.
@@ -2139,14 +2174,20 @@ export function createToolGateway(deps: {
             scope: tool.scope,
             connectionId,
             params: call.input,
-            actionHash: actionHash({ tool: tool.name, scope: tool.scope, connectionId, params: call.input }),
+            actionHash: actionHash({
+              ...(hub?.stamp ? { policyStamp: hub.stamp } : {}),
+              tool: tool.name,
+              scope: tool.scope,
+              connectionId,
+              params: call.input,
+            }),
             title: cutMarked(onCard(described.title), 300),
             detail: cutMarked(onCard(detail), detailCap(tool)),
             why,
             origin: authority ? approvalOrigin(authority) : null,
             ownerUserId: owner.ownerUserId,
             ownerRoleId: owner.ownerRoleId,
-            expiresAt: new Date(now().getTime() + APPROVAL_TTL_MS),
+            expiresAt: new Date(now().getTime() + (requiresCard ? MANAGED_APPROVAL_TTL_MS : APPROVAL_TTL_MS)),
             approveAlways: remember,
             approvers: asked?.approvers ?? null,
             requestedByUserId: authority ? (authority.personId ?? routineCreatorOf(authority)) : null,

@@ -10,6 +10,7 @@ import {
   vaultAad,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, gt, like, schema, sql } from "@agenteschat/db";
+import { hubEnrolled } from "./agent-hub/gateway";
 import { coveringRules } from "./approval-rules";
 import { NO_OWNER, OWNER_COLUMNS } from "./audience";
 import { fedByRoutine, fromApp, runAuthorityById } from "./authority";
@@ -79,7 +80,7 @@ export async function ownMcpFields(
 ): Promise<OwnMcpFields | null> {
   // A personal agent's turn loads no server of the computer (ADR 0283, fifteenth round): what they read and send passes
   // none of our doors, so it couldn't be held to the run's audience nor checked where it goes.
-  if (await personalAgent(deps.db, turn)) return {};
+  if ((await personalAgent(deps.db, turn)) || (await hubEnrolled(deps.db, turn))) return {};
   const own = await agentOwnMcp(deps.db, turn);
   if (!own) return {};
   const withhold = async (withheld: OwnMcpWithheld[]) => {
@@ -326,6 +327,7 @@ export async function localToolPrompt(
   // None loads for a personal agent (`ownMcpFields`): a call or a waiting card's answer for one runs nothing, however
   // it came (fifteenth round).
   if (localMcpTool(typeof args.tool_name === "string" ? args.tool_name.slice(0, 64) : "") || requestId) {
+    if (await hubEnrolled(db, ctx)) return deny("Use a workspace tool authorized for this request.", "managed");
     if (await personalAgent(db, ctx)) return deny(PERSONAL_NO_LOCAL, "personal");
   }
   if (requestId) return answerOf(db, ctx, requestId, now);
