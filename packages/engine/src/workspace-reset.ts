@@ -95,6 +95,8 @@ export const RESET_KEEPS = [
   "app_grants",
   "app_tokens",
   // An integration app (ADR 0251) is the workspace's connection, like a connector: its channels go with the channels.
+  "forum_imports",
+  "forum_settings",
   "integration_apps",
   "oauth_app_requests",
   "blobs",
@@ -143,6 +145,7 @@ export const RESET_ERASES = [
   // An external agent's settings, inbox, posts' idempotency keys and event subscriptions go with it (ADR 0281); its
   // agent row is a tombstone.
   "external_agent_posts",
+  "external_approvals",
   "external_agent_wakes",
   "t3_bindings",
   "mcp_event_subscriptions",

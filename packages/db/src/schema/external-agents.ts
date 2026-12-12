@@ -248,3 +248,35 @@ export const t3Bindings = pgTable("t3_bindings", {
   remoteRun: text(),
   state: text().notNull().default("authorizing"),
 });
+
+// The exact preview lives only on the reply. Its digest and operation survive message deletion.
+export const externalApprovals = pgTable(
+  "external_approvals",
+  {
+    orgId: uuid().notNull(),
+    agentId: uuid()
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    operationId: text().notNull(),
+    channelId: uuid().notNull(),
+    postId: uuid().notNull(),
+    sourceMessageId: uuid().notNull(),
+    messageId: uuid().notNull(),
+    requesterId: text().notNull(),
+    roleIds: uuid().array().notNull(),
+    digest: text().notNull(),
+    status: text().notNull().default("pending"),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    decidedBy: text(),
+    decidedAt: timestamp({ withTimezone: true }),
+    claimedAt: timestamp({ withTimezone: true }),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.operationId] }),
+    unique().on(t.orgId, t.messageId),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    index().on(t.agentId, t.status, t.decidedAt),
+  ],
+);

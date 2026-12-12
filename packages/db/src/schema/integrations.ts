@@ -66,3 +66,21 @@ export const integrationAppChannels = pgTable(
     index().on(t.channelId),
   ],
 );
+
+// Durable idempotency even after a message has been deleted. Only a digest of the outside key is needed.
+export const forumImports = pgTable(
+  "forum_imports",
+  {
+    orgId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    appId: uuid()
+      .notNull()
+      .references(() => integrationApps.id, { onDelete: "cascade" }),
+    digest: text().notNull(),
+    messageId: uuid(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.appId, t.channelId, t.digest] }),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+  ],
+);

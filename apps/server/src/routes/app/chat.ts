@@ -137,6 +137,7 @@ export function chatRoutes(deps: AppDeps) {
             id: r.id,
             name: r.name,
             topic: r.topic,
+            layout: r.layout,
             visibility: r.visibility,
             audienceRoleIds: r.audienceRoleIds,
             isMember: r.isMember,
@@ -243,6 +244,7 @@ export function chatRoutes(deps: AppDeps) {
           z.object({
             name: z.string().min(1).max(80),
             topic: z.string().max(500).optional(),
+            layout: z.enum(["chat", "forum"]).optional(),
             visibility: z.enum(["public", "private"]).optional(),
             audienceRoleIds: z.array(z.uuid()).max(100).optional().openapi({
               description:
@@ -271,6 +273,7 @@ export function chatRoutes(deps: AppDeps) {
           id: r.id,
           name: r.name,
           topic: r.topic,
+          layout: r.layout,
           visibility: r.visibility,
           audienceRoleIds: r.audienceRoleIds,
           isMember: true,

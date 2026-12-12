@@ -95,6 +95,7 @@ registerDocumentBuilder("message", async (db, orgId, id) => {
     kind: "message",
     sourceId: m.id,
     channelIds: [m.channelId],
+    ...(m.meta.forum ? { title: (m.meta.forum as { title: string }).title } : {}),
     body: publicUsageBody(m.body, m.meta),
     modelAgentId: m.authorAgentId,
     createdAt: m.createdAt,

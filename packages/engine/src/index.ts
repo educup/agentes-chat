@@ -166,6 +166,12 @@ export * from "./executor";
 export * from "./explain-tools";
 export * from "./exports";
 export * from "./external-agents";
+export {
+  decideExternalApproval,
+  EXPIRE_EXTERNAL_APPROVAL,
+  expireExternalApproval,
+  operationIdSchema,
+} from "./external-agents/approvals";
 export * from "./feedback";
 export * from "./feedback-offers";
 export * from "./feedback-tools";
@@ -187,6 +193,8 @@ export {
 } from "./fonts/library";
 export { FONT_MAX_BYTES, FontError, fontMediaType, readFont, sniffFont } from "./fonts/sfnt";
 export { parseNumber, percentile } from "./format";
+export * from "./forum";
+export * from "./forum-schema";
 export * from "./gateway";
 export * from "./gif-key";
 export * from "./git/branches";
@@ -214,6 +222,7 @@ export * from "./hosts";
 export * from "./id-refs";
 export * from "./imports";
 export * from "./integrations";
+export * from "./integrations/forum";
 export * from "./intent-line";
 export * from "./invite-choices";
 export * from "./invite-requests";

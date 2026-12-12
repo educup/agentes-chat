@@ -82,7 +82,7 @@ export async function appChannels(db: Database, p: IntegrationPrincipal): Promis
   return rows.map((r) => ({ ...r, can_post: p.channels.get(r.id)?.canPost === true }));
 }
 
-const HIDDEN_TEXT = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
+export const HIDDEN_TEXT = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
 
 export interface AppPostInput {
   channelId: string;
@@ -184,6 +184,13 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
     },
     { startRuns: true },
   );
+  return announceAppPost(deps, p, { message, runs, steered });
+}
+export async function announceAppPost(
+  deps: TrafficDeps,
+  p: IntegrationPrincipal,
+  { message, runs, steered }: Pick<Awaited<ReturnType<typeof insertMessageWithRuns>>, "message" | "runs" | "steered">,
+) {
   void wakeForRuns(
     deps.db,
     p.orgId,
@@ -199,7 +206,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
   if (answering.length > 0) {
     await publishChannelEvent(deps.pubsub, {
       type: "message.routed",
-      channelId: input.channelId,
+      channelId: message.channelId,
       messageId: message.id,
       seenBy: [...new Set([...message.mentionedAgentIds, ...answering.map((r) => r.agentId)])],
       pickedBy: answering.map((r) => r.agentId),
@@ -210,7 +217,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
   for (const run of runs) {
     await publishChannelEvent(deps.pubsub, {
       type: "agent.thinking",
-      channelId: input.channelId,
+      channelId: message.channelId,
       threadId: run.replyInThread ? message.id : message.threadId,
       agentId: run.agentId,
       runId: run.id,

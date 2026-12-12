@@ -523,7 +523,7 @@ async function assertUnderCap(db: Executor, p: ExternalAgentPrincipal, id: strin
  * still live; or the agent's own token still the one it was (`tokenPrincipal`). Rotating, revoking or disconnecting
  * updates that same row first, so it is ordered with this.
  */
-async function principalStillLive(tx: Executor, p: ExternalAgentPrincipal) {
+export async function principalStillLive(tx: Executor, p: ExternalAgentPrincipal) {
   if (p.grantId) {
     const [grant] = await tx
       .select({ revokedAt: appGrants.revokedAt, agentId: appGrants.agentId, generation: appGrants.generation })

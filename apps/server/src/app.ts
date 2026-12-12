@@ -60,6 +60,7 @@ import { dmRoutes } from "./routes/app/dms";
 import { externalAgentRoutes, registerExternalAgentSchema } from "./routes/app/external-agents";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
 import { firstAgentRoutes } from "./routes/app/first-agents";
+import { forumRoutes } from "./routes/app/forum";
 import { gifKeyRoutes } from "./routes/app/gif-key";
 import { gifRoutes } from "./routes/app/gifs";
 import { imageRoutes } from "./routes/app/images";
@@ -246,6 +247,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", agentRoutes(deps));
     api.route("/app", personalKeyRoutes(deps));
     api.route("/app", chatRoutes(deps));
+    api.route("/app", forumRoutes(deps));
     api.route("/app", gifRoutes(deps));
     // Link previews (ADR 0278): the card under an address in a message, read by this server.
     api.route("/app", linkPreviewRoutes(deps));

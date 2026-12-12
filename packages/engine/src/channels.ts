@@ -270,6 +270,7 @@ export async function createChannel(
   input: {
     name: string;
     topic?: string;
+    layout?: "chat" | "forum";
     visibility?: "public" | "private";
     /** Private only: people holding one of these roles also see it and may join (ADR 0125). */
     audienceRoleIds?: string[];
@@ -296,6 +297,7 @@ export async function createChannel(
           orgId,
           name,
           topic: input.topic ?? "",
+          layout: input.layout ?? "chat",
           visibility,
           audienceRoleIds,
           createdByUserId: actorId,
@@ -338,6 +340,7 @@ export interface ChannelLastMessage {
 }
 
 export interface ChannelListItem {
+  layout: "chat" | "forum";
   id: string;
   orgId: string;
   name: string;
@@ -396,6 +399,7 @@ export interface ChannelListItem {
 export const CHANNEL_FACES = 4;
 
 interface ChannelListRow {
+  layout: "chat" | "forum";
   id: string;
   org_id: string;
   name: string;
@@ -456,7 +460,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
     -- Nor one more unread (ADR 0091): it is silent.
     and u.meta->>'mediaAfter' is null`;
   const rows = rowsOf<ChannelListRow>(
-    await db.execute(sql`select c.id, c.org_id, c.name, c.topic, c.visibility, c.audience_role_ids, c.created_by_user_id, c.created_at,
+    await db.execute(sql`select c.id, c.org_id, c.name, c.topic, c.layout, c.visibility, c.audience_role_ids, c.created_by_user_id, c.created_at,
         c.group_id, c.position, c.reply_in_threads, c.lead_agent_id,
         (cm.id is not null) as is_member,
         (cm.id is null and c.visibility <> 'public' and not ${channelAudienceSql("c", sql`${userId}`)}) as seen_as_admin,
@@ -525,6 +529,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       orgId: r.org_id,
       name: r.name,
       topic: r.topic,
+      layout: r.layout,
       visibility: r.visibility,
       audienceRoleIds: uuidArray(r.audience_role_ids),
       createdByUserId: r.created_by_user_id,

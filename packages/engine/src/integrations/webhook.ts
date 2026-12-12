@@ -1,8 +1,16 @@
 import { createHmac } from "node:crypto";
 import { type KeyWrapper, OutboundAddressError } from "@agenteschat/adapters";
 import { and, type Database, eq, schema } from "@agenteschat/db";
+import { isChannelMember, requireChannelAccess } from "../channels";
+import { threadIsConfidential } from "../confidential";
+import { ForbiddenError, NotFoundError } from "../errors";
+import type { ForumPost } from "../forum-schema";
+import { getMessage } from "../messages";
+import { can } from "../organizations";
 import { PermanentJobError } from "../outbox";
+import { closedRefusal } from "../standing";
 import { webhookSecretOf } from "./apps";
+import { appAuthorOf } from "./author";
 import { appMessageById } from "./traffic";
 
 const { integrationApps, integrationAppChannels } = schema;
@@ -33,7 +41,13 @@ export function signWebhook(secret: string, id: string, body: string, nowMs = Da
  * a 408, a 429 or a 5xx is tried again by the outbox with its backoff; any other answer is final. The outcome is kept
  * on the app for its settings page. Nothing the endpoint answers is read.
  */
-export async function deliverToApp(deps: WebhookDeliveryDeps, orgId: string, appId: string, messageId: string) {
+export async function deliverToApp(
+  deps: WebhookDeliveryDeps,
+  orgId: string,
+  appId: string,
+  messageId: string,
+  resolution?: { actorId: string; channelId: string; requestId: string },
+) {
   const [app] = await deps.db
     .select()
     .from(integrationApps)
@@ -42,13 +56,56 @@ export async function deliverToApp(deps: WebhookDeliveryDeps, orgId: string, app
   const message = await appMessageById(deps.db, orgId, messageId);
   if (!message) return;
   const [still] = await deps.db
-    .select({ id: integrationAppChannels.channelId })
+    .select({ id: integrationAppChannels.channelId, canPost: integrationAppChannels.canPost })
     .from(integrationAppChannels)
     .where(and(eq(integrationAppChannels.appId, appId), eq(integrationAppChannels.channelId, message.channel_id)));
   if (!still) return;
   const secret = await webhookSecretOf(deps.keyWrappers, app);
   if (!secret) return;
-  const body = JSON.stringify({ type: "message.created", app_id: appId, message });
+  let body = JSON.stringify({ type: "message.created", app_id: appId, message });
+  if (resolution) {
+    const { channelId, actorId, requestId } = resolution;
+    if (
+      !still.canPost ||
+      message.channel_id !== channelId ||
+      message.thread_id ||
+      (await threadIsConfidential(deps.db, orgId, messageId))
+    )
+      return;
+    const root = await getMessage(deps.db, orgId, messageId);
+    const post = root?.meta.forum as ForumPost | undefined;
+    if (
+      root?.deletedAt ||
+      !post?.resolvePending ||
+      !post.externalId ||
+      appAuthorOf(root?.meta)?.id !== appId ||
+      post.requestId !== requestId
+    )
+      return;
+    let roles: readonly string[];
+    try {
+      const { channel, membership } = await requireChannelAccess(deps.db, actorId, orgId, channelId);
+      roles = membership.roleIds;
+      if (
+        !(await isChannelMember(deps.db, orgId, channelId, actorId)) ||
+        channel.layout !== "forum" ||
+        !can(membership, "post") ||
+        closedRefusal(membership.standing)
+      )
+        return;
+    } catch (error) {
+      if (error instanceof ForbiddenError || error instanceof NotFoundError) return;
+      throw error;
+    }
+    body = JSON.stringify({
+      type: "forum.resolve_requested",
+      channel_id: channelId,
+      post_id: messageId,
+      external_id: post.externalId,
+      actor_id: actorId,
+      actor_role_ids: roles,
+    });
+  }
   const record = (error: string | null) =>
     deps.db
       .update(integrationApps)
@@ -58,7 +115,10 @@ export async function deliverToApp(deps: WebhookDeliveryDeps, orgId: string, app
   try {
     const res = await deps.fetch(app.webhookUrl, {
       method: "POST",
-      headers: { "content-type": "application/json", ...signWebhook(secret, `${appId}:${messageId}`, body) },
+      headers: {
+        "content-type": "application/json",
+        ...signWebhook(secret, resolution?.requestId ?? `${appId}:${messageId}`, body),
+      },
       body,
       redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),

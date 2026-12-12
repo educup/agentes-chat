@@ -788,6 +788,7 @@ export type MessageAuthor =
     };
 
 export interface NewMessage {
+  forumAgents?: string[];
   /**
    * An unreached personal run's question or note to a workspace agent (ADR 0283 §13, fifteenth round): written
    * unheld. Only the consultation path sets it, in a transaction; the database checks the run reached nothing.
@@ -1268,7 +1269,7 @@ export async function insertMessageWithRuns(
         -- namespace holds; nobody else's, and never from an agent's or an app's text.
         select a.id from ${agents} a
         where a.org_id = ${input.orgId}::uuid and a.archived_at is null
-          and a.handle = any(${handles}::text[])
+          and (a.handle = any(${handles}::text[]) or (a.scope = 'workspace' and a.id = any(${`{${(input.forumAgents ?? []).join(",")}}`}::uuid[])))
           and a.id is distinct from ${agentId}::uuid
           and ((a.scope = 'workspace' and (exists (select 1 from ${channelMembers} cm where cm.agent_id = a.id
               and cm.channel_id = ${input.channelId}::uuid)
@@ -1818,6 +1819,7 @@ export async function postPersonMessage(
     body: string;
     threadId?: string | null;
     clientId?: string | null;
+    forumAgents?: string[];
     /** Server-side attachments (e.g. `{ issueId }` when asking an agent to implement an issue). */
     meta?: Record<string, unknown>;
     /**
@@ -1940,7 +1942,7 @@ export async function postPersonMessage(
       : input.meta;
   // One statement: the message, its jobs, and the runs of agents that will surely answer.
   // A resend with the same `clientId` (the first response was lost) gets the message already written.
-  const save = (db: Executor) =>
+  const save = (db: Executor, forumAgents = input.forumAgents) =>
     insertMessageWithRuns(
       db,
       {
@@ -1948,6 +1950,7 @@ export async function postPersonMessage(
         channelId,
         threadId: input.threadId,
         author: { type: "person", userId },
+        forumAgents,
         body: input.body,
         origin: input.origin ?? "app",
         clientId,
@@ -1964,7 +1967,23 @@ export async function postPersonMessage(
       },
       { startRuns: true, mentions },
     );
-  const { message, runs, blocked, steered, answered, reopened, duplicate } = await save(deps.db);
+  let updatedRoot: MessageView | undefined;
+  const replyRoot = input.threadId;
+  const { message, runs, blocked, steered, answered, reopened, duplicate } =
+    channel.layout === "forum" &&
+    replyRoot &&
+    !input.meta?.forumAutomation &&
+    !input.audience &&
+    (!input.origin || input.origin === "app")
+      ? await deps.db.transaction(async (tx) => {
+          const { forumReply } = await import("./forum");
+          const change = await forumReply(tx, { orgId, channelId }, replyRoot);
+          const saved = await save(tx, change?.ai);
+          if (change && !saved.duplicate) updatedRoot = await change.commit();
+          return saved;
+        })
+      : await save(deps.db);
+  if (updatedRoot) await publishMessageCreated(deps.pubsub, updatedRoot, { activity: false });
   if (duplicate) return resendView(deps, orgId, message);
   void wakeForRuns(
     deps.db,
@@ -2668,6 +2687,7 @@ export async function listMessages(
     after?: Date;
     around?: string;
     limit?: number;
+    forumOnly?: boolean;
     includeReplies?: boolean;
     includeDeleted?: boolean;
     deletedIds?: string[];
@@ -2718,7 +2738,7 @@ export async function listMessages(
       .limit(limit);
     return withReceipts(db, orgId, [...(shows(root) ? [root] : []), ...replies.reverse()], userId);
   }
-  const top = and(scope, isNull(messages.threadId));
+  const top = and(scope, isNull(messages.threadId), options.forumOnly ? sql`${messages.meta} ? 'forum'` : undefined);
   let rows: Message[];
   if (options.around) {
     const target = await getMessage(db, orgId, options.around);
