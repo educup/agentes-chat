@@ -204,3 +204,36 @@
     padding: var(--space-3);
   }
 }
+.forum-card-head,
+.forum-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-self: stretch;
+  min-width: 0;
+}
+.forum-card-head > .forum-row {
+  min-width: 0;
+}
+.forum-option {
+  width: min(13rem, 50vw);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.forum-option-text {
+  max-width: min(17rem, 60vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.forum-option-value {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.forum-swatch {
+  height: var(--space-2);
+  width: var(--space-2);
+  border-radius: var(--radius-full);
+}

@@ -154,42 +154,85 @@ export function usePostControls(
   const follow = useFollowThread(org);
   const messages = useThreadMessages(org, channel, id);
   const replies = messages.data?.filter((m) => m.threadId === id && !m.deletedAt && !m.local) ?? [];
-  const controls: Control[] = [];
+  const selectors: {
+    id: "status" | "assignee" | "priority" | "solution";
+    icon: "clock" | "person" | "flag" | "check";
+    label: string;
+    value: string;
+    options: Option[];
+    change: (value: string) => void;
+  }[] = [];
   if (!p.resolvePending && !(p.externalId && p.status === "resolved"))
-    controls.push(
-      pick(t("forum.status"), p.status, named(statuses), (status) => update({ status: status as ForumPost["status"] })),
-    );
-  controls.push(
-    pick(t("forum.assignee"), p.assigneeId ?? "", [option("", t("forum.unassigned")), ...people], (assigneeId) =>
-      update({ assigneeId: assigneeId || null }),
-    ),
-    pick(t("forum.priority"), p.priority, named(priorities), (priority) =>
-      update({ priority: priority as ForumPost["priority"] }),
-    ),
-    action(t(p.pinned ? "forum.unpin" : "forum.pin"), () => update({ pinned: !p.pinned }), p.pinned),
-    ...tagsFor(t, f.tags, p.tags, (tags) => update({ tags })),
+    selectors.push({
+      id: "status",
+      icon: "clock",
+      label: t("forum.status"),
+      value: p.status,
+      options: named(statuses),
+      change: (status) => update({ status: status as ForumPost["status"] }),
+    });
+  selectors.push(
+    {
+      id: "assignee",
+      icon: "person",
+      label: t("forum.assignee"),
+      value: p.assigneeId ?? "",
+      options: [option("", t("forum.unassigned")), ...people],
+      change: (assigneeId) => update({ assigneeId: assigneeId || null }),
+    },
+    {
+      id: "priority",
+      icon: "flag",
+      label: t("forum.priority"),
+      value: p.priority,
+      options: named(priorities),
+      change: (priority) => update({ priority: priority as ForumPost["priority"] }),
+    },
   );
-  if (info.data)
-    controls.push(
-      action(
-        t(info.data.following ? "forum.unfollow" : "forum.follow"),
-        () => follow.mutate({ threadId: id, following: !info.data?.following }),
-        Boolean(info.data.following),
-      ),
-    );
   if (!p.resolvePending && (replies.length || p.solutionId))
-    controls.push(
-      pick(
-        t("forum.solution"),
-        p.solutionId ?? "",
-        [none, ...replies.map((m, i) => option(m.id, `${i + 1}. ${m.body.slice(0, 100)}`))],
-        (solutionId) => update({ solutionId: solutionId || null }),
-      ),
-    );
+    selectors.push({
+      id: "solution",
+      icon: "check",
+      label: t("forum.solution"),
+      value: p.solutionId ?? "",
+      options: [none, ...replies.map((m, i) => option(m.id, `${i + 1}. ${m.body.slice(0, 100)}`))],
+      change: (solutionId) => update({ solutionId: solutionId || null }),
+    });
   const template = f.settings.data?.templates.find((x) => x.id === p.templateId);
-  for (const [key, value] of Object.entries(p.fields ?? {}))
-    controls.push(heading([template?.fields.find((x) => x.id === key)?.label ?? key, value].join(" · ")));
-  return { controls, follow, answer: replies.find((m) => m.id === p.solutionId)?.body };
+  const fields = Object.entries(p.fields ?? {}).map(([key, value]) => ({
+    key,
+    label: template?.fields.find((x) => x.id === key)?.label ?? key,
+    value,
+  }));
+  const tags = f.tags.map((tag) => ({
+    label: tag,
+    active: p.tags.includes(tag),
+    run: () => update({ tags: p.tags.includes(tag) ? p.tags.filter((x) => x !== tag) : [...p.tags, tag] }),
+  }));
+  const actions = [
+    { icon: "pin" as const, label: t("forum.pin"), active: p.pinned, run: () => update({ pinned: !p.pinned }) },
+    ...(info.data
+      ? [
+          {
+            icon: "bell" as const,
+            label: t("forum.follow"),
+            active: Boolean(info.data.following),
+            run: () => follow.mutate({ threadId: id, following: !info.data?.following }),
+          },
+        ]
+      : []),
+  ];
+  return {
+    selectors: selectors.map((item) => ({
+      ...item,
+      current: item.options.find((o) => o.value === item.value)?.label ?? t("forum.none"),
+    })),
+    tags,
+    actions,
+    fields,
+    follow,
+    answer: replies.find((m) => m.id === p.solutionId)?.body,
+  };
 }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 const replace = <T extends { id: string }>(all: T[], item: T) => all.map((x) => (x.id === item.id ? item : x));

@@ -27,6 +27,7 @@ import {
   EmptyState,
   GroupedList,
   GroupedRow,
+  IconButton,
   Locked,
   SearchField,
   Segmented,
@@ -275,7 +276,8 @@ function Editor({
   );
 }
 type Post = Forum["posts"][number];
-function Details({ post, f }: { post: Post; f: Forum }) {
+function Details({ post, f, close }: { post: Post; f: Forum; close: () => void }) {
+  const [page, setPage] = useState("");
   const { t } = useTranslation();
   const { p, m } = post;
   const change = (data: ForumPatch) => {
@@ -290,14 +292,98 @@ function Details({ post, f }: { post: Post; f: Forum }) {
       });
     else submit();
   };
-  const { controls, follow, answer } = usePostControls(t, f, useOrgId(), m.channelId, m.id, p, change);
+  const { selectors, tags, actions, fields, follow, answer } = usePostControls(
+    t,
+    f,
+    useOrgId(),
+    m.channelId,
+    m.id,
+    p,
+    change,
+  );
+  const picker = selectors.find((item) => item.id === page);
+  const pickingTags = page === "tags";
+  const back = () => setPage("");
   return (
-    <Locked when={f.patch.isPending || follow.isPending} style={styles.stack}>
-      <Controls items={controls} />
-      {answer && <Text tone="ok">{answer}</Text>}
-      {follow.error && <Text tone="danger">{errorText(t, follow.error)}</Text>}
-      {f.patch.error && <Text tone="danger">{errorText(t, f.patch.error)}</Text>}
-    </Locked>
+    <Sheet open onClose={close}>
+      <SheetBar
+        title={picker?.label ?? t(pickingTags ? "forum.tags" : "forum.manage")}
+        icon={picker || pickingTags ? "back" : "x"}
+        onClose={picker || pickingTags ? back : close}
+      />
+      <Text variant="cardTitle" numberOfLines={2}>
+        {p.title}
+      </Text>
+      <Locked when={f.patch.isPending || follow.isPending} style={styles.stack}>
+        {picker ? (
+          <GroupedList>
+            {picker.options.map((option) => (
+              <GroupedRow
+                key={option.value}
+                label={option.label}
+                checked={picker.value === option.value}
+                onPress={() => {
+                  back();
+                  if (picker.value !== option.value) picker.change(option.value);
+                }}
+              />
+            ))}
+          </GroupedList>
+        ) : pickingTags ? (
+          <GroupedList>
+            {tags.map((tag) => (
+              <GroupedRow key={tag.label} label={tag.label} toggle={tag.active} onPress={tag.run} />
+            ))}
+          </GroupedList>
+        ) : (
+          <>
+            {p.resolvePending && <Text tone="muted">{t("forum.pending")}</Text>}
+            <GroupedList>
+              {selectors.map((item) => (
+                <GroupedRow
+                  key={item.id}
+                  icon={item.icon}
+                  label={item.label}
+                  value={item.current}
+                  valueTone={item.id === "priority" && item.value === "high" ? "danger" : undefined}
+                  chevron
+                  onPress={() => setPage(item.id)}
+                />
+              ))}
+              {tags.length > 0 && (
+                <GroupedRow
+                  label={t("forum.tags")}
+                  icon="list"
+                  value={p.tags.join(", ") || t("forum.none")}
+                  chevron
+                  onPress={() => setPage("tags")}
+                />
+              )}
+            </GroupedList>
+            <GroupedList>
+              {actions.map((action) => (
+                <GroupedRow
+                  key={action.icon}
+                  icon={action.icon}
+                  label={action.label}
+                  toggle={action.active}
+                  onPress={action.run}
+                />
+              ))}
+            </GroupedList>
+            {answer && <Text tone="ok">{answer}</Text>}
+            <GroupedList>
+              {fields.map((field) => (
+                <GroupedRow key={field.key} label={field.label} sub={field.value} subLines={0} />
+              ))}
+            </GroupedList>
+          </>
+        )}
+        {follow.error && <Text tone="danger">{errorText(t, follow.error)}</Text>}
+        {f.patch.error && <Text tone="danger">{errorText(t, f.patch.error)}</Text>}
+      </Locked>
+      {pickingTags && <Button variant="primary" label={t("forum.done")} onPress={back} />}
+    </Sheet>
   );
 }
 export function ForumView({ channel }: { channel: string }) {
@@ -319,6 +405,7 @@ export function ForumView({ channel }: { channel: string }) {
     );
   if (f.list.isPending || f.settings.isPending) return <SkeletonList rows={4} />;
   const { fields, chips, clear, search, sort, sorts } = filterControls(t, f);
+  const selected = f.posts.find((post) => post.m.id === details);
   const columns = f.columns.map((status) => {
     const posts = f.posts.filter(({ p }) => !status || status === p.status);
     return (
@@ -334,16 +421,26 @@ export function ForumView({ channel }: { channel: string }) {
           const url = safeLink(p.externalUrl);
           return (
             <View key={m.id} style={[styles.card, { backgroundColor: c.sunken }]}>
-              <View style={styles.row}>
-                {unread && <Text variant="label">{t("forum.unread")}</Text>}
-                {p.pinned && <Text variant="label">{t("forum.pinned")}</Text>}
-                <Text variant="label">{t(`forum.${p.status}`)}</Text>
-                {p.priority === "high" && <Text tone="danger">{t("forum.high")}</Text>}
-                {p.tags.map((tag) => (
-                  <Text variant="label" key={tag} style={{ color: c[tagTone(tag)] }}>
-                    {tag}
-                  </Text>
-                ))}
+              <View style={styles.head}>
+                <View style={[styles.row, styles.indicators]}>
+                  {unread && <Text variant="label">{t("forum.unread")}</Text>}
+                  {p.pinned && <Text variant="label">{t("forum.pinned")}</Text>}
+                  <Text variant="label">{t(`forum.${p.status}`)}</Text>
+                  {p.priority === "high" && <Text tone="danger">{t("forum.high")}</Text>}
+                  {p.tags.map((tag) => (
+                    <Text variant="label" key={tag} style={{ color: c[tagTone(tag)] }}>
+                      {tag}
+                    </Text>
+                  ))}
+                </View>
+                <IconButton
+                  icon="more"
+                  label={t("forum.manage")}
+                  onPress={() => {
+                    f.patch.reset();
+                    setDetails(m.id);
+                  }}
+                />
               </View>
               <GroupedList>
                 <GroupedRow
@@ -361,16 +458,6 @@ export function ForumView({ channel }: { channel: string }) {
               {p.solutionId && <Text tone="ok">{t("forum.solution")}</Text>}
               {url && <External label={t("forum.external")} url={url} />}
               {p.resolvePending && <Text>{t("forum.pending")}</Text>}
-              <Button
-                variant="secondary"
-                size="sm"
-                label={t("forum.manage")}
-                onPress={() => {
-                  f.patch.reset();
-                  setDetails(details === m.id ? "" : m.id);
-                }}
-              />
-              {details === m.id && <Details post={post} f={f} />}
             </View>
           );
         })}
@@ -476,6 +563,7 @@ export function ForumView({ channel }: { channel: string }) {
           />
         )}
       </ScrollView>
+      {selected && <Details key={selected.m.id} post={selected} f={f} close={() => setDetails("")} />}
       <Sheet open={filters} onClose={() => setFilters(false)}>
         <SheetBar title={t("forum.filters")} onClose={() => setFilters(false)} />
         <Controls items={fields} />
@@ -487,6 +575,8 @@ export function ForumView({ channel }: { channel: string }) {
   );
 }
 const styles = StyleSheet.create({
+  indicators: { flex: 1 },
+  head: { flexDirection: "row", alignItems: "center", gap: 8 },
   page: { padding: 16, gap: 12, paddingBottom: 32 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   card: { gap: 8, padding: 12, borderRadius: 16 },
