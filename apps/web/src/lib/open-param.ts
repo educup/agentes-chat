@@ -1,4 +1,4 @@
-import { type AgentTab, isAgentTab } from "@agenteschat/client/lib/agent-edit";
+import { type AgentTab, isAgentTab } from "@/lib/hub-tabs";
 import { projectFilterOf } from "@agenteschat/client/lib/issue-projects";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";

@@ -1,7 +1,7 @@
 import type { OrgRole, Person } from "@agenteschat/client";
 import { useChannels } from "@agenteschat/client";
 import { joinNames, namesText } from "@agenteschat/client/lib/format";
-import type { RoleTab } from "@agenteschat/client/lib/roles";
+import type { RoleTab } from "@/lib/hub-tabs";
 import { Avatar, Chip, ChipButton, RoleMark, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { HTMLAttributes, ReactNode } from "react";

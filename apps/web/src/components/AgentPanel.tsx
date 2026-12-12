@@ -1,4 +1,5 @@
-import type { AgentSection, AgentTab, BrainLink } from "@agenteschat/client/lib/agent-edit";
+import type { AgentSection, BrainLink } from "@agenteschat/client/lib/agent-edit";
+import type {AgentTab} from "@/lib/hub-tabs";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { CloseButton } from "@agenteschat/ui";
 import { useEffect, useState } from "react";

@@ -42,7 +42,7 @@ import {
   providerOf,
   shownKeys,
 } from "@agenteschat/client/lib/providers";
-import type { RoleTab } from "@agenteschat/client/lib/roles";
+import type { RoleTab } from "@/lib/hub-tabs";
 import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
 import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";

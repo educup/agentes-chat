@@ -1,3 +1,7 @@
+import {Hub} from "@/components/agent-hub/Tools";
+import {ExternalAgentsSection} from "@/components/ExternalAgents";
+import {ownPersonalAgent} from "@agenteschat/client/lib/personal-agents";
+import {Card,SettingNote} from "@agenteschat/ui";
 import type { Agent, AgentAudience, AgentDetail, AgentInput, AgentSkill } from "@agenteschat/client";
 import {
   keys,
@@ -119,7 +123,7 @@ const sortIds = (ids: string[]) => [...ids].sort();
  * The tabs in the bar, as many as fit its width; the rest live in its "More" menu, and the one open from there shows in
  * the bar. A personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
  */
-const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "activity"];
+const MAIN_TABS: AgentTab[] = ["overview", "access", "tools", "activity", "settings"];
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
 const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
 const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
@@ -128,6 +132,7 @@ const ADMIN_PERSONAL_TABS: readonly AgentTab[] = ["settings", "instructions"];
 /** Each tab's mark in the "More" menu, where any of them may go on a narrow window. */
 const TAB_ICON: Partial<Record<AgentTab, IconName>> = {
   overview: "agent",
+  tools:"bolt",
   instructions: "document",
   skills: "bolt",
   memory: "book",
@@ -234,7 +239,10 @@ function AgentProfile({
   // An admin's view of someone else's personal agent (ADR 0283 §2, §9): its configuration only, never its runs,
   // approvals, rules, usage or memory, which are its owner's.
   const asked = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
-  const view = memoryOff && !ADMIN_PERSONAL_TABS.includes(asked) ? "settings" : asked;
+  const manageHub=!memoryOff && (admin || ownPersonalAgent(agent,me.user.id));
+  const tabs=MAIN_TABS.filter(id=>manageHub || id!=="tools");
+  const view = memoryOff && (agent.external || !ADMIN_PERSONAL_TABS.includes(asked)) ? "settings" :
+    (asked==="tools"&&!manageHub)||(agent.external&&!tabs.includes(asked)) ? "overview" : asked;
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
   const settings = useSettings(org.id);
@@ -245,7 +253,7 @@ function AgentProfile({
   const repos = useAgentRepos(org.id, agent.id, !memoryOff);
   const groups = useAgentGroups(org.id);
   const library = useAgentSkills(org.id, agent.id, !memoryOff);
-  const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
+  const runs = useRuns(org.id, agent.id, !agent.external && !memoryOff && ownsOrManages(viewer));
   const visible = useVisibleChannels();
   const items = useConnectedById();
   const update = useUpdateAgent(org.id, agent.id);
@@ -552,8 +560,8 @@ function AgentProfile({
   };
   // "Quem pensa" is a dialog, not a section: a link to it opens the dialog.
   useEffect(() => {
-    if (section === "brain") setWork("brain");
-  }, [section]);
+    if (!agent.external && section === "brain") setWork("brain");
+  }, [section,agent.external]);
   // A section in the URL: scroll to it once Configurações shows.
   useEffect(() => {
     if ((view !== "settings" && view !== "advanced") || !section) return;
@@ -781,6 +789,8 @@ function AgentProfile({
     ? 0
     : (runs.data ?? []).filter((r) => r.status === "failed" && thisMonth(r.createdAt)).length;
   const tabLabel = (id: AgentTab): ReactNode => {
+    if(id==="tools")return t("agentHubWeb.tools");
+    if(id==="access" && agent.external)return t("agentHubWeb.access");
     const n = changes.filter((c) => c.tab === id).length;
     let badge: ReactNode = null;
     if (n > 0)
@@ -899,30 +909,43 @@ function AgentProfile({
               value={view}
               onValueChange={(next) => goTo(next)}
               items={(memoryOff
-                ? ADMIN_PERSONAL_TABS
-                : personal
-                  ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                  : MAIN_TABS
+                ? agent.external ? ["settings" as const] : ADMIN_PERSONAL_TABS
+                : agent.external ? tabs : personal
+                  ? [...PERSONAL_TABS, ...(manageHub?["tools" as const]:[]), ...(PERSONAL_TABS.includes(view)||view==="tools" ? [] : [view])]
+                  : tabs
               ).map(tabItem)}
               more={
-                personal || memoryOff
+                personal || memoryOff || agent.external
                   ? undefined
                   : { label: t("agentPage.tabs.more"), items: MORE_TABS.map(tabItem), badge: moreBadge }
               }
             >
               <TabPanel value={view}>
                 <div className="agp-view" key={view}>
-                  {view === "overview" && <OverviewTab />}
+                  {view==="overview" && (agent.external?<div className="hub-stack">
+                  <Card className="hub-stack"><strong>{t("agentHubWeb.external")}</strong>{agent.role}
+                  <span className="small muted">{ownerLabel??t("newAgent.noOwnerOption")}</span>
+                  <SettingNote icon="info">{t("agentHubWeb.boundary")}</SettingNote></Card>
+                  {manageHub && <ExternalAgentsSection agentId={agent.id}/>}
+                  </div>:<OverviewTab />)}
+                  {view==="tools"&&manageHub&&<Hub agent={agent}/>}
                   {view === "instructions" && <InstructionsTab />}
-                  {view === "access" && <AccessTab part={personal ? "basic" : "all"} />}
+                  {view==="access" && (agent.external?<div className="hub-stack">
+                  <SettingNote icon="lock">{t(isPersonalAgent(agent)?"agentHubWeb.private":"agentHubWeb.managers")}</SettingNote>
+                  <div className="hub-row">{(isPersonalAgent(agent)?["identity" as const]:["owner","audience","editors","channels"] as const).map(sec=><Button key={sec} onClick={()=>goTo("settings",sec)}>{t(`agentPage.settings.${sec}`)}</Button>)}</div>
+                  {manageHub && <Button onClick={()=>goTo("tools")}>{t("agentHubWeb.tools")}</Button>}
+                  </div>:<AccessTab part={personal ? "basic" : "all"} />)}
                   {view === "skills" && <SkillsTab />}
                   {view === "memory" && <MemoryTab item={item} />}
                   {view === "files" && <FilesTab />}
                   {view === "usage" && <UsageTab />}
-                  {view === "activity" && <ActivityTab />}
+                  {view === "activity" && !agent.external && <ActivityTab />}
+                  {view==="activity" && manageHub && <Hub agent={agent} activity/>}
+                  {view==="activity" && agent.external && !manageHub && <SettingNote icon="lock">{t("agentHubWeb.managers")}</SettingNote>}
+                  {view==="settings" && agent.external && manageHub && <ExternalAgentsSection agentId={agent.id}/>}
                   {view === "settings" && (
                     <SettingsTab
-                      part={personal ? "basic" : "all"}
+                      part={personal && !agent.external ? "basic" : "all"}
                       section={section}
                       onSection={(sec) => goTo("settings", sec)}
                       onArchive={() => setArchiving(true)}

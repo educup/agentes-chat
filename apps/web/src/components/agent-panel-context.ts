@@ -1,4 +1,4 @@
-import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
+import type { AgentTab } from "@/lib/hub-tabs";
 import { createContext, useContext } from "react";
 
 /**

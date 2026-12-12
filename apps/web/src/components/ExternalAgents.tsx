@@ -1,3 +1,8 @@
+import {useQuery,useMutation,useQueryClient} from "@tanstack/react-query";
+import {useNavigate} from "@tanstack/react-router";
+import {keys} from "@agenteschat/client";
+import {useApi} from "@/api/context";
+import {manifestUrl} from "./agent-hub/policy";
 import type {
   ExternalAgent,
   ExternalAgentsList,
@@ -89,7 +94,10 @@ const iconOf = (name: string): IconName => ((iconNames as string[]).includes(nam
  * Every member sees it: their own personal external agents (ADR 0283 §10) are theirs to make and manage here, and who
  * manages agents also sees the workspace's.
  */
-export function ExternalAgentsSection() {
+export function ExternalAgentsSection({start=false,onDone,agentId}:{start?:boolean;onDone?:()=>void;agentId?:string}={}) {
+  const [made,setMade]=useState<{id:string;url:string}|null>(null);
+  const navigate=useNavigate();
+  const qc=useQueryClient();
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
@@ -97,12 +105,12 @@ export function ExternalAgentsSection() {
   const { testWake } = useExternalAgentActions(org.id);
   const look = useRightHandLook();
   const [t3, setT3] = useState<ExternalAgent | "new" | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(start);
   const [webhookOf, setWebhookOf] = useState<ExternalAgent | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [shown, setShown] = useState<Shown[]>([]);
   const [tested, setTested] = useState<Tested | null>(null);
-  const agents = list.data?.externalAgents ?? [];
+  const agents = (list.data?.externalAgents ?? []).filter(x=>!agentId||x.agent.id===agentId);
   const show = (out: ExternalAgentWithToken) => {
     const name = out.externalAgent.agent.name;
     setShown([
@@ -117,7 +125,9 @@ export function ExternalAgentsSection() {
     });
   return (
     <>
-      <Card aria-labelledby="external-mcp" className="apps-server">
+      {start && !list.data && <Dialog open title={t("agentHubWeb.connect")} closeLabel={t("common.close")} onOpenChange={o=>!o&&onDone?.()}><DialogBody>{list.isError?<ErrorState error={list.error} onRetry={()=>void list.refetch()}/>:<LoadingList count={2}/>}</DialogBody></Dialog>}
+      {!start && <>
+      {!agentId && <Card aria-labelledby="external-mcp" className="apps-server">
         <span className="list-col apps-server__text">
           <h2 id="external-mcp" className="ac-card__title">
             {t("externalAgents.server")}
@@ -137,12 +147,12 @@ export function ExternalAgentsSection() {
             {t("externalAgents.add")}
           </Button>
         )}
-      </Card>
+      </Card>}
       {list.isLoading ? (
         <LoadingList count={2} trailing />
       ) : list.isError && !list.data ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : agents.length === 0 ? (
+      ) : agentId && !agents.length ? <SettingNote icon="info">{t("agentHubWeb.external")}</SettingNote> : agents.length === 0 ? (
         <EmptyState
           size="panel"
           agent={look}
@@ -170,9 +180,7 @@ export function ExternalAgentsSection() {
                 </span>
               </span>
               <span className="ac-mediarow__end">
-                <Button variant="ghost" onClick={() => setT3(x)}>
-                  {t("externalAgents.t3.name")}
-                </Button>
+                <T3Destination x={x} open={()=>setT3(x)}/>
                 <RowMenu x={x} onWebhook={() => setWebhookOf(x)} onConfirm={setConfirm} onTest={() => sendTest(x)} />
               </span>
               <span className="ac-mediarow__body small muted">{externalAgentFacts(t, i18n.language, x)}</span>
@@ -183,21 +191,27 @@ export function ExternalAgentsSection() {
       <p className="page__note">
         <HelpLink slug="external-agents">{t("externalAgents.help")}</HelpLink>
       </p>
+      </>}
+      {made && !shown.length && <FinishConnection made={made} onClose={()=>{setMade(null);onDone?.()}} onOpen={()=>{setMade(null);onDone?.();void navigate({to:"/org/$orgId/agents/$agentId",params:{orgId:org.id,agentId:made.id},search:{tab:"tools"}})}}/>}
       {t3 && (
         <T3SettingsDialog
           agent={t3 === "new" ? null : t3.agent}
           onMade={(x) => {
             setT3(x);
+            void qc.invalidateQueries({queryKey:keys.agents(org.id)});
             void list.refetch();
           }}
-          onClose={() => setT3(null)}
+          onClose={()=>{setT3(null);onDone?.()}}
         />
       )}
       {creating && list.data && (
         <CreateDialog
           setup={list.data}
-          onClose={() => setCreating(false)}
-          onMade={(out) => {
+          start={start}
+          onT3={()=>{setCreating(false);setT3("new")}}
+          onClose={()=>{setCreating(false);onDone?.()}}
+          onMade={(out,url) => {
+            if(start || url)setMade({id:out.externalAgent.agent.id,url});
             setCreating(false);
             show(out);
           }}
@@ -308,20 +322,21 @@ function ManualPieces({ setup }: { setup: ExternalAgentsList }) {
 
 /** A new external agent: a template's guided setup or the manual one, its name and handle, and its webhook. */
 function CreateDialog({
-  setup,
+  start,onT3,setup,
   onClose,
   onMade,
 }: {
-  setup: ExternalAgentsList;
+  start:boolean;onT3:()=>void;setup: ExternalAgentsList;
   onClose: () => void;
-  onMade: (out: ExternalAgentWithToken) => void;
+  onMade: (out: ExternalAgentWithToken,url:string) => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { create } = useExternalAgentActions(org.id);
   // Who manages agents picks whose it is; everyone else makes their own (ADR 0283 §10).
   const picks = can(org, "manage_agents");
-  const [scope, setScope] = useState<"personal" | "workspace">(picks ? "workspace" : "personal");
+  const [scope, setScope] = useState<"personal" | "workspace">(picks && !start ? "workspace" : "personal");
+  const [url,setUrl]=useState("");
   const templates = setup.templates ?? [];
   const [choice, setChoice] = useState<string>(templates[0]?.id ?? MANUAL);
   const template = templates.find((x) => x.id === choice) ?? null;
@@ -343,10 +358,10 @@ function CreateDialog({
       setHandle(null);
     }
     setHook(hookOf(next));
-    setChoice(id);
+    setUrl("");setChoice(id);
   };
   const submit = () => {
-    if (!clean || at.length < 2 || pending) return;
+    if (!clean || at.length < 2 || pending || (url && !manifestUrl(url))) return;
     setError(null);
     create.mutate(
       {
@@ -354,9 +369,9 @@ function CreateDialog({
         handle: at,
         ...(scope === "personal" ? { scope } : {}),
         ...(template ? { template: template.id } : {}),
-        ...(withWebhook && hook.url.trim() ? webhookInput(hook, manual) : {}),
+        ...(withWebhook && !url && hook.url.trim() ? webhookInput(hook, manual) : {}),
       },
-      { onSuccess: onMade, onError: (err: unknown) => setError(errorText(t, err)) },
+      { onSuccess: out=>onMade(out,manifestUrl(url)??""), onError: (err: unknown) => setError(errorText(t, err)) },
     );
   };
   return (
@@ -364,7 +379,7 @@ function CreateDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && !pending && onClose()}
-      title={t("externalAgents.add")}
+      title={t(start?"agentHubWeb.connect":"externalAgents.add")}
       closeLabel={t("common.close")}
     >
       <form
@@ -403,25 +418,28 @@ function CreateDialog({
               leadingOnTitle
               aria-label={t("externalAgents.choose")}
               value={choice}
-              onValueChange={pick}
+              onValueChange={id=>id==="t3"?onT3():pick(id)}
               options={[
                 ...templates.map((x) => ({
                   value: x.id,
-                  title: x.name,
+                  title: x.id==="chatgpt"?t("agentHubWeb.dot"):x.name,
                   tag: t("externalAgents.templateBy", { maker: x.maker }),
                   description: t(`externalAgents.via.${x.wake}`),
                   leading: <Icon name={iconOf(x.icon)} />,
                   children: <Steps template={x} />,
                 })),
+                {value:"t3",title:t("externalAgents.t3.name"),description:t("agentHubWeb.t3"),leading:<Icon name="code"/>},
                 {
                   value: MANUAL,
-                  title: t("externalAgents.manual"),
-                  description: t("externalAgents.manualText"),
+                  title: t(start?"agentHubWeb.other":"externalAgents.manual"),
+                  description:t("agentHubWeb.otherHelp"),
                   leading: <Icon name="settings" />,
                   children: <ManualPieces setup={setup} />,
                 },
               ]}
             />
+            {manual && <Field label={t("agentHubWeb.optionalUrl")} id="external-manifest"><Input type="url" value={url} autoComplete="off" onChange={e=>setUrl(e.target.value)}/></Field>}
+            {url && !manifestUrl(url) && <Alert>{t("agentHubWeb.invalid")}</Alert>}
             <Field label={t("externalAgents.name")} id="external-name">
               <Input value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} />
             </Field>
@@ -437,7 +455,7 @@ function CreateDialog({
                 onChange={(e) => setHandle(e.target.value.toLowerCase())}
               />
             </Field>
-            {withWebhook && (
+            {withWebhook && !url && (
               <WebhookFields
                 hook={hook}
                 setHook={setHook}
@@ -777,7 +795,7 @@ function ConfirmDialog({
  * Its `/mcp` token or its webhook's signing secret, shown once: closed only after copying it, or after a second "leave
  * without it".
  */
-function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
+export function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -852,4 +870,25 @@ function TestedDialog({ tested, onClose }: { tested: Tested; onClose: () => void
       </DialogFooter>
     </Dialog>
   );
+}
+
+function T3Destination({x,open}:{x:ExternalAgent;open:()=>void}){
+ const {org,me}=useOrg();
+ const api=useApi();
+ const {t}=useTranslation();
+ const status=useQuery({queryKey:["t3",org.id,me.user.id,x.agent.id],queryFn:()=>api.externalAgents.t3(org.id,x.agent.id,{action:"status"}),enabled:!x.template,retry:false,gcTime:0});
+ const data=status.data;
+ if(!data?.state||data.state==="disconnected")return null;
+ return <div className="hub-stack"><Button variant="ghost" onClick={open}>{t("externalAgents.t3.name")}</Button><span className="small muted">{data.environmentId} {data.threadId} · {data.state}</span></div>
+}
+
+function FinishConnection({made,onClose,onOpen}:{made:{id:string;url:string};onClose:()=>void;onOpen:()=>void}){
+ const {org}=useOrg();
+ const api=useApi();
+ const {t}=useTranslation();
+ const enroll=useMutation({mutationFn:async()=>{await api.agentHub.enroll(org.id,made.id,true);await api.agentHub.discover(org.id,made.id,made.url)},onSuccess:onOpen});
+ return <Dialog open title={t("agentHubWeb.next")} closeLabel={t("common.close")} onOpenChange={v=>!v&&!enroll.isPending&&onClose()}>
+ <DialogBody className="hub-stack">{made.url?<><span>{t("agentHubWeb.importHelp")}</span><strong>{made.url}</strong></>:t("agentHubWeb.nextHelp")}
+ {enroll.isError&&<Alert>{errorText(t,enroll.error)}</Alert>}</DialogBody>
+ <DialogFooter><Button disabled={enroll.isPending} onClick={onClose}>{t("common.close")}</Button><Button variant="primary" loading={enroll.isPending} onClick={()=>made.url?enroll.mutate():onOpen()}>{t(made.url?"agentHubWeb.import":"agentHubWeb.tools")}</Button></DialogFooter></Dialog>
 }

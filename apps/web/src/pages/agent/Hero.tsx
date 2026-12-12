@@ -120,12 +120,12 @@ export function AgentHero({
                   {t("agent.editIdentity")}
                 </MenuItem>
               )}
-              {readsMemoryOf(agent, me.user.id) && (
+              {!agent.external && readsMemoryOf(agent, me.user.id) && (
                 <MenuItem icon="book" onSelect={() => goTo("memory")}>
                   {t("agent.viewMemory")}
                 </MenuItem>
               )}
-              {ownsOrManages(viewer) && (
+              {!agent.external && seesWorkOf(agent,me.user.id) && ownsOrManages(viewer) && (
                 <MenuItem icon="routines" onSelect={() => goTo("activity")}>
                   {t("agent.viewRuns")}
                 </MenuItem>
@@ -179,8 +179,8 @@ export function AgentHero({
             <h1 className="agp-name">{name}</h1>
             <HandleLine>{handleLine}</HandleLine>
             <PersonalAgentChips agent={agent} />
-            <NoAiChip agentId={agent.id} />
-            {seesWorkOf(agent, me.user.id) && <UsageQueueChip agentId={agent.id} />}
+            {!agent.external && <NoAiChip agentId={agent.id} />}
+            {!agent.external && seesWorkOf(agent, me.user.id) && <UsageQueueChip agentId={agent.id} />}
           </div>
         </div>
       </section>

@@ -1,4 +1,4 @@
-import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
+import type { AgentTab } from "@/lib/hub-tabs";
 import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { AgentPanel } from "@/components/AgentPanel";

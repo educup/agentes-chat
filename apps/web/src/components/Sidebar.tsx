@@ -402,6 +402,7 @@ export function Sidebar() {
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
   // New agent: one dialog for every way in (ADR 0164); outside the shell (a test's page), the full form.
   const newAgentDialog = useNewAgent();
+  const directoryRow = newAgentDialog && <AddRow icon="agent" label={t("agentHubWeb.directory")} onClick={newAgentDialog.directory}/>;
   const newAgent = () =>
     newAgentDialog ? newAgentDialog.open() : void navigate({ to: "/org/$orgId/agents/new", params: { orgId } });
   const invite = useInviteDialog();
@@ -639,6 +640,7 @@ export function Sidebar() {
           />
         )}
         {dir.loading && team.length === 0 && <SidebarSkeleton count={2} avatar label={t("common.loadingList")} />}
+        {!rail && directoryRow}
         {ownAgents.top.map((a) => agentRow(a))}
         {ownAgents.top.length > 0 && ownAgents.rest.length > 0 && <hr className="sidebar__pins-end" />}
         {ownAgents.rest.map((a) => agentRow(a))}
@@ -805,6 +807,7 @@ export function Sidebar() {
             action={listMenu(t("agentGroups.options", { name: t("shell.agents") }))}
           >
             {looseAgents.map(dmRowOf)}
+            {directoryRow}
             {newAgentRow}
             {seeAllAgents}
           </SidebarSection>
@@ -892,6 +895,7 @@ export function Sidebar() {
             <InviteRow key={i.id} email={i.email} />
           ))}
           {invites && <AddRow icon="plus" label={t("sidebarDms.invite")} onClick={() => invite?.open()} />}
+          {!agentsApart && directoryRow}
           {!agentsApart && newAgentRow}
           {!agentsApart && seeAllAgents}
         </SidebarSection>

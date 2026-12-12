@@ -1,3 +1,8 @@
+import { brand } from "@agenteschat/i18n/brand";
+import { useTranslation } from "react-i18next";
+import { SettingsPage } from "@/features/settings/parts";
+import { GroupedList,GroupedRow } from "@/ui";
+import {router} from "@/ui/navigation";
 import { useLocalSearchParams } from "expo-router";
 import { NewAgentScreen } from "@/features/agents/NewAgentScreen";
 
@@ -9,12 +14,20 @@ import { NewAgentScreen } from "@/features/agents/NewAgentScreen";
  * another app is `import` (Configurações › Importar e exportar).
  */
 export default function NewAgentRoute() {
-  const { what, proposal, channel, account } = useLocalSearchParams<{
+  const {t}=useTranslation();
+ const { hosted, what, proposal, channel, account } = useLocalSearchParams<{
+    hosted?:string;
     what?: string;
     proposal?: string;
     channel?: string;
     account?: string;
   }>();
+  if(!hosted&&!what&&!proposal&&!channel&&!account) return <SettingsPage title={t("newAgent.title")}>
+  <GroupedList>
+  <GroupedRow label={t("mobile.agentHubMobile.create",{productName:brand.name})} sub={t("mobile.agentHubMobile.createHint")} subLines={4} chevron onPress={()=>router.push("/new-agent?hosted=1")}/>
+  <GroupedRow label={t("mobile.agentHubMobile.connect")} sub={t("mobile.agentHubMobile.connectHint")} subLines={4} chevron onPress={()=>router.push("/new-agent/connect")}/>
+  </GroupedList>
+  </SettingsPage>;
   return (
     <NewAgentScreen
       initialWhat={typeof what === "string" ? what.slice(0, 500) : ""}

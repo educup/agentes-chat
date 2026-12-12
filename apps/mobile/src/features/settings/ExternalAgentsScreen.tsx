@@ -1,3 +1,4 @@
+import {router} from "@/ui/navigation";
 import type { ExternalAgent, ExternalTestWakeResult } from "@agenteschat/client";
 import { useExternalAgentActions, useExternalAgents } from "@agenteschat/client";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
@@ -22,7 +23,7 @@ import { CommandBlock, chooseAction, confirmAction, SettingsPage } from "./parts
 /**
  * Configurações › Agentes externos (ADR 0281), as the web's: where they connect, each one with how it is reached, a new
  * token or signing secret shown once here, a test wake with how each transport took it (ADR 0281 §5), and revoking
- * its token from each row's actions. Adding one (its templates and the manual option) and its webhook open the web,
+ * its token from each row's actions. Advanced webhook changes open the web,
  * where the key is typed.
  * Every member's: their own personal external agents (ADR 0283 §10) are listed and managed here, tagged.
  */
@@ -176,7 +177,7 @@ export function ExternalAgentsScreen() {
         <CommandBlock command={list.data.mcpUrl} copiedTitle={t("externalAgents.serverCopied")} />
         <GroupedFooter>{t("externalAgents.serverHelp")}</GroupedFooter>
         <GroupedList>
-          <GroupedRow icon="plus" label={t("externalAgents.add")} chevron onPress={onWeb} />
+          <GroupedRow icon="plus" label={t("externalAgents.add")} chevron onPress={()=>router.push("/new-agent/connect")} />
         </GroupedList>
         {agents.length === 0 ? (
           <GroupedFooter>{t("externalAgents.empty")}</GroupedFooter>
