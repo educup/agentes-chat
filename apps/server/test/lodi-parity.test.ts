@@ -35,6 +35,9 @@ const OWNER_PRIVATE =
   "another member's personal agent: the right hand never reads or acts on it, an admin does it in the app";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  "POST /agent-hub/:agentId": PLUMBING, // Shared route registration rejects POST without an action.
+  "POST /agent-hub/:agentId/:action":
+    "people manage agent enrollment, webhook verification and tool permissions directly",
   "POST /channels/:channelId/messages/:messageId/approval":
     "Only the requesting person may confirm a private agent action",
   "POST /channels/:channelId/forum/posts": OWN_WORDS,
