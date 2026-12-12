@@ -1,0 +1,42 @@
+{
+  "version": "1",
+  "revision": 1,
+  "display_name": "Case assistant",
+  "delivery": {
+    "mode": "poll",
+    "events": ["agent.wake"],
+    "url": "https://bot.example.com/events"
+  },
+  "authorization": "chat-v1",
+  "tools": [
+    {
+      "name": "cases.read",
+      "title": "Read linked case",
+      "description": "Read the case attached to this thread.",
+      "effect": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cases.reply",
+      "title": "Reply to customer",
+      "description": "Send the exact reviewed text to the linked case.",
+      "effect": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

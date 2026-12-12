@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "External agent manifest v1",
+  "description": "Full replacement, up to 1 MiB. Tool names must be unique across the snapshot.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000]*[^\\s\\u0000][^\\u0000]*$"
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["poll", "mcp_events", "webhook"]
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^/@#]+(?:[/?][^#]*)?$",
+          "maxLength": 2048
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["agent.wake", "approval.decided"]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "maxItems": 2,
+          "contains": {
+            "const": "agent.wake"
+          }
+        }
+      },
+      "required": ["mode", "events"],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "webhook"
+          }
+        }
+      },
+      "then": {
+        "required": ["url"]
+      },
+      "else": {
+        "not": {
+          "required": ["url"]
+        }
+      }
+    },
+    "authorization": {
+      "const": "chat-v1"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*[^\\s\\u0000][^\\u0000]*$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000,
+            "pattern": "^[^\\u0000]*[^\\s\\u0000][^\\u0000]*$"
+          },
+          "effect": {
+            "type": "string",
+            "enum": ["read", "write", "destructive"]
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            },
+            "required": ["type"],
+            "description": "JSON Schema 2020-12 object. Use only acyclic local references to named definitions. The installation compiles each schema and checks limits."
+          }
+        },
+        "required": ["name", "title", "description", "effect", "inputSchema"],
+        "additionalProperties": false
+      },
+      "maxItems": 500,
+      "uniqueItems": true
+    }
+  },
+  "required": ["version", "revision", "display_name", "delivery", "authorization", "tools"],
+  "additionalProperties": false
+}
