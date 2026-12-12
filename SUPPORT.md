@@ -1,4 +1,4 @@
-# EducUp Chat support
+# EducUp OS support
 
 For general questions about the software, use [upstream GitHub Discussions](https://github.com/agentes-chat/agentes-chat/discussions).
 Ask anything there: self-hosting, model keys, connectors, agent computers, development.

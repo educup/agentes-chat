@@ -23,7 +23,7 @@ People want to see everything an agent does on its computer, not only its browse
 | CPU per viewer | Xvnc 0.7% of a core idle, 24–55% while the screen moves; the relay 3–4% |
 | View-only by password | a pointer event on a view-only connection is ignored; on a full one it moves the pointer |
 | PTY | `Bun.Terminal` exists from Bun 1.3.5; first output in 54–106 ms; a resize is seen by `tput`; 24–37 MB/s |
-| Typing accents | keysyms dropped `ê` and `õ`; the clipboard and a paste delivered `Olá, ação: êõú ç — 日本` exactly |
+| Typing accents | keysyms dropped `ê` and `õ`; the clipboard and a paste delivered `Olá, ação: êõú ç - 日本` exactly |
 
 ### Alternatives considered
 

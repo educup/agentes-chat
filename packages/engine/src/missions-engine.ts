@@ -55,9 +55,9 @@ const {
  * A mission's main session is the agent's run in the mission's home thread
  * with the mission's brain: `model` (the API, what "executor agent" was),
  * `claude_code` or `codex` (a session on the mission's computer, resumed by
- * `missions.main_session_id`). Everything that wakes the main session — a
+ * `missions.main_session_id`). Everything that wakes the main session · a
  * person's word, Start, accepted suggestions, decisions, reviews, an item's
- * end, the inbox — is a notice in the thread (`meta.missionInbox` / `meta.machineTask`) that starts a run of the
+ * end, the inbox · is a notice in the thread (`meta.missionInbox` / `meta.machineTask`) that starts a run of the
  * engine (`MissionEngine.startRun`), joins the run already working there, or
  * resumes a run paused on that very decision (`MissionEngine.resumeRun`).
  * Item work stays machine tasks (their own session, in the mission's one folder: ADR 0044), started by the

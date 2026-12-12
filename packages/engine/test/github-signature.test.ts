@@ -22,10 +22,10 @@ const API = "https://api.github.test";
 
 describe("the line and the credit (ADR 0156)", () => {
   test("a body gets the line once, its names inert; a commit message gets the trailer in its trailer block", () => {
-    const line = "Dev, agent for @everyone <b>x</b> on EducUp Chat";
+    const line = "Dev, agent for @everyone <b>x</b> on EducUp OS";
     const signed = signedBody("Fixes #1", line);
     expect(signed).toBe(
-      `Fixes #1\n\n${SIGNATURE_MARK}\n<sub>Dev, agent for &#64;everyone &#60;b&#62;x&#60;/b&#62; on EducUp Chat</sub>`,
+      `Fixes #1\n\n${SIGNATURE_MARK}\n<sub>Dev, agent for &#64;everyone &#60;b&#62;x&#60;/b&#62; on EducUp OS</sub>`,
     );
     expect(signedBody(signed, "Dev")).toBe(`Fixes #1\n\n${SIGNATURE_MARK}\n<sub>Dev</sub>`);
     // An edit that wrote on after the old line keeps all it wrote; the old line goes.
@@ -81,9 +81,7 @@ describe("the line and the credit (ADR 0156)", () => {
   test("in the workspace owner's language, for the person who asked, else the agent's responsável, else nobody", async () => {
     f = await setup();
     const bia = await addMember(f.db, f.org.id, "member", "bia");
-    expect(await signatureLine(f.db, { orgId: f.org.id, agentId: f.agent.id })).toBe(
-      "Dev, agente de ana no EducUp Chat",
-    );
+    expect(await signatureLine(f.db, { orgId: f.org.id, agentId: f.agent.id })).toBe("Dev, agente de ana no EducUp OS");
 
     await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
     const msg = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, { body: "oi" });
@@ -100,14 +98,14 @@ describe("the line and the credit (ADR 0156)", () => {
       })
       .returning();
     const ctx = { orgId: f.org.id, agentId: f.agent.id, runId: run?.id };
-    expect(await signatureLine(f.db, ctx)).toBe("Dev, agente de bia no EducUp Chat");
+    expect(await signatureLine(f.db, ctx)).toBe("Dev, agente de bia no EducUp OS");
 
     await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, f.owner.id));
-    expect(await signatureLine(f.db, ctx)).toBe("Dev, agent for bia on EducUp Chat");
+    expect(await signatureLine(f.db, ctx)).toBe("Dev, agent for bia on EducUp OS");
     await f.db.update(schema.agents).set({ ownerUserId: null }).where(eq(schema.agents.id, f.agent.id));
     await f.db.delete(schema.organizationMembers).where(eq(schema.organizationMembers.userId, bia.id));
     expect(await signatureLine(f.db, { orgId: f.org.id, agentId: f.agent.id, runId: run?.id })).toBe(
-      "Dev, an agent on EducUp Chat",
+      "Dev, an agent on EducUp OS",
     );
   });
 

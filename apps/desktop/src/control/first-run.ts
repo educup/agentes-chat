@@ -28,11 +28,11 @@ export const escapeAction = (screensBack: number, busy: boolean): "stay" | "back
 
 /** Setup for a server without a screen, using the checked-out fork and its locally built setup. */
 export const INSTALL_COMMAND = [
-  "git clone --branch next https://github.com/educup/educup-chat.git",
-  "cd agentes-chat",
+  "git clone --branch next https://github.com/educup/educup-os.git",
+  "cd educup-os",
   "bun install --frozen-lockfile",
   "bun run --filter '@agenteschat/setup' build",
-  "curl -fsSLo install-educup.sh https://chat.educup.io/install",
+  "curl -fsSLo install-educup.sh https://os.educup.io/install",
   'AGENTES_INSTALL_SETUP=packages/setup/dist/index.js sh install-educup.sh --dir "$PWD"',
 ].join(" &&\n");
 

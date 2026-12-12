@@ -652,7 +652,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
             const path = a.folderId ? paths.get(a.folderId) : null;
             const inFolder = path ? `; in folder "${path}"` : "";
             const trash = input.in_trash === true ? "; in the trash" : "";
-            return `${a.id} "${a.title}" (${a.kind}, v${a.version}, ${when}) — from: ${here}; created by ${names.creator(a)}${inFolder}${trash}`;
+            return `${a.id} "${a.title}" (${a.kind}, v${a.version}, ${when}) · from: ${here}; created by ${names.creator(a)}${inFolder}${trash}`;
           });
           return { content: lines.join("\n") };
         } catch (error) {

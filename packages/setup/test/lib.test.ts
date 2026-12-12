@@ -261,7 +261,7 @@ describe("Jev's key (--typesafe-key)", () => {
     seen.length = 0;
     expect(await checkJevKey("sk-or-v1-live_9f2c", answer(200))).toBe("ok");
     expect(seen).toEqual([{ url: "https://openrouter.ai/api/alpha/decisions", auth: "Bearer sk-or-v1-live_9f2c" }]);
-    // EducUp Chat sends no third-party attribution.
+    // EducUp OS sends no third-party attribution.
     expect(attribution.every((value) => value === null)).toBe(true);
     expect(
       await checkJevKey("sk-or-v1-live_9f2c", answer(402, { error: { code: 402, message: "Insufficient" } })),

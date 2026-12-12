@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager, Url};
 /// agentes.chat Cloud.
 pub const CLOUD: &str = "https://app.agentes.chat";
 pub const EDUCUP_IDENTIFIER: &str = "io.educup.chat.desktop";
-const EDUCUP_SERVER: &str = "https://chat.educup.io";
+const EDUCUP_SERVER: &str = "https://os.educup.io";
 const FILE: &str = "servers.json";
 
 /// Servers kept in the list; choosing another past this drops the oldest that isn't open.

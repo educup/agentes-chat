@@ -49,12 +49,12 @@ describe("which screen", () => {
   });
 
   test("the setup's command", () => {
-    expect(INSTALL_COMMAND).toContain("https://chat.educup.io/install");
-    expect(INSTALL_COMMAND).toContain("git clone --branch next https://github.com/educup/educup-chat.git");
+    expect(INSTALL_COMMAND).toContain("https://os.educup.io/install");
+    expect(INSTALL_COMMAND).toContain("git clone --branch next https://github.com/educup/educup-os.git");
     expect(INSTALL_COMMAND).toContain("AGENTES_INSTALL_SETUP=packages/setup/dist/index.js");
   });
 
-  test("Esc: back a screen, or the window closes; never while EducUp Chat is being set up here", () => {
+  test("Esc: back a screen, or the window closes; never while EducUp OS is being set up here", () => {
     expect(escapeAction(2, false)).toBe("back");
     expect(escapeAction(0, false)).toBe("close");
     expect(escapeAction(2, true)).toBe("stay");
@@ -76,7 +76,7 @@ describe("discovery", () => {
     expect(foundServers(candidates, [])).toEqual([]);
   });
 
-  test("one that answered with a problem is listed with it, never hidden; one that isn't EducUp Chat isn't", () => {
+  test("one that answered with a problem is listed with it, never hidden; one that isn't EducUp OS isn't", () => {
     const mini = "https://agentes-mini.tail1234.ts.net";
     const candidates = [
       { server: "http://127.0.0.1:4310", where: "here" as const },
@@ -135,7 +135,7 @@ describe("a typed address", () => {
     });
   });
 
-  test("this computer's own EducUp Chat opens at once at its loopback address, never a sheet about another host", () => {
+  test("this computer's own EducUp OS opens at once at its loopback address, never a sheet about another host", () => {
     const here = "http://127.0.0.1:4310";
     const own = ownAddresses({ url: here, localUrl: here, publicUrl: BOX });
     expect(own).toEqual({ open: here, all: [here, BOX] });
@@ -280,7 +280,7 @@ describe("the menu bar and the labels Rust shows", () => {
         // Another server's new notifications (ADR 0154): Rust fills the count in.
         expect(labels.workspaceNewsMany).toContain("{count}");
         expect(labels.workspaceNewsOne).not.toContain("{count}");
-        expect(labels.serversCloud).toBe("EducUp Chat");
+        expect(labels.serversCloud).toBe("EducUp OS");
       }
     }
   });
@@ -288,7 +288,7 @@ describe("the menu bar and the labels Rust shows", () => {
   // The first close's notification (background.rs): every language has its own words, the Mac's and the tray's.
   test("the notice that the app keeps running, in every language", async () => {
     const en = menuLabels((await loadDesktopI18n("en", "mac")).t);
-    expect(en.backgroundTitle).toBe("EducUp Chat is still running");
+    expect(en.backgroundTitle).toBe("EducUp OS is still running");
     expect(en.backgroundBodyMac).toContain("menu bar");
     expect(en.backgroundBodyTray).toContain("system tray");
     for (const { code: lng } of LOCALES.filter((l) => l.code !== "en")) {
@@ -301,7 +301,7 @@ describe("the menu bar and the labels Rust shows", () => {
   });
 });
 
-describe("running EducUp Chat here (ADR 0265 §3)", () => {
+describe("running EducUp OS here (ADR 0265 §3)", () => {
   test("the steps: the owner only while there is none, how people get here only when it is needed", () => {
     expect(hereSteps(true, true)).toEqual(["owner", "where", "net"]);
     expect(hereSteps(true, false)).toEqual(["owner", "where"]);

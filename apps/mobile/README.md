@@ -1,6 +1,6 @@
-# EducUp Chat phone app
+# EducUp OS phone app
 
-Expo + React Native app for EducUp Chat (ADR 0035).
+Expo + React Native app for EducUp OS (ADR 0035).
 
 Code is checked in CI (`.github/workflows/ci.yml`: lint, typecheck,
 unit tests of the pure logic in `apps/mobile/test`). Android builds on the **Android build** workflow
@@ -101,7 +101,7 @@ on expo.dev (EAS environment variables) for EAS:
 
 | Variable | What | Default |
 | --- | --- | --- |
-| `EXPO_PUBLIC_API_URL` | The default server. **Must be the server's `PUBLIC_URL` host** (see below). | `https://chat.educup.io` |
+| `EXPO_PUBLIC_API_URL` | The default server. **Must be the server's `PUBLIC_URL` host** (see below). | `https://os.educup.io` |
 | `EAS_PROJECT_ID` | EAS project, for those who build with EAS. | Set explicitly for EAS |
 | `GOOGLE_SERVICES_JSON` | Path to Firebase's `google-services.json` (the Android workflow writes it from a secret): push on Android (FCM). | none |
 | `ANDROID_VERSION_CODE` | The build's version code (the Android workflow's run). | from the config |

@@ -303,7 +303,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           return `${w.title} (${when}${w.status === "failed" ? failingWords(w) : ""})`;
         });
         const list = own.length === 0 ? "no widgets yet" : `${own.length} widgets: ${each.join("; ")}`;
-        lines.push(`${b.id} — ${name}: seen by ${who}${editors}${pending}; ${list}`);
+        lines.push(`${b.id} · ${name}: seen by ${who}${editors}${pending}; ${list}`);
       }
       if (!routine && !editable.some((b) => b.kind === "home")) {
         lines.push(`(${person.name}'s Home has no widgets yet: create_widget without dashboard_id puts one there.)`);

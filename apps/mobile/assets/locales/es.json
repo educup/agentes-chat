@@ -5,7 +5,7 @@
     "NSPhotoLibraryAddUsageDescription": "Para guardar imágenes de tus conversaciones en Fotos.",
     "NSMicrophoneUsageDescription": "Para grabar mensajes de voz en tus conversaciones.",
     "NSLocationWhenInUseUsageDescription": "Para compartir tu ubicación con un agente, solo cuando tocas Compartir en su solicitud.",
-    "NSFaceIDUsageDescription": "Permite que EducUp Chat acceda a tus datos biométricos de Face ID.",
+    "NSFaceIDUsageDescription": "Permite que EducUp OS acceda a tus datos biométricos de Face ID.",
     "NSLocalNetworkUsageDescription": "El iniciador de desarrollo de Expo usa la red local para encontrar los servidores de desarrollo de tu computadora y conectarse a ellos."
   }
 }

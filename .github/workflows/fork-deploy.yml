@@ -1,4 +1,4 @@
-# Fork deploy (FORK.md): deploys one commit of next to EducUp's server (https://chat.educup.io), by hand only.
+# Fork deploy (FORK.md): deploys one commit of next to EducUp's server (https://os.educup.io), by hand only.
 # The server's deploy key may run nothing but deploy/fork/agentes-deploy.sh (a forced SSH command), which takes a
 # verified backup, switches the images and compose file, and opens ingress after app and journal checks. It stages
 # and verifies any database restore before swapping. Older releases that need an older dump require restore_from_dump.
@@ -30,13 +30,13 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy to chat.educup.io
+    name: Deploy to os.educup.io
     if: github.repository_id == '1489106687'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
       name: production
-      url: https://chat.educup.io
+      url: https://os.educup.io
     steps:
       - name: Resolve the commit
         id: commit

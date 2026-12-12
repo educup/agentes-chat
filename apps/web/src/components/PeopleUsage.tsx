@@ -456,7 +456,7 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
                       <td>
                         <Faces ids={p.caresFor} />
                       </td>
-                      <td className="pu-num tabular">{p.created || "—"}</td>
+                      <td className="pu-num tabular">{p.created || "-"}</td>
                     </tr>
                   );
                 })}
@@ -474,7 +474,7 @@ function Faces({ ids, titles }: { ids: string[]; titles?: string[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  if (ids.length === 0) return <span className="muted">—</span>;
+  if (ids.length === 0) return <span className="muted">-</span>;
   return (
     <AvatarStack className="pu-faces">
       {ids.slice(0, 3).map((id, i) => (

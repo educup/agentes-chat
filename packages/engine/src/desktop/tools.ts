@@ -529,7 +529,7 @@ export function createDesktopToolSource(deps: DesktopToolDeps): ToolSource {
             };
           }
         }
-        const head = `Now in ${look.address}${look.title ? ` — ${look.title}` : ""}`;
+        const head = `Now in ${look.address}${look.title ? ` · ${look.title}` : ""}`;
         return { content: screenBlock(`${head}\n${look.snapshot.trim() || "(nothing on the screen)"}`) };
       },
     ),

@@ -95,7 +95,7 @@ Learning never records a secret's value or where it is kept; the credential chec
 | A forked tool-loop review (Hermes) instead of one structured call | one call proves too shallow |
 | Reflect on flat conversations by period | flat channels need period-level learning |
 | A notices setting (quiet unless a person's words were kept) | people ask for it |
-| A model-driven merge of skills | — |
+| A model-driven merge of skills | N/A |
 | The memory mark for a skill made from how-tos (no message carries it; the receipt does) | people miss it in the chat |
 | "What it learned" on the phone (the phone already edits and forgets each memory) | the web list settles |
 | The team's and a person's learned items on the agent's tab (they show on the workspace memory page) | people look for them there |

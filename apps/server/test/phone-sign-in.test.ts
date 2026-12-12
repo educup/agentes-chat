@@ -240,7 +240,7 @@ describe("GET /api/instance", () => {
       api: 3,
       minApi: 1,
       url: ORIGIN,
-      sourceUrl: "https://github.com/educup/educup-chat",
+      sourceUrl: "https://github.com/educup/educup-os",
       signIn: { email: true, google: true, github: false, apple: false },
       // Nobody yet: the first account signs up.
       signup: "open",

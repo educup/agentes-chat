@@ -233,6 +233,6 @@ mod tests {
         assert_eq!(tooltip_text(None), crate::brand::NAME);
         // Before the popover sent its labels: the app's name alone, never a key.
         assert_eq!(tooltip_text(Some(String::new())), crate::brand::NAME);
-        assert_eq!(tooltip_text(Some("2 things need you".into())), "EducUp Chat · 2 things need you");
+        assert_eq!(tooltip_text(Some("2 things need you".into())), "EducUp OS · 2 things need you");
     }
 }

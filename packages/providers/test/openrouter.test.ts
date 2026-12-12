@@ -303,7 +303,7 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     const req = requests[0];
     expect(req?.url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(req?.headers.get("authorization")).toBe("Bearer or-test-key");
-    // EducUp Chat sends no third-party attribution.
+    // EducUp OS sends no third-party attribution.
     expect(req?.headers.get("http-referer")).toBeNull();
     expect(req?.headers.get("x-openrouter-title")).toBeNull();
     expect(req?.body).toMatchObject({
@@ -648,7 +648,7 @@ describe("the list in memory", () => {
   });
 });
 
-describe("EducUp Chat's outbound headers", () => {
+describe("EducUp OS's outbound headers", () => {
   test("no source sends OpenRouter's app attribution or a title naming the product", async () => {
     const root = new URL("../../../", import.meta.url).pathname;
     const sources = ["packages/*/src/**/*.ts", "apps/server/src/**/*.ts", "apps/server/runner/**/*.ts"];

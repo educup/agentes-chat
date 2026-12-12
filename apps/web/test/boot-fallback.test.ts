@@ -101,7 +101,7 @@ describe("a boot whose files didn't load (index.html)", () => {
     expect(page.reloads()).toBe(0);
     expect(page.alert()?.className).toBe("boot__box");
     expect(page.words()).toEqual([
-      "EducUp Chat no se abrió",
+      "EducUp OS no se abrió",
       "Una parte de la app no cargó. Revisa tu conexión y vuelve a cargar.",
       "Volver a cargar",
     ]);
@@ -118,7 +118,7 @@ describe("a boot whose files didn't load (index.html)", () => {
       const page = boot({ retried: NOW - 1000, ...env });
       page.fail("script", "src", "/assets/index-4f2a.js");
       expect(page.words()).toEqual([
-        "EducUp Chat didn't open",
+        "EducUp OS didn't open",
         "Part of the app didn't load. Check your connection, then reload.",
         "Reload",
       ]);

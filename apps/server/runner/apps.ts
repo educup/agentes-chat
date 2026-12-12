@@ -106,10 +106,14 @@ const ownDesktopIds = new Set(
     `${educupDesktop.mainBinaryName}.desktop`,
   ].map((id) => id.toLowerCase()),
 );
+// Older clients can still be running during an upgrade.
+const ownWindowNames = [brand.upstreamName, brand.name, "EducUp Chat"].map((name) => name.toLowerCase());
 const isOwnApp = (name: string) => {
   const normalized = name.trim().toLowerCase();
   return (
-    normalized.includes("agentes") || normalized.includes(brand.name.toLowerCase()) || ownDesktopIds.has(normalized)
+    normalized.includes("agentes") ||
+    ownWindowNames.some((title) => normalized.includes(title)) ||
+    ownDesktopIds.has(normalized)
   );
 };
 /**
@@ -121,7 +125,6 @@ const isOwnApp = (name: string) => {
 const BROWSERS =
   /chrome|chromium|safari|firefox|microsoft edge|msedge|edgemac|\bbrave\b|\bopera\b|vivaldi|\barc\b|thebrowser|\borion\b|zen browser|app\.zen|duckduckgo|yandex|tor browser|waterfox|librewolf|floorp|thorium|sidekick|sigmaos|epiphany|falkon|midori|konqueror|\bcomet\b|chatgpt atlas|iexplore|internet explorer/i;
 /** A window showing our web app where its title still names us (the default tab title, a page's own). */
-const ownWindowNames = [brand.upstreamName, brand.name].map((name) => name.toLowerCase());
 const isOwnWindow = (title: string) => ownWindowNames.some((name) => title.toLowerCase().includes(name));
 const REF = /^@([a-z0-9]{1,40}):e\d{1,6}$/;
 const ACT_TIMEOUT_MS = 60_000;

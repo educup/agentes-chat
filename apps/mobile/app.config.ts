@@ -34,7 +34,7 @@ const platform = process.env.APP_PLATFORM ?? process.env.EAS_BUILD_PLATFORM;
 const version = platform === "android" ? versions.android : versions.ios;
 const suffix = variant === "production" ? "" : `.${variant}`;
 const appId = process.env.APP_ID || "io.educup.chat";
-const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.educup.io";
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "https://os.educup.io";
 // Links to this host open the app (universal links / App Links); the server publishes the matching /.well-known
 // files (apps/server/src/app-links.ts).
 const linkHost = new URL(apiUrl).host;

@@ -170,7 +170,7 @@ test("a plan of three steps: an app by its name, a target by name, typing; each 
   // Screen text (window titles included) only inside the untrusted block.
   const [summary, screen] = out.content.split('<external_data source="desktop screen">');
   expect(summary).not.toContain("Files - Thunar");
-  expect(screen).toContain("Now in desktop://thunar/main — Files - Thunar");
+  expect(screen).toContain("Now in desktop://thunar/main · Files - Thunar");
   expect(out.data?.desktopTrail).toEqual([
     { tool: "desktop_open", detail: "Files" },
     { tool: "desktop_double_click" },

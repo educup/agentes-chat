@@ -1,4 +1,4 @@
-name: EducUp Chat release tag
+name: EducUp OS release tag
 
 on:
   push:

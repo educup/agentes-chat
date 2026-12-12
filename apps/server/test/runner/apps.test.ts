@@ -135,6 +135,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
   test("agentes.chat is never read or acted on, by name or as a window in a browser", async () => {
     const t = setup();
     for (const app of [
+      "EducUp OS",
       "EducUp Chat",
       "io.educup.chat.desktop",
       "educup-chat",
@@ -176,7 +177,7 @@ describe("the person's apps through agent-desktop (ADR 0258)", () => {
       const ref = `@${state.snapshot}:e1`;
       expect(await errorCode(() => t.apps.run(dev, { command: "click", args: [ref] }))).toBe("not_allowed");
     }
-    t.setState({ window: "Settings · EducUp Chat", snapshot: "s4abc" });
+    t.setState({ window: "Settings · EducUp OS", snapshot: "s4abc" });
     const found = await t.apps.run(dev, { command: "find", args: ["--app", "Some Browser", "--text", "Approve"] });
     expect(found.ok).toBe(false);
     expect(await errorCode(() => t.apps.run(dev, { command: "click", args: ["@s4abc:e1"] }))).toBe("not_allowed");

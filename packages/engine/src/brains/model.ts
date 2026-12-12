@@ -42,9 +42,9 @@ export interface ModelBrainOptions {
 
 /**
  * Today's model step behind the `Brain` interface (ADR 0032): one call to the
- * Model Gateway per turn — budget reserved before the call, usage and cost
+ * Model Gateway per turn · budget reserved before the call, usage and cost
  * recorded by the gateway with `org_id`, `agent_id` and `run_id`, deltas
- * streamed — turned into neutral events.
+ * streamed · turned into neutral events.
  *
  * One `run()` is one model call. Tool calls are yielded without `executed`:
  * the engine runs them through the Tool Gateway, appends the results to the

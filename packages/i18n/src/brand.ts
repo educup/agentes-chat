@@ -4,7 +4,7 @@ export { brand };
 
 /** Applied to the web and desktop entry pages before any JavaScript runs. */
 export const brandHtml = (html: string) =>
-  html.replaceAll("%EDUCUP_CHAT_NAME%", brand.name).replaceAll("%EDUCUP_CHAT_URL%", brand.siteUrl);
+  html.replaceAll("%EDUCUP_OS_NAME%", brand.name).replaceAll("%EDUCUP_OS_URL%", brand.siteUrl);
 
 /** Fill brand placeholders before the UI substitutes workspace names, addresses and other user data. */
 export function brandText(text: string, key?: string): string {

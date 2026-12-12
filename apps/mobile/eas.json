@@ -10,7 +10,7 @@
       "env": {
         "EXPO_NO_TELEMETRY": "1",
         "DISABLE_EAS_ANALYTICS": "1",
-        "EXPO_PUBLIC_API_URL": "https://chat.educup.io"
+        "EXPO_PUBLIC_API_URL": "https://os.educup.io"
       }
     },
     "development": {

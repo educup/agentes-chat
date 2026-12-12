@@ -181,7 +181,7 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             </span>
           </Link>
         </td>
-        <td className="team-table__role">{a.role || <span className="muted">—</span>}</td>
+        <td className="team-table__role">{a.role || <span className="muted">-</span>}</td>
         {showSector && (
           <td>
             {sector ? (
@@ -503,7 +503,7 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
                 </td>
                 <td>
                   {held.length === 0 ? (
-                    <span className="muted">—</span>
+                    <span className="muted">-</span>
                   ) : (
                     <span className="team-chips">
                       {held.map((r) => (
@@ -517,7 +517,7 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
                 </td>
                 <td>
                   {mine.length === 0 ? (
-                    <span className="muted">—</span>
+                    <span className="muted">-</span>
                   ) : (
                     <span className="team-chips">
                       {mine.map((a) => (
@@ -536,7 +536,7 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
                 </td>
                 <td>
                   {leads.length === 0 ? (
-                    <span className="muted">—</span>
+                    <span className="muted">-</span>
                   ) : (
                     <span className="team-chips">
                       {leads.map((g) => (

@@ -319,7 +319,7 @@ Later, each when there is a reason:
 | Video: screencast → ffmpeg H.264 → WHIP → LiveKit or Cloudflare → WHEP viewers (also removes the replica question) | When bandwidth or smoothness hurts, or with the virtual desktop | Hard |
 | Intent tools with Jev (`click_on`, `type_into`, `check`, `wait_until`) on snapshot text, after a gate of about 20 pages × 5 targets | After real use of the raw tools | Medium |
 | Protected mode (ADR 0030): Chrome inside Seatbelt/bubblewrap | With ADR 0030 level 2 | Hard |
-| Daytona, the simulator (Maestro), the virtual desktop (neko or Kernel's images) | Their own decisions | — |
+| Daytona, the simulator (Maestro), the virtual desktop (neko or Kernel's images) | Their own decisions | N/A |
 
 ## Consequences
 

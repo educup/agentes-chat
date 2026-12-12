@@ -52,7 +52,7 @@ export async function learnFromRefusal(
     subject: `${approval.tool}`,
     summary: ownerOnly
       ? `${approval.tool} refused`
-      : `${approval.title}${approval.reason ? ` — ${approval.reason}` : ""}`,
+      : `${approval.title}${approval.reason ? ` · ${approval.reason}` : ""}`,
     source: "approval",
     channelId: approval.channelId,
     threadRootId: approval.threadRootId,

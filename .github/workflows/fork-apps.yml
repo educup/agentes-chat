@@ -1,4 +1,4 @@
-name: EducUp Chat installers
+name: EducUp OS installers
 
 on:
   workflow_dispatch:

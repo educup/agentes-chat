@@ -3,7 +3,7 @@ import { confidentialThreadSql } from "../confidential";
 
 /*
  * Standing context (ADR 0283 §13, twenty-ninth round, R10): what people outside the conversation it came from read as
- * standing context — the team's items (no agent), the team's context, an agent's instructions, role and settings text,
+ * standing context · the team's items (no agent), the team's context, an agent's instructions, role and settings text,
  * every proposal of them, what learning, promotion and consolidation write there. ONE write gate
  * (`standingWriteGate`), ONE read predicate (`standingReadableSql`), and an inventory test
  * (`test/standing-context-inventory.test.ts`) that fails when a writer or a reader of these sinks bypasses them.

@@ -25,7 +25,7 @@ describe("the help page on starting over and uninstalling", () => {
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).identifier).toBe("chat.agentes.desktop");
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.educup.conf.json")).identifier).toBe("io.educup.chat.desktop");
     // The login item is named after the app (`migrate_login_item` in lib.rs).
-    expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("EducUp Chat");
+    expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("EducUp OS");
     const selfHosting = read("SELF_HOSTING.md");
     expect(FOLDERS.filter((f) => !selfHosting.includes(f))).toEqual([]);
     // A terminal install keeps running as its own service after the app quits.

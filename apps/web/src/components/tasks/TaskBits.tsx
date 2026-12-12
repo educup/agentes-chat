@@ -409,7 +409,7 @@ export function ProgramLogo({ program }: { program: TaskProgram }) {
  */
 export function UsingNow({ task, line = false }: { task: ManagedTask; line?: boolean }) {
   const text = useProgramText()(task);
-  if (!text || linePlace(task)) return <span className="tm-use tm-use--none">—</span>;
+  if (!text || linePlace(task)) return <span className="tm-use tm-use--none">-</span>;
   return (
     <span className="tm-use ac-iconline">
       <ProgramLogo program={taskProgram(task)} />

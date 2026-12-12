@@ -1826,7 +1826,7 @@ export function createSandboxToolSource(
     return hub;
   };
   const taskLine = (row: MachineTaskRow) =>
-    `- ${row.id} "${row.title}" (${row.executor}): ${row.status}, ${formatDuration(taskSeconds(row))}${row.exitCode !== null ? `, exit code ${row.exitCode}` : ""}${row.lastLine ? ` — ${row.lastLine}` : ""}`;
+    `- ${row.id} "${row.title}" (${row.executor}): ${row.status}, ${formatDuration(taskSeconds(row))}${row.exitCode !== null ? `, exit code ${row.exitCode}` : ""}${row.lastLine ? ` · ${row.lastLine}` : ""}`;
   const taskIdProp = { type: "string", minLength: 36, maxLength: 36, description: "The task id start_task returned" };
   /**
    * The tasks a run may read and stop. One kept for a seat of the right hand (ADR 0175) is only the runs' that work

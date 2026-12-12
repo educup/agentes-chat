@@ -46,7 +46,7 @@ const ACCOUNT: SignInOptions = { account: true, password: true, providers: [], c
 const NEW: SignInOptions = { account: false, password: false, providers: [], canSignUp: true };
 
 describe("the sign-in forms when the server doesn't answer", () => {
-  const UNREACHABLE = "Sem conexão com o EducUp Chat agora. Tente de novo em instantes.";
+  const UNREACHABLE = "Sem conexão com o EducUp OS agora. Tente de novo em instantes.";
   const alertText = () => screen().getByRole("alert").textContent;
 
   test("Continuar with no answer: why, under the field, and Continuar works again", async () => {
@@ -460,7 +460,7 @@ describe("Entrar (e-mail primeiro)", () => {
       await act(async () => fireEvent.change(field, { target: { value: "nowhere.example.org" } }));
       await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "Conectar" })));
       await settle(4);
-      expect(sheet.textContent).toContain("Não achamos o EducUp Chat em nowhere.example.org.");
+      expect(sheet.textContent).toContain("Não achamos o EducUp OS em nowhere.example.org.");
       await act(async () => fireEvent.change(field, { target: { value: "agentes.example.com" } }));
       await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "Conectar" })));
       await settle(4);
@@ -610,7 +610,7 @@ describe("Entrar a caminho de algum lugar: a página diz para onde", () => {
 
     // An AI app's sign-in (ADR 0119): back to its consent page.
     await renderApp(at("/autorizar?req=0192"), { api, auth: createFakeAuth().auth });
-    expect(lead()).toBe("Para conectar um app ao EducUp Chat.");
+    expect(lead()).toBe("Para conectar um app ao EducUp OS.");
   });
 
   test("a link that no longer works, an unknown one, or anywhere else: the general line", async () => {
@@ -1355,7 +1355,7 @@ describe("Aceitar convite", () => {
 
     await renderApp("/invite/nope", { api: createFakeApi(seedState()) });
     await settle(4);
-    expect(screen().getByRole("link", { name: "Abrir o EducUp Chat" }).getAttribute("href")).toBe("/");
+    expect(screen().getByRole("link", { name: "Abrir o EducUp OS" }).getAttribute("href")).toBe("/");
   });
 
   test("expired: asks whoever invited for a new one, by name, where email goes out", async () => {
@@ -1619,7 +1619,7 @@ describe("Onboarding: the first question, then a team's name, which make the wor
     return { ...r, api, state };
   };
   const button = (name: string | RegExp) => screen().getByRole("button", { name });
-  const PURPOSE = "Para que você vai usar o EducUp Chat?";
+  const PURPOSE = "Para que você vai usar o EducUp OS?";
   const NAME = "Como se chama o seu workspace?";
   async function click(el: HTMLElement, rounds = 4) {
     await act(async () => fireEvent.click(el));
@@ -1793,12 +1793,11 @@ describe("Onboarding: the first question, then a team's name, which make the wor
     };
     await make();
     expect(screen().getByRole("heading", { name: NAME })).toBeTruthy();
-    const said =
-      "Você já tem um workspace esperando um plano do EducUp Chat. Escolha o plano dele antes de criar outro.";
+    const said = "Você já tem um workspace esperando um plano do EducUp OS. Escolha o plano dele antes de criar outro.";
     expect(screen().getByRole("alert").textContent).toBe(said);
     // Said once, in place: no toast says it again.
     expect(document.body.textContent?.split(said)).toHaveLength(2);
-    await click(button("Ver planos do EducUp Chat"), 6);
+    await click(button("Ver planos do EducUp OS"), 6);
     expect(calls(state, "orgs.billingLink")[0]?.args).toEqual(["org-unpaid", "new_workspace"]);
     expect(left).toEqual(["https://billing.example.com/link?t=new_workspace&theme=light"]);
   });

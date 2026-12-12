@@ -1,4 +1,4 @@
-# 0101 — Observed computer networking and the browser start page
+# 0101 - Observed computer networking and the browser start page
 
 Date: 2026-11-01. Status: accepted.
 

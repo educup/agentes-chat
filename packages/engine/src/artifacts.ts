@@ -3133,7 +3133,7 @@ export async function nothingListed(
   return [
     none,
     open.length > 0
-      ? `${name} sees these elsewhere, and so does everyone here: read_artifact and share_artifact take them.\n${open.map((f) => `${f.id} "${f.title}" (${f.kind}) — from: ${names.origin(f)}`).join("\n")}`
+      ? `${name} sees these elsewhere, and so does everyone here: read_artifact and share_artifact take them.\n${open.map((f) => `${f.id} "${f.title}" (${f.kind}) · from: ${names.origin(f)}`).join("\n")}`
       : "",
     hidden.length > 0
       ? `${hidden.length === 1 ? "A file that matches is" : `${hidden.length} files that match are`} private: ${name} sees ${hidden.length === 1 ? "it" : "them"}, not everyone here does. Say so in one sentence, without names, with the way out: ${wayOut(name, theyShare)}.`

@@ -6,7 +6,7 @@ import type appConfig from "../app.config";
 import eas from "../eas.json";
 import pkg from "../package.json";
 
-const origin = "https://chat.educup.io";
+const origin = "https://os.educup.io";
 
 function readAppConfig(env: Record<string, string>): ReturnType<typeof appConfig> {
   const config = Bun.spawnSync(

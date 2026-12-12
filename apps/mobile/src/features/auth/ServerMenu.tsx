@@ -17,7 +17,7 @@ export function useServerMenu(): HeaderAction {
   const onCloud = useOnCloud();
   const back = useServerToReturn();
   const host = serverHost(server);
-  // EducUp Chat is self-hosted only: no row switches the phone to upstream's hosted Cloud.
+  // EducUp OS is self-hosted only: no row switches the phone to upstream's hosted Cloud.
   const menu: HeaderMenuItem[] = [
     {
       label: onCloud ? t("mobile.auth.server.menuOwn") : host,

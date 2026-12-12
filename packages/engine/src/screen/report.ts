@@ -108,7 +108,7 @@ export function describeScreen(
   const kind = options.kind ?? "browser";
   const noun = SCREEN_NOUN[kind];
   const head = after.url
-    ? `${kind === "browser" ? "Now at" : "Now in"} ${after.url}${after.title ? ` — ${after.title}` : ""}`
+    ? `${kind === "browser" ? "Now at" : "Now in"} ${after.url}${after.title ? ` · ${after.title}` : ""}`
     : null;
   if (!changes || changes.newPage || options.overview) {
     const { text, omitted } = screenOverview(after, options.maxOverview ?? 6000);

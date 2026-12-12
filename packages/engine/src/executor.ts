@@ -634,7 +634,7 @@ const UNCOUNTED_TOOLS = `^(${REACT_TOOL}|${SAY_NOW_TOOL}|${ON_DEMAND_FIND}|${ON_
 
 /**
  * What the agent engine needs (ADR 0032). The engine is this file: it owns the
- * run for every brain — claim and states, context, transcript, tool execution
+ * run for every brain · claim and states, context, transcript, tool execution
  * through the Tool Gateway, approvals / questions / secret pauses and resumes,
  * cancel, steering, deltas and events, NO_REPLY / `react`, limits, profile.
  * Brains (`brains/*`) only think: one turn in, neutral events out.

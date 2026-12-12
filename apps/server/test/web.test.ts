@@ -192,7 +192,7 @@ describe("web app serving", () => {
     const playFingerprint = Array(32).fill("cd").join(":");
     const t = await createTestServer({
       env: {
-        PUBLIC_URL: "https://chat.educup.io",
+        PUBLIC_URL: "https://os.educup.io",
         APPLE_TEAM_ID: "ABCDE12345",
         APPLE_APP_BUNDLE_ID: "io.educup.chat",
         ANDROID_APP_PACKAGE: "io.educup.chat",

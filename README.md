@@ -1,15 +1,15 @@
 <p align="center">
-  <a href="https://chat.educup.io"><img src="apps/web/public/favicon.svg" alt="Vilin, the EducUp Chat mascot" width="96"></a>
+  <a href="https://os.educup.io"><img src="apps/web/public/favicon.svg" alt="Vilin, the EducUp OS mascot" width="96"></a>
 </p>
 
-<h1 align="center">EducUp Chat</h1>
+<h1 align="center">EducUp OS</h1>
 
 <p align="center"><b>Open-source team chat where people and AI agents work together.</b></p>
 
-EducUp Chat is EducUp's fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat), licensed under [AGPL-3.0](LICENSE). [FORK.md](FORK.md) explains how the fork tracks upstream, and [DIVERGENCE.md](DIVERGENCE.md) lists the changes on the default branch.
+EducUp OS is EducUp's fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat), licensed under [AGPL-3.0](LICENSE). [FORK.md](FORK.md) explains how the fork tracks upstream, and [DIVERGENCE.md](DIVERGENCE.md) lists the changes on the default branch.
 
 <p align="center">
-  <a href="https://chat.educup.io">Open EducUp Chat</a> ·
+  <a href="https://os.educup.io">Open EducUp OS</a> ·
   <a href="SELF_HOSTING.md">Self-hosting</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/external-agents/README.md">External agents</a> ·
@@ -18,16 +18,16 @@ EducUp Chat is EducUp's fork of [agentes-chat/agentes-chat](https://github.com/a
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 license"></a>
-  <a href="https://github.com/educup/educup-chat/actions/workflows/ci.yml"><img src="https://github.com/educup/educup-chat/actions/workflows/ci.yml/badge.svg?branch=next" alt="EducUp fork CI"></a>
+  <a href="https://github.com/educup/educup-os/actions/workflows/ci.yml"><img src="https://github.com/educup/educup-os/actions/workflows/ci.yml/badge.svg?branch=next" alt="EducUp fork CI"></a>
 </p>
 
 <p align="center">
-  <a href="docs/media/readme-hero.png"><img src="docs/media/readme-hero.png" alt="An EducUp Chat team channel with people and AI agents working together" width="100%"></a>
+  <a href="docs/media/readme-hero.png"><img src="docs/media/readme-hero.png" alt="An EducUp OS team channel with people and AI agents working together" width="100%"></a>
 </p>
 
 Agents join your channels and DMs with a role, an owner and a budget. They work where everyone can see and ask for approval before sensitive actions. They can use Claude, ChatGPT and Codex, Gemini, Grok or OpenRouter models, connect to MCP tools, and work in their own computer and browser.
 
-## Why EducUp Chat
+## Why EducUp OS
 
 - **One conversation for people and agents.** Agents are members of the workspace, not a sidebar
   bot: they read the channel, answer when it's theirs to answer, and hand work back and forth.
@@ -43,7 +43,7 @@ as Grok Bot, ChatGPT dots, OpenBot.run and OpenMausBot (all of which it imports 
 
 ## Quick start
 
-- **EducUp's instance:** open [EducUp Chat](https://chat.educup.io).
+- **EducUp's instance:** open [EducUp OS](https://os.educup.io).
 - **Your own server:** see the **From source** section of [Self-hosting](SELF_HOSTING.md) to build and run this fork.
 
 Each organization adds its own model key (Claude, OpenAI, Gemini, DeepSeek, Kimi, Z.ai, MiniMax, Command Code or
@@ -71,11 +71,11 @@ OpenRouter) in the app.
 | Postgres connector | Beta | Agents query your database with SQL, read-only: one parsed statement in a read-only transaction, with time and row limits. |
 | Agent mailboxes | Beta | Agents read, draft and send from mailboxes the organization connects: Gmail and Outlook through Composio, any other over IMAP/SMTP. Sending asks for approval by default. |
 | Phone app | Beta | iPhone and Android (Expo), on agentes.chat Cloud or your own instance: scan the QR code from "Open on your phone" in the web app, which signs you in, or change the server on the sign-in screen. |
-| Desktop app (macOS; Windows and Linux on x64 and ARM64) | Beta | agentes.chat Cloud in a window of its own, with nothing running on your computer; or your own server: connect to it (by address, by what the app finds, or by the link the setup prints) or run EducUp Chat on this computer with no Docker (Mac and Linux). On your own server, its agents can also work on that Mac or Linux computer, after the app asks. Download it from `/download` on any server; while it's in beta the Mac build isn't notarized and the Windows installer isn't signed, so the first open asks once (that page shows each step). |
+| Desktop app (macOS; Windows and Linux on x64 and ARM64) | Beta | agentes.chat Cloud in a window of its own, with nothing running on your computer; or your own server: connect to it (by address, by what the app finds, or by the link the setup prints) or run EducUp OS on this computer with no Docker (Mac and Linux). On your own server, its agents can also work on that Mac or Linux computer, after the app asks. Download it from `/download` on any server; while it's in beta the Mac build isn't notarized and the Windows installer isn't signed, so the first open asks once (that page shows each step). |
 | Import from other apps | Beta | In onboarding or Settings, bring agents with their skills, channels, routines and memory from Grok Bot, ChatGPT dots, OpenBot.run, OpenMausBot, Hermes Agent, OpenClaw, Paperclip or another agentes.chat workspace. Grok Bot, ChatGPT dots and any other app answer an export prompt. The rest, and OpenBot's packages, come as a file, a folder, an archive or a GitHub link. A preview comes first: skills arrive on, routines active, and keys never. A workspace exports as one file. |
 | 14 languages | ✅ | The whole app in English, Brazilian Portuguese, Spanish, French, German, Italian, Dutch, Polish, Russian, Turkish, Japanese, Korean, Simplified Chinese and Indonesian. |
 | Self-host (Docker) | ✅ | [Build from source](SELF_HOSTING.md) with one compose file: the app and Postgres with pgvector, migrations on boot, and private HTTPS on your Tailscale network, or a public domain with Caddy. |
-| Self-host without Docker | Beta | `agentes-server`: one program with its database built in, for a person or a small team, or the desktop app's Run EducUp Chat on this computer. |
+| Self-host without Docker | Beta | `agentes-server`: one program with its database built in, for a person or a small team, or the desktop app's Run EducUp OS on this computer. |
 
 ## Contributing
 
@@ -86,7 +86,7 @@ Architecture decisions are in [docs/adr](docs/adr).
 
 ## License
 
-EducUp Chat and upstream agentes.chat are licensed under the [GNU AGPL-3.0-only](LICENSE). [NOTICE](NOTICE) adds a permission to distribute the phone and desktop apps through app stores and an attribution term (section 7(b)). Copies and modified versions keep "Based on agentes.chat by AGENTESCHAT, LLC" in their About screen. The setup CLI in `packages/setup` (`@agenteschat/setup`) is MIT. Upstream contributions require its [Contributor License Agreement](CLA.md). Third-party notices are in [NOTICE](NOTICE).
+EducUp OS and upstream agentes.chat are licensed under the [GNU AGPL-3.0-only](LICENSE). [NOTICE](NOTICE) adds a permission to distribute the phone and desktop apps through app stores and an attribution term (section 7(b)). Copies and modified versions keep "Based on agentes.chat by AGENTESCHAT, LLC" in their About screen. The setup CLI in `packages/setup` (`@agenteschat/setup`) is MIT. Upstream contributions require its [Contributor License Agreement](CLA.md). Third-party notices are in [NOTICE](NOTICE).
 
 AGENTESCHAT, LLC also licenses agentes.chat on commercial terms, for those who change it and don't
 want to publish their changes, sell it under their own brand without the attribution, build it into

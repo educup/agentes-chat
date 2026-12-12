@@ -1,6 +1,6 @@
-# Contributing to EducUp Chat
+# Contributing to EducUp OS
 
-EducUp Chat is EducUp's AGPL-3.0 fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). See [FORK.md](FORK.md) for where to open your pull request and [DIVERGENCE.md](DIVERGENCE.md) for fork-specific changes.
+EducUp OS is EducUp's AGPL-3.0 fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat). See [FORK.md](FORK.md) for where to open your pull request and [DIVERGENCE.md](DIVERGENCE.md) for fork-specific changes.
 
 ## Where things happen
 

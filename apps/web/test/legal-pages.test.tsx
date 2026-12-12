@@ -17,7 +17,7 @@ afterEach(() => {
 const SOURCE = "https://github.com/educup/agentes-chat/tree/example-revision";
 const signedOut = () => createFakeApi(seedState({ me: null }));
 const OWN = { termsUrl: "https://example.com/terms", privacyUrl: "https://example.com/privacy" };
-/** A server that isn't EducUp Chat's, with these legal links of its own. */
+/** A server that isn't EducUp OS's, with these legal links of its own. */
 const ownServer = (authConfig: Partial<typeof OWN> = {}) =>
   createFakeApi(
     seedState({ me: null, instance: { cloud: false, url: "https://chat.example.com", sourceUrl: SOURCE }, authConfig }),
@@ -32,11 +32,11 @@ const cloud = () =>
   );
 
 test("the tab reads a legal page's title while it shows, and what it read before once it's left", async () => {
-  document.title = "EducUp Chat";
+  document.title = "EducUp OS";
   await renderPage(<LegalPage kind="terms" />, { api: signedOut() });
-  expect(document.title).toBe(`${legalDocument("terms", "en").title} · EducUp Chat`);
+  expect(document.title).toBe(`${legalDocument("terms", "en").title} · EducUp OS`);
   cleanup();
-  expect(document.title).toBe("EducUp Chat");
+  expect(document.title).toBe("EducUp OS");
 });
 
 test("sign-in offers the source of the deployed server before signing in", async () => {
