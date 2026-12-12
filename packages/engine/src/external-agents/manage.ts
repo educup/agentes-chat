@@ -177,7 +177,7 @@ export async function webhookSecretsOf(keyWrappers: KeyWrapper[], row: Row, now 
   return out;
 }
 
-async function sealedKey(
+export async function sealedKey(
   deps: ExternalDeps,
   orgId: string,
   agentId: string,
