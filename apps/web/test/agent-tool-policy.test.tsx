@@ -102,6 +102,12 @@ test("large catalogs render progressively, clear stale selection on search and s
     </I18nextProvider>,
   );
   expect(view.container.querySelectorAll(".hub-tool")).toHaveLength(40);
+  const group = view.getByRole("button", { name: /service/ });
+  fireEvent.click(group);
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  expect(view.container.querySelectorAll(".hub-tool")).toHaveLength(0);
+  fireEvent.click(group);
+  expect(view.container.querySelectorAll(".hub-tool")).toHaveLength(40);
   fireEvent.click(view.getByRole("button", { name: /Show more tools/ }));
   expect(view.container.querySelectorAll(".hub-tool")).toHaveLength(80);
   fireEvent.click(view.getByRole("checkbox", { name: "Select all 120 results" }));

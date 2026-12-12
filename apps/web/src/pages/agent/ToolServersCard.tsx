@@ -18,12 +18,14 @@ import {
   CloseButton,
   Disclosure,
   Icon,
+  SearchField,
   Select,
   type SelectOption,
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
@@ -157,6 +159,9 @@ function ServerBlock({
   const hidden = server.hidden ?? [];
   const missing = server.missing ?? [];
   const tools = server.tools ?? [];
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(36);
+  const matches = tools.filter((tool) => tool.toLowerCase().includes(search.trim().toLowerCase()));
   const toolsLine = ownMcpToolsLine(t, server);
   return (
     <div className="stack-4" style={{ gap: 4 }} data-own-mcp-server={server.name}>
@@ -191,8 +196,21 @@ function ServerBlock({
         ) : (
           <div className="stack-4" style={{ gap: 8 }}>
             <span className="small muted">{t("agentPage.toolServers.toolsHint", { name: agent.name })}</span>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              {tools.map((tool) => {
+            {tools.length > 8 && (
+              <SearchField
+                size="sm"
+                aria-label={t("agentHubWeb.search")}
+                placeholder={t("agentHubWeb.search")}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setLimit(36);
+                }}
+              />
+            )}
+            {!matches.length && <span className="small muted">{t("agentHubWeb.noMatches")}</span>}
+            <div className="hub-machine-tools">
+              {matches.slice(0, limit).map((tool) => {
                 const on = !hidden.includes(tool);
                 return (
                   <CheckboxPill
@@ -210,6 +228,11 @@ function ServerBlock({
                 );
               })}
             </div>
+            {matches.length > limit && (
+              <Button size="sm" onClick={() => setLimit(limit + 36)}>
+                {t("agentHubWeb.moreTools", { remaining: matches.length - limit })}
+              </Button>
+            )}
           </div>
         )}
       </Disclosure>

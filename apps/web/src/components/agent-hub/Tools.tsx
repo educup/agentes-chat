@@ -134,6 +134,7 @@ function Editor({
   const dirty = !!(delta.tools.length || delta.rules.length);
   useEffect(() => {
     onDirty?.(dirty);
+    return () => onDirty?.(false);
   }, [dirty, onDirty]);
   useEffect(() => {
     if (!dirty) return;
@@ -184,8 +185,8 @@ function Editor({
   return (
     <div className="hub-stack">
       <Locked when={pending}>
-        <div className="hub-stack">
-          <Card className="hub-stack">
+        <div className="hub-stack hub-editor">
+          <Card className="hub-stack hub-config">
             <div className="hub-row">
               <strong className="hub-grow">{t("agentHubWeb.catalog")}</strong>
               {base.enabled && (
@@ -252,6 +253,7 @@ function Editor({
               <div className="hub-grid">
                 <Field label={t("agentHubWeb.role")} id="hub-role">
                   <Select
+                    size="sm"
                     value={roleId}
                     disabled={!!initialRole}
                     onValueChange={(v) => {
@@ -263,6 +265,7 @@ function Editor({
                 </Field>
                 <Field label={t("agentHubWeb.context")} id="hub-context">
                   <Select
+                    size="sm"
                     value={context}
                     onValueChange={(v) => setScope({ roleId, context: v, channelId: null })}
                     options={(["any", "dm", "channel", "case"] as const).map((value) => ({
@@ -274,6 +277,7 @@ function Editor({
                 {(context === "case" || context === "channel") && (
                   <Field id="hub-channel" label={t("agentHubWeb.channel")}>
                     <Select
+                      size="sm"
                       value={channelId ?? ""}
                       onValueChange={(v) => setScope({ ...scope, channelId: v || null })}
                       options={[
@@ -289,6 +293,7 @@ function Editor({
                 {roles.length > 1 && (
                   <Field label={t("agentHubWeb.compare")} id="hub-compare">
                     <Select
+                      size="sm"
                       value={compare}
                       onValueChange={setCompare}
                       options={[
@@ -329,9 +334,9 @@ function Editor({
                   </Button>
                 </div>
               )}
-              <SettingNote icon="lock">
-                {t("agentHubWeb.precedence")} {t("agentHubWeb.globalAccess")}
-              </SettingNote>
+              <Disclosure summary={t("agentHubWeb.globalAccess")}>
+                <SettingNote icon="lock">{t("agentHubWeb.precedence")}</SettingNote>
+              </Disclosure>
               {dirty && (
                 <div className="hub-row hub-review">
                   <strong className="hub-grow">{t("agentHubWeb.pendingChanges")}</strong>
@@ -429,6 +434,7 @@ function Simulator({ agentId, base }: { agentId: string; base: HubDetail }) {
         <div className="hub-grid">
           <Field id="hub-user" label={t("agentHubWeb.person")}>
             <Select
+              size="sm"
               value={userId}
               onValueChange={(v) => {
                 user(v);
@@ -455,6 +461,7 @@ function Simulator({ agentId, base }: { agentId: string; base: HubDetail }) {
           </Field>
           <Field id="hub-room" label={t("agentHubWeb.channel")}>
             <Select
+              size="sm"
               value={channelId}
               onValueChange={(v) => {
                 channel(v);

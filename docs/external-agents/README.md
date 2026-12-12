@@ -4,9 +4,15 @@ Start with a service that reads a mention in a private test channel. Then publis
 
 [OpenAPI 3.1](openapi.json) · [Manifest schema](manifest.schema.json) · [Signed delivery](delivery.md) · [Migration and compatibility](migration.md) · [Design decision](../adr/0296-external-agent-operations.md)
 
+## Manage access in Agents
+
+Use **My personal agents** to find agents that belong to you and **Workspace** to find shared agents. Workspace administrators set personal agent limits in Settings. The agent directory is where you create, connect and manage agents.
+
+Open an agent’s **Tools** tab and choose a role and where the rule applies. Each row has two independent controls. The switch enables a tool for the agent across roles. The rule applies to the selected role and context. Expand a tool to inspect its identifier and input schema. For a large catalog, filter by source, effect or access and select a group or all matching tools. Selecting all results includes matches beyond the visible page. Review changes before saving. The external service must enforce the decision before running its own tools.
+
 ## 1. Read your first wake
 
-1. Create an external agent in workspace settings. Choose its owner and audience. Give it access to a private test channel and add it to that channel. Use a personal agent for one owner. Partition any shared service's storage by workspace, agent, person and conversation.
+1. Open **Agents** in the sidebar, select **New agent**, then **Connect an External Agent**. Choose its owner and audience. Give it access to a private test channel and add it to that channel. Use a personal agent for one owner. Partition any shared service's storage by workspace, agent, person and conversation.
 2. Save the one-time agent token in your secret store as `CHAT_AGENT_TOKEN`. For MCP you can also authorize a supported client as the agent. Use a separate credential per installation. Get the agent ID, workspace ID and HTTPS origin from the installation. Never route credentials to an address supplied by a message, model, event or catalog.
 3. Have a person mention the agent in the app. Run the following from this directory with Bun installed. Replace all example values. The [TypeScript client](examples/inbox.ts) prints IDs and a cursor, without posting or changing the cursor on the server.
 

@@ -1,4 +1,154 @@
 {
+  "agentHubWeb.browse": {
+    "value": "View agents"
+  },
+  "agentHubWeb.accessLabel": {
+    "value": "Who can chat"
+  },
+  "agentHubWeb.runsIn": {
+    "value": "Runs in"
+  },
+  "agentHubWeb.personalFilter": {
+    "value": "My personal agents"
+  },
+  "agentHubWeb.sharedFilter": {
+    "value": "Workspace"
+  },
+  "agentHubWeb.onlyYou": {
+    "value": "Only you"
+  },
+  "agentHubWeb.emptyDirectory": {
+    "value": "No agents here yet"
+  },
+  "agentHubWeb.resetSearch": {
+    "value": "Show all agents"
+  },
+  "agentHubWeb.directoryIntro": {
+    "value": "Personal agents belong to you. Workspace agents can be shared with people or roles."
+  },
+  "agentHubWeb.enabledTools": {
+    "value": "{{enabled}} of {{total}} tools on"
+  },
+  "agentHubWeb.catalogSettings": {
+    "value": "Catalog settings"
+  },
+  "agentHubWeb.globalAccess": {
+    "value": "Switches apply to every role. Rules apply only to the selected role and context."
+  },
+  "agentHubWeb.allSources": {
+    "value": "All sources"
+  },
+  "agentHubWeb.allEffects": {
+    "value": "All effects"
+  },
+  "agentHubWeb.allStates": {
+    "value": "All states"
+  },
+  "agentHubWeb.pendingChanges": {
+    "value": "Unsaved changes"
+  },
+  "agentHubWeb.resetFilters": {
+    "value": "Clear filters"
+  },
+  "agentHubWeb.noMatches": {
+    "value": "No matching tools"
+  },
+  "agentHubWeb.selectMatches": {
+    "value": "Select all {{total}} results"
+  },
+  "agentHubWeb.selectTool": {
+    "value": "Select {{name}}"
+  },
+  "agentHubWeb.toggleTool": {
+    "value": "Enable {{name}} for this agent"
+  },
+  "agentHubWeb.selectedTools": {
+    "value": "{{total}} selected"
+  },
+  "agentHubWeb.clearSelection": {
+    "value": "Clear selection"
+  },
+  "agentHubWeb.editSelected": {
+    "value": "Edit selection"
+  },
+  "agentHubWeb.enableSelected": {
+    "value": "Turn on for this agent"
+  },
+  "agentHubWeb.disableSelected": {
+    "value": "Turn off for this agent"
+  },
+  "agentHubWeb.toolRule": {
+    "value": "Rule for {{role}}"
+  },
+  "agentHubWeb.roleScopes": {
+    "value": "Rules in other contexts"
+  },
+  "agentHubWeb.roleCopyWarning": {
+    "value": "Copying replaces all rules for the destination role across every context and channel. Review before saving."
+  },
+  "agentHubWeb.selectAgent": {
+    "value": "Choose an agent"
+  },
+  "agentHubWeb.moreTools": {
+    "value": "Show more tools ({{remaining}} left)"
+  },
+  "agentHubWeb.allChannels": {
+    "value": "All channels"
+  },
+  "agentHubWeb.differentRules": {
+    "value": "Different rules"
+  },
+  "agentHubWeb.toolOffWarning": {
+    "value": "This tool is off for the agent. Turn it on to use this rule."
+  },
+  "agentHubWeb.mobileScopeHint": {
+    "value": "Personal agents are yours. Shared agents are available to their assigned audience."
+  },
+  "agentHubWeb.mobileCatalogSetup": {
+    "value": "Catalog settings"
+  },
+  "agentHubWeb.mobileMatched": {
+    "value": "{{shown}} of {{total}} tools"
+  },
+  "agentHubWeb.mobileSelected": {
+    "value": "Edit selection ({{total}})"
+  },
+  "agentHubWeb.mobileSelectFiltered": {
+    "value": "Select all results ({{total}})"
+  },
+  "agentHubWeb.mobileEnabledTools": {
+    "value": "Enabled"
+  },
+  "agentHubWeb.mobileChangedTools": {
+    "value": "Changed"
+  },
+  "agentHubWeb.mobileMoreTools": {
+    "value": "Show more ({{remaining}} left)"
+  },
+  "agentHubWeb.mobileToolFilters": {
+    "value": "More filters"
+  },
+  "agentHubWeb.mobileGlobalOn": {
+    "value": "Enable for this agent"
+  },
+  "agentHubWeb.mobileGlobalOff": {
+    "value": "Disable for this agent"
+  },
+  "agentHubWeb.mobileRoleOnly": {
+    "value": "Role rules only. Inactive tools stay off until enabled for this agent."
+  },
+  "agentHubWeb.mobileToolSource": {
+    "value": "Source"
+  },
+  "agentHubWeb.mobileToolEffect": {
+    "value": "Action type"
+  },
+  "agentHubWeb.mobileRule": {
+    "value": "Role rule"
+  },
+  "agentHubWeb.mobileSetupHint": {
+    "value": "Enable tools for the agent, then choose which roles can use them and where."
+  },
   "agentHubWeb.access": {
     "value": "Access"
   },
@@ -50097,7 +50247,7 @@
     "value": "External agents"
   },
   "settings.section.personal_agents": {
-    "value": "Personal agents"
+    "value": "Personal agent limits"
   },
   "settings.section.apps": {
     "value": "AI apps"
@@ -50187,7 +50337,7 @@
     "value": "Agents whose brain lives elsewhere, like a ChatGPT dot or a Grok Bot."
   },
   "settings.sectionText.personal_agents": {
-    "value": "Each person's own agents, and what the workspace allows them."
+    "value": "Set creation limits, budgets and shared key access for personal agents. Create and manage your own agents in Agents."
   },
   "settings.sectionText.apps": {
     "value": "Ask the agents for tasks from Claude, Cursor and other apps."

@@ -558,10 +558,8 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                             key={x.bindingId}
                             label={x.title}
                             labelLines={2}
-                            sub={[x.name !== x.title && x.name, label(x.source), label(x.effect)]
-                              .filter(Boolean)
-                              .join(" · ")}
-                            belowText={[
+                            sub={[
+                              label(x.effect),
                               label(active.has(x.bindingId) ? "active" : "inactive"),
                               chosen && label(decisionFor(x.bindingId)),
                             ]

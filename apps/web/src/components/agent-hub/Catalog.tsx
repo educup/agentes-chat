@@ -5,6 +5,7 @@ import {
   Checkbox,
   Disclosure,
   EmptyState,
+  Icon,
   Menu,
   MenuHeading,
   MenuItem,
@@ -61,6 +62,7 @@ export function Catalog(props: CatalogProps) {
     <div className="hub-stack hub-catalog">
       <div className="hub-filters">
         <SearchField
+          size="sm"
           aria-label={t("agentHubWeb.search")}
           placeholder={t("agentHubWeb.search")}
           value={search}
@@ -71,6 +73,7 @@ export function Catalog(props: CatalogProps) {
         />
         {base.tools.some((x) => x.source === "agent") && base.tools.some((x) => x.source === "workspace") && (
           <Select
+            size="sm"
             aria-label={t("agentHubWeb.source")}
             value={source}
             onValueChange={(v) => {
@@ -81,6 +84,7 @@ export function Catalog(props: CatalogProps) {
           />
         )}
         <Select
+          size="sm"
           aria-label={t("agentHubWeb.risk")}
           value={effect}
           onValueChange={(v) => {
@@ -90,6 +94,7 @@ export function Catalog(props: CatalogProps) {
           options={[{ value: "all", label: t("agentHubWeb.allEffects") }, ...options(["read", "write", "destructive"])]}
         />
         <Select
+          size="sm"
           aria-label={t("agentHubWeb.access")}
           value={filter}
           onValueChange={(v) => {
@@ -158,6 +163,7 @@ function ToolRows({
   const ruleOptions = choices.map((value) => ({ value, label: t(`agentHubWeb.${value}`) }));
   const pickAll = t("agentHubWeb.selectMatches", { total: shown.length });
   const grouped = groupTools(shown);
+  const [folded, setFolded] = useState(new Set<string>());
   const batch = (action: Choice | "on" | "off") => {
     if (action === "on" || action === "off") setActive(withActive(active, selection.picked, action === "on"));
     else if (role) setRules(assign(rules, scope, [...selection.picked], action));
@@ -177,8 +183,15 @@ function ToolRows({
           </Button>
         )}
       </div>
+      <div className="hub-head" aria-hidden="true">
+        <span>{t("agentHubWeb.tool")}</span>
+        <span>{role?.name ?? t("agentHubWeb.role")}</span>
+        <span>{t("agentHubWeb.active")}</span>
+      </div>
       {grouped.map(({ source, prefix, tools }) => {
         if (remaining <= 0) return null;
+        const groupKey = JSON.stringify([source, prefix]);
+        const closed = folded.has(groupKey);
         const page = tools.slice(0, remaining);
         remaining -= page.length;
         const title = prefix ? [t(`agentHubWeb.${source}`), prefix].join(" · ") : t(`agentHubWeb.${source}`);
@@ -201,59 +214,68 @@ function ToolRows({
                   }
                 />
               )}
-              <strong className="hub-grow">{title}</strong>
-              <span className="hub-meta">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="hub-group-button"
+                aria-expanded={!closed}
+                onClick={() => setFolded(withActive(folded, [groupKey], !closed))}
+              >
+                <Icon name={closed ? "chevronRight" : "chevronDown"} size={14} />
+                {title}
+              </Button>
+              <span className="hub-meta hub-count">
                 {t("agentHubWeb.enabledTools", {
                   enabled: tools.filter((x) => active.has(x.bindingId)).length,
                   total: tools.length,
                 })}
               </span>
             </div>
-            {page.map((x) => {
-              const id = x.bindingId;
-              const rule = selected.get(id) ?? "none";
-              const on = active.has(id);
-              const name = x.title === x.name ? x.name : [x.title, x.name].join(" · ");
-              return (
-                <div key={id} className="hub-tool" data-picked={selection.has(id)}>
-                  <Checkbox
-                    aria-label={t("agentHubWeb.selectTool", { name })}
-                    checked={selection.has(id)}
-                    onCheckedChange={(v) => selection.toggle(id, v)}
-                  />
-                  <div className="hub-tool-info">
-                    <ToolInfo tool={x} />
-                    <div className="hub-row hub-meta">
-                      <span data-effect={x.effect}>{t(`agentHubWeb.${x.effect}`)}</span>
-                      {other && (
-                        <span>
-                          {other.name} · {t(`agentHubWeb.${comparison.get(id) ?? "none"}`)}
-                        </span>
-                      )}
-                      {changed.has(id) && <span className="hub-edited">{t("agentHubWeb.pendingChanges")}</span>}
-                      {!on && (rule === "allow" || rule === "approve") && (
-                        <span className="hub-edited">{t("agentHubWeb.toolOffWarning")}</span>
-                      )}
+            {!closed &&
+              page.map((x) => {
+                const id = x.bindingId;
+                const rule = selected.get(id) ?? "none";
+                const on = active.has(id);
+                const name = x.title === x.name ? x.name : [x.title, x.name].join(" · ");
+                return (
+                  <div key={id} className="hub-tool" data-picked={selection.has(id)}>
+                    <Checkbox
+                      aria-label={t("agentHubWeb.selectTool", { name })}
+                      checked={selection.has(id)}
+                      onCheckedChange={(v) => selection.toggle(id, v)}
+                    />
+                    <div className="hub-tool-info">
+                      <ToolInfo tool={x} />
+                      <div className="hub-row hub-meta">
+                        {other && (
+                          <span>
+                            {other.name} · {t(`agentHubWeb.${comparison.get(id) ?? "none"}`)}
+                          </span>
+                        )}
+                        {changed.has(id) && <span className="hub-edited">{t("agentHubWeb.pendingChanges")}</span>}
+                        {!on && (rule === "allow" || rule === "approve") && (
+                          <span className="hub-edited">{t("agentHubWeb.toolOffWarning")}</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="hub-tool-rule">
-                    <Select
-                      size="sm"
-                      aria-label={name}
-                      value={rule}
-                      options={ruleOptions}
-                      disabled={!role}
-                      onValueChange={(v) => setRules(assign(rules, scope, [id], v))}
+                    <div className="hub-tool-rule">
+                      <Select
+                        size="sm"
+                        aria-label={name}
+                        value={rule}
+                        options={ruleOptions}
+                        disabled={!role}
+                        onValueChange={(v) => setRules(assign(rules, scope, [id], v))}
+                      />
+                    </div>
+                    <Switch
+                      checked={on}
+                      aria-label={t("agentHubWeb.toggleTool", { name })}
+                      onCheckedChange={(v) => setActive(withActive(active, [id], v))}
                     />
                   </div>
-                  <Switch
-                    checked={on}
-                    aria-label={t("agentHubWeb.toggleTool", { name })}
-                    onCheckedChange={(v) => setActive(withActive(active, [id], v))}
-                  />
-                </div>
-              );
-            })}
+                );
+              })}
           </section>
         );
       })}
@@ -293,10 +315,23 @@ function ToolInfo({ tool }: { tool: HubTool }) {
   const [details, setDetails] = useState(false);
   const [schema, setSchema] = useState(false);
   return (
-    <Disclosure summary={tool.title} onOpenChange={setDetails}>
+    <Disclosure
+      summary={
+        <span className="hub-tool-summary">
+          <span className="hub-title" title={tool.title}>
+            {tool.title}
+          </span>
+          <span className="hub-effect" data-effect={tool.effect}>
+            {t(`agentHubWeb.${tool.effect}`)}
+          </span>
+        </span>
+      }
+      onOpenChange={setDetails}
+    >
       {details && (
         <div className="hub-tool-details">
-          <code>{tool.name}</code>
+          <strong>{tool.title}</strong>
+          {tool.title !== tool.name && <code>{tool.name}</code>}
           <span>{tool.description}</span>
           <span className="hub-meta">
             {t("agentHubWeb.revision", { revision: tool.revision })} · {new Date(tool.syncedAt).toLocaleString()}
