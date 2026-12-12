@@ -442,7 +442,7 @@ function AgentsList() {
               onChange={setScope}
             />
           )}
-          {scope !== "all" && <GroupedFooter>{t("agentHubWeb.mobileScopeHint")}</GroupedFooter>}
+          {scope !== "all" && <GroupedFooter>{t("mobile.agentHubMobile.mobileScopeHint")}</GroupedFooter>}
         </View>
       )}
       {dir.loading ? null : directory.isError && !directory.data ? (

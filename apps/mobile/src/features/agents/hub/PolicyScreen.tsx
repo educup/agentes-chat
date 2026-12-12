@@ -190,7 +190,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
     const ids = selected.map((x) => x.bindingId);
     const targets = ids.map((bindingId) => ({ ...scope, bindingId }));
     chooseAction(
-      t("agentHubWeb.mobileSelected", { total: ids.length }),
+      t("mobile.agentHubMobile.mobileSelected", { total: ids.length }),
       [
         ...(chosen
           ? decisions.map((d) => ({
@@ -199,7 +199,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
             }))
           : []),
         ...[true, false].map((enabled) => ({
-          label: `${enabled ? t("agentHubWeb.mobileGlobalOn") : t("agentHubWeb.mobileGlobalOff")} · ${label("global")}`,
+          label: `${enabled ? t("mobile.agentHubMobile.mobileGlobalOn") : t("mobile.agentHubMobile.mobileGlobalOff")} · ${label("global")}`,
           onPress: () => showReview(setActivity(draft, ids, enabled)),
         })),
       ],
@@ -210,7 +210,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
     length > shown ? (
       <Button
         variant="secondary"
-        label={t("agentHubWeb.mobileMoreTools", { remaining: length - shown })}
+        label={t("mobile.agentHubMobile.mobileMoreTools", { remaining: length - shown })}
         onPress={() => set(shown + PAGE)}
       />
     ) : null;
@@ -230,7 +230,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
           <Button
             variant="primary"
             disabled={frozen || pending || !selected.length}
-            label={t("agentHubWeb.mobileSelected", { total: selected.length })}
+            label={t("mobile.agentHubMobile.mobileSelected", { total: selected.length })}
             onPress={editSelection}
           />
         ) : diff.dirty && !review ? (
@@ -317,7 +317,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
           {!tool && data.enabled && data.tools.length > 0 && data.delivery !== "pending_verification" && (
             <GroupedList>
               <GroupedRow
-                label={t("agentHubWeb.mobileCatalogSetup")}
+                label={t("mobile.agentHubMobile.mobileCatalogSetup")}
                 value={setup ? "−" : "+"}
                 onPress={() => setSetup(!setup)}
               />
@@ -469,7 +469,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                 </>
               ) : (
                 <>
-                  <GroupedFooter>{t("agentHubWeb.mobileSetupHint")}</GroupedFooter>
+                  <GroupedFooter>{t("mobile.agentHubMobile.mobileSetupHint")}</GroupedFooter>
                   <SearchField
                     placeholder={label("search")}
                     accessibilityLabel={label("search")}
@@ -479,22 +479,22 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                   <Filters
                     items={[
                       { key: "all", label: label("all"), count: data.tools.length },
-                      { key: "active", label: t("agentHubWeb.mobileEnabledTools"), count: active.size },
+                      { key: "active", label: t("mobile.agentHubMobile.mobileEnabledTools"), count: active.size },
                       { key: "inactive", label: label("inactive"), count: data.tools.length - active.size },
-                      { key: "changed", label: t("agentHubWeb.mobileChangedTools"), count: changed.size },
+                      { key: "changed", label: t("mobile.agentHubMobile.mobileChangedTools"), count: changed.size },
                     ]}
                     value={filters.status}
                     onChange={(status) => filter({ status })}
                   />
                   <GroupedList>
                     <GroupedRow
-                      label={t("agentHubWeb.mobileToolFilters")}
+                      label={t("mobile.agentHubMobile.mobileToolFilters")}
                       value={moreFilters ? String(moreFilters) : advanced ? "−" : "+"}
                       onPress={() => setAdvanced(!advanced)}
                     />
                     {advanced && (
                       <ChoiceRow
-                        label={t("agentHubWeb.mobileToolSource")}
+                        label={t("mobile.agentHubMobile.mobileToolSource")}
                         items={["all", "agent", "workspace"].map((id) => ({ id, name: label(id) }))}
                         value={filters.source}
                         set={(source) => filter({ source })}
@@ -502,7 +502,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                     )}
                     {advanced && (
                       <ChoiceRow
-                        label={t("agentHubWeb.mobileToolEffect")}
+                        label={t("mobile.agentHubMobile.mobileToolEffect")}
                         items={["all", "read", "write", "destructive"].map((id) => ({ id, name: label(id) }))}
                         value={filters.effect}
                         set={(effect) => filter({ effect })}
@@ -510,7 +510,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                     )}
                     {advanced && chosen && (
                       <ChoiceRow
-                        label={t("agentHubWeb.mobileRule")}
+                        label={t("mobile.agentHubMobile.mobileRule")}
                         items={["all", ...decisions].map((id) => ({ id, name: label(id) }))}
                         value={filters.decision}
                         set={(decision) => filter({ decision })}
@@ -531,13 +531,13 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                           />
                         }
                       >
-                        {t("agentHubWeb.mobileMatched", { shown: visible.length, total: data.tools.length })}
+                        {t("mobile.agentHubMobile.mobileMatched", { shown: visible.length, total: data.tools.length })}
                       </GroupedHeader>
                       {picked && (
                         <>
                           <GroupedList>
                             <GroupedRow
-                              label={t("agentHubWeb.mobileSelectFiltered", { total: visible.length })}
+                              label={t("mobile.agentHubMobile.mobileSelectFiltered", { total: visible.length })}
                               leading={<PickMark on={selected.length === visible.length} />}
                               selected={selected.length === visible.length}
                               onPress={() =>
@@ -549,7 +549,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                               }
                             />
                           </GroupedList>
-                          <GroupedFooter>{t("agentHubWeb.mobileRoleOnly")}</GroupedFooter>
+                          <GroupedFooter>{t("mobile.agentHubMobile.mobileRoleOnly")}</GroupedFooter>
                         </>
                       )}
                       <GroupedList>

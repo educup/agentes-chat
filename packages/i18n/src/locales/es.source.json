@@ -101,54 +101,6 @@
   "agentHubWeb.toolOffWarning": {
     "value": "This tool is off for the agent. Turn it on to use this rule."
   },
-  "agentHubWeb.mobileScopeHint": {
-    "value": "Personal agents are yours. Shared agents are available to their assigned audience."
-  },
-  "agentHubWeb.mobileCatalogSetup": {
-    "value": "Catalog settings"
-  },
-  "agentHubWeb.mobileMatched": {
-    "value": "{{shown}} of {{total}} tools"
-  },
-  "agentHubWeb.mobileSelected": {
-    "value": "Edit selection ({{total}})"
-  },
-  "agentHubWeb.mobileSelectFiltered": {
-    "value": "Select all results ({{total}})"
-  },
-  "agentHubWeb.mobileEnabledTools": {
-    "value": "Enabled"
-  },
-  "agentHubWeb.mobileChangedTools": {
-    "value": "Changed"
-  },
-  "agentHubWeb.mobileMoreTools": {
-    "value": "Show more ({{remaining}} left)"
-  },
-  "agentHubWeb.mobileToolFilters": {
-    "value": "More filters"
-  },
-  "agentHubWeb.mobileGlobalOn": {
-    "value": "Enable for this agent"
-  },
-  "agentHubWeb.mobileGlobalOff": {
-    "value": "Disable for this agent"
-  },
-  "agentHubWeb.mobileRoleOnly": {
-    "value": "Role rules only. Inactive tools stay off until enabled for this agent."
-  },
-  "agentHubWeb.mobileToolSource": {
-    "value": "Source"
-  },
-  "agentHubWeb.mobileToolEffect": {
-    "value": "Action type"
-  },
-  "agentHubWeb.mobileRule": {
-    "value": "Role rule"
-  },
-  "agentHubWeb.mobileSetupHint": {
-    "value": "Enable tools for the agent, then choose which roles can use them and where."
-  },
   "agentHubWeb.access": {
     "value": "Access"
   },
