@@ -16,10 +16,21 @@
   flex-wrap: wrap;
   align-items: center;
 }
-.hub-row > * { min-width: 0; max-width: 100%; }
-.hub-row > .hub-grow { flex: 1 1 12rem; }
-.hub-stack pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.hub-stack .hub-meta { font-size: var(--text-sm); color: var(--muted); }
+.hub-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.hub-row > .hub-grow {
+  flex: 1 1 12rem;
+}
+.hub-stack pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hub-stack .hub-meta {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
 .hub-stack .hub-review {
   background: var(--surface);
   padding: var(--card-pad);

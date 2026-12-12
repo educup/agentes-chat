@@ -402,7 +402,9 @@ export function Sidebar() {
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
   // New agent: one dialog for every way in (ADR 0164); outside the shell (a test's page), the full form.
   const newAgentDialog = useNewAgent();
-  const directoryRow = newAgentDialog && <AddRow icon="agent" label={t("agentHubWeb.directory")} onClick={newAgentDialog.directory}/>;
+  const directoryRow = newAgentDialog && (
+    <AddRow icon="agent" label={t("agentHubWeb.directory")} onClick={newAgentDialog.directory} />
+  );
   const newAgent = () =>
     newAgentDialog ? newAgentDialog.open() : void navigate({ to: "/org/$orgId/agents/new", params: { orgId } });
   const invite = useInviteDialog();

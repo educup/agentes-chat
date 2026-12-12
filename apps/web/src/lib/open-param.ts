@@ -1,7 +1,7 @@
-import { type AgentTab, isAgentTab } from "@/lib/hub-tabs";
 import { projectFilterOf } from "@agenteschat/client/lib/issue-projects";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
+import { type AgentTab, isAgentTab } from "@/lib/hub-tabs";
 
 /**
  * The item a list page has open in its details dialog, kept in the URL

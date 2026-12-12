@@ -354,16 +354,16 @@ export function AgentEditScreen({ id }: { id: string }) {
         </>
       ) : (
         <>
-          {admin ? <BudgetSection agent={agent} /> : null}
+          {admin && !agent.external ? <BudgetSection agent={agent} /> : null}
           {/* A personal workspace keeps these in Advanced (ADR 0159 §3): each saves on its own, as here. A personal
               agent has neither (ADR 0283 §2). */}
-          {editShowsBrakes(personal, personalAgent) ? (
+          {!agent.external && editShowsBrakes(personal, personalAgent) ? (
             <>
               <BrakesSection agent={agent} />
               <ReportsToSection agentId={id} />
             </>
           ) : null}
-          {instructions}
+          {agent.external ? null : instructions}
         </>
       )}
 

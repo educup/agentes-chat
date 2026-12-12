@@ -94,7 +94,10 @@ test("explicit enrollment, atomic snapshots, wake-bound decisions and re-review"
   const save = {
     policyVersion: detail.policyVersion,
     activeBindingIds: [bindingId],
-    rules: [{ bindingId, roleId: role.id, context: "channel", decision: "allow" }],
+    rules: [
+      { bindingId, roleId: role.id, context: "channel", decision: "allow" },
+      { bindingId, roleId: role.id, context: "dm", decision: "deny" },
+    ],
   };
   expect((await admin("save", save)).status).toBe(200);
   expect((await admin("save", save)).status).toBe(409);

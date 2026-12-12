@@ -1934,6 +1934,7 @@ describe("the new agent's dialog", () => {
     await click(
       within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", { name: "Criar agente" }),
     );
+    await click(screen().getByRole("button", { name: /^Criar em / }));
     const dialog = screen().getByRole("dialog", { name: "Novo agente" });
     const name = within(dialog).getByRole("textbox", { name: "Nome" }) as HTMLTextAreaElement;
     // A field that wraps (a textarea), so a long name goes on over a second line instead of out of sight.

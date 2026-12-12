@@ -66,7 +66,7 @@ export function AgentFacts({
           </>
         ) : null}
       </GroupedList>
-      {detail ? (
+      {detail && !agent.external ? (
         <>
           <GroupedHeader>{usageTitle(t, i18n.language)}</GroupedHeader>
           <GroupedList>

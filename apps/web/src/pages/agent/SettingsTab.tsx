@@ -260,7 +260,8 @@ export function SettingsTab({
   const ownPersonal = ownPersonalAgent(agent, me.user.id);
   const sections = AGENT_SECTIONS.filter(
     (s) =>
-      s !== "brain" && (!agent.external || (s!=="computer"&&s!=="budget")) &&
+      s !== "brain" &&
+      (!agent.external || (s !== "computer" && s !== "budget")) &&
       (s !== "danger" || admin || ownPersonal) &&
       (s !== "editors" || !isRightHand(agent)) &&
       (!personalAgent || !PERSONAL_HIDDEN_SECTIONS.has(s)) &&

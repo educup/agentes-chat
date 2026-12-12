@@ -196,7 +196,9 @@ export function T3SettingsDialog({
                     )}
                     {thread && (
                       <>
-                        <p>{t("agentHubWeb.t3Warning")} {options.environmentId} · {thread}</p>
+                        <p>
+                          {t("agentHubWeb.t3Warning")} {options.environmentId} · {thread}
+                        </p>
                         <label htmlFor="t3-consent">
                           <Checkbox id="t3-consent" checked={accepted} onCheckedChange={setAccepted} />
                           {t("externalAgents.t3.accept")}

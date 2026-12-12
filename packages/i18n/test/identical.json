@@ -1,6 +1,8 @@
 {
   "app": {
     "pt-BR": [
+      "agentHubWeb.dot",
+      "agentHubWeb.webhook",
       "externalAgents.t3.name",
       "externalAgents.t3.title",
       "agentPage.work.brain.efforts.ultra",
@@ -386,6 +388,8 @@
       "routines.chat.emojis"
     ],
     "es": [
+      "agentHubWeb.dot",
+      "agentHubWeb.webhook",
       "externalAgents.t3.name",
       "externalAgents.t3.title",
       "agentPage.work.brain.efforts.ultra",

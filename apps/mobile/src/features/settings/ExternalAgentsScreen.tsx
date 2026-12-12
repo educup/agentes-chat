@@ -1,4 +1,3 @@
-import {router} from "@/ui/navigation";
 import type { ExternalAgent, ExternalTestWakeResult } from "@agenteschat/client";
 import { useExternalAgentActions, useExternalAgents } from "@agenteschat/client";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
@@ -14,6 +13,8 @@ import { useTranslation } from "react-i18next";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import { AgentAvatar, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
+import { router } from "@/ui/navigation";
+import { openPolicy } from "../agents/hub/PolicyScreen";
 import { openPage } from "../ai/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { agentLook } from "../shared/logic";
@@ -53,6 +54,7 @@ export function ExternalAgentsScreen() {
     chooseAction(
       x.agent.name,
       [
+        { label: t("mobile.agentHubMobile.tools"), onPress: () => openPolicy(x.agent.id) },
         { label: t("externalAgents.webhook"), onPress: onWeb },
         ...(can(x).includes("testWake")
           ? [
@@ -177,7 +179,12 @@ export function ExternalAgentsScreen() {
         <CommandBlock command={list.data.mcpUrl} copiedTitle={t("externalAgents.serverCopied")} />
         <GroupedFooter>{t("externalAgents.serverHelp")}</GroupedFooter>
         <GroupedList>
-          <GroupedRow icon="plus" label={t("externalAgents.add")} chevron onPress={()=>router.push("/new-agent/connect")} />
+          <GroupedRow
+            icon="plus"
+            label={t("externalAgents.add")}
+            chevron
+            onPress={() => router.push("/new-agent/connect")}
+          />
         </GroupedList>
         {agents.length === 0 ? (
           <GroupedFooter>{t("externalAgents.empty")}</GroupedFooter>

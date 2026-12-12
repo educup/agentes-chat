@@ -125,7 +125,7 @@ export function AgentHero({
                   {t("agent.viewMemory")}
                 </MenuItem>
               )}
-              {!agent.external && seesWorkOf(agent,me.user.id) && ownsOrManages(viewer) && (
+              {!agent.external && seesWorkOf(agent, me.user.id) && ownsOrManages(viewer) && (
                 <MenuItem icon="routines" onSelect={() => goTo("activity")}>
                   {t("agent.viewRuns")}
                 </MenuItem>

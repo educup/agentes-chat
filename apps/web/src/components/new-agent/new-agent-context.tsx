@@ -17,8 +17,8 @@ import type { ProposalReview } from "./ProposalReview";
  * mailbox and database steps) comes when it opens.
  */
 
-const LazyStart = lazyDialog(()=>import("../agent-hub/Directory").then(m=>m.Start));
-const LazyDirectory = lazyDialog(()=>import("../agent-hub/Directory").then(m=>m.Directory));
+const LazyStart = lazyDialog(() => import("../agent-hub/Directory").then((m) => m.Start));
+const LazyDirectory = lazyDialog(() => import("../agent-hub/Directory").then((m) => m.Directory));
 const LazyNewAgentDialog = lazyDialog(() => import("./NewAgentDialog").then((m) => m.NewAgentDialog));
 const LazyAgentFlight = lazyDialog(() => import("./NewAgentDialog").then((m) => m.AgentFlight));
 const LazyNewPersonalAgentDialog = lazyDialog(() =>
@@ -102,7 +102,9 @@ export interface Flight {
   from: DOMRect;
 }
 
-const NewAgentContext = createContext<{ directory:()=>void; open: (request?: NewAgentRequest) => void } | null>(null);
+const NewAgentContext = createContext<{ directory: () => void; open: (request?: NewAgentRequest) => void } | null>(
+  null,
+);
 
 /** Opens the new agent's dialog. Null outside the workspace shell (an isolated page in a test). */
 export const useNewAgent = () => useContext(NewAgentContext);
@@ -116,10 +118,13 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
   // "Para mim" or "Para o workspace" (ADR 0283 §12): a team's plain "Novo agente" on a server with personal agents.
   const [choosing, setChoosing] = useState<number | null>(null);
   const personalAgents = usePersonalAgentsServed() && !isPersonal(org);
-  const [hub,setHub]=useState<"directory"|"new"|null>(null);
+  const [hub, setHub] = useState<"directory" | "new" | null>(null);
   const open = useCallback(
     (next?: NewAgentRequest) => {
-      if(!next || !Object.keys(next).length){setHub("new");return;}
+      if (!next || !Object.keys(next).length) {
+        setHub("new");
+        return;
+      }
       const makes = can(org, "create_agents");
       // A plain "Novo agente" asks for whom first; any member makes their own personal agent.
       if (personalAgents && (!makes || !next || Object.keys(next).length === 0)) {
@@ -135,7 +140,7 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
     },
     [org, navigate, personalAgents],
   );
-  const value = useMemo(() => ({ open, directory:()=>setHub("directory") }), [open]);
+  const value = useMemo(() => ({ open, directory: () => setHub("directory") }), [open]);
   useEffect(() => {
     const onAsk = (e: Event) => open((e as CustomEvent<NewAgentRequest | null>).detail ?? undefined);
     window.addEventListener(NEW_AGENT_EVENT, onAsk);
@@ -150,8 +155,18 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
     <NewAgentContext.Provider value={value}>
       {children}
       <Suspense fallback={null}>
-        {hub==="directory" && <LazyDirectory onNew={()=>setHub("new")} onClose={()=>setHub(null)}/>}
-        {hub==="new" && <LazyStart canCreate={personalAgents||can(org,"create_agents")} onClose={()=>setHub(null)} onCreate={()=>{setHub(null);if(personalAgents)setChoosing(1);else setRequest({n:1})}}/>}
+        {hub === "directory" && <LazyDirectory onNew={() => setHub("new")} onClose={() => setHub(null)} />}
+        {hub === "new" && (
+          <LazyStart
+            canCreate={personalAgents || can(org, "create_agents")}
+            onClose={() => setHub(null)}
+            onCreate={() => {
+              setHub(null);
+              if (personalAgents) setChoosing(1);
+              else setRequest({ n: 1 });
+            }}
+          />
+        )}
         {request && (
           <LazyNewAgentDialog
             key={request.n}

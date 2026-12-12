@@ -1,6 +1,6 @@
-import { isRoleTab, type RoleTab } from "@/lib/hub-tabs";
 import { createFileRoute } from "@tanstack/react-router";
 import { Main } from "@/components/Main";
+import { isRoleTab, type RoleTab } from "@/lib/hub-tabs";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 /** Settings › Cargos › one cargo (`everyone` for Todos, `owner` for Dono), on one of its tabs (`?tab=`). */

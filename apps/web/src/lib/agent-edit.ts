@@ -2,7 +2,6 @@ import type { AgentAudience } from "@agenteschat/client";
 import type { Level, LevelState } from "@agenteschat/client/lib/access-levels";
 import {
   type AgentSection,
-
   type BrainChoice,
   budgetValue,
   sameAudience,
@@ -15,9 +14,10 @@ import { handleAfterRename } from "@agenteschat/client/lib/new-agent";
 import { type RepoChoice, sameRepoChoice } from "@agenteschat/client/lib/repos";
 import type { DrawnLook } from "@agenteschat/ui";
 
-import type {AgentTab} from "./hub-tabs";
-export {type AgentTab,agentSearch,shownAgentTab,isAgentTab} from "./hub-tabs";
+import type { AgentTab } from "./hub-tabs";
+
 export * from "@agenteschat/client/lib/agent-edit";
+export { type AgentTab, agentSearch, isAgentTab, shownAgentTab } from "./hub-tabs";
 
 /*
  * The agent page: one draft over

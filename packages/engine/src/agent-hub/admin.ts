@@ -97,7 +97,7 @@ async function writePolicy(db: Database, p: Scope, actorId: string, input: z.out
   const pairs = new Set<string>();
   const checked = new Set<string>();
   for (const r of input.rules) {
-    const key = `${r.bindingId}/${r.roleId}`;
+    const key = JSON.stringify([r.bindingId, r.roleId, r.context, r.channelId ?? null]);
     if (!roles.has(r.roleId) || !known.has(r.bindingId) || pairs.has(key)) throw stale();
     pairs.add(key);
     if (r.channelId && !checked.has(r.channelId)) {

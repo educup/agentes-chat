@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, type IconName, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { openPolicy } from "../agents/hub/PolicyScreen";
 import { Note } from "../ai/parts";
 import { confirmAction, Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
@@ -118,6 +119,9 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
       ) : null}
       <Gap />
       <GroupedList>
+        {can(org, "manage_agents") && !base ? (
+          <GroupedRow label={t("mobile.agentHubMobile.tools")} chevron onPress={() => openPolicy("", role.id)} />
+        ) : null}
         {rows.map((r) => (
           <GroupedRow
             key={r.key}

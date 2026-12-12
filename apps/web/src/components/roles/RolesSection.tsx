@@ -1,5 +1,3 @@
-import type {RoleTab} from "@/lib/hub-tabs";
-import {RoleTools} from "../agent-hub/RoleTools";
 import type { OrgRole, OrgRoles, Person } from "@agenteschat/client";
 import { useChangeRole, usePeople, useReorderRoles, useRoles } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -14,7 +12,6 @@ import {
   peopleWith,
   ROLES_MAX,
   ROLES_SEARCH_FROM,
-
   reachOf,
   reachRows,
   roleLock,
@@ -57,7 +54,9 @@ import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SettingsHeadActions } from "@/components/SettingsHead";
 import { openContextMenu } from "@/lib/context-menu";
+import type { RoleTab } from "@/lib/hub-tabs";
 import { useToast } from "@/lib/toast";
+import { RoleTools } from "../agent-hub/RoleTools";
 import { type Names, PersonRow, roleRef, useNames, useRoleNav } from "./parts";
 import { RoleAgents } from "./RoleAgents";
 import { RoleChannels } from "./RoleChannels";
@@ -746,7 +745,7 @@ function RolePage({ role, data, people, tab }: { role: OrgRole; data: OrgRoles; 
   const nav = useRoleNav();
   const [look, setLook] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const tabs:RoleTab[] = [...roleTabs(role),"tools"];
+  const tabs: RoleTab[] = [...roleTabs(role), "tools"];
   const current = tab && tabs.includes(tab) ? tab : "permissions";
   const holders = peopleWith(role, people);
   const go = (next: RoleTab) => nav.open(roleRef(role), next);
@@ -771,7 +770,7 @@ function RolePage({ role, data, people, tab }: { role: OrgRole; data: OrgRoles; 
         label={roleName(t, role)}
         items={tabs.map((id) => ({
           value: id,
-          label: id==="tools"?t("agentHubWeb.tools"):t(`rolesPage.tabs.${id}`),
+          label: id === "tools" ? t("agentHubWeb.tools") : t(`rolesPage.tabs.${id}`),
           ...(id === "people" ? { count: holders.length } : {}),
         }))}
       >
@@ -781,7 +780,9 @@ function RolePage({ role, data, people, tab }: { role: OrgRole; data: OrgRoles; 
         <TabPanel value="channels">
           <RoleChannels role={role} data={data} people={people} />
         </TabPanel>
-        <TabPanel value="tools"><RoleTools roleId={role.id}/></TabPanel>
+        <TabPanel value="tools">
+          <RoleTools roleId={role.id} />
+        </TabPanel>
         <TabPanel value="agents">
           <RoleAgents role={role} data={data} people={people} onPeople={() => go("people")} />
         </TabPanel>

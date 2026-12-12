@@ -1,4 +1,3 @@
-import {fakeHub} from "./fakes/agent-hub";
 import type {
   AccountDeletionPlan,
   AccountPermissions,
@@ -151,6 +150,7 @@ import type {
 } from "@agenteschat/client/lib/surface-view";
 import { driveFolder, isSecretFile } from "@agenteschat/ui/names";
 import { createFakeAccess } from "./fakes/access";
+import { fakeHub } from "./fakes/agent-hub";
 import { createFakeApps, type FakeApps } from "./fakes/apps";
 import { createMockArtifacts } from "./fakes/artifacts";
 import { createFakeBrowser, type FakeBrowser } from "./fakes/browser";
@@ -5471,7 +5471,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     apps: apps.client,
     integrationApps: integrationApps.client,
     externalAgents: externalAgents.client,
-    agentHub:fakeHub(),
+    agentHub: fakeHub(),
     sandbox: createFakeSandbox(ctx, (method, ...args) => state.calls.push({ method, args }), machines),
     machines: machines.client,
     devices: devices.client,
