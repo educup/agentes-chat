@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
 import { z } from "zod";
+import { changeOperation, lockOperation } from "../agent-hub/operation-store";
 import { canTalkTo, speakerOf } from "../audience";
 import { isChannelMember, requireChannelAccess } from "../channels";
 import { sha256 } from "../crypto";
@@ -58,7 +59,7 @@ async function readable(db: Database, p: Scope, id: string, requester: string | 
   if (!m) throw new NotFoundError();
   return m;
 }
-async function request(db: Database, p: Scope, id: string, roles?: string[]) {
+export async function approvalRequest(db: Database, p: Scope, id: string, roles?: string[], managed = false) {
   const source = await readable(db, p, id);
   const actor = source.authorUserId;
   if (!actor || source.authorType !== "person" || source.origin !== "app" || source.meta.readOutside === true)
@@ -87,10 +88,11 @@ async function request(db: Database, p: Scope, id: string, roles?: string[]) {
     (await standingRefusal(db, p.orgId, p.agentId, { fresh: true }))
   )
     throw new ForbiddenError();
+  if (managed && source.editedAt) throw new ForbiddenError();
   if (roles && (!privateChannel || !roles.some((id) => membership.roleIds.includes(id)) || source.editedAt))
     throw new ForbiddenError();
   const root = source.threadId ? await readable(db, p, source.threadId) : source;
-  if (root.threadId || root.channelId !== source.channelId) throw new ForbiddenError();
+  if ((managed && root.editedAt) || root.threadId || root.channelId !== source.channelId) throw new ForbiddenError();
   return {
     access: { actor_id: actor, role_ids: membership.roleIds, channel_id: channel.id, private: privateChannel },
     postId: root.id,
@@ -98,7 +100,7 @@ async function request(db: Database, p: Scope, id: string, roles?: string[]) {
   };
 }
 export async function getRequestAccess(db: Database, p: ExternalAgentPrincipal, id: string) {
-  return db.transaction(async (tx) => (await request(tx as Database, p, id)).access);
+  return db.transaction(async (tx) => (await approvalRequest(tx as Database, p, id)).access);
 }
 
 // Keep the preview on the message alone so deleting it erases the words.
@@ -110,14 +112,18 @@ export async function prepareApproval(
   channelId: string,
   threadId: string | null,
   input: Proposal,
+  managedUntil?: Date,
 ) {
   await live(db, p);
-  const { access, postId, threadId: expected } = await request(db, p, sourceMessageId, input.role_ids);
+  const { access, postId, threadId: expected } = await approvalRequest(db, p, sourceMessageId, input.role_ids);
   if (channelId !== access.channel_id || threadId !== expected) throw conflict();
   const { operation_id, title, preview, role_ids } = input;
+  if (!managedUntil && (await lockOperation(db, { orgId: p.orgId, agentId: p.agentId, operationId: operation_id })))
+    throw conflict();
   const [prior] = await db.select().from(approvals).where(operation(p, operation_id));
   const hash = digest(title, preview);
   if (prior) {
+    if (prior.managed || managedUntil) throw conflict();
     if (
       prior.sourceMessageId !== sourceMessageId ||
       prior.channelId !== channelId ||
@@ -129,7 +135,7 @@ export async function prepareApproval(
       throw conflict();
     return { duplicate: prior.messageId, requester: prior.requesterId } as const;
   }
-  const expiresAt = new Date(Date.now() + 900_000);
+  const expiresAt = managedUntil ?? new Date(Date.now() + 900_000);
   return {
     meta: {
       operation_id,
@@ -151,15 +157,17 @@ export async function prepareApproval(
         roleIds: role_ids,
         digest: hash,
         operationId: operation_id,
+        managed: !!managedUntil,
         expiresAt,
       });
-      await enqueue(db, { orgId: p.orgId, kind: EXPIRE_EXTERNAL_APPROVAL, payload: { messageId }, runAt: expiresAt });
+      if (!managedUntil)
+        await enqueue(db, { orgId: p.orgId, kind: EXPIRE_EXTERNAL_APPROVAL, payload: { messageId }, runAt: expiresAt });
     },
   } as const;
 }
 
-async function validate(db: Database, row: Row) {
-  const { access, postId, threadId } = await request(db, row, row.sourceMessageId, row.roleIds);
+export async function validateApproval(db: Database, row: Row) {
+  const { access, postId, threadId } = await approvalRequest(db, row, row.sourceMessageId, row.roleIds, row.managed);
   const reply = await readable(db, row, row.messageId, row.requesterId);
   const card = reply.meta.approval as Record<string, unknown> | undefined;
   if (
@@ -183,7 +191,7 @@ async function validate(db: Database, row: Row) {
 }
 
 // Every transition holds the operation lock. Check the deadline again after waiting for message locks.
-async function transition(
+export async function transitionApproval(
   db: Database,
   row: Row,
   status: "expired" | "approved" | "rejected" | "claimed" | "completed" | "failed" | "unknown",
@@ -213,9 +221,13 @@ async function transition(
     )
     .returning({ id: approvals.messageId });
   if (!changed) throw conflict();
+  const meta =
+    row.managed && status !== "approved"
+      ? sql`jsonb_set(${messages.meta},'{approval,preview}','""'::jsonb)`
+      : messages.meta;
   const [message] = await db
     .update(messages)
-    .set({ meta: sql`jsonb_set(${messages.meta},'{approval,status}',to_jsonb(${status}::text))` })
+    .set({ meta: sql`jsonb_set(${meta},'{approval,status}',to_jsonb(${status}::text))` })
     .where(
       and(
         eq(messages.orgId, row.orgId),
@@ -239,8 +251,8 @@ export async function expireExternalApproval(deps: Deps, orgId: string, messageI
       .from(approvals)
       .where(and(eq(approvals.orgId, orgId), eq(approvals.messageId, messageId)))
       .for("update");
-    if (!row || !["pending", "approved"].includes(row.status)) return null;
-    return transition(tx as Database, row, "expired");
+    if (!row || row.managed || !["pending", "approved"].includes(row.status)) return null;
+    return transitionApproval(tx as Database, row, "expired");
   });
   await publish(deps, message);
 }
@@ -257,6 +269,27 @@ export async function decideExternalApproval(
 ) {
   const status = input.decision === "approve" ? "approved" : "rejected";
   const message = await deps.db.transaction(async (tx) => {
+    // Lock in the same order as claim. An approval must not race a policy change.
+    const [target] = await tx
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.orgId, input.orgId),
+          eq(approvals.messageId, input.messageId),
+          eq(approvals.requesterId, input.userId),
+        ),
+      );
+    if (!target) throw new NotFoundError();
+    if (target.managed) {
+      const installs = schema.agentHubInstallations;
+      await tx
+        .select({ id: installs.agentId })
+        .from(installs)
+        .where(and(eq(installs.orgId, target.orgId), eq(installs.agentId, target.agentId)))
+        .for("share");
+    }
+    const op = target.managed ? await lockOperation(tx as Database, target) : null;
     const [row] = await tx
       .select()
       .from(approvals)
@@ -272,8 +305,17 @@ export async function decideExternalApproval(
       .for("update");
     if (!row) throw new NotFoundError();
     if (row.status !== "pending") throw conflict();
-    await validate(tx as Database, row);
-    return transition(tx as Database, row, status);
+    await validateApproval(tx as Database, row);
+    if (row.managed) {
+      if (op?.state !== "pending_approval" || op.requesterId !== input.userId || op.messageId !== row.sourceMessageId)
+        throw conflict();
+      if (status === "approved") {
+        const { revalidateDecision } = await import("../agent-hub/operations");
+        await revalidateDecision(tx as Database, op);
+      }
+      await changeOperation(tx as Database, op, status === "approved" ? "ready" : "cancelled");
+    }
+    return transitionApproval(tx as Database, row, status);
   });
   await publish(deps, message);
   return { status };
@@ -290,6 +332,7 @@ export async function claimApproval(deps: Deps, p: ExternalAgentPrincipal) {
           eq(approvals.orgId, p.orgId),
           eq(approvals.agentId, p.agentId),
           eq(approvals.status, "approved"),
+          eq(approvals.managed, false),
           sql`${approvals.expiresAt}>clock_timestamp()`,
         ),
       )
@@ -298,8 +341,8 @@ export async function claimApproval(deps: Deps, p: ExternalAgentPrincipal) {
     for (const row of candidates) {
       if (row.decidedBy !== row.requesterId) continue;
       try {
-        const content = await validate(db, row);
-        const message = await transition(db, row, "claimed");
+        const content = await validateApproval(db, row);
+        const message = await transitionApproval(db, row, "claimed");
         return {
           message,
           approval: {
@@ -333,9 +376,10 @@ export async function finishApproval(
     await live(tx as Database, p);
     const [row] = await tx.select().from(approvals).where(operation(p, id)).for("update");
     if (!row) throw new NotFoundError();
+    if (row.managed) throw new NotFoundError();
     if (row.status === status) return null;
     if (row.status !== "claimed") throw conflict();
-    return transition(tx as Database, row, status);
+    return transitionApproval(tx as Database, row, status);
   });
   await publish(deps, message);
   return { status };
