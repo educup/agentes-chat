@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -26,6 +26,7 @@ const widthIs = (query: string) => {
 };
 
 afterEach(() => {
+  setSystemTime();
   cleanup();
   media?.mockRestore();
   media = null;
@@ -289,6 +290,7 @@ describe("the members column", () => {
   });
 
   test("an agent out of its plan: one short line with no emoji, the whole line on hover and on its card", async () => {
+    setSystemTime(new Date(2026, 9, 21, 12));
     widthIs(DESKTOP_QUERY);
     const until = new Date(Date.now() + 60_000).toISOString();
     const state = seedState({
@@ -337,6 +339,7 @@ describe("the members column", () => {
   });
 
   test("agents out of office or paused sit under Offline, faded as the people there, saying why; a run brings one back", async () => {
+    setSystemTime(new Date(2026, 9, 21, 12));
     widthIs(DESKTOP_QUERY);
     const until = new Date(Date.now() + 60_000).toISOString();
     const state = seedState({
