@@ -6,6 +6,7 @@ import {
   type ActionServices,
   AntigravityBrain,
   APP_FAULT_HINT,
+  APPROVAL_DECISION,
   type ArtifactDeps,
   agentScopeFromDb,
   authorizeStream,
@@ -102,6 +103,7 @@ import {
   createWorkspaceToolSource,
   createWorkToolSource,
   DevinBrain,
+  deliverDecision,
   deliverExternalWebhook,
   deliverT3,
   deliverToApp,
@@ -114,6 +116,7 @@ import {
   ensureCodeSessionsOn,
   envSpeechEngines,
   expireExternalApproval,
+  expireOperation,
   FORUM_RESOLVE_JOB,
   feedbackDestination,
   type GatewayEmbeddings,
@@ -136,6 +139,7 @@ import {
   messageRouter,
   noteWakeIntent,
   notifyOwnerOnBudget,
+  OPERATION_EXPIRY,
   OpencodeBrain,
   officeLiveExporter,
   outboundFetch,
@@ -1046,6 +1050,13 @@ export function buildEngine(o: EngineOptions) {
   const handlers = createJobHandlers(jobDeps);
   // An agent's reply where an integration app reads, to the app's webhook (ADR 0251), through the address-checking fetch.
   const integrationDelivery = { db, keyWrappers, fetch: o.integrationFetch ?? outboundFetch() };
+  handlers[OPERATION_EXPIRY] = async (job) => {
+    if (job.orgId)
+      await expireOperation(
+        { db, pubsub: adapters.pubsub },
+        { orgId: job.orgId, agentId: String(job.payload.agentId), operationId: String(job.payload.operationId) },
+      );
+  };
   handlers[EXPIRE_EXTERNAL_APPROVAL] = async (job) => {
     if (job.orgId)
       await expireExternalApproval({ db, pubsub: adapters.pubsub }, job.orgId, String(job.payload.messageId));
@@ -1070,6 +1081,18 @@ export function buildEngine(o: EngineOptions) {
     keyWrappers,
     fetch: o.externalFetch ?? callbackFetch({ resolveHost: o.resolveHost }),
     publicUrl: config.PUBLIC_URL,
+  };
+  handlers[APPROVAL_DECISION] = async (job) => {
+    const { agentId, operationId, state, id } = job.payload;
+    if (job.orgId)
+      await deliverDecision(
+        externalDelivery,
+        job.orgId,
+        String(agentId),
+        String(operationId),
+        String(state),
+        String(id),
+      );
   };
   handlers[MCP_EVENT_DELIVERY_JOB] = async (job) => {
     await deliverWakeEvent(externalDelivery, String(job.payload.subscriptionId), String(job.payload.wakeId));
