@@ -11,7 +11,7 @@ const meta = {
   },
 } satisfies Meta;
 export default meta;
-function forum(button?: string) {
+function forum(button?: string, next?: string) {
   const state = seedState();
   seedForum(state);
   if (button === "Planning the next release") seedDecision(state);
@@ -21,7 +21,12 @@ function forum(button?: string) {
     play: async () => {
       const page = within(document.body);
       await page.findByText("Planning the next release");
-      if (button) await userEvent.click(await page.findByRole("button", { name: button }));
+      if (button)
+        await userEvent.click(await page.findByRole(button === "Board" ? "radio" : "button", { name: button }));
+      if (next) {
+        await userEvent.click(await page.findByRole("radio", { name: /Automations/ }));
+        await userEvent.click(await page.findByRole("button", { name: next }));
+      }
     },
   });
 }
@@ -30,3 +35,5 @@ export const Board: StoryObj = forum("Board");
 export const NewPost: StoryObj = forum("New post");
 export const Settings: StoryObj = forum("Forum settings");
 export const Approval: StoryObj = forum("Planning the next release");
+export const Filters: StoryObj = forum("Filters");
+export const Automation: StoryObj = forum("Forum settings", "Add automation");
