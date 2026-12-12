@@ -4832,6 +4832,8 @@
   },
   "mobile-features": {
     "pt-BR": [
+      "agentHubMobile.dot",
+      "agentHubMobile.grok",
       "dashboards.example.status2",
       "browser.live.key.Enter",
       "browser.live.key.Escape",
@@ -4877,6 +4879,8 @@
       "aiHub.choice.api"
     ],
     "es": [
+      "agentHubMobile.dot",
+      "agentHubMobile.grok",
       "dashboards.example.share2",
       "devices.os.android",
       "devices.os.ios",

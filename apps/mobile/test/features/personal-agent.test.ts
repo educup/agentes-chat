@@ -49,7 +49,7 @@ describe("a personal workspace's agent", () => {
     expect(editShowsBrakes(false, true)).toBe(false);
     // The screen shows them only where `editShowsBrakes` says, with the workspace's mode and the agent's scope.
     expect(edit).toMatch(
-      /\{editShowsBrakes\(personal, personalAgent\) \? \(\s*<>\s*<BrakesSection agent=\{agent\} \/>\s*<ReportsToSection agentId=\{id\} \/>/,
+      /\{!agent\.external && editShowsBrakes\(personal, personalAgent\) \? \(\s*<>\s*<BrakesSection agent=\{agent\} \/>\s*<ReportsToSection agentId=\{id\} \/>/,
     );
     expect(edit).toContain("const { personal, others } = usePersonalView();");
     expect(edit).toMatch(/const personalAgent = isPersonalAgent\(/);
