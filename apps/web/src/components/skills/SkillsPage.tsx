@@ -183,7 +183,7 @@ export function SkillsPage({
         <SkillFaces ids={s.agentIds ?? []} nameOf={nameOf} />
         {!forAgent && (
           <span className="sk-num tabular" data-zero={weekUses === 0 || undefined}>
-            {weekUses > 0 ? weekUses : "—"}
+            {weekUses > 0 ? weekUses : "-"}
           </span>
         )}
         <span className="sk-row__end">
@@ -231,7 +231,7 @@ export function SkillsPage({
         <SkillFaces ids={who} nameOf={nameOf} />
         {!forAgent && (
           <span className="sk-num tabular" data-zero={uses === 0 || undefined}>
-            {uses > 0 ? uses : "—"}
+            {uses > 0 ? uses : "-"}
           </span>
         )}
         {/* Opens the repository's skills: the chevron, and the whole row through it. */}

@@ -392,7 +392,7 @@ const masked = (
  * 3. decrypt the org's credential (or ask the platform-credential adapter);
  * 4. stream through the provider interface;
  * 5. record tokens and cost with `org_id`, `agent_id` and `kind`, and settle
- *    the reservation to the actual cost — also when the stream fails midway
+ *    the reservation to the actual cost · also when the stream fails midway
  *    (partial usage, flagged `partial`).
  * Keys exist in memory only for the duration of the call.
  */

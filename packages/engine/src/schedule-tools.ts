@@ -394,7 +394,7 @@ function routineLine(
   // Its runs' details are its text too: only their outcome where its text can't be shown.
   const runs = r.recentRuns.slice(0, LISTED_RUNS).map((run) => runText(run, zone, readsRecords && fitsHere));
   return [
-    `${r.id} — ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger, !fitsHere)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
+    `${r.id} · ${handle ? `@${handle} ` : ""}"${r.name}" (${stateText(r)}): ${whenText(r.trigger, !fitsHere)}; next: ${next}; reports in ${where}; ${reportText(r)}`,
     `  ${text}`,
     ...(runs.length > 0 ? [`  last runs: ${runs.join("; ")}`] : []),
   ].join("\n");
@@ -434,7 +434,7 @@ async function routineChannelAccess(ctx: ToolContext, channelIds: string[]) {
 
 /**
  * Whether a routine's text (instructions, run details, mail filters) may be repeated in this conversation (ADR 0017):
- * everyone who may read it here also sees where the routine reports — its conversation, or for a routine that
+ * everyone who may read it here also sees where the routine reports · its conversation, or for a routine that
  * reports in a DM or the Drive (its creator's), a conversation only its creator reads. What the person behind the run
  * may see in Settings is not enough: whoever else reads this conversation would read it too.
  */
@@ -1143,7 +1143,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
     {
       name: "update_routine",
       description:
-        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" — then nothing comes to the old conversation), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
+        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" · then nothing comes to the old conversation), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
       scope: SCHEDULE_SCOPE,
       inputSchema: {
         type: "object",
@@ -1358,7 +1358,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (!requester) return noRequester;
           const list = await listReminders(ctx.db, requester, ctx.orgId);
           if (list.length === 0) return { content: "No pending reminders." };
-          return { content: list.map((r) => `${r.id} — ${r.description}: ${r.message}`).join("\n") };
+          return { content: list.map((r) => `${r.id} · ${r.description}: ${r.message}`).join("\n") };
         } catch (error) {
           return failed(error);
         }

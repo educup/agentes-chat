@@ -11,7 +11,7 @@ import {
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import { formatMonth, formatPercent, formatShortDate, namesText, relativeTime } from "@agenteschat/client/lib/format";
 import { JOIN_NOTE_MAX, sendsEmail } from "@agenteschat/client/lib/join-requests";
-import { can, makesAgents } from "@agenteschat/client/lib/permissions";
+import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { grants, rolesOf } from "@agenteschat/client/lib/roles";
 import { isEmail } from "@agenteschat/client/lib/text";
@@ -58,7 +58,6 @@ import { useCopied } from "@/components/invite/copied";
 import { LocalOnlyInvites } from "@/components/invite/InviteLinkPanel";
 import { State, Who, whenWords } from "@/components/invite/InviteRows";
 import { LoadingList } from "@/components/Loading";
-import { CreateAgentLink } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { MailLoss, mailTitle } from "@/components/roles/RolePeople";
@@ -331,7 +330,15 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
         </section>
 
         <section aria-labelledby="sec-agents" className="section section--tight">
-          <GroupHeading id="sec-agents" title={t("members.agents")} aside={makesAgents(org) && <CreateAgentLink />} />
+          <GroupHeading
+            id="sec-agents"
+            title={t("members.agents")}
+            aside={
+              <Link className="ac-link" to="/org/$orgId/agents" params={{ orgId: org.id }}>
+                {t("agentHubWeb.browse")}
+              </Link>
+            }
+          />
           <List>
             {dir.agents.length === 0 && <div className="ac-list__row muted">{t("members.noAgents")}</div>}
             {dir.agents.map((a) => {

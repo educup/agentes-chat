@@ -15,7 +15,7 @@ Everything the app does, and everything else about self-hosting it, is in
 
 These steps were run once, end to end, on Coolify 4.7.5 with Traefik 3.7: a Docker Compose
 application from this repository, the `sslip.io` address it generates, then the move to a real
-domain — certificate issued, `PUBLIC_URL` following the domain, both containers healthy.
+domain - certificate issued, `PUBLIC_URL` following the domain, both containers healthy.
 
 ## Requirements
 
@@ -122,7 +122,7 @@ Model keys are not here: each organization adds its own under **Settings → AI 
 Every setting the app reads is in the repository's
 [`.env.example`](../../.env.example): what it does, its default, and how to turn it on. Coolify
 writes the resource's variables into `.env` and passes that file to every container, so a setting
-reaches the app without editing `docker-compose.yaml` — paste `KEY=value` under **Environment
+reaches the app without editing `docker-compose.yaml` - paste `KEY=value` under **Environment
 Variables** (the bulk editor takes plain lines), save, redeploy.
 
 Four settings in that file belong to Coolify, and pasting them empty breaks the instance:
@@ -131,7 +131,7 @@ Four settings in that file belong to Coolify, and pasting them empty breaks the 
 The ones most instances change: `SMTP_URL` or `MILLIONSEND_API_KEY` (invitations, password
 resets and budget alerts; without them those emails go to the container log instead),
 `GOOGLE_CLIENT_ID`/`GITHUB_CLIENT_ID` (sign-in), `SOURCE_URL` (where the About screen points
-for this instance's source, AGPL-3.0 §13 — set it if you run a modified version), `S3_*` (files
+for this instance's source, AGPL-3.0 §13 - set it if you run a modified version), `S3_*` (files
 in a bucket instead of the volume), `LOG_LEVEL`.
 
 Two defaults send data to the project that makes agentes.chat:
@@ -149,21 +149,21 @@ Change `AGENTES_IMAGE` to a version tag (`ghcr.io/agentes-chat/agentes:1.4.0`) o
 `latest` and redeploy. Migrations run on boot; no separate step.
 
 Coolify's **Rollback** page deploys older images of applications it built itself, which is not
-this resource. To go back, set `AGENTES_IMAGE` to the previous tag and redeploy — and note that
+this resource. To go back, set `AGENTES_IMAGE` to the previous tag and redeploy - and note that
 migrations do not reverse. Keep the previous tag next to your backups.
 
 After an upgrade, `bun run docs:env` regenerates `.env.example`: read it again for the settings a
 new version adds.
 
 A redeploy imports the branch at the new commit and parses `docker-compose.yaml` again, so a
-change to the stack itself — a new `image`, `command`, `healthcheck`, or service in the file —
+change to the stack itself - a new `image`, `command`, `healthcheck`, or service in the file -
 takes effect without any step here. Two things it cannot do for you:
 
 - **A new setting with no default** (`${SOME_VAR:?}` in the file) fails the deploy until you add
   it in **Environment Variables**. Migrations running on boot also never touch values stored in
   Coolify, such as `POSTGRES_PASSWORD`.
 - **A Postgres major-version bump** (pg18 to pg19) does not start on the existing data volume.
-  Dump the database, deploy, restore into the empty volume — §9.
+  Dump the database, deploy, restore into the empty volume - §9.
 
 Point the application at the upstream repository once this file is merged there; until then it is
 the fork's branch.
@@ -228,7 +228,7 @@ The metadata at the top of `docker-compose.yaml` (`documentation`, `slogan`, `ca
 copy it into `coollabsio/coolify` as `templates/compose/agenteschat.yaml`, add the logo, and a
 page in `coollabsio/coolify-docs`. Whether to publish that is the Coolify maintainers' call.
 
-The two flows differ only in how the resource is created, not in what runs — the same compose,
+The two flows differ only in how the resource is created, not in what runs - the same compose,
 the same two containers:
 
 | | from this repository (above) | as a catalog template |

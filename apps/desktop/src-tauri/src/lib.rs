@@ -429,7 +429,7 @@ pub(crate) fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
     let educup_releases = app.config().identifier == servers::EDUCUP_IDENTIFIER
         && matches!(
             url,
-            "https://github.com/educup/educup-chat/releases"
+            "https://github.com/educup/educup-os/releases"
                 | "https://github.com/educup/agentes-chat/releases"
         );
     if educup_releases || is_sign_in_url(url) || is_app_download(url) || is_help_page(url) {

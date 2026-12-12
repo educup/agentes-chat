@@ -205,7 +205,7 @@ describe("push relay routes", () => {
       {
         to: android.to,
         platform: "android",
-        title: "EducUp Chat",
+        title: "EducUp OS",
         body: "You have a new notification",
         data: { server },
         priority: "high",
@@ -215,7 +215,7 @@ describe("push relay routes", () => {
       {
         to: ios.to,
         platform: "ios",
-        title: "EducUp Chat",
+        title: "EducUp OS",
         body: "You have a new notification",
         data: { server },
         priority: "high",

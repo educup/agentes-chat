@@ -3,6 +3,22 @@ import type { Widen } from "@agenteschat/i18n/widen";
 /** The screens' strings in English, the source: every other language follows this shape. */
 export const featureKeysEn = {
   agentHubMobile: {
+    mobileScopeHint: "Personal agents are yours. Shared agents are available to their assigned audience.",
+    mobileCatalogSetup: "Catalog settings",
+    mobileMatched: "{{shown}} of {{total}} tools",
+    mobileSelected: "Edit selection ({{total}})",
+    mobileSelectFiltered: "Select all results ({{total}})",
+    mobileEnabledTools: "Enabled",
+    mobileChangedTools: "Changed",
+    mobileMoreTools: "Show more ({{remaining}} left)",
+    mobileToolFilters: "More filters",
+    mobileGlobalOn: "Enable for this agent",
+    mobileGlobalOff: "Disable for this agent",
+    mobileRoleOnly: "Role rules only. Inactive tools stay off until enabled for this agent.",
+    mobileToolSource: "Source",
+    mobileToolEffect: "Action type",
+    mobileRule: "Role rule",
+    mobileSetupHint: "Enable tools for the agent, then choose which roles can use them and where.",
     access: "Access",
     active: "Active for this agent",
     all: "All",

@@ -49,7 +49,7 @@ migrations=packages/db/migrations
 if [[ -z $sha ]]; then
   command -v gh >/dev/null || fail 'install gh or specify --sha'
   fork=$(gh api repositories/1489106687 --jq .full_name) ||
-    fail 'could not resolve the EducUp Chat repository; use --sha with a verified commit'
+    fail 'could not resolve the EducUp OS repository; use --sha with a verified commit'
   run=$(gh run list --repo "$fork" --workflow fork-deploy.yml --event workflow_dispatch \
     --limit 1 --json databaseId,conclusion \
     --jq '.[] | select(.conclusion == "success") | .databaseId') ||

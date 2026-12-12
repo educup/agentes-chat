@@ -253,7 +253,7 @@ export function describeElement(e: ScreenElement, max = 220): string {
     .slice(0, max + 64)
     .replace(/^-\s+/, "")
     .replace(/\s*\[ref=e\d+\]/, "");
-  const where = e.context.length > 0 ? ` — in ${e.context.join(" › ")}` : "";
+  const where = e.context.length > 0 ? ` · in ${e.context.join(" › ")}` : "";
   const text = `${own}${where}`;
   return text.length > max ? `${cutText(text, max - 1)}…` : text;
 }

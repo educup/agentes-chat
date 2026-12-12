@@ -643,7 +643,7 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     const how = within(flow()).getByRole("radiogroup", { name: "Como entrar" });
     expect(within(how).getByRole("radio", { name: "App OAuth próprio" }).getAttribute("aria-checked")).toBe("true");
     expect(flow().textContent).toContain(
-      "Linear só deixa entrar apps que aprovou, e o EducUp Chat ainda não foi aprovado. Dá para conectar com um app seu lá.",
+      "Linear só deixa entrar apps que aprovou, e o EducUp OS ainda não foi aprovado. Dá para conectar com um app seu lá.",
     );
     // Under our words, the server's: which one refused and why.
     expect(flow().querySelector(".cflow__said")?.textContent).toBe(

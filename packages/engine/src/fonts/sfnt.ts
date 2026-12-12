@@ -2,7 +2,7 @@ import { inflateSync } from "node:zlib";
 
 /**
  * A font file read the safe way (ADR 0220 §2): what the server needs of a font a person or an agent uploads, or of one
- * the server ships — its names, its embedding rights, its weight and slant, and the metrics to measure text with —
+ * the server ships · its names, its embedding rights, its weight and slant, and the metrics to measure text with —
  * from TrueType or OpenType (CFF) data, also inside a WOFF. Every offset is checked against the file, every count is
  * capped, and anything off-shape is a `FontError`, never a crash or a read past the bytes. Outlines aren't read here
  * (PDF subsetting is `ttf.ts`, for the server's own TrueType files).

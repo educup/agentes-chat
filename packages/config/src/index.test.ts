@@ -31,7 +31,7 @@ function vapidPair() {
 describe("loadConfig", () => {
   test("a release token selects EducUp by default and accepts an explicit release repository", () => {
     const env = { ...valid, DESKTOP_RELEASES_TOKEN: "ghp_test" };
-    expect(loadConfig(env).DESKTOP_RELEASES_REPO).toBe("educup/educup-chat");
+    expect(loadConfig(env).DESKTOP_RELEASES_REPO).toBe("educup/educup-os");
     expect(loadConfig({ ...env, DESKTOP_RELEASES_REPO: "selfhost/builds" }).DESKTOP_RELEASES_REPO).toBe(
       "selfhost/builds",
     );

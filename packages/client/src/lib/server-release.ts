@@ -8,7 +8,7 @@ import { compareVersions, isNewer } from "./versions";
  * release polling. The helpers also support clients that supply release information.
  */
 
-const REPO = "educup/educup-chat";
+const REPO = "educup/educup-os";
 const SOURCE = `https://github.com/${REPO}`;
 /** The newest releases first; the desktop app's (`desktop-v…`) and the helpers' tags are among them. */
 export const SERVER_RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;

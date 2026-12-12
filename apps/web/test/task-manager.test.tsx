@@ -1012,7 +1012,7 @@ describe("returns agents set (Retornos)", () => {
     expect(row.querySelector(".tm-hit small")?.textContent).toBe("Atlas · #eng");
     expect(row.querySelector(".tm-cell--state")?.textContent).toBe(`Às ${formatTime("pt-BR", soon.at)}`);
     expect(row.querySelector(".tm-cell--time")?.textContent).toBe("em 33 min");
-    expect(row.querySelector(".tm-cell--use")?.textContent).toBe("—");
+    expect(row.querySelector(".tm-cell--use")?.textContent).toBe("-");
     // One line: what it leaves out is in its tip.
     expect(tipOf(row)).toContain("Atlas · #eng");
     const other = rowOf("rever a fila do suporte");
@@ -1203,10 +1203,10 @@ describe("a computer's line", () => {
     expect(stateOf(checkout)).toEqual(["Na fila · começa em seguida"]);
     // Grey with the clock: it waits on its computer, not on me.
     expect(checkout.querySelector(".tm-state[data-wait]")).toBeNull();
-    expect(checkout.querySelector(".tm-cell--use")?.textContent).toBe("—");
+    expect(checkout.querySelector(".tm-cell--use")?.textContent).toBe("-");
     const report = rowOf("Gerar o relatório");
     expect(stateOf(report)).toEqual(["Na fila · começa em seguida"]);
-    expect(report.querySelector(".tm-cell--use")?.textContent).toBe("—");
+    expect(report.querySelector(".tm-cell--use")?.textContent).toBe("-");
     expect(document.querySelector(".tm-sum")?.textContent).toBe("3 trabalhando1 espera você");
   });
 

@@ -21,7 +21,7 @@ const isRequired = (def: EnvVarDefinition) => !def.schema.safeParse(undefined).s
 
 function renderEnvExample(): string {
   const lines = [
-    "# Generated from packages/config/src/schema.ts — do not edit by hand.",
+    "# Generated from packages/config/src/schema.ts. Do not edit by hand.",
     "# Run `bun run docs:env` after changing the schema.",
     "# Copy to `.env` and fill in the required values. Tests never read this file.",
     "",

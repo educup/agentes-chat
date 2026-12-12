@@ -123,10 +123,10 @@ describe("Configurações → Armazenamento", () => {
     fakeMachinesOf.get(api)?.setSetup({ state: "ready", machineId: "machine_1" });
     await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
     await settle(5);
-    const ours = within(section()).getByRole("radio", { name: /Armazenamento do EducUp Chat/ });
+    const ours = within(section()).getByRole("radio", { name: /Armazenamento do EducUp OS/ });
     expect(ours.getAttribute("aria-checked")).toBe("true");
     expect(text(ours.closest("label"))).toBe(
-      "Armazenamento do EducUp ChatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
+      "Armazenamento do EducUp OSSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
     );
     expect(section().textContent).not.toContain("Este servidor");
   });
@@ -563,11 +563,11 @@ describe("Configurações → Armazenamento", () => {
 
     await back(true);
     expect(section().textContent).toContain(
-      "Copia para o seu bucket os arquivos que o armazenamento do EducUp Chat ainda guarda.",
+      "Copia para o seu bucket os arquivos que o armazenamento do EducUp OS ainda guarda.",
     );
-    await click(within(section()).getByRole("button", { name: "Voltar para o armazenamento do EducUp Chat" }));
-    const cloud = screen().getByRole("dialog", { name: "Voltar para o armazenamento do EducUp Chat?" });
-    expect(cloud.textContent).toContain("Novos arquivos voltam para o armazenamento do EducUp Chat.");
+    await click(within(section()).getByRole("button", { name: "Voltar para o armazenamento do EducUp OS" }));
+    const cloud = screen().getByRole("dialog", { name: "Voltar para o armazenamento do EducUp OS?" });
+    expect(cloud.textContent).toContain("Novos arquivos voltam para o armazenamento do EducUp OS.");
   });
 });
 

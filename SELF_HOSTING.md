@@ -1,6 +1,6 @@
-# Self-hosting EducUp Chat
+# Self-hosting EducUp OS
 
-EducUp Chat is the [AGPL-3.0](LICENSE) fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) maintained by EducUp. The **Quick start** example describes upstream. For the fork’s Compose images and installer, follow the EducUp instructions below. See [COMMERCIAL.md](COMMERCIAL.md) for upstream's commercial licensing terms.
+EducUp OS is the [AGPL-3.0](LICENSE) fork of [agentes-chat/agentes-chat](https://github.com/agentes-chat/agentes-chat) maintained by EducUp. The **Quick start** example describes upstream. For the fork’s Compose images and installer, follow the EducUp instructions below. See [COMMERCIAL.md](COMMERCIAL.md) for upstream's commercial licensing terms.
 
 ## EducUp fork
 
@@ -68,8 +68,8 @@ tailnet can open it: no domain, no open port, nothing on the public internet.
 4. **Install.** On the server:
 
    ```sh
-   git clone --branch next https://github.com/educup/educup-chat.git
-   cd agentes-chat
+   git clone --branch next https://github.com/educup/educup-os.git
+   cd educup-os
    bun install --frozen-lockfile
    bun run --filter '@agenteschat/setup' build
    AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" sh install.sh --dir "$PWD"
@@ -118,7 +118,7 @@ it runs itself again with `sudo` before anything else when it has no access to D
 nothing. To read it before it runs:
 
 ```sh
-curl -fsSLo install-educup.sh https://chat.educup.io/install
+curl -fsSLo install-educup.sh https://os.educup.io/install
 less install-educup.sh
 AGENTES_INSTALL_SETUP="$PWD/packages/setup/dist/index.js" sh install-educup.sh --dir "$PWD"
 ```
@@ -231,7 +231,7 @@ sign-in. The servers the app opens are also listed in **Settings › This Mac �
 - **Linux, a server or a VM:** **Settings › Devices › Connect a device** shows the command, and
   Agent computers below explains it.
 
-Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/educup-chat`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
+Download links in **Settings › Devices** and onboarding use this server's release endpoints. To make builds available, set `DESKTOP_RELEASES_TOKEN` to a GitHub token with read-only contents access to the release repository. `DESKTOP_RELEASES_REPO` defaults to `educup/educup-os`. Set it explicitly if you publish your own builds elsewhere. The server reads `desktop-v*` releases for desktop downloads and `v*` releases for native server packages. Release downloads are unavailable when the token is unset. The EducUp desktop app's automatic update checks and installs are disabled.
 
 </details>
 
@@ -580,7 +580,7 @@ The setup's **This machine only** choice runs agentes.chat at http://localhost:3
 laptop. By hand, in an empty directory:
 
 ```sh
-curl -fsSLO https://chat.educup.io/install/docker-compose.yml
+curl -fsSLO https://os.educup.io/install/docker-compose.yml
 (umask 077 && printf 'AGENTES_SECRET=%s\nPOSTGRES_PASSWORD=%s\nPUBLIC_URL=http://localhost:3000\n' "$(openssl rand -base64 48)" "$(openssl rand -hex 24)" > .env)
 docker compose up -d
 ```
@@ -1313,7 +1313,7 @@ Never messages, prompts, tool calls, pages or files.
 
 **Feedback.** Configure `FEEDBACK_EMAIL` and an email transport to send feedback to the instance operator. When someone submits feedback, the email includes their text, name and address, workspace details, context, and any images they attach. The fork disables the upstream feedback relay, including queued jobs that name it.
 
-**Downloads and updates.** The EducUp server serves the installer and the Compose file for its deployed build at `https://chat.educup.io/install` and `/install/docker-compose.yml`. Setup uses local files from the checkout and the images published by EducUp. It downloads runtime dependencies only as needed. The desktop fork does not poll the upstream update feed.
+**Downloads and updates.** The EducUp server serves the installer and the Compose file for its deployed build at `https://os.educup.io/install` and `/install/docker-compose.yml`. Setup uses local files from the checkout and the images published by EducUp. It downloads runtime dependencies only as needed. The desktop fork does not poll the upstream update feed.
 
 **Newer releases.** Settings › About keeps the local version and flags connected computers that speak a newer protocol. It makes no GitHub release request. See Upgrades and [FORK.md](FORK.md) for the fork's release workflow.
 
@@ -2022,7 +2022,7 @@ computer's backups: they hold sign-ins. The server's database never has them.
 For EducUp production, use the Fork deploy workflow in [FORK.md](FORK.md). On a separate instance tracking the moving `next` image, download the current fork Compose file before pulling and restarting.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/educup/educup-chat/next/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/educup/educup-os/next/docker-compose.yml
 docker compose pull
 docker compose up -d
 ```
@@ -2178,8 +2178,8 @@ setup from a checkout. You need Git, Docker and [Bun](https://bun.sh) (`packageM
 package.json names the version):
 
 ```sh
-git clone --branch next https://github.com/educup/educup-chat.git
-cd agentes-chat
+git clone --branch next https://github.com/educup/educup-os.git
+cd educup-os
 bun install
 bun run --filter '@agenteschat/setup' build
 docker build -t ghcr.io/educup/agentes:next .

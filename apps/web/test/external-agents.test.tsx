@@ -313,7 +313,9 @@ test("T3 Code starts with a personal agent and opens connection settings", async
   const api = createFakeApi(state);
   await renderApp(`/org/${ORG_ID}/settings/external`, { api });
   await settle(6);
-  await click(section().getByRole("button", { name: "Adicionar T3 Code" }));
+  expect(section().queryByRole("button", { name: "Adicionar T3 Code" })).toBeNull();
+  await click(section().getByRole("button", { name: "Adicionar agente externo" }));
+  await click(choice("T3 Code"));
   expect(choice("Para mim").getAttribute("aria-checked")).toBe("true");
   await act(async () => fireEvent.change(byId("t3-name"), { target: { value: "Sample" } }));
   await act(async () => fireEvent.change(byId("t3-handle"), { target: { value: "sample" } }));

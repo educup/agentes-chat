@@ -48,7 +48,7 @@ export interface EnvVarDefinition {
 const DSN = /^https?:\/\/[^@/\s]+@[^/\s]+\/(?:[^\s]*\/)?\d+$/;
 const DSN_MESSAGE = "must be a DSN such as https://<key>@errors.example.com/1";
 
-const DEFAULT_RELEASES_REPO = "educup/educup-chat";
+const DEFAULT_RELEASES_REPO = "educup/educup-os";
 
 /** `host=secret` pairs: a bare lower-case host name, and a secret of 32 characters or more with no comma or space. */
 const HOST_NAME = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*";
@@ -164,7 +164,7 @@ export const envVars = {
   SOURCE_URL: {
     schema: z.url().default(brand.sourceUrl),
     description:
-      "Where people get this server's source code, shown as \"Source code\" on the About screen of every app (AGPL-3.0 section 13). Running a modified version: point it at your modified source. Default: the EducUp Chat fork's public repository.",
+      "Where people get this server's source code, shown as \"Source code\" on the About screen of every app (AGPL-3.0 section 13). Running a modified version: point it at your modified source. Default: the EducUp OS fork's public repository.",
     section: "Server",
     example: "https://github.com/your-org/your-fork",
   },

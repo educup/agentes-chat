@@ -1013,15 +1013,15 @@ describe("Menu", () => {
 });
 
 describe("Logo, Icon, Meter", () => {
-  test("the logo names EducUp Chat and loads Vilin", () => {
+  test("the logo names EducUp OS and loads Vilin", () => {
     const { container } = render(
       <>
         <Logo />
         <Logo variant="expanded" />
       </>,
     );
-    const logos = body().getAllByRole("img", { name: "EducUp Chat" });
-    expect(logos.map((logo) => logo.textContent)).toEqual(["EducUp Chat", "EducUp Chat"]);
+    const logos = body().getAllByRole("img", { name: "EducUp OS" });
+    expect(logos.map((logo) => logo.textContent)).toEqual(["EducUp OS", "EducUp OS"]);
     expect(container.querySelector("svg.ac-logo__mark image")?.getAttribute("href")).toBe("/favicon.svg");
   });
 
@@ -1033,8 +1033,8 @@ describe("Logo, Icon, Meter", () => {
       </>,
     );
     const [main, expanded] = [...container.querySelectorAll(".ac-logo")];
-    expect(main?.querySelector(":scope > span")?.textContent).toBe("EducUp Chat");
-    expect(expanded?.querySelector(":scope > span")?.textContent).toBe("EducUp Chat");
+    expect(main?.querySelector(":scope > span")?.textContent).toBe("EducUp OS");
+    expect(expanded?.querySelector(":scope > span")?.textContent).toBe("EducUp OS");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     expect(css).toMatch(/\n\.ac-logo > span,\n\.ac-logo__word > span \{\n {2}text-box: trim-both cap alphabetic;\n\}/);
     // Funnel Display's cap height stands 0.027em above its capitals: the mark moves down half that.

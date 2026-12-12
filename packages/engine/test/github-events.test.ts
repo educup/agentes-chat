@@ -304,7 +304,7 @@ describe("what happens on GitHub wakes the agent it concerns (ADR 0156)", () => 
     expect(
       await deliver("issue_comment", commentOn(12, "Bump deps", { id: 8, login: "renovate[bot]", type: "Bot" })),
     ).toBe(false);
-    for (const line of ["Dev, agente de ana no EducUp Chat", "Dev, agente de ana no agentes.chat"]) {
+    for (const line of ["Dev, agente de ana no EducUp OS", "Dev, agente de ana no agentes.chat"]) {
       const signed = signedBody("Fixed in the last commit.", line);
       expect(await deliver("issue_comment", commentOn(12, signed))).toBe(false);
     }

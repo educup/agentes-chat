@@ -1,4 +1,4 @@
-"NSMicrophoneUsageDescription" = "EducUp Chat uses the microphone to record voice messages.";
+"NSMicrophoneUsageDescription" = "EducUp OS uses the microphone to record voice messages.";
 "NSDesktopFolderUsageDescription" = "Lets the agents working on this Mac open files on your Desktop.";
 "NSDocumentsFolderUsageDescription" = "Lets the agents working on this Mac open files in your Documents folder.";
 "NSDownloadsFolderUsageDescription" = "Lets the agents working on this Mac open files in your Downloads folder.";

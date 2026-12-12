@@ -1,4 +1,4 @@
-name: EducUp Chat Android
+name: EducUp OS Android
 
 on:
   workflow_call:
@@ -141,7 +141,7 @@ jobs:
             echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
             keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" \
               -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
-              -dname 'CN=EducUp Chat Test Build' -keyalg RSA -keysize 2048 -validity 3650
+              -dname 'CN=EducUp OS Test Build' -keyalg RSA -keysize 2048 -validity 3650
             suffix=-debug-signed
           fi
           unset KEYSTORE_BASE64

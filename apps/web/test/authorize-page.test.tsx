@@ -302,7 +302,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(can.textContent).not.toContain("Fazer as mudanças");
     await click(within(page()).getByRole("radio", { name: /Tudo o que você pode fazer/ }));
     expect(can.textContent).toContain(
-      "Fazer as mudanças que você pode fazer no EducUp Chat, como você: agentes, rotinas, canais, conectores e configurações",
+      "Fazer as mudanças que você pode fazer no EducUp OS, como você: agentes, rotinas, canais, conectores e configurações",
     );
     await click(within(page()).getByRole("button", { name: "Permitir" }));
     expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "manage" }]]);
@@ -412,7 +412,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
   test("a request unknown, already answered or expired: back to the app; it never revokes anything", async () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");
-    expect(within(page()).getByRole("link", { name: "Ir para o EducUp Chat" }).getAttribute("href")).toBe("/");
+    expect(within(page()).getByRole("link", { name: "Ir para o EducUp OS" }).getAttribute("href")).toBe("/");
     // The card's own content: the kit draws no dashed box for an empty state right in a card.
     expect([...page().querySelectorAll(".ac-empty")].every((e) => e.parentElement?.matches(".ac-card"))).toBe(true);
     expect(page().textContent).toContain("Volte ao app e conecte de novo.");

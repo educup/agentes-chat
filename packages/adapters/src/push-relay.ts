@@ -260,7 +260,7 @@ function privateMessageOf(message: PushMessage): PushMessage {
     apns,
     quiet,
     priority,
-    title: "EducUp Chat",
+    title: "EducUp OS",
     body: "You have a new notification",
     data: typeof server === "string" ? { server } : {},
   };

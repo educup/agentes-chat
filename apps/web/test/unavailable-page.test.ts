@@ -142,13 +142,13 @@ function open(env: Env = {}) {
 }
 
 const EN = {
-  title: "EducUp Chat will be right back",
+  title: "EducUp OS will be right back",
   text: "The server isn't answering right now. This page opens by itself as soon as it's back.",
   paid: "If you just paid, there's no need to pay again.",
   retry: "Try now",
 };
 const ES = {
-  title: "EducUp Chat vuelve enseguida",
+  title: "EducUp OS vuelve enseguida",
   text: "El servidor no responde ahora. Esta página se abre sola en cuanto vuelva.",
   paid: "Si acabas de pagar, no hace falta pagar de nuevo.",
   retry: "Intentar ahora",

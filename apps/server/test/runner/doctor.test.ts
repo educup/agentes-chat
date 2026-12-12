@@ -64,7 +64,7 @@ function mac(over: Partial<DoctorSources> = {}, phones: DoctorPhone[][] = [[PIXE
 async function doctor(sources: DoctorSources, opts: { wait?: boolean; json?: boolean } = {}) {
   let text = "";
   const term = createTerm({
-    productName: "EducUp Chat",
+    productName: "EducUp OS",
     env: {},
     platform: "darwin",
     out: { isTTY: false, write: (s: string) => (text += s) },
@@ -85,7 +85,7 @@ test("doctor: this Mac, its apps, toolchains and phones, the fix for what needs 
   const r = await doctor(mac({}, [[{ ...PIXEL, inUseSince: new Date().toISOString() }, IPHONE]]));
   expect(r.code).toBe(1);
   const lines = r.text.trimEnd().split("\n");
-  expect(lines[0]).toBe("EducUp Chat check this Mac");
+  expect(lines[0]).toBe("EducUp OS check this Mac");
   expect(r.text).toContain(
     "◇  Sam's MacBook Pro, connected to Acme\n   macOS 26.1 · Apple M3 Pro · 12 CPU · 36 GB\n   https://app.example.com · commands run as sam\n",
   );
@@ -130,7 +130,7 @@ test("doctor --wait: a phone that needs something else next is shown again; wait
   const alone = await doctor(mac({ connections: () => [] }, [[]]), { wait: true });
   expect(alone.code).toBe(1);
   expect(alone.text).toContain(
-    "■  This Mac isn't connected to a workspace\n   Connect it in EducUp Chat, under Settings › Devices.\n   macOS 26.1",
+    "■  This Mac isn't connected to a workspace\n   Connect it in EducUp OS, under Settings › Devices.\n   macOS 26.1",
   );
   expect(alone.text).toContain("○  No phones attached\n");
   expect(alone.text).not.toContain("Waiting");
@@ -156,7 +156,7 @@ test("doctor: a connection that isn't running says how to start it; Linux shows 
   });
   const r = await doctor(stopped);
   expect(r.code).toBe(1);
-  expect(r.text).toStartWith("EducUp Chat check this computer\n");
+  expect(r.text).toStartWith("EducUp OS check this computer\n");
   expect(r.text).toContain(
     "■  build-box is connected to Acme but isn't running\n   Run it in the background:\n     agentes-runner service install\n",
   );

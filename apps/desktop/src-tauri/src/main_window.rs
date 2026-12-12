@@ -1749,7 +1749,7 @@ mod tests {
             Some(r#"(window.__agentesNavigate || ((p) => location.assign(p)))("/org/o1/c/c1?m=9#x")"#)
         );
         assert_eq!(window_title("#loja · Acme"), "#loja · Acme");
-        assert_eq!(window_title("EducUp Chat · Your team and your agents"), crate::brand::NAME);
+        assert_eq!(window_title("EducUp OS · Your team and your agents"), crate::brand::NAME);
         assert_eq!(window_title("  "), crate::brand::NAME);
     }
 

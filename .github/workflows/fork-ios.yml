@@ -1,4 +1,4 @@
-name: EducUp Chat iOS
+name: EducUp OS iOS
 
 on:
   workflow_dispatch:
@@ -87,7 +87,7 @@ jobs:
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             > "$RUNNER_TEMP/educup-sim.log" 2>&1 || { tail -200 "$RUNNER_TEMP/educup-sim.log"; exit 1; }
           app=("$RUNNER_TEMP"/educup-sim/Build/Products/Release-iphonesimulator/*.app)
-          ditto -c -k --keepParent "${app[0]}" "$RUNNER_TEMP/EducUp-Chat-iOS-simulator.zip"
+          ditto -c -k --keepParent "${app[0]}" "$RUNNER_TEMP/EducUp-OS-iOS-simulator.zip"
       - name: Archive and export
         if: steps.signing.outputs.ready == 'true'
         working-directory: apps/mobile/ios
@@ -132,7 +132,7 @@ jobs:
         with:
           name: educup-ios-${{ github.run_number }}
           path: |
-            ${{ runner.temp }}/EducUp-Chat-iOS-simulator.zip
+            ${{ runner.temp }}/EducUp-OS-iOS-simulator.zip
             ${{ runner.temp }}/educup-export/*.ipa
           if-no-files-found: error
           compression-level: 0

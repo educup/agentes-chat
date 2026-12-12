@@ -452,7 +452,7 @@ export interface AutoLine {
 
 /**
  * The line an `auto` API model comes from: the agent's own key's (unless revoked), else the organization's
- * (`orgModelProvider`: its default key's, its newest key's, else Anthropic) — with the workspace endpoint behind it, so a
+ * (`orgModelProvider`: its default key's, its newest key's, else Anthropic) · with the workspace endpoint behind it, so a
  * `custom` key resolves to a model only that key can call.
  */
 export async function autoLine(db: Executor, agent: Pick<Agent, "orgId" | "credentialId">): Promise<AutoLine> {

@@ -9,6 +9,23 @@ import type { LocaleStrings } from "@agenteschat/i18n/plurals";
  */
 export const featureKeysPtBR = {
   agentHubMobile: {
+    mobileScopeHint: "Os agentes pessoais são seus. Os compartilhados estão disponíveis para as pessoas autorizadas.",
+    mobileCatalogSetup: "Configurações do catálogo",
+    mobileMatched: "{{shown}} de {{total}} ferramentas",
+    mobileSelected: "Editar seleção ({{total}})",
+    mobileSelectFiltered: "Selecionar todos os resultados ({{total}})",
+    mobileEnabledTools: "Ativas",
+    mobileChangedTools: "Alteradas",
+    mobileMoreTools: "Mostrar mais (restam {{remaining}})",
+    mobileToolFilters: "Mais filtros",
+    mobileGlobalOn: "Ativar para este agente",
+    mobileGlobalOff: "Desativar para este agente",
+    mobileRoleOnly:
+      "Só as regras da função mudam. Ferramentas inativas continuam assim até você ativá-las para este agente.",
+    mobileToolSource: "Origem",
+    mobileToolEffect: "Tipo de ação",
+    mobileRule: "Regra da função",
+    mobileSetupHint: "Ative as ferramentas para o agente e escolha quais funções podem usá-las e onde.",
     access: "Acesso",
     active: "Ativa para este agente",
     all: "Todos",

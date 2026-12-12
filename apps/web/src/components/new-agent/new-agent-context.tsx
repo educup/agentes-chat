@@ -18,7 +18,6 @@ import type { ProposalReview } from "./ProposalReview";
  */
 
 const LazyStart = lazyDialog(() => import("../agent-hub/Directory").then((m) => m.Start));
-const LazyDirectory = lazyDialog(() => import("../agent-hub/Directory").then((m) => m.Directory));
 const LazyNewAgentDialog = lazyDialog(() => import("./NewAgentDialog").then((m) => m.NewAgentDialog));
 const LazyAgentFlight = lazyDialog(() => import("./NewAgentDialog").then((m) => m.AgentFlight));
 const LazyNewPersonalAgentDialog = lazyDialog(() =>
@@ -102,9 +101,7 @@ export interface Flight {
   from: DOMRect;
 }
 
-const NewAgentContext = createContext<{ directory: () => void; open: (request?: NewAgentRequest) => void } | null>(
-  null,
-);
+const NewAgentContext = createContext<{ open: (request?: NewAgentRequest) => void } | null>(null);
 
 /** Opens the new agent's dialog. Null outside the workspace shell (an isolated page in a test). */
 export const useNewAgent = () => useContext(NewAgentContext);
@@ -118,16 +115,16 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
   // "Para mim" or "Para o workspace" (ADR 0283 §12): a team's plain "Novo agente" on a server with personal agents.
   const [choosing, setChoosing] = useState<number | null>(null);
   const personalAgents = usePersonalAgentsServed() && !isPersonal(org);
-  const [hub, setHub] = useState<"directory" | "new" | null>(null);
+  const [starting, setStarting] = useState(false);
   const open = useCallback(
     (next?: NewAgentRequest) => {
       if (!next || !Object.keys(next).length) {
-        setHub("new");
+        setStarting(true);
         return;
       }
       const makes = can(org, "create_agents");
-      // A plain "Novo agente" asks for whom first; any member makes their own personal agent.
-      if (personalAgents && (!makes || !next || Object.keys(next).length === 0)) {
+      // Contextual shortcuts still allow a member to make their own personal agent.
+      if (personalAgents && !makes) {
         setChoosing((n) => (n ?? 0) + 1);
         return;
       }
@@ -140,7 +137,7 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
     },
     [org, navigate, personalAgents],
   );
-  const value = useMemo(() => ({ open, directory: () => setHub("directory") }), [open]);
+  const value = useMemo(() => ({ open }), [open]);
   useEffect(() => {
     const onAsk = (e: Event) => open((e as CustomEvent<NewAgentRequest | null>).detail ?? undefined);
     window.addEventListener(NEW_AGENT_EVENT, onAsk);
@@ -155,13 +152,12 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
     <NewAgentContext.Provider value={value}>
       {children}
       <Suspense fallback={null}>
-        {hub === "directory" && <LazyDirectory onNew={() => setHub("new")} onClose={() => setHub(null)} />}
-        {hub === "new" && (
+        {starting && (
           <LazyStart
             canCreate={personalAgents || can(org, "create_agents")}
-            onClose={() => setHub(null)}
+            onClose={() => setStarting(false)}
             onCreate={() => {
-              setHub(null);
+              setStarting(false);
               if (personalAgents) setChoosing(1);
               else setRequest({ n: 1 });
             }}
@@ -212,16 +208,5 @@ export function CreateAgentButton() {
     <Button variant="primary" icon="plus" onClick={() => open()}>
       {t("shell.createAgent")}
     </Button>
-  );
-}
-
-/** "Criar agente" as a link beside a heading (Membros). */
-export function CreateAgentLink() {
-  const { t } = useTranslation();
-  const open = useOpenNewAgent();
-  return (
-    <button type="button" className="ac-link" onClick={() => open()}>
-      {t("shell.createAgent")}
-    </button>
   );
 }

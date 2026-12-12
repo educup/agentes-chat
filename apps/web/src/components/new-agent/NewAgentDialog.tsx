@@ -114,7 +114,6 @@ import { type Flight, forgetReturn, type NewAgentRequest, RESUME_PARAM, saveForR
 export { NEW_AGENT_EVENT } from "./events";
 export {
   CreateAgentButton,
-  CreateAgentLink,
   type Flight,
   NewAgentProvider,
   type NewAgentRequest,

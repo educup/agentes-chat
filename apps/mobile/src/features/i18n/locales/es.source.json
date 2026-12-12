@@ -1,4 +1,52 @@
 {
+  "agentHubMobile.mobileScopeHint": {
+    "value": "Personal agents are yours. Shared agents are available to their assigned audience."
+  },
+  "agentHubMobile.mobileCatalogSetup": {
+    "value": "Catalog settings"
+  },
+  "agentHubMobile.mobileMatched": {
+    "value": "{{shown}} of {{total}} tools"
+  },
+  "agentHubMobile.mobileSelected": {
+    "value": "Edit selection ({{total}})"
+  },
+  "agentHubMobile.mobileSelectFiltered": {
+    "value": "Select all results ({{total}})"
+  },
+  "agentHubMobile.mobileEnabledTools": {
+    "value": "Enabled"
+  },
+  "agentHubMobile.mobileChangedTools": {
+    "value": "Changed"
+  },
+  "agentHubMobile.mobileMoreTools": {
+    "value": "Show more ({{remaining}} left)"
+  },
+  "agentHubMobile.mobileToolFilters": {
+    "value": "More filters"
+  },
+  "agentHubMobile.mobileGlobalOn": {
+    "value": "Enable for this agent"
+  },
+  "agentHubMobile.mobileGlobalOff": {
+    "value": "Disable for this agent"
+  },
+  "agentHubMobile.mobileRoleOnly": {
+    "value": "Role rules only. Inactive tools stay off until enabled for this agent."
+  },
+  "agentHubMobile.mobileToolSource": {
+    "value": "Source"
+  },
+  "agentHubMobile.mobileToolEffect": {
+    "value": "Action type"
+  },
+  "agentHubMobile.mobileRule": {
+    "value": "Role rule"
+  },
+  "agentHubMobile.mobileSetupHint": {
+    "value": "Enable tools for the agent, then choose which roles can use them and where."
+  },
   "agentHubMobile.access": {
     "value": "Access"
   },

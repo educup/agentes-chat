@@ -30,8 +30,8 @@ const rows = () =>
   [...nav().querySelectorAll(".sidebar__col > a.sidebar__tile:not(.sidebar__settings)")].map(
     (l) => l.getAttribute("aria-label")?.split(",")[0],
   );
-/** The tools in the column, in order (More keeps the rest), under Início, which always heads it. */
-const listed = () => rows().slice(1);
+/** The tools in the column, in order (More keeps the rest), after the fixed Home and Agents tiles. */
+const listed = () => rows().slice(2);
 const openMore = async () => {
   await click(within(nav()).getByRole("button", { name: "Mais" }));
   return screen().getByRole("dialog", { name: "Mais" });
@@ -122,7 +122,7 @@ describe("the tools on top", () => {
 
   test("by default Threads, Tarefas, Drive and Equipe; the rest in More, then Personalizar; the inbox in neither", async () => {
     await go();
-    expect(rows()[0]).toBe("Início");
+    expect(rows().slice(0, 2)).toEqual(["Início", "Agentes"]);
     expect(rows()).not.toContain("Painéis");
     expect(listed()).toEqual(["Threads", "Tarefas", "Drive", "Equipe"]);
     const more = await openMore();
@@ -481,7 +481,7 @@ describe("the sidebar's parts", () => {
     // No Favoritos until there is one: Walter made no agent of his own to start it with.
     expect(blocks).toEqual(["tools", "channels", "people"]);
     expect(within(nav()).queryByRole("button", { name: "Engenharia" })).toBeNull();
-    expect(within(nav()).queryByRole("button", { name: "Agentes" })).toBeTruthy();
+    expect(within(nav()).getByRole("link", { name: "Agentes" }).getAttribute("href")).toBe(`/org/${ORG_ID}/agents`);
     // #eng, in a sector, is one of Canais' channels.
     const canais = within(nav()).getByRole("button", { name: "Canais" }).closest(".sidebar__section") as HTMLElement;
     expect(within(canais).getByRole("link", { name: /eng/ })).toBeTruthy();

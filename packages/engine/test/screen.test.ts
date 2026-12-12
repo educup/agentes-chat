@@ -49,7 +49,7 @@ describe("observing a screen", () => {
     expect(o.elements.map((e) => e.ref)).toEqual(["e1", "e2", "e3", "e4", "e5", "e6"]);
     const email = o.elements.find((e) => e.ref === "e3");
     expect(email).toMatchObject({ role: "textbox", name: "Email", context: ['form "Sign in"'] });
-    expect(describeElement(email as NonNullable<typeof email>)).toBe('textbox "Email" — in form "Sign in"');
+    expect(describeElement(email as NonNullable<typeof email>)).toBe('textbox "Email" · in form "Sign in"');
     // The refs map (agent-browser --json) wins over what the line says.
     const named = observeSnapshot({ text: '- button "x" [ref=e9]', refs: { e9: { role: "button", name: "Pay now" } } });
     expect(named.elements[0]?.name).toBe("Pay now");
@@ -124,7 +124,7 @@ describe("observing a screen", () => {
     const del = table.elements.find((e) => e.ref === "e22");
     expect(del?.context).toEqual(['row "Invoice 42 · R$ 42,00"', 'table "Invoices"']);
     expect(describeElement(del as NonNullable<typeof del>)).toBe(
-      'button "Delete" — in row "Invoice 42 · R$ 42,00" › table "Invoices"',
+      'button "Delete" · in row "Invoice 42 · R$ 42,00" › table "Invoices"',
     );
   });
 

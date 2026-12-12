@@ -89,7 +89,7 @@ describe("Skills, a page of its own", () => {
     expect(row("Atendimento").querySelector(".sk-num")?.textContent).toBe("3");
     // Nobody knows it and nobody used it: no faces, a dash.
     expect(within(row("Relatório semanal")).queryByRole("img")).toBeNull();
-    expect(row("Relatório semanal").querySelector(".sk-num")?.textContent).toBe("—");
+    expect(row("Relatório semanal").querySelector(".sk-num")?.textContent).toBe("-");
     // Two people in the workspace: their own skills get a tab; none learned by an agent yet, so no tab for those.
     expect(
       within(tabs())

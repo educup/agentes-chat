@@ -302,7 +302,7 @@ function storedOrNull(home = runnerHome()): StoredConfig | null {
 
 /**
  * Whether this home is the server's own computer (`agentes-runner host`): its top-level config is the machine's
- * (`mode: "system"`), never a connection's, so it has no token — the connections are the organizations', one per home
+ * (`mode: "system"`), never a connection's, so it has no token · the connections are the organizations', one per home
  * (`hostOrgHomes`). A runner of someone's own is a system-mode home too, and always paired: its token is here.
  */
 const isHostComputer = (stored: StoredConfig | null) => stored?.mode === "system" && !stored.token;
@@ -972,7 +972,7 @@ function status(): number {
   const build = `on ${bun ? `bun ${bun}` : `${process.release.name} ${process.version}`}${runningCompiled() ? " (compiled)" : ""}`;
   const same = version === RUNNER_VERSION && protocol === MACHINE_PROTOCOL_VERSION;
   const line = !running?.version
-    ? `${here} ${build} — this command's version: ${running ? "the runner here didn't report one" : "no runner is running"}`
+    ? `${here} ${build} · this command's version: ${running ? "the runner here didn't report one" : "no runner is running"}`
     : same
       ? `${here} ${build}`
       : `${here} running here · this command is ${RUNNER_VERSION} (protocol ${MACHINE_PROTOCOL_VERSION}) ${build}`;

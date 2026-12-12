@@ -210,7 +210,7 @@ const CLOCK_SKEW_MS = 2 * 60_000;
 /**
  * GitHub's redirect after installing (user authorization during installation on): checks the state (exists, unused,
  * not expired, same person, still an admin), exchanges the code for the person's token and requires the installation
- * to be one they can see, a personal account's to be theirs and an organization's to be one they own — so nobody can
+ * to be one they can see, a personal account's to be theirs and an organization's to be one they own · so nobody can
  * claim another account's installation by its id, or one they only read (`github_app.owner_required`;
  * `github_app.owner_unknown` when GitHub wouldn't say who owns it). Refreshing one already bound to this organization
  * links nothing new and asks no owner. Then binds it to the organization, whose GitHub it becomes when it has no

@@ -46,7 +46,7 @@ Text
 18. No button covers text. Desfazer never takes its own column: it goes at the end of its sentence, or under it when there's no room.
 19. Badge, pill and button text 4.5:1 (3:1 for large text) in both themes. An unread or waiting count at least 3:1 against what's behind it.
 20. Less text: a title, at most one short sentence, the controls. Help goes behind an ⓘ beside its label, a title plus one sentence (Field's and SettingRow's `hint`). Under a field only a format example (`example`) or an error. Under a setting only what must stay in sight (`status`). Background reading goes to a site page, linked once. Cut sentences that only reassure.
-21. No semicolons in product copy, in any language or surface. No em dashes, except member group headers like "DONO — 1". Long "·" chains read dense.
+21. No semicolons in product copy, in any language or surface. No em dashes, except member group headers like "DONO - 1". Long "·" chains read dense.
 22. Links use the house link style, never the browser's blue underline. Third-party products and AI providers show their official logo, never a generic icon. Text between backticks is an inline code pill (`.ac-inlinecode`) wherever formatted words show: a message, a document, an agent's words on a card.
 
 Components

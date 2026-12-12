@@ -113,12 +113,12 @@ export function TaskPanel({
   ) : end === "failed" ? (
     <Chip icon="alert">{t("taskManager.ended.failed")}</Chip>
   ) : (
-    "—"
+    "-"
   );
-  const using = task ? <UsingNow task={task} /> : "—";
+  const using = task ? <UsingNow task={task} /> : "-";
   const facts: [string, ReactNode][] = [
     [t("taskManager.columns.state"), state],
-    [t("taskManager.columns.time"), task ? taskTime(t, task, now) : took !== null ? formatDuration(t, took) : "—"],
+    [t("taskManager.columns.time"), task ? taskTime(t, task, now) : took !== null ? formatDuration(t, took) : "-"],
     [t("taskManager.columns.using"), using],
   ];
   const hasSteps = steps.data?.steps.some((s) => s.kind === "tool_call") ?? false;

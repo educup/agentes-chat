@@ -598,8 +598,8 @@ space_available() {
 if ! curl -q -fsS --connect-timeout 5 --max-time 15 \
   "https://api.github.com/repositories/1489106687" -o "$work/repository.json" ||
   ! fork_repo=$(jq -er 'select(.id == 1489106687 and .default_branch == "next" and
-    (.full_name == "educup/agentes-chat" or .full_name == "educup/educup-chat")) | .full_name' "$work/repository.json"); then
-  fail "cannot resolve the EducUp Chat repository; no images pulled or services changed"
+    (.full_name == "educup/agentes-chat" or .full_name == "educup/educup-chat" or .full_name == "educup/educup-os")) | .full_name' "$work/repository.json"); then
+  fail "cannot resolve the EducUp OS repository; no images pulled or services changed"
 fi
 
 # Keep the same comparison as the workflow. GitHub calls next "ahead" when it

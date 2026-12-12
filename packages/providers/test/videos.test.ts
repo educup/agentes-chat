@@ -155,7 +155,7 @@ describe("OpenRouter (Videos API)", () => {
     expect(sent[0]?.url).toBe("https://openrouter.ai/api/v1/videos");
     expect(sent[0]?.method).toBe("POST");
     expect(sent[0]?.headers.get("authorization")).toBe("Bearer sk-or-test");
-    // EducUp Chat sends no third-party attribution.
+    // EducUp OS sends no third-party attribution.
     expect(sent[0]?.headers.get("http-referer")).toBeNull();
     expect(sent[0]?.headers.get("x-openrouter-title")).toBeNull();
     expect(sent[0]?.body).toEqual({

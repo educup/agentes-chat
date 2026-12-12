@@ -1,9 +1,9 @@
-name: EducUp Chat release
+name: EducUp OS release
 
 # GitHub loads this workflow from the default branch. The tag's workflow is only a signal.
 on:
   workflow_run:
-    workflows: [EducUp Chat release tag]
+    workflows: [EducUp OS release tag]
     types: [completed]
 
 permissions:
@@ -168,4 +168,4 @@ jobs:
           gh api --method POST "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$notes"
           { printf '\n'; cat .github/educup-desktop-install.md; } >> "$notes"
           gh release create "$TAG" out/* --verify-tag --notes-file "$notes" \
-            --title "EducUp Chat ${TAG#educup-v}" "${prerelease[@]}"
+            --title "EducUp OS ${TAG#educup-v}" "${prerelease[@]}"

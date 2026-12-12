@@ -140,14 +140,14 @@ describe("finding the settings", () => {
     expect(org.parentElement?.className).toBe("ac-pagehead__meta");
   });
 
-  test("Sobre o EducUp Chat: for a member too, with the license's attribution, the version and the source", async () => {
+  test("Sobre o EducUp OS: for a member too, with the license's attribution, the version and the source", async () => {
     const state = seedState();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     state.instance = { version: "2026.11.06.1", sourceUrl: "https://git.example.com/fork" };
     await go("settings/about", state);
-    expect(screen().getAllByRole("heading", { level: 2, name: "Sobre o EducUp Chat" }).length).toBeGreaterThan(0);
+    expect(screen().getAllByRole("heading", { level: 2, name: "Sobre o EducUp OS" }).length).toBeGreaterThan(0);
     const site = screen().getByRole("link", { name: "agentes.chat" });
-    expect(site.closest("h2")?.textContent).toBe("EducUp Chat · Baseado no agentes.chat da AGENTESCHAT, LLC");
+    expect(site.closest("h2")?.textContent).toBe("EducUp OS · Baseado no agentes.chat da AGENTESCHAT, LLC");
     expect(site.getAttribute("href")).toBe("https://agentes.chat");
     expect(screen().getByText("2026.11.06.1")).toBeTruthy();
     expect(screen().getByRole("link", { name: "GNU Affero General Public License v3" }).getAttribute("href")).toBe(
@@ -167,13 +167,13 @@ describe("finding the settings", () => {
     await go("settings/about", state);
     const compose = screen().getByRole("region", { name: "Com Docker" });
     expect(compose.querySelector("code")?.textContent).toBe(
-      "curl -fsSLO https://raw.githubusercontent.com/educup/educup-chat/next/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
+      "curl -fsSLO https://raw.githubusercontent.com/educup/educup-os/next/docker-compose.yml\ndocker compose pull\ndocker compose up -d",
     );
     expect(within(compose).getByRole("button", { name: "Copiar" })).toBeTruthy();
   });
 
   test("a newer server release: who configures the workspace gets its upgrade and one notice, a member neither", async () => {
-    const release = { version: "0.1.19", url: "https://github.com/educup/educup-chat/releases/tag/v0.1.19" };
+    const release = { version: "0.1.19", url: "https://github.com/educup/educup-os/releases/tag/v0.1.19" };
     const state = seedState({ authConfig: { cloud: false } });
     state.instance = { version: "0.1.18" };
     state.serverRelease = release;
@@ -184,7 +184,7 @@ describe("finding the settings", () => {
       (c) => c.textContent,
     );
     expect(commands).toEqual(["~/.agentes/app/0.1.19/bin/agentes-server service install --data ~/.agentes"]);
-    expect(screen().getByText("Saiu o EducUp Chat 0.1.19 para este servidor")).toBeTruthy();
+    expect(screen().getByText("Saiu o EducUp OS 0.1.19 para este servidor")).toBeTruthy();
     expect(state.serverReleaseAsked).toBeGreaterThan(0);
     cleanup();
 
@@ -200,22 +200,22 @@ describe("finding the settings", () => {
     expect(member.serverReleaseAsked ?? 0).toBe(0);
   });
 
-  test("Sobre o EducUp Chat only on a self-hosted server: agentes.chat Cloud lists it nowhere, its link opens Sua conta", async () => {
+  test("Sobre o EducUp OS only on a self-hosted server: agentes.chat Cloud lists it nowhere, its link opens Sua conta", async () => {
     const nav = () => within(screen().getByRole("navigation", { name: "Seções das configurações" }));
     const license = () => screen().queryByRole("link", { name: "GNU Affero General Public License v3" });
     const inPalette = async () => {
       await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
       await type(screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" }), "sobre");
-      return screen().queryByRole("option", { name: /Sobre o EducUp Chat/ }) !== null;
+      return screen().queryByRole("option", { name: /Sobre o EducUp OS/ }) !== null;
     };
     await go("settings/about", seedState({ authConfig: { cloud: false } }));
-    expect(nav().getByRole("link", { name: "Sobre o EducUp Chat" }).getAttribute("aria-current")).toBe("page");
+    expect(nav().getByRole("link", { name: "Sobre o EducUp OS" }).getAttribute("aria-current")).toBe("page");
     expect(license()).not.toBeNull();
     expect(await inPalette()).toBe(true);
     cleanup();
 
     await go("settings/about", seedState({ authConfig: { cloud: true } }));
-    expect(nav().queryByRole("link", { name: "Sobre o EducUp Chat" })).toBeNull();
+    expect(nav().queryByRole("link", { name: "Sobre o EducUp OS" })).toBeNull();
     expect(screen().getByRole("heading", { level: 2, name: "Sua conta" })).toBeTruthy();
     // The Cloud has no Sobre for anyone: nothing to say about the person's role.
     expect(screen().queryByText(/não abre com o seu cargo/)).toBeNull();

@@ -9,13 +9,13 @@ from verify_educup_release import RUST, TAURI_PATH, verify_artifacts, verify_pri
 
 ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = (
-    "EducUp-Chat-linux-amd64-0.9.10.AppImage",
-    "EducUp-Chat-linux-amd64-0.9.10.deb",
-    "EducUp-Chat-macos-universal-0.9.10.dmg",
-    "EducUp-Chat-macos-universal-0.9.10.zip",
-    "EducUp-Chat-windows-x64-0.9.10-setup.exe",
+    "EducUp-OS-linux-amd64-0.9.10.AppImage",
+    "EducUp-OS-linux-amd64-0.9.10.deb",
+    "EducUp-OS-macos-universal-0.9.10.dmg",
+    "EducUp-OS-macos-universal-0.9.10.zip",
+    "EducUp-OS-windows-x64-0.9.10-setup.exe",
 )
-APK = "EducUp-Chat-android-17.apk"
+APK = "EducUp-OS-android-17.apk"
 
 
 class ReleasePrivacyTests(unittest.TestCase):
@@ -94,7 +94,7 @@ class ArtifactChecksTests(unittest.TestCase):
             verify_artifacts(self.directory, False)
         for file in self.directory.glob("*.apk*"):
             file.unlink()
-        self.add_asset("EducUp-Chat-android-17-debug-signed.apk")
+        self.add_asset("EducUp-OS-android-17-debug-signed.apk")
         with self.assertRaisesRegex(ValueError, "expected exactly one"):
             verify_artifacts(self.directory, True)
 

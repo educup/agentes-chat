@@ -739,13 +739,18 @@ function AgentProfile({
 
   /* ---------- Leaving with unsaved changes ---------- */
 
+  const [toolsDirty, setToolsDirty] = useState(false);
   const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  dirtyRef.current = dirty || toolsDirty;
   const blocker = useBlocker({
     // In a conversation's panel the page is the URL's `?agent=` (`useAgentPanel`): Back to the conversation leaves it too.
     shouldBlockFn: ({ current, next }) =>
       dirtyRef.current &&
       (current.pathname !== next.pathname ||
+        (toolsDirty &&
+          (onClose
+            ? agentPanelSearch(next.search as Record<string, unknown>).agentTab
+            : (next.search as Record<string, unknown>).tab) !== tab) ||
         (Boolean(onClose) && agentPanelSearch(next.search as Record<string, unknown>).agent !== agent.id)),
     enableBeforeUnload: () => dirtyRef.current,
     withResolver: true,
@@ -947,7 +952,7 @@ function AgentProfile({
                     ) : (
                       <OverviewTab />
                     ))}
-                  {view === "tools" && manageHub && <Hub agent={agent} />}
+                  {view === "tools" && manageHub && <Hub agent={agent} onDirty={setToolsDirty} />}
                   {view === "instructions" && <InstructionsTab />}
                   {view === "access" &&
                     (agent.external ? (
@@ -970,7 +975,7 @@ function AgentProfile({
                     ) : (
                       <>
                         <AccessTab part={personal ? "basic" : "all"} />
-                        {manageHub && <Hub agent={agent} />}
+                        {manageHub && <Hub agent={agent} onDirty={setToolsDirty} />}
                       </>
                     ))}
                   {view === "skills" && <SkillsTab />}
@@ -1036,7 +1041,9 @@ function AgentProfile({
           blocker.reset?.();
         }}
         title={t("agentPage.leave.title")}
-        description={t("agentPage.leave.text", { count: changes.length, ...g })}
+        description={
+          toolsDirty ? t("common.discardChanges") : t("agentPage.leave.text", { count: changes.length, ...g })
+        }
         closeLabel={t("common.close")}
         size="sm"
       >

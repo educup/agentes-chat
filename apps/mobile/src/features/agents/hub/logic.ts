@@ -60,3 +60,44 @@ export function differences(before: Draft, after: Draft) {
   const bindings = [...new Set([...active, ...saved])].filter((id) => active.has(id) !== saved.has(id));
   return { rules, bindings, dirty: rules.length + bindings.length > 0 };
 }
+
+/** Only search the directory rows the caller already has access to. */
+export function filterDirectory(listed: Agent[], scope: string, me: string | null, query: string) {
+  const term = query.trim().toLowerCase();
+  return listed.filter(
+    (a) =>
+      matchesScope(a, scope, me) &&
+      (!term || [a.name, a.handle && `@${a.handle}`, a.role].some((value) => value?.toLowerCase().includes(term))),
+  );
+}
+
+export function setActivity(draft: Draft, ids: string[], enabled: boolean): Draft {
+  const active = new Set(draft.activeBindingIds);
+  for (const id of ids) {
+    if (enabled) active.add(id);
+    else active.delete(id);
+  }
+  return { ...draft, activeBindingIds: [...active] };
+}
+
+export const allTools = { source: "all", effect: "all", decision: "all", status: "all", search: "" };
+
+export function filterCatalog(
+  tools: HubDetail["tools"],
+  filters: typeof allTools,
+  active: Set<string>,
+  changed: Set<string>,
+  rule: (id: string) => string,
+) {
+  const terms = filters.search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return tools.filter((x) => {
+    if (filters.source !== "all" && x.source !== filters.source) return false;
+    if (filters.effect !== "all" && x.effect !== filters.effect) return false;
+    if (filters.decision !== "all" && rule(x.bindingId) !== filters.decision) return false;
+    if (filters.status === "changed" && !changed.has(x.bindingId)) return false;
+    if (filters.status === "active" && !active.has(x.bindingId)) return false;
+    if (filters.status === "inactive" && active.has(x.bindingId)) return false;
+    const haystack = [x.name, x.title, x.description].join(" ").toLowerCase();
+    return terms.every((word) => haystack.includes(word));
+  });
+}

@@ -64,7 +64,7 @@ function readPayload(event) {
     if (!data || typeof data !== "object") return null;
     const open = readOpenData(data.data);
     return {
-      title: typeof data.title === "string" && data.title ? data.title : "EducUp Chat",
+      title: typeof data.title === "string" && data.title ? data.title : "EducUp OS",
       body: typeof data.body === "string" ? data.body : "",
       tag: typeof data.tag === "string" && data.tag ? data.tag : undefined,
       url: openUrl(data.url, open),

@@ -402,9 +402,6 @@ export function Sidebar() {
   const rightHandDm = rightHand ? dmOf.get(rightHand.id) : undefined;
   // New agent: one dialog for every way in (ADR 0164); outside the shell (a test's page), the full form.
   const newAgentDialog = useNewAgent();
-  const directoryRow = !org.deletion && newAgentDialog && (
-    <AddRow icon="agent" label={t("agentHubWeb.directory")} onClick={newAgentDialog.directory} />
-  );
   const newAgent = () =>
     newAgentDialog ? newAgentDialog.open() : void navigate({ to: "/org/$orgId/agents/new", params: { orgId } });
   const invite = useInviteDialog();
@@ -624,9 +621,13 @@ export function Sidebar() {
     return { top, rest: sortAgents(rest, view.agentSort, me.user.id, busy) };
   })();
   const personalBlocks: Record<SectionKey, ReactNode> = {
-    tools: listed.length > 0 && (
+    tools: (
       <div className="sidebar__group sidebar__tools">
         <ToolList items={listed} row={toolRow} />
+        <Link to="/org/$orgId/agents" params={{ orgId }} className="sidebar__item" aria-label={t("shell.agents")}>
+          <Icon name="agent" />
+          <span className="sidebar__item-label">{t("shell.agents")}</span>
+        </Link>
       </div>
     ),
     channels: channelsPart,
@@ -642,7 +643,6 @@ export function Sidebar() {
           />
         )}
         {dir.loading && team.length === 0 && <SidebarSkeleton count={2} avatar label={t("common.loadingList")} />}
-        {!rail && directoryRow}
         {ownAgents.top.map((a) => agentRow(a))}
         {ownAgents.top.length > 0 && ownAgents.rest.length > 0 && <hr className="sidebar__pins-end" />}
         {ownAgents.rest.map((a) => agentRow(a))}
@@ -809,7 +809,6 @@ export function Sidebar() {
             action={listMenu(t("agentGroups.options", { name: t("shell.agents") }))}
           >
             {looseAgents.map(dmRowOf)}
-            {directoryRow}
             {newAgentRow}
             {seeAllAgents}
           </SidebarSection>
@@ -897,7 +896,6 @@ export function Sidebar() {
             <InviteRow key={i.id} email={i.email} />
           ))}
           {invites && <AddRow icon="plus" label={t("sidebarDms.invite")} onClick={() => invite?.open()} />}
-          {!agentsApart && directoryRow}
           {!agentsApart && newAgentRow}
           {!agentsApart && seeAllAgents}
         </SidebarSection>
@@ -1054,6 +1052,9 @@ export function Sidebar() {
             <hr className="sidebar__col-line" />
             <Link to="/org/$orgId/home" params={{ orgId }} className="sidebar__tile" aria-label={t("shell.home")}>
               <Icon name="home" />
+            </Link>
+            <Link to="/org/$orgId/agents" params={{ orgId }} className="sidebar__tile" aria-label={t("shell.agents")}>
+              <Icon name="agent" />
             </Link>
             <ToolList items={listed} row={toolTile} />
             <MoreTools items={inMore} row={toolTile} countOf={countOf} onCustomize={() => setCustomizing(true)} tile />

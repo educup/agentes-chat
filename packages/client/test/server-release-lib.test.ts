@@ -10,7 +10,7 @@ import {
   serverUpdate,
 } from "../src/lib/server-release";
 
-const page = (tag: string) => `https://github.com/educup/educup-chat/releases/tag/${tag}`;
+const page = (tag: string) => `https://github.com/educup/educup-os/releases/tag/${tag}`;
 const release = (tag: string, over: Record<string, unknown> = {}) => ({ tag_name: tag, html_url: page(tag), ...over });
 
 test("the newest server release: only `v<semver>` tags, published, never the desktop app's or a helper's", () => {
@@ -51,7 +51,7 @@ test("the browser asks GitHub with no referrer and no cookies, and a refusal is 
   });
   expect(ok).toEqual({ version: "0.1.18", url: page("v0.1.18") });
   expect(asked[0]?.url).toBe(SERVER_RELEASES_API);
-  expect(asked[0]?.url.startsWith("https://api.github.com/repos/educup/educup-chat/releases")).toBe(true);
+  expect(asked[0]?.url.startsWith("https://api.github.com/repos/educup/educup-os/releases")).toBe(true);
   expect(asked[0]?.init).toMatchObject({ referrerPolicy: "no-referrer", credentials: "omit" });
   expect(await fetchServerRelease(async () => new Response("{}", { status: 403 }))).toBeNull();
 });
@@ -59,7 +59,7 @@ test("the browser asks GitHub with no referrer and no cookies, and a refusal is 
 test("the Compose upgrade uses the EducUp fork's next branch", () => {
   expect(dockerUpgrade()).toBe(
     [
-      "curl -fsSLO https://raw.githubusercontent.com/educup/educup-chat/next/docker-compose.yml",
+      "curl -fsSLO https://raw.githubusercontent.com/educup/educup-os/next/docker-compose.yml",
       "docker compose pull",
       "docker compose up -d",
     ].join("\n"),

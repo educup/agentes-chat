@@ -2057,8 +2057,8 @@ export async function postPersonMessage(
       now: input.steer === "now",
     });
   }
-  // Receipts: who answers it — new runs, the task in progress it was steered into, the run its
-  // answer resumes — and the mentioned agents that won't. Nothing else routes this message.
+  // Receipts: who answers it · new runs, the task in progress it was steered into, the run its
+  // answer resumes · and the mentioned agents that won't. Nothing else routes this message.
   const answering = [
     ...runs.map((r) => ({ agentId: r.agentId, runId: r.id })),
     ...steered.map((s) => ({ agentId: s.agentId, runId: s.id })),

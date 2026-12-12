@@ -1412,7 +1412,7 @@ Where this ADR left room, the fourth pull request (`feat(engine): personal exter
 - **Held words come only through `admit.ts`.** On phase 2's sixth round a held message keeps no words on its row (`message_held_text`, its meta's free text blanked): an external agent's reads and wakes get none of them (a signal only, `admitHeld` with no reader), and phase 4 copies and relays nothing from a message's stored text (an answer is the consulted agent's own post, a question or note the asking run's own words).
 - **Sources survive the redaction.** `meta.consultation.origins` and `meta.noticeOrigins` hold ids under `channelId` and `messageId` (and `unknown: true`), which phase 2's allowlist (`held_meta_redacted`: ids under `…Id` keys, booleans) keeps, so the run that takes a held copy still absorbs its sources (`run_provenance_of`; a null `messageId` stays, as phase 2's null rule keeps an allowlisted path's null), and a file's producers hand theirs to whoever reads it through `admitFile` (`absorbRuns` → `run_provenance_of_run`).
 - **Migration.** `0443_personal_external_agents` is generated again on phase 2's regenerated `0441` and `0442` snapshots; it replaces only the provenance functions, none of which phase 2's later rounds changed.
-- **Locales.** EducUp Chat ships Spanish and English only (a separate change stops bundling the others), so phase 4 keeps its own wording in every locale, consistent with upstream, instead of trading clarity for the Russian bundle's bytes.
+- **Locales.** EducUp OS ships Spanish and English only (a separate change stops bundling the others), so phase 4 keeps its own wording in every locale, consistent with upstream, instead of trading clarity for the Russian bundle's bytes.
 
 ### Phase 4 on phase 2's eighth round
 

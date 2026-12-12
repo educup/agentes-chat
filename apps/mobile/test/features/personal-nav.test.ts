@@ -106,7 +106,7 @@ describe("You in a personal workspace", () => {
   test("Agents' Team row stays a team's: a personal workspace has it in You › Work", () => {
     const agents = read("src/features/agents/AgentsScreen.tsx");
     expect(agents).toMatch(
-      /\{total > 0 && !isPersonal\(org\) \? \(\s*<LandRow[^>]*>\s*<TeamEntry divider=\{showsManager\} \/>/,
+      /\{total > 0 && !isPersonal\(org\) && !filtering \? \(\s*<LandRow[^>]*>\s*<TeamEntry divider=\{showsManager\} \/>/,
     );
   });
 

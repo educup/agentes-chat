@@ -163,9 +163,6 @@ export function ExternalAgentsSection({
                   <CommandBlock command={list.data.mcpUrl} copied={t("externalAgents.serverCopied")} />
                 </div>
               )}
-              <Button icon="plus" onClick={() => setT3("new")}>
-                {t("externalAgents.t3.add")}
-              </Button>
               {agents.length > 0 && (
                 <Button
                   className="apps-server__connect"

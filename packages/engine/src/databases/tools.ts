@@ -242,7 +242,7 @@ export function createDatabaseToolSource(deps: DatabaseToolDeps): ToolSource {
             if (visible.length === 0) return { content: `${label} No tables this agent may read.` };
             const lines = visible.map(
               (r) =>
-                `${identPath([String(r[0]), String(r[1])])} (${r[2]}, ~${Number(r[3] ?? 0).toLocaleString("en-US")} rows)${r[4] ? ` — ${cutText(String(r[4]), 200)}` : ""}`,
+                `${identPath([String(r[0]), String(r[1])])} (${r[2]}, ~${Number(r[3] ?? 0).toLocaleString("en-US")} rows)${r[4] ? ` · ${cutText(String(r[4]), 200)}` : ""}`,
             );
             return {
               content: `${label} ${visible.length} tables. Use schema.table names in queries (unqualified names are public.*).\n${wrapRows(lines.join("\n"))}`,
@@ -317,7 +317,7 @@ export function createDatabaseToolSource(deps: DatabaseToolDeps): ToolSource {
             if (columns.length === 0) return { content: `${label} Table ${name} not found.`, isError: true };
             const lines = columns.map(
               (c) =>
-                `${quoteIdent(String(c[0]))} ${c[1]}${c[2] ? "" : " not null"}${c[4] ? " primary key" : ""}${hidden.has(String(c[0]).toLowerCase()) ? " [hidden from you: never select it]" : ""}${c[3] ? ` — ${cutText(String(c[3]), 200)}` : ""}`,
+                `${quoteIdent(String(c[0]))} ${c[1]}${c[2] ? "" : " not null"}${c[4] ? " primary key" : ""}${hidden.has(String(c[0]).toLowerCase()) ? " [hidden from you: never select it]" : ""}${c[3] ? ` · ${cutText(String(c[3]), 200)}` : ""}`,
             );
             const keys = fks.map((f) => `${f[0]}: ${f[1]}`);
             return {

@@ -1148,7 +1148,7 @@ function ReturnRow({
         <Chip icon="clock">{state}</Chip>
       </span>
       <span className="tm-cell tm-cell--use">
-        <span className="tm-use tm-use--none">—</span>
+        <span className="tm-use tm-use--none">-</span>
       </span>
       <span className="tm-cell tm-cell--time ac-num">{soon}</span>
       <span className="tm-cell tm-cell--act">
