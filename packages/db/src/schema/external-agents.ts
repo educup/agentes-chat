@@ -253,6 +253,7 @@ export const t3Bindings = pgTable("t3_bindings", {
 export const externalApprovals = pgTable(
   "external_approvals",
   {
+    managed: boolean().notNull().default(false),
     orgId: uuid().notNull(),
     agentId: uuid()
       .notNull()
