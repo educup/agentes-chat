@@ -55,7 +55,7 @@ test("editing a linked case keeps rules in other channels and roles, including g
 });
 
 test("filters distinguish rule, activation and draft state across namespaced tools", () => {
-  const tools = [
+  const tools: [HubTool, HubTool, HubTool] = [
     tool(0),
     { ...tool(1), source: "workspace" as const },
     { ...tool(2), name: "other.export", effect: "write" as const },
