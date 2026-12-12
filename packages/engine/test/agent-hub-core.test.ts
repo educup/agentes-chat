@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { evaluateRules, validArguments } from "../src/agent-hub/core";
-import { parseManifest } from "../src/agent-hub/manifest";
+import { type Manifest, parseManifest } from "../src/agent-hub/manifest";
 
 test("explicit deny wins over approval and allow, absent grants abstain", () => {
   const context = { dm: false, isCase: true, channelId: "forum" };
@@ -29,8 +29,14 @@ test("local definitions and exact object constraints are enforced", () => {
   expect(validArguments(inputSchema, { tag: "abc" })).toBe(false);
   expect(validArguments(inputSchema, { tag: "ab", extra: "field" })).toBe(false);
   expect(validArguments({ ...inputSchema, $defs: { code: { $ref: "#/$defs/code" } } }, { tag: "ab" })).toBe(false);
-  const tool = { name: "read", title: "Read", description: "Read a tag", effect: "read", inputSchema };
-  const manifest = {
+  const tool: Manifest["tools"][number] = {
+    name: "read",
+    title: "Read",
+    description: "Read a tag",
+    effect: "read",
+    inputSchema,
+  };
+  const manifest: Manifest = {
     version: "1",
     revision: 1,
     authorization: "chat-v1",

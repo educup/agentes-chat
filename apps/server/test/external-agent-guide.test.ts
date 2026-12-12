@@ -64,7 +64,7 @@ print(event["wake"]["wake_id"])
       },
     );
     expect(verified.exitCode).toBe(0);
-    expect(verified.stdout.toString().trim()).toBe(page.requests[0]?.wake_id);
+    expect(page.requests[0]?.wake_id).toBe(verified.stdout.toString().trim());
     expect((await read(orgId, page.next_cursor)).requests).toEqual([]);
   } finally {
     await server.close();
