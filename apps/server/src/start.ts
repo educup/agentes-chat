@@ -736,6 +736,7 @@ async function boot(
     adapters,
     wakeWorkers: workers.wakeAll,
     extras: {
+      tools: engine.tools,
       siteIcons,
       embed: engine.gateway.embed,
       storage: engine.storage,

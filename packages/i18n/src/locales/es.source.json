@@ -1,4 +1,241 @@
 {
+  "agentHubWeb.access": {
+    "value": "Access"
+  },
+  "agentHubWeb.active": {
+    "value": "Active for this agent"
+  },
+  "agentHubWeb.all": {
+    "value": "All"
+  },
+  "agentHubWeb.agent": {
+    "value": "From this agent"
+  },
+  "agentHubWeb.workspace": {
+    "value": "From workspace"
+  },
+  "agentHubWeb.read": {
+    "value": "Read"
+  },
+  "agentHubWeb.write": {
+    "value": "Write"
+  },
+  "agentHubWeb.destructive": {
+    "value": "Destructive"
+  },
+  "agentHubWeb.allow": {
+    "value": "Allow"
+  },
+  "agentHubWeb.approve": {
+    "value": "Require approval"
+  },
+  "agentHubWeb.deny": {
+    "value": "Block"
+  },
+  "agentHubWeb.none": {
+    "value": "No rule"
+  },
+  "agentHubWeb.any": {
+    "value": "Anywhere"
+  },
+  "agentHubWeb.case": {
+    "value": "Linked case"
+  },
+  "agentHubWeb.dm": {
+    "value": "Direct message"
+  },
+  "agentHubWeb.channel": {
+    "value": "Channel"
+  },
+  "agentHubWeb.connect": {
+    "value": "Connect an External Agent"
+  },
+  "agentHubWeb.create": {
+    "value": "Create in {{productName}}"
+  },
+  "agentHubWeb.disable": {
+    "value": "Disable policies"
+  },
+  "agentHubWeb.discover": {
+    "value": "Import catalog"
+  },
+  "agentHubWeb.dot": {
+    "value": "ChatGPT Dot"
+  },
+  "agentHubWeb.enable": {
+    "value": "Enable policies"
+  },
+  "agentHubWeb.message": {
+    "value": "Message ID for a linked case"
+  },
+  "agentHubWeb.other": {
+    "value": "Other agent"
+  },
+  "agentHubWeb.role": {
+    "value": "Role"
+  },
+  "agentHubWeb.search": {
+    "value": "Search tools"
+  },
+  "agentHubWeb.sync": {
+    "value": "Sync workspace tools"
+  },
+  "agentHubWeb.tools": {
+    "value": "Tools"
+  },
+  "agentHubWeb.url": {
+    "value": "Agent or manifest URL"
+  },
+  "agentHubWeb.verify": {
+    "value": "Verify webhook"
+  },
+  "agentHubWeb.poll": {
+    "value": "Checks inbox"
+  },
+  "agentHubWeb.mcp_events": {
+    "value": "MCP Events"
+  },
+  "agentHubWeb.pending_verification": {
+    "value": "Verification pending"
+  },
+  "agentHubWeb.verified": {
+    "value": "Verified"
+  },
+  "agentHubWeb.apply": {
+    "value": "Apply to {{total}} tools"
+  },
+  "agentHubWeb.attention": {
+    "value": "Needs attention"
+  },
+  "agentHubWeb.batch": {
+    "value": "Set visible rules"
+  },
+  "agentHubWeb.boundary": {
+    "value": "The provider enforces rules for its own tools. Chat controls delegated workspace tools."
+  },
+  "agentHubWeb.catalog": {
+    "value": "Tool catalog"
+  },
+  "agentHubWeb.compare": {
+    "value": "Compare with"
+  },
+  "agentHubWeb.connectHelp": {
+    "value": "Use an agent you already run elsewhere."
+  },
+  "agentHubWeb.context": {
+    "value": "Where the rule applies"
+  },
+  "agentHubWeb.copy": {
+    "value": "Copy {{from}} rules to {{to}}"
+  },
+  "agentHubWeb.createHelp": {
+    "value": "Describe what the agent should do and choose who can use it."
+  },
+  "agentHubWeb.directory": {
+    "value": "Agents"
+  },
+  "agentHubWeb.discard": {
+    "value": "Discard changes"
+  },
+  "agentHubWeb.emptyLog": {
+    "value": "No tool activity yet."
+  },
+  "agentHubWeb.external": {
+    "value": "External service"
+  },
+  "agentHubWeb.import": {
+    "value": "Import tools"
+  },
+  "agentHubWeb.importHelp": {
+    "value": "Review this address before importing tools."
+  },
+  "agentHubWeb.invalid": {
+    "value": "Enter a valid HTTPS address."
+  },
+  "agentHubWeb.local": {
+    "value": "Rules apply to tools run through Chat. Limit direct computer access separately."
+  },
+  "agentHubWeb.managers": {
+    "value": "Only authorized managers can configure tools."
+  },
+  "agentHubWeb.mine": {
+    "value": "Mine"
+  },
+  "agentHubWeb.shared": {
+    "value": "Shared"
+  },
+  "agentHubWeb.next": {
+    "value": "Finish connection"
+  },
+  "agentHubWeb.nextHelp": {
+    "value": "Use the token in your service and publish its tool catalog."
+  },
+  "agentHubWeb.noTools": {
+    "value": "Sync to find compatible tools."
+  },
+  "agentHubWeb.off": {
+    "value": "Off"
+  },
+  "agentHubWeb.on": {
+    "value": "On"
+  },
+  "agentHubWeb.open": {
+    "value": "Open"
+  },
+  "agentHubWeb.optionalUrl": {
+    "value": "Agent URL (optional)"
+  },
+  "agentHubWeb.otherHelp": {
+    "value": "Connect by URL or token."
+  },
+  "agentHubWeb.own": {
+    "value": "This service has not published any tools."
+  },
+  "agentHubWeb.person": {
+    "value": "Person"
+  },
+  "agentHubWeb.precedence": {
+    "value": "Blocks take priority, followed by approval and allow. Without a grant, access is blocked."
+  },
+  "agentHubWeb.private": {
+    "value": "Only the owner can manage this connection."
+  },
+  "agentHubWeb.review": {
+    "value": "Review changes ({{total}})"
+  },
+  "agentHubWeb.revision": {
+    "value": "Revision {{revision}}"
+  },
+  "agentHubWeb.risk": {
+    "value": "Effect"
+  },
+  "agentHubWeb.safe": {
+    "value": "Checks saved rules without running the tool."
+  },
+  "agentHubWeb.schema": {
+    "value": "Input schema"
+  },
+  "agentHubWeb.skip": {
+    "value": "No comparison"
+  },
+  "agentHubWeb.source": {
+    "value": "Source"
+  },
+  "agentHubWeb.t3": {
+    "value": "Use a fixed thread in T3 Code."
+  },
+  "agentHubWeb.t3Warning": {
+    "value": "Messages sent here can share context in the same thread."
+  },
+  "agentHubWeb.test": {
+    "value": "Check access"
+  },
+  "agentHubWeb.tool": {
+    "value": "Tool"
+  },
+  "agentHubWeb.webhook": {
+    "value": "Webhook"
+  },
   "messageApproval.approve": {
     "value": "Approve"
   },

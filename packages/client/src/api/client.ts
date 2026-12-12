@@ -2892,6 +2892,7 @@ export interface ApiClient {
    * External agents (ADR 0281), for who manages agents: agents whose brain lives outside, connected through `/mcp`.
    * Their own token (`agx_…`) shows once, in the answer that made it; a webhook's key never comes back.
    */
+  agentHub: import("./agent-hub").AgentHubApi;
   externalAgents: {
     createT3(
       orgId: string,

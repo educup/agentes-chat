@@ -1,13 +1,13 @@
 import type { OrgRole, Person } from "@agenteschat/client";
 import { useChannels } from "@agenteschat/client";
 import { joinNames, namesText } from "@agenteschat/client/lib/format";
-import type { RoleTab } from "@agenteschat/client/lib/roles";
 import { Avatar, Chip, ChipButton, RoleMark, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { HTMLAttributes, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import type { RoleTab } from "@/lib/hub-tabs";
 
 /** Where a list of names is cut, its other names under a tip on "mais N". */
 const MARK = "\u0000";

@@ -1,9 +1,9 @@
-import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
 import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { AgentPanel } from "@/components/AgentPanel";
 import { AgentBrainPanelContext } from "@/components/agent-brain-panel-context";
 import type { AgentPanelOpener } from "@/components/agent-panel-context";
+import type { AgentTab } from "@/lib/hub-tabs";
 
 interface Shown {
   agentId: string;

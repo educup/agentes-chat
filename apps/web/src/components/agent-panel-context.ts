@@ -1,5 +1,5 @@
-import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
 import { createContext, useContext } from "react";
+import type { AgentTab } from "@/lib/hub-tabs";
 
 /**
  * Opens an agent's page in the panel beside the conversation (like a thread's): "Ver perfil" in a DM's

@@ -161,7 +161,7 @@ export function AgentPublicCard({
                 <span className="small muted">{t("agentPage.overview.noChannels", { handle: agent.handle })}</span>
               )}
             </Card>
-            {facts && detail.data && (
+            {!agent.external && facts && detail.data && (
               <Card as="section" className="agp-card" aria-labelledby="pub-usage">
                 <CardHeader id="pub-usage" icon="chart" title={usageTitle(t, i18n.language)} />
                 <dl className="agp-facts">

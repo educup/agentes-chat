@@ -104,7 +104,6 @@ import {
   someoneTypes,
   waitsForWords,
 } from "@agenteschat/client/lib/activity";
-import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
 import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@agenteschat/client/lib/agent-talk";
 import { returnsHere } from "@agenteschat/client/lib/agent-work";
 import { type FoundKey, looksLikeApiKey } from "@agenteschat/client/lib/api-key-text";
@@ -480,6 +479,7 @@ import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
 import { inTextField, selectingIn } from "@/lib/context-menu";
 import { desktopPlatform, thisMac, useDocumentTitle } from "@/lib/desktop";
 import { reportError } from "@/lib/error-reports";
+import type { AgentTab } from "@/lib/hub-tabs";
 import { holdOnScreen } from "@/lib/island";
 import { composes, typingInField } from "@/lib/keys";
 import { lazyDialog } from "@/lib/lazy-dialog";

@@ -1,0 +1,9 @@
+{
+  "secret": "whsec_c3ludGhldGljLWV4YW1wbGUtb25seQ==",
+  "headers": {
+    "webhook-id": "55555555-5555-4555-8555-555555555555",
+    "webhook-timestamp": "1800000000",
+    "webhook-signature": "v1,3CKSXmXOqlEAU/T8RVSFhM9TV9fxm0DLzZesz6ZqhzA="
+  },
+  "body": "{\"type\":\"approval.decided\",\"id\":\"55555555-5555-4555-8555-555555555555\",\"operation_id\":\"op_case_example_001\",\"state\":\"ready\"}"
+}

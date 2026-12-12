@@ -123,7 +123,7 @@ export function T3SettingsDialog({
             {status.isLoading && <p>{t("externalAgents.t3.loading")}</p>}
             {data && (
               <p>
-                {t("externalAgents.t3.status", { state: data.state })} {data.threadId}{" "}
+                {t("externalAgents.t3.status", { state: data.state })} {data.environmentId} {data.threadId}{" "}
                 {data.expires && new Date(data.expires).toLocaleString()}
               </p>
             )}
@@ -196,6 +196,9 @@ export function T3SettingsDialog({
                     )}
                     {thread && (
                       <>
+                        <p>
+                          {t("agentHubWeb.t3Warning")} {options.environmentId} · {thread}
+                        </p>
                         <label htmlFor="t3-consent">
                           <Checkbox id="t3-consent" checked={accepted} onCheckedChange={setAccepted} />
                           {t("externalAgents.t3.accept")}

@@ -114,6 +114,7 @@ import { router } from "@/ui/navigation";
 import { useReadableSide } from "@/ui/pane";
 import { rippleOf } from "@/ui/ripple";
 import { ToastAnchorInView } from "@/ui/Toast";
+import { openPolicy } from "../agents/hub/PolicyScreen";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
 import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
@@ -1125,7 +1126,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             {nowBlock}
             {/* Its computer right under what it is on, and what it keeps running there (ADR 0176); both only for
                 whoever may watch its computer. */}
-            {parts.work ? (
+            {parts.work && !agent?.external ? (
               <>
                 <AgentComputerCard agentId={id} style={styles.computer} />
                 <KeptRunningList agentId={id} />
@@ -1151,8 +1152,16 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             ) : null}
             <GroupedHeader>{t("common.details")}</GroupedHeader>
             <GroupedList>
-              {parts.work ? monthRow : null}
-              {parts.work ? (
+              {agent && decides && parts.work ? (
+                <GroupedRow
+                  icon="key"
+                  label={t("mobile.agentHubMobile.tools")}
+                  chevron
+                  onPress={() => openPolicy(id)}
+                />
+              ) : null}
+              {parts.work && !agent?.external ? monthRow : null}
+              {parts.work && !agent?.external ? (
                 <GroupedRow
                   key="access"
                   icon="key"
@@ -1162,7 +1171,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 />
               ) : null}
               {/* Someone else's personal agent: its configuration, never its memory (ADR 0283 §2). */}
-              {memoryOff ? null : (
+              {memoryOff || agent?.external ? null : (
                 <GroupedRow
                   key="memory"
                   icon="brain"

@@ -1,4 +1,4 @@
-import type { AgentSection, AgentTab, BrainLink } from "@agenteschat/client/lib/agent-edit";
+import type { AgentSection, BrainLink } from "@agenteschat/client/lib/agent-edit";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { CloseButton } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
@@ -7,6 +7,7 @@ import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEscClose } from "@/hooks/useEscClose";
+import type { AgentTab } from "@/lib/hub-tabs";
 import { AgentPage } from "@/pages/AgentPage";
 
 /**

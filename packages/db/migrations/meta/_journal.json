@@ -3102,6 +3102,20 @@
       "when": 1797031623425,
       "tag": "0447_external_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 448,
+      "version": "7",
+      "when": 1797044143021,
+      "tag": "0448_agent_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 449,
+      "version": "7",
+      "when": 1797046891939,
+      "tag": "0449_agent_hub_rule_scope",
+      "breakpoints": true
     }
   ]
 }

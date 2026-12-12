@@ -1,4 +1,205 @@
 {
+  "agentHubMobile.access": {
+    "value": "Access"
+  },
+  "agentHubMobile.active": {
+    "value": "Active for this agent"
+  },
+  "agentHubMobile.all": {
+    "value": "All"
+  },
+  "agentHubMobile.agent": {
+    "value": "From this agent"
+  },
+  "agentHubMobile.workspace": {
+    "value": "From workspace"
+  },
+  "agentHubMobile.read": {
+    "value": "Read"
+  },
+  "agentHubMobile.write": {
+    "value": "Write"
+  },
+  "agentHubMobile.destructive": {
+    "value": "Destructive"
+  },
+  "agentHubMobile.allow": {
+    "value": "Allow"
+  },
+  "agentHubMobile.approve": {
+    "value": "Require approval"
+  },
+  "agentHubMobile.deny": {
+    "value": "Block"
+  },
+  "agentHubMobile.none": {
+    "value": "No rule"
+  },
+  "agentHubMobile.any": {
+    "value": "Anywhere"
+  },
+  "agentHubMobile.case": {
+    "value": "Linked case"
+  },
+  "agentHubMobile.dm": {
+    "value": "Direct message"
+  },
+  "agentHubMobile.channel": {
+    "value": "Channel"
+  },
+  "agentHubMobile.connect": {
+    "value": "Connect an External Agent"
+  },
+  "agentHubMobile.create": {
+    "value": "Create in {{productName}}"
+  },
+  "agentHubMobile.disable": {
+    "value": "Disable policies"
+  },
+  "agentHubMobile.discover": {
+    "value": "Import catalog"
+  },
+  "agentHubMobile.dot": {
+    "value": "ChatGPT Dot"
+  },
+  "agentHubMobile.enable": {
+    "value": "Enable policies"
+  },
+  "agentHubMobile.message": {
+    "value": "Message ID for a linked case"
+  },
+  "agentHubMobile.other": {
+    "value": "Other agent"
+  },
+  "agentHubMobile.role": {
+    "value": "Role"
+  },
+  "agentHubMobile.search": {
+    "value": "Search tools"
+  },
+  "agentHubMobile.sync": {
+    "value": "Sync workspace tools"
+  },
+  "agentHubMobile.tools": {
+    "value": "Tools"
+  },
+  "agentHubMobile.url": {
+    "value": "Agent or manifest URL"
+  },
+  "agentHubMobile.verify": {
+    "value": "Verify webhook"
+  },
+  "agentHubMobile.poll": {
+    "value": "Checks inbox"
+  },
+  "agentHubMobile.mcp_events": {
+    "value": "MCP Events"
+  },
+  "agentHubMobile.pending_verification": {
+    "value": "Verification pending"
+  },
+  "agentHubMobile.verified": {
+    "value": "Verified"
+  },
+  "agentHubMobile.batch": {
+    "value": "Apply to {{total}} tools"
+  },
+  "agentHubMobile.choose": {
+    "value": "Choose"
+  },
+  "agentHubMobile.connectHint": {
+    "value": "Use an existing service."
+  },
+  "agentHubMobile.createHint": {
+    "value": "Choose a model or computer."
+  },
+  "agentHubMobile.chatgptHint": {
+    "value": "Connect using OAuth and MCP Events."
+  },
+  "agentHubMobile.grokHint": {
+    "value": "Start a routine with a webhook."
+  },
+  "agentHubMobile.t3Hint": {
+    "value": "Connect a fixed thread."
+  },
+  "agentHubMobile.otherHint": {
+    "value": "Connect by URL or token."
+  },
+  "agentHubMobile.enrollHint": {
+    "value": "Review access before enabling policies. Tools need an active grant."
+  },
+  "agentHubMobile.grok": {
+    "value": "Grok Bot"
+  },
+  "agentHubMobile.noAgents": {
+    "value": "No agents to manage"
+  },
+  "agentHubMobile.provider": {
+    "value": "Provider"
+  },
+  "agentHubMobile.retryDiscovery": {
+    "value": "Retry import"
+  },
+  "agentHubMobile.sharedHint": {
+    "value": "Review who can share this connection."
+  },
+  "agentHubMobile.token": {
+    "value": "Connect with token"
+  },
+  "agentHubMobile.updated": {
+    "value": "Changes saved"
+  },
+  "agentHubMobile.allTools": {
+    "value": "All tools"
+  },
+  "agentHubMobile.channelId": {
+    "value": "Channel ID"
+  },
+  "agentHubMobile.copy": {
+    "value": "Copy rules from"
+  },
+  "agentHubMobile.externalTools": {
+    "value": "No tools published yet."
+  },
+  "agentHubMobile.global": {
+    "value": "Applies to all roles."
+  },
+  "agentHubMobile.inactive": {
+    "value": "Inactive"
+  },
+  "agentHubMobile.noMatch": {
+    "value": "No matching tools"
+  },
+  "agentHubMobile.policyHint": {
+    "value": "Blocks override approvals and grants. Missing grants block access."
+  },
+  "agentHubMobile.providerLimit": {
+    "value": "Enforced by the provider"
+  },
+  "agentHubMobile.workspaceLimit": {
+    "value": "Enforced by Chat"
+  },
+  "agentHubMobile.reload": {
+    "value": "Reload"
+  },
+  "agentHubMobile.review": {
+    "value": "Review changes"
+  },
+  "agentHubMobile.scope": {
+    "value": "Where the rule applies"
+  },
+  "agentHubMobile.simulate": {
+    "value": "Check access"
+  },
+  "agentHubMobile.simulateHint": {
+    "value": "Tests saved rules without executing."
+  },
+  "agentHubMobile.unchanged": {
+    "value": "No changes"
+  },
+  "agentHubMobile.user": {
+    "value": "Person"
+  },
   "app.failed": {
     "value": "That didn't work. Try again."
   },

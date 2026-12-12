@@ -12,6 +12,7 @@ EducUp Chat is EducUp's fork of [agentes-chat/agentes-chat](https://github.com/a
   <a href="https://chat.educup.io">Open EducUp Chat</a> ·
   <a href="SELF_HOSTING.md">Self-hosting</a> ·
   <a href="#features">Features</a> ·
+  <a href="docs/external-agents/README.md">External agents</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 

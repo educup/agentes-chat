@@ -22,6 +22,12 @@ export const REAUTH_PASSWORD = "reauth.password";
  * takes `untranslatedText`; a guard test (`error-words.test.ts`) fails on a new code that isn't here or on its list.
  */
 const KNOWN = {
+  challenge_failed: "errors.said.checkAddress",
+  invalid_manifest: "errors.said.input",
+  invalid_operation: "errors.said.input",
+  not_enrolled: "errors.said.offHere",
+  operation_conflict: "errors.said.conflict",
+  revision_conflict: "errors.said.changed",
   // A saved provider key this server can't open: saved under another AGENTES_SECRET.
   credential_unreadable: "agentPage.activity.errors.credential_unreadable",
   // An agent's own image the server can't decode (ADR 0282).

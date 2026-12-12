@@ -348,6 +348,7 @@ const filterQuery = (f: SearchFilterInput | undefined) =>
 
 const pageBody = (to: PageTarget) => (typeof to === "string" ? { url: to } : to);
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
+const hubPath = (orgId: string, agentId: string) => `${org(orgId)}/agent-hub/${enc(agentId)}`;
 /** A view page's secret on its request: the page has no session cookie to send. */
 const viewSession = (session: string) => ({ headers: { authorization: `Bearer ${session}` } });
 /** `?others=1`: a list that also holds everyone else's personal connections (who manages connectors gets them). */
@@ -1843,6 +1844,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       overview: (orgId) => request<PersonalAgentsOverview>(`${org(orgId)}/personal-agents`),
       updateSettings: (orgId, patch) =>
         request<PersonalAgentsSettings>(`${org(orgId)}/personal-agents/settings`, { method: "PATCH", json: patch }),
+    },
+    agentHub: {
+      get: (o, a) => request(hubPath(o, a)),
+      enroll: (o, a, enabled) => request(`${hubPath(o, a)}/enroll`, { json: { enabled } }),
+      discover: (o, a, url) => request(`${hubPath(o, a)}/discover`, { json: { url } }),
+      sync: (o, a) => request(`${hubPath(o, a)}/sync`, { json: {} }),
+      verify: (o, a, revision) => request(`${hubPath(o, a)}/verify`, { json: { revision } }),
+      save: (o, a, json) => request(`${hubPath(o, a)}/save`, { json }),
+      simulate: (o, a, json) => request(`${hubPath(o, a)}/simulate`, { json }),
     },
     externalAgents: {
       createT3: (orgId, json) => request<ExternalAgent>(`${org(orgId)}/external-agents/t3`, { json }),

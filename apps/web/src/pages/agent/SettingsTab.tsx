@@ -261,6 +261,7 @@ export function SettingsTab({
   const sections = AGENT_SECTIONS.filter(
     (s) =>
       s !== "brain" &&
+      (!agent.external || (s !== "computer" && s !== "budget")) &&
       (s !== "danger" || admin || ownPersonal) &&
       (s !== "editors" || !isRightHand(agent)) &&
       (!personalAgent || !PERSONAL_HIDDEN_SECTIONS.has(s)) &&
@@ -427,7 +428,7 @@ export function SettingsTab({
             </Section>
           )}
 
-          {part !== "basic" && !personalAgent && <BrakesCard />}
+          {part !== "basic" && !personalAgent && !agent.external && <BrakesCard />}
 
           {personalAgent && <PersonalReachSlot agent={agent} />}
 

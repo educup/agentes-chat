@@ -29,8 +29,8 @@ export const BUDGET = {
    * 247: and the Privacy Policy's WhatsApp lines, what the WhatsApp number receives and keeps, ADR 0187).
    */
   chunk: 247,
-  /** One shipped language's words, loaded alongside the app. Spanish measured 322 KiB gzip (2026-12-11). */
-  locale: 325,
+  /** One shipped language's words, loaded alongside the app. Spanish rounds to 326 KiB gzip with the agent setup and tool policies (ADR 0296). */
+  locale: 326,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

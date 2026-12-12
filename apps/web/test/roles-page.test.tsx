@@ -433,7 +433,7 @@ describe("a cargo's page (W2, W3, W4)", () => {
       screen()
         .getAllByRole("tab")
         .map((t) => t.textContent),
-    ).toEqual(["Permissões", "Canais", "Agentes", "Pessoas 2"]);
+    ).toEqual(["Permissões", "Canais", "Agentes", "Pessoas 2", "Ferramentas"]);
     const create = permRow("Criar canais");
     expect(within(create).getByRole("button", { name: "Todos" })).toBeTruthy();
     const toggle = within(create).getByRole("switch");
@@ -531,7 +531,7 @@ describe("a cargo's page (W2, W3, W4)", () => {
       screen()
         .getAllByRole("tab")
         .map((t) => t.textContent),
-    ).toEqual(["Permissões", "Canais", "Agentes"]);
+    ).toEqual(["Permissões", "Canais", "Agentes", "Ferramentas"]);
     const chip = () =>
       within(permRow("Aprovar ações dos agentes")).getByRole("button", { name: /^Só Admin e Suporte/ });
     await click(chip());

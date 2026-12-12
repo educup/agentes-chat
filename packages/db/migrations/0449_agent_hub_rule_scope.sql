@@ -1,0 +1,3 @@
+-- deploy-safe: The new rules table is first shipped with this release. No previous server uses its key. The replacement still rejects duplicate rules in the same context.
+ALTER TABLE "agent_hub_rules" DROP CONSTRAINT "agent_hub_rules_org_id_agent_id_binding_id_role_id_pk";--> statement-breakpoint
+ALTER TABLE "agent_hub_rules" ADD CONSTRAINT "agent_hub_rule_scope" UNIQUE NULLS NOT DISTINCT("org_id","agent_id","binding_id","role_id","context","channel_id");

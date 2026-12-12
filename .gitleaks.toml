@@ -113,3 +113,10 @@ condition = "AND"
 commits = ["c446f4d33265ff687cf8141493440887d861173c"]
 paths = ['''^docs/adr/0285-vercel-ai-gateway\.md$''']
 regexes = ['''^gpt-6-luna-decisions$''']
+
+[[allowlists]]
+description = "Public synthetic-example-only key for the deterministic webhook conformance vector"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^docs/external-agents/fixtures/delivery\.json$''']
+regexes = ['''^whsec_c3ludGhldGljLWV4YW1wbGUtb25seQ={0,2}$''']

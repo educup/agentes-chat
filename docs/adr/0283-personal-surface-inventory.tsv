@@ -2,6 +2,8 @@ surface	entry	classification	evidence	guard or reason
 background-delivery	account.contact	not-personal-reachable	source:a86bd12dd83f	Processes contact form submissions.
 background-delivery	account.delete	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
 background-delivery	account.opened	not-personal-reachable	source:ccee1ccb8895	Queues account onboarding email.
+background-delivery	agent_hub.decision	personal-safe	guard:personalOwnerActive	Check the owner and active installation before sending a decision.
+background-delivery	agent_hub.expire	personal-safe	guard:lockOperation	Expiry is scoped to the locked operation and its existing message.
 background-delivery	agent_inbox.deliver	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
 background-delivery	agent_quality.week	not-personal-reachable	source:88c376ce0da5	Aggregates workspace quality counters.
 background-delivery	agent_run.execute	personal-safe	guard:personalApprovalOwner	personalApprovalOwner is called on this path.
@@ -191,6 +193,9 @@ event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishMachineA
 event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishOrgEvent(channel.archived):1	personal-safe	guard:publishAgentsChanged	publishAgentsChanged is called on this path.
 event-publisher	packages/engine/src/agent-deletion.ts#eraseAgent/publishUserEvent(channels.changed):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-groups.ts#announce/publishOrgEvent(org.broadcast):1	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
+event-publisher	packages/engine/src/agent-hub/operations.ts#expireOperation/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Approval updates use the existing message audience.
+event-publisher	packages/engine/src/agent-hub/operations.ts#handleOperation/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Approval updates use the existing message audience.
+event-publisher	packages/engine/src/agent-hub/operations.ts#handleOperation/publishMessageCreated(dynamic):2	personal-safe	guard:channelActivityForViewers	Approval updates use the existing message audience.
 event-publisher	packages/engine/src/agent-image.ts#changeImage/publishAgentsChanged(dynamic):1	personal-safe	test:agent-directory-socket	Executed owner and other-recipient outputs are checked at this boundary.
 event-publisher	packages/engine/src/agent-media.ts#maybeSendAgentMedia/publishMessageCreated(dynamic):1	personal-safe	guard:standingRefusal	standingRefusal is called on this path.
 event-publisher	packages/engine/src/agent-proposals.ts#askAgentProposal/publishChannelEvent(agent.proposal.updated):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -547,10 +552,10 @@ event-publisher	packages/engine/src/executor.ts#waitForDroppedComputer/publishCh
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishChannelEvent(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
 event-publisher	packages/engine/src/executor.ts#waitForUsage/publishMessageCreated(dynamic):2	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
-event-publisher	packages/engine/src/external-agents/approvals.ts#claimApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
-event-publisher	packages/engine/src/external-agents/approvals.ts#decideExternalApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
-event-publisher	packages/engine/src/external-agents/approvals.ts#expireExternalApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
-event-publisher	packages/engine/src/external-agents/approvals.ts#finishApproval/publish(dynamic):1	personal-safe	guard:transition	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#claimApproval/publish(dynamic):1	personal-safe	guard:transitionApproval	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#decideExternalApproval/publish(dynamic):1	personal-safe	guard:transitionApproval	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#expireExternalApproval/publish(dynamic):1	personal-safe	guard:transitionApproval	Status changes use normal channel projection of the existing reply.
+event-publisher	packages/engine/src/external-agents/approvals.ts#finishApproval/publish(dynamic):1	personal-safe	guard:transitionApproval	Status changes use normal channel projection of the existing reply.
 event-publisher	packages/engine/src/external-agents/approvals.ts#publish/publishMessageCreated(dynamic):1	personal-safe	guard:channelActivityForViewers	Status changes use normal channel projection of the existing reply.
 event-publisher	packages/engine/src/external-agents/traffic.ts#postAsExternalAgent/publishMessageCreated(dynamic):1	personal-safe	guard:memberChannel	memberChannel is called on this path.
 event-publisher	packages/engine/src/external-agents/wakes.ts#handOffExternalRun/publishChannelEvent(agent.idle):1	personal-safe	guard:channelActivityForViewers	channelActivityForViewers checks ownership and projects shared replies; private cards stay on the owner's view
@@ -1198,6 +1203,7 @@ event-type	desktop.started	not-personal-reachable	source:643d54371042	Protocol n
 event-type	device_wait.updated	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	devices.changed	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	email.received	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
+event-type	endpoint.verify	not-personal-reachable	source:643d54371042	The endpoint challenge contains only a random nonce and event type.
 event-type	error	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	event	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
 event-type	feedback_offer.updated	not-personal-reachable	source:643d54371042	Protocol name only. The payload is classified at each publisher site.
@@ -1525,7 +1531,7 @@ route	ALL /.well-known/oauth-protected-resource/mcp	not-personal-reachable	sourc
 route	ALL /.well-known/openid-configuration	not-personal-reachable	source:50401f19db47	Publishes service metadata, protocol discovery or a health response.
 route	ALL /*	not-personal-reachable	source:2e02823e1ace	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/*	not-personal-reachable	source:925e4a1effe3	Registered middleware or fallback handles request framing, response headers or dispatch.
-route	ALL /api/app/*	not-personal-reachable	source:ee992d956931	Registered middleware or fallback handles request framing, response headers or dispatch.
+route	ALL /api/app/*	not-personal-reachable	source:a26c7f8cff80	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/account	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/account/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/agent-images/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
@@ -1572,7 +1578,7 @@ route	ALL /api/app/organizations/{orgId}/tokens	not-personal-reachable	source:e7
 route	ALL /api/app/organizations/{orgId}/tokens/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/organizations/{orgId}/vault/import	not-personal-reachable	source:ff08273614a3	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/organizations/{orgId}/vault/keys	not-personal-reachable	source:ff08273614a3	Registered middleware or fallback handles request framing, response headers or dispatch.
-route	ALL /api/app/organizations/*	not-personal-reachable	source:0f51c4cd6a94	Registered middleware or fallback handles request framing, response headers or dispatch.
+route	ALL /api/app/organizations/*	not-personal-reachable	source:802ea12202dc	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/phone-sign-in	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	ALL /api/app/plugins/x-api/callback	not-personal-reachable	source:a23778d071ee	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	ALL /api/app/problem-reports/*	not-personal-reachable	source:e72a822b892f	Registered middleware or fallback handles request framing, response headers or dispatch.
@@ -1722,6 +1728,8 @@ route	GET /api/app/organizations/{orgId}/access-matrix	personal-safe	guard:canTa
 route	GET /api/app/organizations/{orgId}/action-cards/{messageId}	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/active-runs	personal-safe	test:run-history	The tested output boundary applies the owner and other-viewer privacy rules.
 route	GET /api/app/organizations/{orgId}/agent-groups	personal-safe	guard:ownsAgentSql	ownsAgentSql is called on this path.
+route	GET /api/app/organizations/{orgId}/agent-hub/{agentId}	personal-safe	guard:manageHub	Management requires access to this agent in the current workspace.
+route	GET /api/app/organizations/{orgId}/agent-hub/{agentId}/{action}	personal-safe	guard:manageHub	Management requires access to this agent in the current workspace.
 route	GET /api/app/organizations/{orgId}/agent-proposals/{messageId}	personal-safe	guard:requireChannelAccess	requireChannelAccess is called on this path.
 route	GET /api/app/organizations/{orgId}/agent-proxies	not-personal-reachable	source:4d6832f16a85	agent-proxies serves its own account, integration or system resource under its route permissions
 route	GET /api/app/organizations/{orgId}/agent-setup	personal-safe	guard:getMembership	getMembership is called on this path.
@@ -2001,6 +2009,11 @@ route	GET /api/connector-media/{token}	personal-safe	guard:respondConnectorMedia
 route	GET /api/desktop/download/{version}/{file}	not-personal-reachable	source:ce8b9163c7b0	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/desktop/latest	not-personal-reachable	source:4185d132398b	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/desktop/update	not-personal-reachable	source:fda0f73352b5	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
+route	GET /api/external-agents/v1/me/manifest	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	GET /api/external-agents/v1/me/operations	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	GET /api/external-agents/v1/me/operations/{id}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	GET /api/external-agents/v1/me/operations/{id}/{action}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	GET /api/external-agents/v1/me/tools/available	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
 route	GET /api/external-agents/wake.schema.json	not-personal-reachable	source:8361f5e6996f	Serves the static JSON protocol schema without wake instances.
 route	GET /api/feedback-files/{token}	not-personal-reachable	source:dad15b1e3e86	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	GET /api/fonts/{id}{[a-z0-9-]+}/static.json	not-personal-reachable	source:d43e64397dde	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
@@ -2040,13 +2053,25 @@ route	GET /migrate.ps1	not-personal-reachable	source:76a110b69c08	Installation, 
 route	GET /migrate.sh	not-personal-reachable	source:cffda09a14d8	Installation, account or integration protocol endpoint. Content-bearing operations are inventoried at their dispatch boundary.
 route	PATCH /api/app/organizations/{orgId}/channels/{channelId}/forum/posts/{postId}	personal-safe	guard:requireChannelAccess	Normal channel membership, message visibility and posting permissions apply.
 route	PATCH /api/app/organizations/{orgId}/personal-agents/settings	personal-safe	guard:requirePersonalAgentsAdmin	Workspace administrators manage the personal agent switches.
+route	POST /api/app/organizations/{orgId}/agent-hub/{agentId}	personal-safe	guard:manageHub	Management requires access to this agent in the current workspace.
+route	POST /api/app/organizations/{orgId}/agent-hub/{agentId}/{action}	personal-safe	guard:manageHub	Management requires access to this agent in the current workspace.
 route	POST /api/app/organizations/{orgId}/channels/{channelId}/forum/posts	personal-safe	guard:requireChannelAccess	Normal channel membership, message visibility and posting permissions apply.
 route	POST /api/app/organizations/{orgId}/channels/{channelId}/messages/{messageId}/approval	personal-safe	guard:decideExternalApproval	The authenticated requester must still belong to the private channel and hold a required role.
 route	POST /api/app/organizations/{orgId}/personal-keys	personal-safe	guard:requireKeyHolder	The new key belongs to the authenticated member.
 route	POST /api/app/organizations/{orgId}/personal-keys/{credentialId}/check	personal-safe	guard:checkPersonalKey	Tests a key after checking that the current person owns it.
+route	POST /api/external-agents/v1/me/manifest	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	POST /api/external-agents/v1/me/operations	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	POST /api/external-agents/v1/me/operations/{id}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	POST /api/external-agents/v1/me/operations/{id}/{action}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	POST /api/external-agents/v1/me/tools/available	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
 route	POST /api/v1/channels/{channelId}/forum/posts/{externalId}/replies	personal-safe	guard:importForum	Only app-owned roots in granted channels are writable. Returns identifiers only.
 route	PUT /api/app/organizations/{orgId}/channels/{channelId}/forum/settings	personal-safe	guard:setForumSettings	Only a channel manager can read or replace the rule list. AI targets are workspace agents in this channel.
 route	PUT /api/app/organizations/{orgId}/personal-keys/{credentialId}	personal-safe	guard:ownKey	Resolves and rotates keys scoped to their owner.
+route	PUT /api/external-agents/v1/me/manifest	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	PUT /api/external-agents/v1/me/operations	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	PUT /api/external-agents/v1/me/operations/{id}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	PUT /api/external-agents/v1/me/operations/{id}/{action}	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
+route	PUT /api/external-agents/v1/me/tools/available	personal-safe	guard:authenticate	The credential identifies the external agent and workspace.
 route	PUT /api/v1/channels/{channelId}/forum/posts/{externalId}	personal-safe	guard:importForum	Only app-owned roots in granted channels are writable. Returns identifiers only.
 route	operator ALL /api/operator/v1/*	not-personal-reachable	source:6b259c6dcc03	Registered middleware or fallback handles request framing, response headers or dispatch.
 route	operator DELETE /api/operator/v1/hosts/{host}	personal-safe	guard:safeEqual	safeEqual is called on this path.
