@@ -23,14 +23,23 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   EmptyState,
   Field,
+  Icon,
   Input,
   Locked,
+  Popover,
+  SearchField,
+  Section,
+  Segmented,
   Select,
+  SettingRow,
+  Switch,
   Textarea,
+  Toolbar,
 } from "@agenteschat/ui";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingList } from "./Loading";
 import "./forum.css";
@@ -111,6 +120,24 @@ function Controls({ items }: { items: Control[] }) {
       case "heading":
         return <strong key={key}>{item.label}</strong>;
       case "action":
+        if (item.mode === "toggle")
+          return (
+            <SettingRow key={key} title={item.label}>
+              <Switch checked={item.active} onCheckedChange={item.run} />
+            </SettingRow>
+          );
+        if (item.mode === "remove")
+          return (
+            <Button
+              key={key}
+              iconOnly
+              icon="trash"
+              variant="ghost"
+              title={item.label}
+              aria-label={item.label}
+              onClick={item.run}
+            />
+          );
         return (
           <Button
             key={key}
@@ -143,6 +170,119 @@ function Controls({ items }: { items: Control[] }) {
     }
   });
 }
+function SettingsFold(props: ComponentProps<typeof Disclosure>) {
+  const [open, setOpen] = useState(props.defaultOpen ?? false);
+  return <Disclosure {...props} open={open} onOpenChange={setOpen} />;
+}
+function Settings({ config }: { config: ReturnType<typeof useSettingsDraft> }) {
+  const { t } = useTranslation();
+  const [section, setSection] = useState<"tags" | "templates" | "rules">("tags");
+  return (
+    <div className="forum-stack forum-settings">
+      <Segmented
+        block
+        label={t("forum.settings")}
+        value={section}
+        onValueChange={setSection}
+        options={(["tags", "templates", "rules"] as const).map((value) => ({
+          value,
+          label: t(`forum.${value}`),
+          count: config[value].length,
+        }))}
+      />
+      {section === "tags" && (
+        <Section title={t("forum.tags")}>
+          <span className="forum-note">{t("forum.tagsHint")}</span>
+          <Field label={t("forum.tagList")}>
+            <Input value={config.raw} onChange={(e) => config.setRaw(e.target.value)} />
+          </Field>
+          {config.tags.length > 0 && (
+            <div className="forum-row">
+              {config.tags.map((tag) => (
+                <Button
+                  size="sm"
+                  key={tag}
+                  wrap
+                  aria-label={`${t("forum.remove")} ${tag}`}
+                  onClick={() => config.setRaw(config.tags.filter((x) => x !== tag).join(", "))}
+                >
+                  {tag}
+                  <Icon name="close" size={14} />
+                </Button>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
+      {(["templates", "rules"] as const).map((kind) => {
+        if (kind !== section) return null;
+        const rules = kind === "rules";
+        const items = config[kind];
+        return (
+          <Section
+            key={kind}
+            title={t(rules ? "forum.rules" : "forum.templates")}
+            action={
+              <Button
+                size="sm"
+                wrap
+                icon="plus"
+                disabled={items.length >= (rules ? 32 : 20)}
+                onClick={rules ? config.addRule : config.addTemplate}
+              >
+                {t(rules ? "forum.addRule" : "forum.addTemplate")}
+              </Button>
+            }
+          >
+            <span className="forum-note">{t(rules ? "forum.rulesHint" : "forum.templatesHint")}</span>
+            {items.map((item) => (
+              <SettingsFold
+                key={item.id}
+                className="forum-fold"
+                defaultOpen={!!item.error}
+                face={<Icon name={rules ? "bolt" : "file"} />}
+                summary={item.name.trim() || t(rules ? "forum.rule" : "forum.template")}
+                end={<span className="forum-count">{item.entries.length}</span>}
+              >
+                <div className="forum-stack">
+                  {item.rows.map((row) => (
+                    <div className="forum-edit-row" key={row[0]?.label}>
+                      <Controls items={row} />
+                    </div>
+                  ))}
+                  {item.conditions && (
+                    <SettingsFold
+                      summary={t("forum.conditions")}
+                      defaultOpen={item.conditions.some((c) => c.kind === "select" && !!c.value)}
+                    >
+                      <div className="forum-grid">
+                        <Controls items={item.conditions} />
+                      </div>
+                    </SettingsFold>
+                  )}
+                  {rules && <strong>{t("forum.actions")}</strong>}
+                  {item.entries.map((row, index) => (
+                    <div className="forum-edit-row" key={index.toString()}>
+                      <Controls items={row} />
+                    </div>
+                  ))}
+                  <div className="forum-row">
+                    <Button size="sm" icon="plus" disabled={item.entries.length >= (rules ? 8 : 24)} onClick={item.add}>
+                      {t(rules ? "forum.addAction" : "forum.addField")}
+                    </Button>
+                    <Button size="sm" variant="ghost" icon="trash" onClick={item.remove}>
+                      {t("forum.remove")} · {t(rules ? "forum.rule" : "forum.template")}
+                    </Button>
+                  </div>
+                </div>
+              </SettingsFold>
+            ))}
+          </Section>
+        );
+      })}
+    </div>
+  );
+}
 function Editor({
   f,
   settings,
@@ -163,16 +303,32 @@ function Editor({
   const form = settings ? config : draft;
   const mutation = settings ? f.save : f.create;
   return (
-    <Dialog open title={t(settings ? "forum.settings" : "forum.new")} onOpenChange={(v) => !v && close()}>
+    <Dialog open size="md" title={t(settings ? "forum.settings" : "forum.new")} onOpenChange={(v) => !v && close()}>
       <DialogBody>
         <Locked when={mutation.isPending}>
-          <div className="forum-stack">
-            <Controls items={form.controls} />
-          </div>
+          {settings ? (
+            <Settings config={config} />
+          ) : (
+            <div className="forum-stack">
+              <Controls items={draft.controls} />
+            </div>
+          )}
         </Locked>
-        {mutation.error && <p role="alert">{errorText(t, mutation.error)}</p>}
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter
+        busyNote={settings && mutation.isPending ? t("forum.saving") : undefined}
+        note={
+          mutation.error ? (
+            <span className="forum-high" role="alert">
+              {errorText(t, mutation.error)}
+            </span>
+          ) : settings && config.error ? (
+            <span role="status" className="forum-note">
+              {config.error}
+            </span>
+          ) : null
+        }
+      >
         <Button onClick={close}>{t("common.cancel")}</Button>
         <Button variant="primary" loading={mutation.isPending} disabled={!form.valid} onClick={form.submit}>
           {t(settings ? "common.save" : "forum.publish")}
@@ -207,7 +363,7 @@ export function ForumView({
   open: (id: string) => void;
   selected?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const f = useForum(org, channel);
   const [editor, setEditor] = useState<"new" | "settings" | null>(null);
   const [details, setDetails] = useState("");
@@ -233,39 +389,118 @@ export function ForumView({
     }
     f.patch.mutate({ id: post.m.id, data });
   };
-  const fields = filterControls(t, f);
+  const { fields, chips, clear, search, sort, sorts } = filterControls(t, f);
   return (
     <div className="forum-stack forum-view">
-      <div className="forum-row">
-        <Button
-          variant="primary"
-          onClick={() => {
-            f.create.reset();
-            setEditor("new");
-          }}
+      <Toolbar
+        label={t("forum.filters")}
+        search={
+          <SearchField
+            size="sm"
+            aria-label={t("forum.search")}
+            placeholder={t("forum.search")}
+            value={f.filters.search}
+            onChange={(e) => search(e.target.value)}
+            onClear={() => search("")}
+            clearLabel={`${t("forum.remove")} · ${t("forum.search")}`}
+          />
+        }
+        actions={
+          <>
+            {f.settings.data.canManage && (
+              <Button
+                iconOnly
+                variant="ghost"
+                size="sm"
+                icon="settings"
+                aria-label={t("forum.settings")}
+                title={t("forum.settings")}
+                onClick={() => {
+                  f.save.reset();
+                  setEditor("settings");
+                }}
+              />
+            )}
+            <Button
+              size="sm"
+              icon="plus"
+              variant="primary"
+              onClick={() => {
+                f.create.reset();
+                setEditor("new");
+              }}
+            >
+              {t("forum.new")}
+            </Button>
+          </>
+        }
+      >
+        <Segmented
+          size="sm"
+          label={t("forum.view")}
+          value={f.board ? "board" : "list"}
+          onValueChange={(v) => f.setBoard(v === "board")}
+          options={[
+            { value: "list", mark: <Icon name="list" size={16} />, label: t("forum.list") },
+            { value: "board", mark: <Icon name="grid" size={16} />, label: t("forum.board") },
+          ]}
+        />
+        <Select size="sm" aria-label={t("forum.sort")} value={f.filters.sort} options={sorts} onValueChange={sort} />
+        <Popover
+          label={t("forum.filters")}
+          open={filters}
+          onOpenChange={setFilters}
+          side="bottom"
+          align="end"
+          trigger={
+            <Button size="sm" icon="filter" variant={chips.length ? "default" : "ghost"}>
+              {t("forum.filters")}
+              {chips.length > 0 && <span className="forum-count">{chips.length}</span>}
+            </Button>
+          }
         >
-          {t("forum.new")}
-        </Button>
-        <Button onClick={() => f.setBoard(!f.board)}>{t(f.board ? "forum.list" : "forum.board")}</Button>
-        <Button aria-expanded={filters} onClick={() => setFilters(!filters)}>
-          {t("forum.filters")}
-        </Button>
-        {f.settings.data.canManage && (
-          <Button
-            onClick={() => {
-              f.save.reset();
-              setEditor("settings");
-            }}
-          >
-            {t("forum.settings")}
+          <div className="forum-stack forum-filters">
+            <strong>{t("forum.filters")}</strong>
+            <div className="forum-grid">
+              <Controls items={fields} />
+            </div>
+            <div className="forum-row">
+              <Button variant="ghost" size="sm" disabled={!chips.length} onClick={clear}>
+                {t("forum.clear")}
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => setFilters(false)}>
+                {t("forum.done")}
+              </Button>
+            </div>
+          </div>
+        </Popover>
+      </Toolbar>
+      {chips.length > 0 && (
+        <div className="forum-row">
+          {chips.map((chip) => (
+            <Button
+              key={chip.label}
+              size="sm"
+              wrap
+              aria-label={`${t("forum.remove")} ${chip.label}`}
+              onClick={chip.remove}
+            >
+              {chip.label}
+              <Icon name="close" size={14} />
+            </Button>
+          ))}
+          <Button size="sm" variant="ghost" onClick={clear}>
+            {t("forum.clear")}
           </Button>
-        )}
-      </div>
-      <div className="forum-row">
-        <Controls items={filters ? fields : fields.slice(0, 2)} />
-      </div>
+        </div>
+      )}
+      {f.save.isSuccess && (
+        <span className="forum-note" role="status">
+          {t("forum.saved")}
+        </span>
+      )}
       {f.patch.error && <p role="alert">{errorText(t, f.patch.error)}</p>}
-      <div className={f.board ? "forum-board" : "forum-stack"}>
+      <div className={f.board ? "forum-board" : "forum-stack forum-list"}>
         {f.columns.map((status) => {
           const posts = f.posts.filter(({ p }) => !status || status === p.status);
           return (
@@ -284,8 +519,8 @@ export function ForumView({
               }}
             >
               {status && (
-                <strong>
-                  {t(`forum.${status}`)} ({posts.length})
+                <strong className="forum-lane" data-status={status}>
+                  {t(`forum.${status}`)} <span className="forum-count">{posts.length}</span>
                 </strong>
               )}
               {!posts.length && <EmptyState size="inline" title={t("forum.empty")} />}
@@ -298,6 +533,7 @@ export function ForumView({
                     key={m.id}
                     className="forum-stack forum-card"
                     data-selected={selected === m.id}
+                    data-unread={unread}
                     draggable={f.board && !p.resolvePending && !(p.externalId && p.status === "resolved")}
                     onDragStart={(e) => {
                       e.dataTransfer.setData("text/plain", m.id);
@@ -307,8 +543,12 @@ export function ForumView({
                   >
                     <div className="forum-row">
                       {unread && <strong>{t("forum.unread")}</strong>}
-                      {p.pinned && <strong>{t("forum.pinned")}</strong>}
-                      <span>{t(`forum.${p.status}`)}</span>
+                      {p.pinned && <Icon name="pin" size={14} label={t("forum.pinned")} />}
+                      {!f.board && (
+                        <span className="forum-lane" data-status={p.status}>
+                          {t(`forum.${p.status}`)}
+                        </span>
+                      )}
                       {p.priority === "high" && <strong className="forum-high">{t("forum.high")}</strong>}
                       {p.tags.map((tag) => (
                         <span key={tag} className="forum-tag" style={{ color: `var(--${tagTone(tag)})` }}>
@@ -319,16 +559,25 @@ export function ForumView({
                     <Button variant="bare" className="forum-title" onClick={() => open(m.id)}>
                       {p.title}
                     </Button>
-                    <div className="forum-preview">{m.body.slice(0, 240)}</div>
-                    <div className="forum-row">
-                      <Button size="sm" onClick={() => open(m.id)}>
+                    <div className="forum-preview">{m.body.replace(/\s+/g, " ").trim().slice(0, 320)}</div>
+                    <div className="forum-row forum-meta">
+                      <time dateTime={m.replies?.lastAt ?? m.createdAt} title={t("forum.activity")}>
+                        {new Date(m.replies?.lastAt ?? m.createdAt).toLocaleString(i18n.language, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </time>
+                      <Button size="sm" variant="quiet" icon="thread" onClick={() => open(m.id)}>
                         {t("forum.replies")} ({m.replies?.count ?? 0})
                       </Button>
                       <span>{person?.name ?? t("forum.unassigned")}</span>
                       {p.solutionId && <strong>{t("forum.solution")}</strong>}
                       {url && (
-                        <Button asChild size="sm">
+                        <Button asChild variant="quiet" size="sm">
                           <a href={url} target="_blank" rel="noopener noreferrer">
+                            <Icon name="external" size={14} />
                             {t("forum.external")}
                           </a>
                         </Button>
@@ -336,6 +585,8 @@ export function ForumView({
                       {p.resolvePending && <span role="status">{t("forum.pending")}</span>}
                       <Button
                         size="sm"
+                        variant="ghost"
+                        icon="settings"
                         aria-expanded={details === m.id}
                         onClick={() => setDetails(details === m.id ? "" : m.id)}
                       >

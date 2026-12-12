@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useFollowThread, useThreadInfo, useThreadMessages } from "../api/queries";
 import {
+  defaults,
   type Forum,
   type ForumCreate,
   type ForumPatch,
@@ -18,7 +19,7 @@ type Option = { value: string; label: string };
 export type Control = { label: string } & (
   | { kind: "text"; value: string; change: (next: string) => void; long: boolean }
   | { kind: "select"; value: string; change: (next: string) => void; options: Option[] }
-  | { kind: "action"; run: () => void; active: boolean }
+  | { kind: "action"; run: () => void; active: boolean; mode?: "toggle" | "remove" }
   | { kind: "heading" }
 );
 const text = (label: string, value: string, change: (next: string) => void, long = false): Control => ({
@@ -65,15 +66,27 @@ export function filterControls(t: TFunction, f: Forum) {
   const { named, people, tags, all, unassigned } = choices(t, f);
   const v = f.filters;
   const change = (key: string) => (value: string) => f.setFilters({ ...v, [key]: value });
-  return [
-    text(t("forum.search"), v.search, change("search")),
-    pick(t("forum.sort"), v.sort, named(sorts), change("sort")),
+  const fields = [
     pick(t("forum.status"), v.status, [all, ...named(statuses)], change("status")),
     pick(t("forum.priority"), v.priority, [all, ...named(priorities)], change("priority")),
     pick(t("forum.tags"), v.tag, [all, ...tags], change("tag")),
     pick(t("forum.assignee"), v.assignee, [all, unassigned, ...people], change("assignee")),
     action(t("forum.unread"), () => f.setFilters({ ...v, unread: !v.unread }), v.unread),
   ];
+  const chips = fields.flatMap((field): { label: string; remove: () => void }[] => {
+    if (field.kind === "action" && field.active) return [{ label: field.label, remove: field.run }];
+    if (field.kind !== "select" || !field.value) return [];
+    const label = field.options.find((x) => x.value === field.value)?.label ?? field.value;
+    return [{ label: `${field.label} · ${label}`, remove: () => field.change("") }];
+  });
+  return {
+    fields,
+    chips,
+    clear: () => f.setFilters({ ...defaults, search: v.search, sort: v.sort }),
+    search: change("search"),
+    sort: change("sort"),
+    sorts: named(sorts),
+  };
 }
 function tagsFor(t: TFunction, tags: string[], selected: string[], set: (next: string[]) => void) {
   return tags.length
@@ -181,6 +194,16 @@ export function usePostControls(
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 const replace = <T extends { id: string }>(all: T[], item: T) => all.map((x) => (x.id === item.id ? item : x));
 type RuleAction = ForumRule["actions"][number];
+export type SettingsItem = {
+  id: string;
+  name: string;
+  error?: string;
+  rows: Control[][];
+  conditions?: Control[];
+  entries: Control[][];
+  add: () => void;
+  remove: () => void;
+};
 export function useSettingsDraft(t: TFunction, f: Forum, close: () => void) {
   const [draft, set] = useState<ForumSettings>(() => {
     const s = f.settings.data;
@@ -196,78 +219,81 @@ export function useSettingsDraft(t: TFunction, f: Forum, close: () => void) {
         .filter(Boolean),
     ),
   ];
-  const controls = [text(t("forum.tagList"), raw, setRaw)];
-  const remove = (run: () => void) => action(t("forum.remove"), run);
-  let valid =
-    tags.length <= 128 &&
-    tags.every((tag) => tag.length <= 48) &&
-    draft.templates.length <= 20 &&
-    draft.rules.length <= 32;
+  const templates: SettingsItem[] = [];
+  const rules: SettingsItem[] = [];
+  const remove = (run: () => void): Control => ({
+    kind: "action",
+    label: t("forum.remove"),
+    active: false,
+    run,
+    mode: "remove",
+  });
+  const toggle = (label: string, run: () => void, active: boolean): Control => ({
+    kind: "action",
+    label,
+    run,
+    active,
+    mode: "toggle",
+  });
+  const validTags = tags.length <= 128 && tags.every((tag) => tag.length <= 48);
   for (const template of draft.templates) {
     const change = (patch: Partial<ForumTemplate>) =>
       set({ ...draft, templates: replace(draft.templates, { ...template, ...patch }) });
     const fields = template.fields;
-    if (
+    const invalid =
       !template.name.trim() ||
       template.name.trim().length > 80 ||
       fields.length > 24 ||
       !fields.length ||
-      fields.some((x) => !x.label.trim() || x.label.trim().length > 80)
-    )
-      valid = false;
-    controls.push(
-      heading(t("forum.template")),
-      text(t("forum.name"), template.name, (name) => change({ name })),
-      remove(() => set({ ...draft, templates: draft.templates.filter((x) => x !== template) })),
-    );
-    for (const field of fields) {
-      controls.push(
+      fields.some((x) => !x.label.trim() || x.label.trim().length > 80);
+    templates.push({
+      id: template.id,
+      name: template.name,
+      error: invalid ? t("forum.invalidTemplate") : undefined,
+      rows: [[text(t("forum.name"), template.name, (name) => change({ name }))]],
+      entries: fields.map((field) => [
         text(t("forum.field"), field.label, (label) => change({ fields: replace(fields, { ...field, label }) })),
-        action(
+        toggle(
           t("forum.required"),
           () => change({ fields: replace(fields, { ...field, required: !field.required }) }),
           field.required,
         ),
         remove(() => change({ fields: fields.filter((x) => x !== field) })),
-      );
-    }
-    controls.push(
-      action(t("forum.addField"), () => change({ fields: [...fields, { id: newId(), label: "", required: true }] })),
-    );
+      ]),
+      add: () => change({ fields: [...fields, { id: newId(), label: "", required: true }] }),
+      remove: () => set({ ...draft, templates: draft.templates.filter((x) => x !== template) }),
+    });
   }
-  controls.push(
-    action(t("forum.addTemplate"), () =>
-      set({
-        ...draft,
-        templates: [
-          ...draft.templates,
-          { id: newId(), name: "", fields: [{ id: newId(), label: "", required: true }] },
-        ],
-      }),
-    ),
-  );
+  const addTemplate = () =>
+    set({
+      ...draft,
+      templates: [...draft.templates, { id: newId(), name: "", fields: [{ id: newId(), label: "", required: true }] }],
+    });
   for (const rule of draft.rules) {
     const change = (patch: Partial<ForumRule>) => set({ ...draft, rules: replace(draft.rules, { ...rule, ...patch }) });
     const condition = (key: keyof ForumRule["conditions"], options: Option[]) =>
       pick(t(`forum.${key}`), rule.conditions[key] ?? "", [all, ...options], (value) =>
         change({ conditions: { ...rule.conditions, [key]: value || undefined } }),
       );
-    if (
+    let invalid = Boolean(
       !rule.name.trim() ||
-      rule.name.trim().length > 80 ||
-      rule.actions.length > 8 ||
-      !rule.actions.length ||
-      (rule.conditions.templateId && !draft.templates.some((x) => x.id === rule.conditions.templateId))
-    )
-      valid = false;
-    controls.push(
-      heading(t("forum.rule")),
-      text(t("forum.name"), rule.name, (name) => change({ name })),
-      action(t("forum.enabled"), () => change({ enabled: !rule.enabled }), rule.enabled),
-      remove(() => set({ ...draft, rules: draft.rules.filter((x) => x !== rule) })),
-      pick(t("forum.event"), rule.event, named(["created", "updated", "resolved", "replied"]), (event) =>
-        change({ event: event as ForumRule["event"] }),
-      ),
+        rule.name.trim().length > 80 ||
+        rule.actions.length > 8 ||
+        !rule.actions.length ||
+        (rule.conditions.templateId && !draft.templates.some((x) => x.id === rule.conditions.templateId)),
+    );
+    const rows = [
+      [
+        text(t("forum.name"), rule.name, (name) => change({ name })),
+        toggle(t("forum.enabled"), () => change({ enabled: !rule.enabled }), rule.enabled),
+      ],
+      [
+        pick(t("forum.event"), rule.event, named(["created", "updated", "resolved", "replied"]), (event) =>
+          change({ event: event as ForumRule["event"] }),
+        ),
+      ],
+    ];
+    const conditions = [
       condition(
         "tag",
         tags.map((x) => option(x)),
@@ -278,8 +304,10 @@ export function useSettingsDraft(t: TFunction, f: Forum, close: () => void) {
         "templateId",
         draft.templates.map((x) => option(x.id, x.name)),
       ),
-    );
+    ];
+    const entries: Control[][] = [];
     for (const a of rule.actions) {
+      const controls: Control[] = [];
       const changeAction = (next: RuleAction) => change({ actions: rule.actions.map((x) => (x === a ? next : x)) });
       const initial: Record<RuleAction["type"], RuleAction> = {
         tag: { type: "tag", tag: tags[0] ?? "" },
@@ -295,13 +323,13 @@ export function useSettingsDraft(t: TFunction, f: Forum, close: () => void) {
       );
       switch (a.type) {
         case "ai":
-          if (!a.agentId) valid = false;
+          if (!a.agentId) invalid = true;
           controls.push(
             pick(t("forum.ai"), a.agentId, [none, ...agents], (agentId) => changeAction({ ...a, agentId })),
           );
           break;
         case "tag":
-          if (!a.tag.trim() || a.tag.trim().length > 48) valid = false;
+          if (!a.tag.trim() || a.tag.trim().length > 48) invalid = true;
           controls.push(text(t("forum.tag"), a.tag, (tag) => changeAction({ ...a, tag })));
           break;
         case "assign":
@@ -327,34 +355,47 @@ export function useSettingsDraft(t: TFunction, f: Forum, close: () => void) {
           break;
       }
       controls.push(remove(() => change({ actions: rule.actions.filter((x) => x !== a) })));
+      entries.push(controls);
     }
-    controls.push(
-      action(t("forum.addAction"), () =>
-        change({ actions: [...rule.actions, { type: "priority", priority: "high" }] }),
-      ),
-    );
+    rules.push({
+      id: rule.id,
+      name: rule.name,
+      rows,
+      conditions,
+      entries,
+      error: invalid ? t("forum.invalidRule") : undefined,
+      remove: () => set({ ...draft, rules: draft.rules.filter((x) => x !== rule) }),
+      add: () => change({ actions: [...rule.actions, { type: "priority", priority: "high" }] }),
+    });
   }
-  controls.push(
-    action(t("forum.addRule"), () =>
-      set({
-        ...draft,
-        rules: [
-          ...draft.rules,
-          {
-            id: newId(),
-            name: "",
-            enabled: true,
-            event: "created",
-            conditions: {},
-            actions: [{ type: "priority", priority: "high" }],
-          },
-        ],
-      }),
-    ),
-  );
+  const addRule = () =>
+    set({
+      ...draft,
+      rules: [
+        ...draft.rules,
+        {
+          id: newId(),
+          name: "",
+          enabled: true,
+          event: "created",
+          conditions: {},
+          actions: [{ type: "priority", priority: "high" }],
+        },
+      ],
+    });
+  const error = !validTags
+    ? t("forum.tagsHint")
+    : (templates.find((x) => x.error)?.error ?? rules.find((x) => x.error)?.error);
   return {
-    controls,
-    valid,
+    raw,
+    setRaw,
+    tags,
+    templates,
+    rules,
+    addTemplate,
+    addRule,
+    error,
+    valid: !error && templates.length <= 20 && rules.length <= 32,
     submit: () => f.save.mutate({ tags, templates: draft.templates, rules: draft.rules }, { onSuccess: close }),
   };
 }
