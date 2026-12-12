@@ -281,12 +281,12 @@ function Settings({
       {current === "external" && <ExternalAgentsSection />}
       {current === "personal_agents" && (
         <>
-          <p className="muted">
+          <div className="muted">
             {tabs.length > 0 && t(settingsSectionTextKey(org, "personal_agents"))}{" "}
             <Link className="ac-link" to="/org/$orgId/agents" params={{ orgId: org.id }}>
               {t("agentHubWeb.browse")}
             </Link>
-          </p>
+          </div>
           <PersonalAgentsAdminSection />
         </>
       )}

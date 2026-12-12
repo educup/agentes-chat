@@ -136,10 +136,14 @@ export function Directory() {
             return (
               <div key={a.id} className="ac-list__row">
                 <div className="agent-directory__entry">
-                  <Link className="agent-directory__profile" to="/org/$orgId/agents/$agentId" params={params}>
+                  <Link
+                    className="agent-directory__profile ac-faceline"
+                    to="/org/$orgId/agents/$agentId"
+                    params={params}
+                  >
                     <AgentAvatar agentId={a.id} name={a.name} size="md" />
                     <span className="agent-directory__copy">
-                      <span>
+                      <span className="ac-captop">
                         <strong>{a.name}</strong> <span className="small muted">@{a.handle}</span>
                       </span>
                       {a.role && <span className="small muted">{a.role}</span>}
