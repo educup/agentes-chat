@@ -51,7 +51,7 @@ export const en = {
     connectHelp: "Use an agent you already run elsewhere.",
     context: "Where the rule applies",
     copy: "Copy {{from}} rules to {{to}}",
-    createHelp: "Choose a model or run an agent on a connected computer.",
+    createHelp: "Describe what the agent should do and choose who can use it.",
     directory: "Agents",
     discard: "Discard changes",
     emptyLog: "No tool activity yet.",

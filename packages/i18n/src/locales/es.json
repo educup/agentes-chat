@@ -43,7 +43,7 @@
     "connectHelp": "Usa un agente que ya funciona en otro servicio.",
     "context": "Dónde se aplica",
     "copy": "Copiar las reglas de {{from}} a {{to}}",
-    "createHelp": "Elige un modelo o usa una computadora conectada.",
+    "createHelp": "Describe qué hará el agente y elige quién puede usarlo.",
     "directory": "Agentes",
     "discard": "Descartar cambios",
     "emptyLog": "Aún no hay actividad.",

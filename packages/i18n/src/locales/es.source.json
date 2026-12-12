@@ -129,7 +129,7 @@
     "value": "Copy {{from}} rules to {{to}}"
   },
   "agentHubWeb.createHelp": {
-    "value": "Choose a model or run an agent on a connected computer."
+    "value": "Describe what the agent should do and choose who can use it."
   },
   "agentHubWeb.directory": {
     "value": "Agents"

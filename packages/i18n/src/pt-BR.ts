@@ -51,7 +51,7 @@ export const ptBR = {
     connectHelp: "Use um agente que já funciona em outro serviço.",
     context: "Onde se aplica",
     copy: "Copiar regras de {{from}} para {{to}}",
-    createHelp: "Escolha um modelo ou use um computador conectado.",
+    createHelp: "Descreva o que o agente deve fazer e escolha quem pode usá-lo.",
     directory: "Agentes",
     discard: "Descartar alterações",
     emptyLog: "Ainda não há atividade.",
