@@ -48,3 +48,71 @@ export function manifestUrl(value: string) {
     return null;
   }
 }
+
+/** The suggested scope points to a real grant, including case rules tied to a specific channel. */
+export function defaultScope(rules: HubRule[], roleId: string): Scope {
+  const rule = rules.find((r) => r.roleId === roleId);
+  return { roleId, context: rule?.context ?? "any", channelId: rule?.channelId ?? null };
+}
+
+export function withActive(active: Set<string>, ids: Iterable<string>, on: boolean) {
+  const next = new Set(active);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  return next;
+}
+
+type Tool = HubDetail["tools"][number];
+export type Filter = Choice | "all" | "on" | "off" | "pendingChanges" | "differentRules";
+
+export function groupTools(tools: Tool[]) {
+  const groups = new Map<string, { source: Tool["source"]; prefix: string; tools: Tool[] }>();
+  for (const tool of tools) {
+    const prefix = tool.name.split(".").slice(0, -1).join(".");
+    const key = `${tool.source}/${prefix}`;
+    const group = groups.get(key) ?? { source: tool.source, prefix, tools: [] };
+    group.tools.push(tool);
+    groups.set(key, group);
+  }
+  return Array.from(groups.values());
+}
+
+export function filterTools(
+  tools: Tool[],
+  criteria: {
+    search: string;
+    source: string;
+    effect: string;
+    filter: Filter;
+    active: Set<string>;
+    changed: Set<string>;
+    selected: Map<string, Choice>;
+    comparison: Map<string, Choice>;
+  },
+) {
+  const { search, source, effect, filter, active, changed, selected, comparison } = criteria;
+  const words = search.toLowerCase().trim().split(/\s+/);
+  return tools.filter((tool) => {
+    const id = tool.bindingId;
+    if (source !== "all" && source !== tool.source) return false;
+    if (effect !== "all" && effect !== tool.effect) return false;
+    const text = [tool.title, tool.name, tool.description].join(" ").toLowerCase();
+    if (!words.every((word) => text.includes(word))) return false;
+    switch (filter) {
+      case "all":
+        return true;
+      case "on":
+        return active.has(id);
+      case "off":
+        return !active.has(id);
+      case "pendingChanges":
+        return changed.has(id);
+      case "differentRules":
+        return selected.get(id) !== comparison.get(id);
+      default:
+        return (selected.get(id) ?? "none") === filter;
+    }
+  });
+}

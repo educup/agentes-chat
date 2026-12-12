@@ -5,7 +5,6 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Chip,
   Dialog,
   DialogBody,
@@ -14,18 +13,20 @@ import {
   Field,
   Input,
   Locked,
+  SearchSelect,
   Select,
   SettingNote,
 } from "@agenteschat/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { ShownOnce } from "../ExternalAgents";
-import { assign, type Choice, changes, copyRules, manifestUrl, matches } from "./policy";
+import { Catalog } from "./Catalog";
+import { changes, copyRules, defaultScope, manifestUrl, matches } from "./policy";
 import "./hub.css";
 
 export function Hub({
@@ -33,11 +34,13 @@ export function Hub({
   roleId,
   activity = false,
   initialUrl = "",
+  onDirty,
 }: {
   agent: Agent;
   roleId?: string;
   activity?: boolean;
   initialUrl?: string;
+  onDirty?: (value: boolean) => void;
 }) {
   const { org, me } = useOrg();
   const api = useApi().agentHub;
@@ -75,6 +78,7 @@ export function Hub({
       agent={agent}
       data={data}
       initialRole={roleId}
+      onDirty={onDirty}
       initialUrl={initialUrl}
       refresh={(next) => qc.setQueryData(key, next)}
     />
@@ -85,12 +89,14 @@ function Editor({
   agent,
   data,
   initialRole,
+  onDirty,
   initialUrl,
   refresh,
 }: {
   agent: Agent;
   data: HubDetail;
   initialRole?: string;
+  onDirty?: (value: boolean) => void;
   initialUrl: string;
   refresh: (d: HubDetail) => void;
 }) {
@@ -102,23 +108,44 @@ function Editor({
   const [active, setActive] = useState(() => new Set(base.tools.filter((x) => x.active).map((x) => x.bindingId)));
   const [url, setUrl] = useState(initialUrl);
   const [secret, setSecret] = useState("");
+  const [beforeCopy, setBeforeCopy] = useState<HubRule[]>();
+  const closeReview = () => {
+    if (beforeCopy) setRules(beforeCopy);
+    setBeforeCopy(undefined);
+    setReview(false);
+  };
   const [review, setReview] = useState(false);
-  const [roleId, setRole] = useState(initialRole ?? base.roles[0]?.id ?? "");
+  const [scope, setScope] = useState(() => defaultScope(base.rules, initialRole ?? base.roles[0]?.id ?? ""));
+  const { roleId, context, channelId } = scope;
   const [compare, setCompare] = useState("");
-  const [context, setContext] = useState<HubRule["context"]>("any");
-  const [channel, setChannel] = useState("");
-  const [search, setSearch] = useState("");
-  const [source, setSource] = useState("all");
-  const [effect, setEffect] = useState("all");
-  const [batch, setBatch] = useState<Choice>("none");
   const channels = useChannels(org.id);
-  const scope = { roleId, context, channelId: context === "channel" && channel ? channel : null };
+  const channelName = (id: string) => channels.data?.find((c) => c.id === id)?.name ?? id;
+  const alternateScopes = [
+    ...new Map(
+      rules
+        .filter((r) => r.roleId === roleId && !matches(r, scope))
+        .map((r) => [
+          JSON.stringify([r.context, r.channelId ?? null]),
+          { context: r.context, roleId, channelId: r.channelId ?? null },
+        ]),
+    ).entries(),
+  ];
   const delta = changes(base, rules, active);
   const dirty = !!(delta.tools.length || delta.rules.length);
+  useEffect(() => {
+    onDirty?.(dirty);
+  }, [dirty, onDirty]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const reset = (next: HubDetail) => {
     setBase(next);
     setRules(next.rules);
     setActive(new Set(next.tools.filter((x) => x.active).map((x) => x.bindingId)));
+    setBeforeCopy(undefined);
     setReview(false);
   };
   const update = useMutation({
@@ -146,19 +173,11 @@ function Editor({
       setUrl("");
     },
   });
-  const options = (
-    values: readonly (Choice | HubRule["context"] | "all" | "agent" | "workspace" | "read" | "write" | "destructive")[],
-  ) => values.map((value) => ({ value, label: t(`agentHubWeb.${value}`) }));
   const roles = base.roles.map((r) => ({ value: r.id, label: r.name }));
-  const choices = options(["none", "allow", "approve", "deny"]);
   const validRole = roles.some((r) => r.value === roleId);
-  const selected = rules.filter((r) => matches(r, scope));
-  const comparison = rules.filter((r) => matches(r, { ...scope, roleId: compare }));
-  const shown = base.tools.filter(
-    (x) =>
-      (source === "all" || source === x.source) &&
-      (effect === "all" || effect === x.effect) &&
-      `${x.title} ${x.name} ${x.description}`.toLowerCase().includes(search.trim().toLowerCase()),
+  const changed = new Set([...delta.tools.map((x) => x.bindingId), ...delta.rules.map((x) => x.rule.bindingId)]);
+  const toolNames = new Map(
+    base.tools.map((x) => [x.bindingId, x.title === x.name ? x.name : [x.title, x.name].join(" · ")]),
   );
   const pending = update.isPending;
   const error = update.isError && <Alert>{errorText(t, update.error)}</Alert>;
@@ -169,44 +188,60 @@ function Editor({
           <Card className="hub-stack">
             <div className="hub-row">
               <strong className="hub-grow">{t("agentHubWeb.catalog")}</strong>
+              {base.enabled && (
+                <span className="hub-meta">
+                  {t("agentHubWeb.enabledTools", { enabled: active.size, total: base.tools.length })}
+                </span>
+              )}
               <Chip>{t(base.enabled ? "agentHubWeb.on" : "agentHubWeb.off")}</Chip>
             </div>
-            <SettingNote icon="info">{t(agent.external ? "agentHubWeb.boundary" : "agentHubWeb.local")}</SettingNote>
-            <div className="hub-row">
-              <Button disabled={dirty} onClick={() => update.mutate("toggle")}>
-                {t(base.enabled ? "agentHubWeb.disable" : "agentHubWeb.enable")}
-              </Button>
-              {base.enabled && (
-                <Button disabled={dirty} onClick={() => update.mutate("sync")}>
-                  {t("agentHubWeb.sync")}
-                </Button>
-              )}
-            </div>
-            {agent.external && base.enabled && (
-              <>
+            <Disclosure
+              summary={t("agentHubWeb.catalogSettings")}
+              defaultOpen={
+                !base.enabled || !base.tools.length || !!initialUrl || base.delivery === "pending_verification"
+              }
+            >
+              <div className="hub-stack">
+                <SettingNote icon="info">
+                  {t(agent.external ? "agentHubWeb.boundary" : "agentHubWeb.local")}
+                </SettingNote>
                 <div className="hub-row">
-                  <Chip>{t(`agentHubWeb.${base.delivery}`)}</Chip>
-                  {t("agentHubWeb.revision", { revision: base.revision })}
-                </div>
-                <Field id="hub-url" label={t("agentHubWeb.url")}>
-                  <Input type="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} />
-                </Field>
-                <div className="hub-row">
-                  <Button disabled={dirty || !manifestUrl(url)} onClick={() => update.mutate("discover")}>
-                    {t("agentHubWeb.discover")}
+                  <Button disabled={dirty} onClick={() => update.mutate("toggle")}>
+                    {t(base.enabled ? "agentHubWeb.disable" : "agentHubWeb.enable")}
                   </Button>
-                  {url && !manifestUrl(url) && <Alert>{t("agentHubWeb.invalid")}</Alert>}
-                </div>
-                {base.proposedUrl && base.delivery === "pending_verification" && (
-                  <>
-                    <strong>{base.proposedUrl}</strong>
-                    <Button disabled={dirty} onClick={() => update.mutate("verify")}>
-                      {t("agentHubWeb.verify")}
+                  {base.enabled && (
+                    <Button disabled={dirty} onClick={() => update.mutate("sync")}>
+                      {t("agentHubWeb.sync")}
                     </Button>
+                  )}
+                </div>
+                {agent.external && base.enabled && (
+                  <>
+                    <div className="hub-row">
+                      <Chip>{t(`agentHubWeb.${base.delivery}`)}</Chip>
+                      {t("agentHubWeb.revision", { revision: base.revision })}
+                    </div>
+                    <Field id="hub-url" label={t("agentHubWeb.url")}>
+                      <Input type="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} />
+                    </Field>
+                    <div className="hub-row">
+                      <Button disabled={dirty || !manifestUrl(url)} onClick={() => update.mutate("discover")}>
+                        {t("agentHubWeb.discover")}
+                      </Button>
+                      {url && !manifestUrl(url) && <Alert>{t("agentHubWeb.invalid")}</Alert>}
+                    </div>
+                    {base.proposedUrl && base.delivery === "pending_verification" && (
+                      <>
+                        <strong>{base.proposedUrl}</strong>
+                        <Button disabled={dirty} onClick={() => update.mutate("verify")}>
+                          {t("agentHubWeb.verify")}
+                        </Button>
+                      </>
+                    )}
                   </>
                 )}
-              </>
-            )}
+              </div>
+            </Disclosure>
           </Card>
           {!review && error}
           {base.enabled && !base.tools.length && (
@@ -214,157 +249,111 @@ function Editor({
           )}
           {base.enabled && base.tools.length > 0 && (
             <>
-              <SettingNote icon="lock">{t("agentHubWeb.precedence")}</SettingNote>
               <div className="hub-grid">
                 <Field label={t("agentHubWeb.role")} id="hub-role">
                   <Select
                     value={roleId}
+                    disabled={!!initialRole}
                     onValueChange={(v) => {
-                      setRole(v);
+                      setScope(defaultScope(rules, v));
                       setCompare("");
                     }}
                     options={roles}
                   />
                 </Field>
-                <Field label={t("agentHubWeb.compare")} id="hub-compare">
-                  <Select
-                    value={compare}
-                    onValueChange={setCompare}
-                    options={[{ value: "", label: t("agentHubWeb.skip") }, ...roles.filter((r) => r.value !== roleId)]}
-                  />
-                </Field>
                 <Field label={t("agentHubWeb.context")} id="hub-context">
                   <Select
                     value={context}
-                    onValueChange={(v) => setContext(v as HubRule["context"])}
-                    options={options(["any", "dm", "channel", "case"])}
+                    onValueChange={(v) => setScope({ roleId, context: v, channelId: null })}
+                    options={(["any", "dm", "channel", "case"] as const).map((value) => ({
+                      value,
+                      label: t(`agentHubWeb.${value}`),
+                    }))}
                   />
                 </Field>
-                {context === "channel" && (
+                {(context === "case" || context === "channel") && (
                   <Field id="hub-channel" label={t("agentHubWeb.channel")}>
                     <Select
-                      value={channel}
-                      onValueChange={setChannel}
+                      value={channelId ?? ""}
+                      onValueChange={(v) => setScope({ ...scope, channelId: v || null })}
                       options={[
-                        { value: "", label: t("agentHubWeb.all") },
+                        { value: "", label: t("agentHubWeb.allChannels") },
+                        ...(channelId && !channels.data?.some((c) => c.id === channelId)
+                          ? [{ value: channelId, label: channelId }]
+                          : []),
                         ...(channels.data ?? []).map((c) => ({ value: c.id, label: c.name })),
                       ]}
                     />
                   </Field>
                 )}
+                {roles.length > 1 && (
+                  <Field label={t("agentHubWeb.compare")} id="hub-compare">
+                    <Select
+                      value={compare}
+                      onValueChange={setCompare}
+                      options={[
+                        { value: "", label: t("agentHubWeb.skip") },
+                        ...roles.filter((r) => r.value !== roleId),
+                      ]}
+                    />
+                  </Field>
+                )}
               </div>
-              {compare && validRole && (
-                <Button
-                  onClick={() => {
-                    setRules(copyRules(rules, compare, roleId));
-                    setReview(true);
-                  }}
-                >
-                  {t("agentHubWeb.copy", {
-                    from: roles.find((x) => x.value === compare)?.label,
-                    to: roles.find((x) => x.value === roleId)?.label,
-                  })}
-                </Button>
-              )}
-              <div className="hub-grid">
-                <Input
-                  aria-label={t("agentHubWeb.search")}
-                  placeholder={t("agentHubWeb.search")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <Select
-                  aria-label={t("agentHubWeb.source")}
-                  value={source}
-                  options={options(["all", "agent", "workspace"])}
-                  onValueChange={setSource}
-                />
-                <Select
-                  aria-label={t("agentHubWeb.risk")}
-                  value={effect}
-                  options={options(["all", "read", "write", "destructive"])}
-                  onValueChange={setEffect}
-                />
-              </div>
-              {shown.length > 1 && validRole && (
+              {!!alternateScopes.length && (
                 <div className="hub-row">
-                  <Select
-                    aria-label={t("agentHubWeb.batch")}
-                    value={batch}
-                    onValueChange={(v) => setBatch(v as Choice)}
-                    options={choices}
-                  />
+                  <span className="hub-meta">{t("agentHubWeb.roleScopes")}</span>
+                  {alternateScopes.map(([key, s]) => (
+                    <Button key={key} size="sm" onClick={() => setScope(s)}>
+                      {t(`agentHubWeb.${s.context}`)} {s.channelId ? channelName(s.channelId) : ""}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {compare && validRole && (
+                <div className="hub-row">
+                  <span className="hub-meta hub-grow">{t("agentHubWeb.roleCopyWarning")}</span>
                   <Button
-                    onClick={() =>
-                      setRules(
-                        assign(
-                          rules,
-                          scope,
-                          shown.map((x) => x.bindingId),
-                          batch,
-                        ),
-                      )
-                    }
+                    onClick={() => {
+                      const copied = copyRules(rules, compare, roleId);
+                      if (changes(base, copied, active).rules.length || delta.tools.length) {
+                        setBeforeCopy(rules);
+                        setRules(copied);
+                        setReview(true);
+                      } else setRules(copied);
+                    }}
                   >
-                    {t("agentHubWeb.apply", { total: shown.length })}
+                    {t("agentHubWeb.copy", {
+                      from: roles.find((x) => x.value === compare)?.label,
+                      to: roles.find((x) => x.value === roleId)?.label,
+                    })}
                   </Button>
                 </div>
               )}
-              {!shown.length && <SettingNote icon="info">{t("agentHubWeb.noTools")}</SettingNote>}
-              {shown.map((x) => (
-                <Card key={x.bindingId} className="hub-stack">
-                  <div className="hub-row">
-                    <strong className="hub-grow">{x.title}</strong>
-                    <Chip>{t(`agentHubWeb.${x.source}`)}</Chip>
-                    <Chip>{t(`agentHubWeb.${x.effect}`)}</Chip>
-                  </div>
-                  <span>{x.description}</span>
-                  <span className="small muted">
-                    {x.name} · {t("agentHubWeb.revision", { revision: x.revision })} ·{" "}
-                    {new Date(x.syncedAt).toLocaleString()}
-                  </span>
-                  <Disclosure summary={t("agentHubWeb.schema")}>
-                    <pre>{JSON.stringify(x.inputSchema, null, 2)}</pre>
-                  </Disclosure>
-                  <div className="hub-row">
-                    <label className="hub-row hub-grow" htmlFor={`active-${x.bindingId}`}>
-                      <Checkbox
-                        id={`active-${x.bindingId}`}
-                        checked={active.has(x.bindingId)}
-                        onCheckedChange={(on) => {
-                          const next = new Set(active);
-                          if (on) next.add(x.bindingId);
-                          else next.delete(x.bindingId);
-                          setActive(next);
-                        }}
-                      />
-                      {t("agentHubWeb.active")}
-                    </label>
-                    {compare && (
-                      <span>
-                        {roles.find((r) => r.value === compare)?.label} ·{" "}
-                        {t(`agentHubWeb.${comparison.find((r) => r.bindingId === x.bindingId)?.decision ?? "none"}`)}
-                      </span>
-                    )}
-                    <Select
-                      disabled={!validRole}
-                      aria-label={x.title}
-                      value={selected.find((r) => r.bindingId === x.bindingId)?.decision ?? "none"}
-                      onValueChange={(v) => setRules(assign(rules, scope, [x.bindingId], v as Choice))}
-                      options={choices}
-                    />
-                  </div>
-                </Card>
-              ))}
+              <SettingNote icon="lock">
+                {t("agentHubWeb.precedence")} {t("agentHubWeb.globalAccess")}
+              </SettingNote>
               {dirty && (
-                <div className="hub-row">
+                <div className="hub-row hub-review">
+                  <strong className="hub-grow">{t("agentHubWeb.pendingChanges")}</strong>
                   <Button onClick={() => reset(data)}>{t("agentHubWeb.discard")}</Button>
                   <Button variant="primary" onClick={() => setReview(true)}>
                     {t("agentHubWeb.review", { total: delta.tools.length + delta.rules.length })}
                   </Button>
                 </div>
               )}
-              <Simulator key={base.policyVersion} agentId={agent.id} base={base} />
+              <Catalog
+                base={base}
+                scope={scope}
+                compare={compare}
+                rules={rules}
+                active={active}
+                setActive={setActive}
+                setRules={setRules}
+                changed={changed}
+              />
+              <Disclosure summary={t("agentHubWeb.test")}>
+                <Simulator key={base.policyVersion} agentId={agent.id} base={base} />
+              </Disclosure>
             </>
           )}
         </div>
@@ -374,26 +363,31 @@ function Editor({
           open
           title={t("agentHubWeb.review", { total: delta.tools.length + delta.rules.length })}
           closeLabel={t("common.close")}
-          onOpenChange={(v) => !v && !pending && setReview(false)}
+          onOpenChange={(v) => !v && !pending && closeReview()}
         >
           <DialogBody className="hub-stack">
             {delta.tools.map((x) => (
               <div key={x.bindingId}>
-                {x.title} · {t(x.active ? "agentHubWeb.off" : "agentHubWeb.on")}
+                {toolNames.get(x.bindingId)} · {t("agentHubWeb.active")} ·{" "}
+                {t(x.active ? "agentHubWeb.off" : "agentHubWeb.on")}
               </div>
             ))}
             {delta.rules.map(({ key, rule, was, next }) => (
               <div key={key}>
-                {base.tools.find((x) => x.bindingId === rule.bindingId)?.title ?? rule.bindingId} ·{" "}
+                {toolNames.get(rule.bindingId) ?? rule.bindingId} ·{" "}
                 {roles.find((r) => r.value === rule.roleId)?.label ?? rule.roleId} · {t(`agentHubWeb.${rule.context}`)}{" "}
-                {channels.data?.find((c) => c.id === rule.channelId)?.name ?? rule.channelId} ·{" "}
-                {t(`agentHubWeb.${was}`)} → {t(`agentHubWeb.${next}`)}
+                {rule.channelId
+                  ? channelName(rule.channelId)
+                  : rule.context === "channel" || rule.context === "case"
+                    ? t("agentHubWeb.allChannels")
+                    : ""}{" "}
+                · {t(`agentHubWeb.${was}`)} → {t(`agentHubWeb.${next}`)}
               </div>
             ))}
             {error}
           </DialogBody>
           <DialogFooter>
-            <Button disabled={pending} onClick={() => setReview(false)}>
+            <Button disabled={pending} onClick={closeReview}>
               {t("common.cancel")}
             </Button>
             <Button variant="primary" disabled={!dirty} loading={pending} onClick={() => update.mutate("save")}>
@@ -430,7 +424,6 @@ function Simulator({ agentId, base }: { agentId: string; base: HubDetail }) {
   const dm = dms.data?.find((d) => d.with.id === agentId);
   return (
     <Card className="hub-stack">
-      <strong>{t("agentHubWeb.test")}</strong>
       <span className="small muted">{t("agentHubWeb.safe")}</span>
       <Locked when={test.isPending}>
         <div className="hub-grid">
@@ -445,13 +438,19 @@ function Simulator({ agentId, base }: { agentId: string; base: HubDetail }) {
             />
           </Field>
           <Field id="hub-tool" label={t("agentHubWeb.tool")}>
-            <Select
+            <SearchSelect
+              labels={{
+                search: t("agentHubWeb.search"),
+                list: t("agentHubWeb.tools"),
+                searchPlaceholder: t("agentHubWeb.search"),
+                noResults: t("agentHubWeb.noMatches"),
+              }}
               value={bindingId}
               onValueChange={(v) => {
                 tool(v);
                 test.reset();
               }}
-              options={base.tools.map((x) => ({ value: x.bindingId, label: x.title }))}
+              options={base.tools.map((x) => ({ value: x.bindingId, label: x.title, description: x.name }))}
             />
           </Field>
           <Field id="hub-room" label={t("agentHubWeb.channel")}>

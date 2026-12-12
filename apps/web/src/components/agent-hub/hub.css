@@ -32,7 +32,98 @@
   color: var(--muted);
 }
 .hub-stack .hub-review {
-  background: var(--surface);
-  padding: var(--card-pad);
+  padding: var(--space-3);
   border-radius: var(--radius-md);
+  position: sticky;
+  top: var(--space-2);
+  z-index: 2;
+  background: var(--raised);
+  box-shadow: var(--e1);
+}
+.hub-catalog {
+  container-type: inline-size;
+}
+.hub-filters {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.hub-filters > * {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.hub-filters > :first-child {
+  flex: 2 1 15rem;
+}
+.hub-tool-list {
+  gap: var(--space-3);
+}
+.hub-pick {
+  padding-inline: var(--space-3);
+}
+.hub-tool-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+.hub-group-title {
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: var(--plate-soft);
+  font-size: var(--text-sm);
+}
+.hub-tool {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) minmax(10rem, 24%) auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.hub-tool:hover,
+.hub-tool:focus-within {
+  background: var(--plate-soft);
+}
+.hub-tool[data-picked="true"] {
+  background: var(--plate);
+}
+.hub-tool-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.hub-tool-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+}
+.hub-tool-details pre {
+  max-height: 16rem;
+  overflow: auto;
+  background: var(--plate-soft);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+}
+.hub-edited,
+.hub-tool [data-effect="write"] {
+  color: var(--warn);
+}
+.hub-tool [data-effect="destructive"] {
+  color: var(--danger);
+}
+@container (max-width: 640px) {
+  .hub-filters > :first-child {
+    flex-basis: 100%;
+  }
+  .hub-tool {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
+  }
+  .hub-tool-rule {
+    grid-column: 2;
+    grid-row: 2;
+    max-width: 14rem;
+  }
 }
