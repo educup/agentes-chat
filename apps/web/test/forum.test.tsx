@@ -228,3 +228,84 @@ test("a failed settings save preserves edits for retry", async () => {
   expect(screen().getByText("Configurações do fórum salvas")).toBeTruthy();
   expect((await endpoint.settings()).tags).toEqual(["Feedback"]);
 });
+
+async function openPostMenu() {
+  const button = screen().getByRole("button", { name: "Opções da publicação" });
+  await act(async () => {
+    button.focus();
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyUp(button, { key: "Enter" });
+  });
+  await settle(3);
+  return within(screen().getByRole("menu", { name: "Opções da publicação" }));
+}
+async function openChoices(item: HTMLElement) {
+  await act(async () => {
+    item.focus();
+    fireEvent.keyDown(item, { key: "ArrowRight" });
+  });
+  await settle(3);
+  return within(screen().getAllByRole("menu").at(-1) as HTMLElement);
+}
+test("the post menu shows current values and changes status from the keyboard without expanding the card", async () => {
+  await show();
+  const card = within(screen().getByRole("article"));
+  const menu = await openPostMenu();
+  expect(card.queryByRole("menu")).toBeNull();
+  expect(menu.getByRole("menuitem", { name: /Responsável.*Sem responsável/ })).toBeTruthy();
+  expect(menu.getByRole("menuitem", { name: /Prioridade.*Alta/ })).toBeTruthy();
+  const picker = await openChoices(menu.getByRole("menuitem", { name: /Situação.*Aberto/ }));
+  expect(picker.getByRole("menuitemradio", { name: "Aberto", checked: true })).toBeTruthy();
+  await click(picker.getByRole("menuitemradio", { name: "Em andamento" }));
+  expect(screen().queryByRole("menu")).toBeNull();
+  expect(screen().getByText("Em andamento")).toBeTruthy();
+});
+test("pin and tags remain checkable, and Escape returns to the post", async () => {
+  await show();
+  const menu = await openPostMenu();
+  await click(menu.getByRole("menuitemcheckbox", { name: "Fixar publicação", checked: true }));
+  expect(menu.getByRole("menuitemcheckbox", { name: "Fixar publicação", checked: false })).toBeTruthy();
+  const tags = await openChoices(menu.getByRole("menuitem", { name: /Etiquetas/ }));
+  expect(tags.getByRole("menuitemcheckbox", { name: "Design", checked: true })).toBeTruthy();
+  await click(tags.getByRole("menuitemcheckbox", { name: "Feedback", checked: false }));
+  expect(tags.getByRole("menuitemcheckbox", { name: "Feedback", checked: true })).toBeTruthy();
+  await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
+  await settle(4);
+  expect(screen().queryByRole("menu")).toBeNull();
+  expect(within(screen().getByRole("article")).getByText("Feedback")).toBeTruthy();
+});
+test("linked post menu requires confirmation and hides status while a resolution is pending", async () => {
+  const state = seedState();
+  const api = createFakeApi(state);
+  forumFixture(api, state);
+  const root = state.messages.find((m) => m.id === "m-1");
+  if (!root || !api.forum) throw new Error("Missing post");
+  const endpoint = api.forum(ORG_ID, ENG_ID);
+  let requested = false;
+  api.forum = () => ({
+    ...endpoint,
+    list: async () => ({
+      messages: [
+        {
+          ...root,
+          meta: { forum: { ...(root.meta?.forum as object), externalId: "case", resolvePending: requested } },
+        },
+      ],
+    }),
+    patch: async (_, data) => {
+      requested = data.status === "resolved";
+      return root;
+    },
+  });
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(8);
+  const menu = await openPostMenu();
+  const picker = await openChoices(menu.getByRole("menuitem", { name: /Situação/ }));
+  await click(picker.getByRole("menuitemradio", { name: "Resolvido" }));
+  expect(requested).toBe(false);
+  await click(screen().getByRole("button", { name: "Solicitar resolução" }));
+  expect(requested).toBe(true);
+  const pending = await openPostMenu();
+  expect(pending.queryByRole("menuitem", { name: /Situação/ })).toBeNull();
+  expect(pending.getByText("Aguardando confirmação da origem")).toBeTruthy();
+});
