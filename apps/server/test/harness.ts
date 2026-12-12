@@ -251,6 +251,7 @@ export async function createTestServer(
     config,
     adapters,
     extras: {
+      tools: engine.tools,
       http: options.http,
       mcpConnect: options.mcpConnect,
       resolveHost: options.resolveHost,

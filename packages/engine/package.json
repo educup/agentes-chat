@@ -23,6 +23,7 @@
     "@modelcontextprotocol/server": "2.3.1",
     "@resvg/resvg-wasm": "2.6.2",
     "@xmldom/xmldom": "0.9.12",
+    "ajv": "8.20.0",
     "lib0": "0.2.120",
     "pdfjs-dist": "6.5.438",
     "libpg-query": "17",

@@ -28,6 +28,9 @@ import { readInbox } from "./wakes";
 
 /** The tools an external agent gets on `/mcp` (ADR 0281), as itself. */
 export const EXTERNAL_TOOL_NAMES = [
+  "get_agent_manifest",
+  "publish_agent_manifest",
+  "available_agent_tools",
   "get_request_access",
   "claim_approval",
   "finish_approval",
@@ -192,6 +195,48 @@ export function buildExternalAgentMcpServer(deps: ExternalMcpDeps, p: ExternalAg
       }) as never,
     );
 
+  if (p.hubEnabled) {
+    if (p.scopes.includes("read")) {
+      tool(
+        "get_agent_manifest",
+        {
+          title: "Agent manifest",
+          description: "Read the accepted v1 snapshot and its review state.",
+          input: z.strictObject({}),
+          readOnly: true,
+        },
+        async () => (await import("../agent-hub/catalog")).agentManifest(deps.db, p),
+      );
+      tool(
+        "available_agent_tools",
+        {
+          title: "Available tools",
+          description: "Allowed or requestable tools for the human request that triggered this wake.",
+          input: z.strictObject({ wake_id: z.uuid(), message_id: z.uuid() }),
+          readOnly: true,
+        },
+        async (args) => {
+          const { checkPrincipal } = await import("../agent-hub/catalog");
+          const { availableForWake } = await import("../agent-hub/core");
+          return deps.db.transaction(async (tx) => {
+            await checkPrincipal(tx, p, false);
+            return availableForWake(tx, p, args);
+          });
+        },
+      );
+    }
+    if (p.scopes.includes("write"))
+      tool(
+        "publish_agent_manifest",
+        {
+          title: "Publish agent manifest",
+          description: "Submit a full v1 catalog for review. Never activates tools or a new delivery endpoint.",
+          input: z.strictObject({ manifest: z.record(z.string(), z.unknown()) }),
+          readOnly: false,
+        },
+        async (args) => (await import("../agent-hub/catalog")).agentManifest(deps.db, p, args.manifest),
+      );
+  }
   tool(
     "get_identity",
     {

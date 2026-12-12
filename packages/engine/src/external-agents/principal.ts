@@ -13,6 +13,8 @@ const { agents, externalAgents, organizations } = schema;
  */
 export interface ExternalAgentPrincipal {
   kind: "external_agent";
+  /** Discovery hint only. Every call checks enrollment again. */
+  hubEnabled?: boolean;
   orgId: string;
   orgName: string;
   agentId: string;
@@ -59,8 +61,12 @@ async function principalOf(
   },
 ): Promise<ExternalAgentPrincipal> {
   const [org] = await db
-    .select({ name: organizations.name })
+    .select({ name: organizations.name, hubEnabled: schema.agentHubInstallations.enabled })
     .from(organizations)
+    .leftJoin(
+      schema.agentHubInstallations,
+      and(eq(schema.agentHubInstallations.orgId, organizations.id), eq(schema.agentHubInstallations.agentId, agent.id)),
+    )
     .where(eq(organizations.id, agent.orgId));
   // Seen: the settings page says when it last called (at most one write a minute).
   await db
@@ -76,6 +82,7 @@ async function principalOf(
     kind: "external_agent",
     orgId: agent.orgId,
     orgName: org?.name ?? "",
+    ...(org?.hubEnabled ? { hubEnabled: true } : {}),
     agentId: agent.id,
     name: agent.name,
     handle: agent.handle,

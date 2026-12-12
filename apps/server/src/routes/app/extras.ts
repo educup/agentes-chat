@@ -30,6 +30,7 @@ import type {
  * app's own routes don't have to provide them.
  */
 export interface AppExtras {
+  tools?: import("@agenteschat/engine").ToolGateway;
   /** Outbound HTTP: OAuth token exchanges, provider key checks (tests inject a fake). */
   http?: typeof fetch;
   /** How to open MCP sessions (tests: in-process servers). */

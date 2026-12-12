@@ -1847,12 +1847,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     agentHub: {
       get: (o, a) => request(hubPath(o, a)),
-      enroll: (o, a, enabled) => request(hubPath(o, a) + "/enroll", { json: { enabled } }),
-      discover: (o, a, url) => request(hubPath(o, a) + "/discover", { json: { url } }),
-      sync: (o, a) => request(hubPath(o, a) + "/sync", { json: {} }),
-      verify: (o, a, revision) => request(hubPath(o, a) + "/verify", { json: { revision } }),
-      save: (o, a, json) => request(hubPath(o, a) + "/save", { json }),
-      simulate: (o, a, json) => request(hubPath(o, a) + "/simulate", { json }),
+      enroll: (o, a, enabled) => request(`${hubPath(o, a)}/enroll`, { json: { enabled } }),
+      discover: (o, a, url) => request(`${hubPath(o, a)}/discover`, { json: { url } }),
+      sync: (o, a) => request(`${hubPath(o, a)}/sync`, { json: {} }),
+      verify: (o, a, revision) => request(`${hubPath(o, a)}/verify`, { json: { revision } }),
+      save: (o, a, json) => request(`${hubPath(o, a)}/save`, { json }),
+      simulate: (o, a, json) => request(`${hubPath(o, a)}/simulate`, { json }),
     },
     externalAgents: {
       createT3: (orgId, json) => request<ExternalAgent>(`${org(orgId)}/external-agents/t3`, { json }),

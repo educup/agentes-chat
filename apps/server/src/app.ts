@@ -31,6 +31,7 @@ import { createLogger, type Logger, loggedPath } from "./logger";
 import { ownHosts } from "./operator/hosts";
 import { directPushSenders, relayServeSender } from "./push-senders";
 import { timeRoutes } from "./route-times";
+import { registerAgentHub } from "./routes/agent-hub";
 import { accessRoutes } from "./routes/app/access";
 import { accountRoutes } from "./routes/app/account";
 import { actionRoutes } from "./routes/app/actions";
@@ -329,6 +330,7 @@ export function createApp(options: AppOptions) {
     // Settings › Personal agents (ADR 0283 §9): the admins' list, hold and switches.
     api.route("/app", personalAgentRoutes(deps));
     registerExternalAgentSchema(api, deps);
+    registerAgentHub(api, deps);
     registerIntegrationApi(api, deps);
     api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
