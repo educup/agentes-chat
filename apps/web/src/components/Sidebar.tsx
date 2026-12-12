@@ -623,11 +623,11 @@ export function Sidebar() {
   const personalBlocks: Record<SectionKey, ReactNode> = {
     tools: (
       <div className="sidebar__group sidebar__tools">
+        <ToolList items={listed} row={toolRow} />
         <Link to="/org/$orgId/agents" params={{ orgId }} className="sidebar__item" aria-label={t("shell.agents")}>
           <Icon name="agent" />
           <span className="sidebar__item-label">{t("shell.agents")}</span>
         </Link>
-        <ToolList items={listed} row={toolRow} />
       </div>
     ),
     channels: channelsPart,

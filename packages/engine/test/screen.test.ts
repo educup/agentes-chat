@@ -124,7 +124,7 @@ describe("observing a screen", () => {
     const del = table.elements.find((e) => e.ref === "e22");
     expect(del?.context).toEqual(['row "Invoice 42 · R$ 42,00"', 'table "Invoices"']);
     expect(describeElement(del as NonNullable<typeof del>)).toBe(
-      'button "Delete" — in row "Invoice 42 · R$ 42,00" › table "Invoices"',
+      'button "Delete" · in row "Invoice 42 · R$ 42,00" › table "Invoices"',
     );
   });
 
