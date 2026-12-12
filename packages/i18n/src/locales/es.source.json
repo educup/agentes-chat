@@ -1,4 +1,223 @@
 {
+  "messageApproval.approve": {
+    "value": "Approve"
+  },
+  "messageApproval.pending": {
+    "value": "Awaiting approval"
+  },
+  "messageApproval.approved": {
+    "value": "Approved, waiting for the agent"
+  },
+  "messageApproval.rejected": {
+    "value": "Canceled"
+  },
+  "messageApproval.claimed": {
+    "value": "In progress"
+  },
+  "messageApproval.completed": {
+    "value": "Completed"
+  },
+  "messageApproval.failed": {
+    "value": "Failed"
+  },
+  "messageApproval.expired": {
+    "value": "Expired. Request a new action."
+  },
+  "messageApproval.unknown": {
+    "value": "Outcome unknown. Check before requesting again."
+  },
+  "messageApproval.invalid": {
+    "value": "Invalid request. Ask for a new action."
+  },
+  "forum.layout": {
+    "value": "Channel layout"
+  },
+  "forum.chat": {
+    "value": "Chat"
+  },
+  "forum.forum": {
+    "value": "Forum"
+  },
+  "forum.new": {
+    "value": "New post"
+  },
+  "forum.settings": {
+    "value": "Forum settings"
+  },
+  "forum.title": {
+    "value": "Post title"
+  },
+  "forum.description": {
+    "value": "Description"
+  },
+  "forum.publish": {
+    "value": "Publish"
+  },
+  "forum.search": {
+    "value": "Search posts"
+  },
+  "forum.filters": {
+    "value": "Filters"
+  },
+  "forum.sort": {
+    "value": "Sort by"
+  },
+  "forum.activity": {
+    "value": "Last activity"
+  },
+  "forum.newest": {
+    "value": "Newest first"
+  },
+  "forum.priority": {
+    "value": "Priority"
+  },
+  "forum.replies": {
+    "value": "Replies"
+  },
+  "forum.status": {
+    "value": "Status"
+  },
+  "forum.open": {
+    "value": "Open"
+  },
+  "forum.in_progress": {
+    "value": "In progress"
+  },
+  "forum.resolved": {
+    "value": "Resolved"
+  },
+  "forum.normal": {
+    "value": "Normal"
+  },
+  "forum.high": {
+    "value": "High"
+  },
+  "forum.tags": {
+    "value": "Tags"
+  },
+  "forum.tag": {
+    "value": "Tag"
+  },
+  "forum.assignee": {
+    "value": "Assignee"
+  },
+  "forum.unassigned": {
+    "value": "Unassigned"
+  },
+  "forum.unread": {
+    "value": "Unread"
+  },
+  "forum.all": {
+    "value": "All"
+  },
+  "forum.none": {
+    "value": "None"
+  },
+  "forum.pin": {
+    "value": "Pin post"
+  },
+  "forum.unpin": {
+    "value": "Unpin post"
+  },
+  "forum.pinned": {
+    "value": "Pinned"
+  },
+  "forum.follow": {
+    "value": "Notify me of replies"
+  },
+  "forum.unfollow": {
+    "value": "Stop reply notifications"
+  },
+  "forum.solution": {
+    "value": "Accepted answer"
+  },
+  "forum.list": {
+    "value": "List"
+  },
+  "forum.board": {
+    "value": "Board"
+  },
+  "forum.manage": {
+    "value": "Post options"
+  },
+  "forum.empty": {
+    "value": "No matching posts"
+  },
+  "forum.more": {
+    "value": "Load older posts"
+  },
+  "forum.external": {
+    "value": "Open source"
+  },
+  "forum.pending": {
+    "value": "Waiting for confirmation from the source"
+  },
+  "forum.confirm": {
+    "value": "Request resolution at the source?"
+  },
+  "forum.resolve": {
+    "value": "Request resolution"
+  },
+  "forum.tagList": {
+    "value": "Tags separated by commas"
+  },
+  "forum.template": {
+    "value": "Template"
+  },
+  "forum.templateId": {
+    "value": "Matching template"
+  },
+  "forum.name": {
+    "value": "Name"
+  },
+  "forum.field": {
+    "value": "Field label"
+  },
+  "forum.required": {
+    "value": "Required"
+  },
+  "forum.remove": {
+    "value": "Remove"
+  },
+  "forum.addField": {
+    "value": "Add field"
+  },
+  "forum.addTemplate": {
+    "value": "Add template"
+  },
+  "forum.rule": {
+    "value": "Automation"
+  },
+  "forum.enabled": {
+    "value": "Enabled"
+  },
+  "forum.event": {
+    "value": "When"
+  },
+  "forum.created": {
+    "value": "Post created"
+  },
+  "forum.updated": {
+    "value": "Post updated"
+  },
+  "forum.replied": {
+    "value": "Reply added"
+  },
+  "forum.action": {
+    "value": "Action"
+  },
+  "forum.assign": {
+    "value": "Assign"
+  },
+  "forum.ai": {
+    "value": "Call agent"
+  },
+  "forum.addAction": {
+    "value": "Add action"
+  },
+  "forum.addRule": {
+    "value": "Add automation"
+  },
   "app.name": {
     "value": "agentes"
   },

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -10,7 +10,10 @@ import { renderApp, screen, settle } from "./render";
 
 /* Presence and written status (ADR 0084): the "Definir status" dialog, and where a status shows. */
 
-afterEach(() => cleanup());
+afterEach(() => {
+  setSystemTime();
+  cleanup();
+});
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
@@ -207,6 +210,7 @@ describe("where a status shows", () => {
   });
 
   test("on a card, a status with an end says when it clears to anyone; with none, only its owner reads Até você mudar", async () => {
+    setSystemTime(new Date(2026, 9, 21, 12));
     const at = new Date();
     at.setHours(23, 59, 0, 0);
     const state = seedState();

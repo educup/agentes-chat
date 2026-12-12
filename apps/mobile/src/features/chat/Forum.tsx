@@ -1,0 +1,355 @@
+import type { Channel, Message } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
+import {
+  actionLinks,
+  type Forum,
+  type ForumPatch,
+  needsConfirmation,
+  safeLink,
+  tagTone,
+  useForum,
+  useForumSave,
+} from "@agenteschat/client/lib/forum";
+import {
+  type Control,
+  filterControls,
+  usePostControls,
+  usePostDraft,
+  useSettingsDraft,
+} from "@agenteschat/client/lib/forum-controls";
+import { useMessageApproval } from "@agenteschat/client/lib/message-approval";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
+import { Button, EmptyState, GroupedList, GroupedRow, Locked, Segmented, SkeletonList, Text } from "@/ui";
+import { LabeledInput } from "@/ui/LabeledInput";
+import { router } from "@/ui/navigation";
+import { chatHref } from "../links/logic";
+import { chooseAction, confirmAction } from "../settings/parts";
+import { LoadFailed } from "../shared/FirstUse";
+import { useColors, useErrorToast, useOrgId } from "../shared/hooks";
+
+export function LayoutChoice({ value, change }: { value: string; change: (v: "chat" | "forum") => void }) {
+  const { t } = useTranslation();
+  return (
+    <Segmented
+      wide
+      value={value}
+      onChange={(v) => change(v === "forum" ? "forum" : "chat")}
+      items={(["chat", "forum"] as const).map((key) => ({ key, label: t(`forum.${key}`) }))}
+    />
+  );
+}
+export function LayoutSetting({ channel }: { channel: Channel }) {
+  const save = useForumSave(useOrgId(), channel.id);
+  const failed = useErrorToast();
+  return (
+    <Locked when={save.isPending}>
+      <LayoutChoice
+        value={channel.layout ?? "chat"}
+        change={(layout) => save.mutate({ layout }, { onError: failed })}
+      />
+    </Locked>
+  );
+}
+function External({ label, url }: { label: string; url: string }) {
+  const failed = useErrorToast();
+  return <Button variant="text" size="sm" wrap label={label} onPress={() => void Linking.openURL(url).catch(failed)} />;
+}
+export function AgentDecision({ message, viewer }: { message: Message; viewer: string | null }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const card = useMessageApproval(useOrgId(), message, viewer);
+  if (!card) return null;
+  return (
+    <View style={[styles.card, { backgroundColor: c.sunken }]}>
+      {card.title && <Text variant="cardTitle">{card.title}</Text>}
+      {card.preview && <Text selectable>{card.preview}</Text>}
+      <Text accessibilityLiveRegion="polite">{t(`messageApproval.${card.status}`)}</Text>
+      {card.error && <Text tone="danger">{errorText(t, card.error)}</Text>}
+      {card.decide && (
+        <View style={styles.row}>
+          <Button
+            variant="primary"
+            wrap
+            label={t("messageApproval.approve")}
+            loading={card.pending === "approve"}
+            disabled={!!card.pending}
+            onPress={() => card.decide?.("approve")}
+          />
+          <Button
+            variant="secondary"
+            wrap
+            label={t("common.cancel")}
+            loading={card.pending === "reject"}
+            disabled={!!card.pending}
+            onPress={() => card.decide?.("reject")}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+export function ActionLinks({ message }: { message: Message }) {
+  return actionLinks(message).map(({ label, url }) => <External key={url} label={label} url={url} />);
+}
+function Controls({ items }: { items: Control[] }) {
+  const { t } = useTranslation();
+  return items.map((item, index) => {
+    const key = item.kind + index;
+    switch (item.kind) {
+      case "heading":
+        return (
+          <Text key={key} variant="cardTitle">
+            {item.label}
+          </Text>
+        );
+      case "action":
+        return (
+          <Button
+            key={key}
+            size="sm"
+            wrap
+            variant={item.active ? "primary" : "secondary"}
+            label={item.label}
+            onPress={item.run}
+          />
+        );
+      case "text":
+        return (
+          <LabeledInput
+            key={key}
+            label={item.label}
+            value={item.value}
+            multiline={item.long}
+            onChangeText={item.change}
+          />
+        );
+      case "select":
+        return (
+          <GroupedList key={key}>
+            <GroupedRow
+              label={item.label}
+              sub={item.options.find((o) => o.value === item.value)?.label ?? t("forum.none")}
+              chevron
+              onPress={() =>
+                chooseAction(
+                  item.label,
+                  item.options.map((o) => ({ label: o.label, onPress: () => item.change(o.value) })),
+                  t("common.cancel"),
+                )
+              }
+            />
+          </GroupedList>
+        );
+      default:
+        return null;
+    }
+  });
+}
+function Editor({
+  f,
+  settings,
+  close,
+  open,
+}: {
+  f: Forum;
+  settings: boolean;
+  close: () => void;
+  open: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const draft = usePostDraft(t, f, (id) => {
+    close();
+    open(id);
+  });
+  const config = useSettingsDraft(t, f, close);
+  const form = settings ? config : draft;
+  const mutation = settings ? f.save : f.create;
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
+      <Text variant="title">{t(settings ? "forum.settings" : "forum.new")}</Text>
+      <Locked when={mutation.isPending} style={styles.stack}>
+        <Controls items={form.controls} />
+      </Locked>
+      {mutation.error && <Text tone="danger">{errorText(t, mutation.error)}</Text>}
+      <Button
+        variant="primary"
+        label={t(settings ? "common.save" : "forum.publish")}
+        loading={mutation.isPending}
+        disabled={!form.valid}
+        onPress={form.submit}
+      />
+      <Button variant="text" label={t("common.cancel")} onPress={close} />
+    </ScrollView>
+  );
+}
+type Post = Forum["posts"][number];
+function Details({ post, f }: { post: Post; f: Forum }) {
+  const { t } = useTranslation();
+  const { p, m } = post;
+  const change = (data: ForumPatch) => {
+    const submit = () => f.patch.mutate({ id: m.id, data });
+    if (needsConfirmation(p, data))
+      confirmAction({
+        title: t("forum.confirm"),
+        text: p.title,
+        action: t("forum.resolve"),
+        cancel: t("common.cancel"),
+        onConfirm: submit,
+      });
+    else submit();
+  };
+  const { controls, follow, answer } = usePostControls(t, f, useOrgId(), m.channelId, m.id, p, change);
+  return (
+    <Locked when={f.patch.isPending || follow.isPending} style={styles.stack}>
+      <Controls items={controls} />
+      {answer && <Text tone="ok">{answer}</Text>}
+      {follow.error && <Text tone="danger">{errorText(t, follow.error)}</Text>}
+      {f.patch.error && <Text tone="danger">{errorText(t, f.patch.error)}</Text>}
+    </Locked>
+  );
+}
+export function ForumView({ channel }: { channel: string }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const f = useForum(useOrgId(), channel);
+  const [editor, setEditor] = useState<"new" | "settings" | null>(null);
+  const [details, setDetails] = useState("");
+  const [filters, setFilters] = useState(false);
+  const open = (id: string) => router.push(chatHref(channel, id));
+  if (f.list.isError || f.settings.isError)
+    return (
+      <LoadFailed
+        onRetry={() => {
+          void f.list.refetch();
+          void f.settings.refetch();
+        }}
+      />
+    );
+  if (f.list.isPending || f.settings.isPending) return <SkeletonList rows={4} />;
+  const fields = filterControls(t, f);
+  const columns = f.columns.map((status) => {
+    const posts = f.posts.filter(({ p }) => !status || status === p.status);
+    return (
+      <View key={status ?? "list"} style={[styles.stack, f.board && styles.lane]}>
+        {status && (
+          <Text variant="title3">
+            {t(`forum.${status}`)} ({posts.length})
+          </Text>
+        )}
+        {!posts.length && <EmptyState title={t("forum.empty")} size="inline" />}
+        {posts.map((post) => {
+          const { m, p, unread } = post;
+          const url = safeLink(p.externalUrl);
+          return (
+            <View key={m.id} style={[styles.card, { backgroundColor: c.sunken }]}>
+              <View style={styles.row}>
+                {unread && <Text variant="label">{t("forum.unread")}</Text>}
+                {p.pinned && <Text variant="label">{t("forum.pinned")}</Text>}
+                <Text variant="label">{t(`forum.${p.status}`)}</Text>
+                {p.priority === "high" && <Text tone="danger">{t("forum.high")}</Text>}
+                {p.tags.map((tag) => (
+                  <Text variant="label" key={tag} style={{ color: c[tagTone(tag)] }}>
+                    {tag}
+                  </Text>
+                ))}
+              </View>
+              <GroupedList>
+                <GroupedRow
+                  label={p.title}
+                  sub={m.body.slice(0, 180)}
+                  subLines={3}
+                  chevron
+                  onPress={() => open(m.id)}
+                />
+              </GroupedList>
+              <Text tone="muted">
+                {t("forum.replies")} ({m.replies?.count ?? 0}) ·{" "}
+                {f.roster.find((x) => x.id === p.assigneeId)?.name ?? t("forum.unassigned")}
+              </Text>
+              {p.solutionId && <Text tone="ok">{t("forum.solution")}</Text>}
+              {url && <External label={t("forum.external")} url={url} />}
+              {p.resolvePending && <Text>{t("forum.pending")}</Text>}
+              <Button
+                variant="secondary"
+                size="sm"
+                label={t("forum.manage")}
+                onPress={() => {
+                  f.patch.reset();
+                  setDetails(details === m.id ? "" : m.id);
+                }}
+              />
+              {details === m.id && <Details post={post} f={f} />}
+            </View>
+          );
+        })}
+      </View>
+    );
+  });
+  return (
+    <>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={editor ? styles.hidden : undefined}
+        contentContainerStyle={styles.page}
+      >
+        <View style={styles.row}>
+          <Button
+            variant="primary"
+            size="sm"
+            label={t("forum.new")}
+            onPress={() => {
+              f.create.reset();
+              setEditor("new");
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            label={t(f.board ? "forum.list" : "forum.board")}
+            onPress={() => f.setBoard(!f.board)}
+          />
+          <Button variant="secondary" size="sm" label={t("forum.filters")} onPress={() => setFilters(!filters)} />
+          {f.settings.data.canManage && (
+            <Button
+              variant="text"
+              size="sm"
+              label={t("forum.settings")}
+              onPress={() => {
+                f.save.reset();
+                setEditor("settings");
+              }}
+            />
+          )}
+        </View>
+        <Controls items={filters ? fields : fields.slice(0, 1)} />
+        {f.board ? (
+          <ScrollView horizontal contentContainerStyle={styles.board}>
+            {columns}
+          </ScrollView>
+        ) : (
+          columns
+        )}
+        {f.list.hasNextPage && (
+          <Button
+            variant="secondary"
+            loading={f.list.isFetchingNextPage}
+            label={t("forum.more")}
+            onPress={() => void f.list.fetchNextPage()}
+          />
+        )}
+      </ScrollView>
+      {editor && <Editor f={f} settings={editor === "settings"} close={() => setEditor(null)} open={open} />}
+    </>
+  );
+}
+const styles = StyleSheet.create({
+  page: { padding: 16, gap: 12, paddingBottom: 32 },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  card: { gap: 8, padding: 12, borderRadius: 16 },
+  stack: { gap: 12 },
+  board: { gap: 16 },
+  lane: { width: 272 },
+  hidden: { display: "none" },
+});

@@ -1324,6 +1324,12 @@ export interface ApiClient {
     card(orgId: string, channelId: string): Promise<ChannelCard>;
     /** A pasted message link's pill; 404 for a message I can't see (a private channel's, a DM I'm not in). */
     messageCard(orgId: string, messageId: string): Promise<MessageCard>;
+    decideApproval(
+      orgId: string,
+      channelId: string,
+      messageId: string,
+      input: { decision: "approve" | "reject"; operation_id: string },
+    ): Promise<{ status: string }>;
     deleteMessage(orgId: string, messageId: string): Promise<Message>;
     /** What an internal id in a text names, as its pill; 404 for anything I can't see or that isn't ours. */
     idRef(orgId: string, id: string): Promise<IdRef>;
@@ -2070,6 +2076,7 @@ export interface ApiClient {
   };
   /** Boards and widgets (ADR 0135). */
   dashboards: DashboardsApi;
+  forum?: ReturnType<typeof import("./forum").createForumApi>;
   /** Spreadsheets, presentations and canvases edited together (ADR 0196), their pictures and Office previews. */
   live: LiveApi;
   /** Code sessions (ADR 0215): a request in its own worktree on an agent's computer, with its conversation. */

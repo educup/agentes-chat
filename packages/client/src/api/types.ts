@@ -1889,6 +1889,7 @@ export interface AgentUsage {
 }
 
 export interface Channel {
+  layout?: "chat" | "forum";
   id: string;
   name: string;
   topic: string;
@@ -1955,6 +1956,7 @@ export interface ChannelOverride {
 
 /** Who may join a channel, on creating it or changing it later. */
 export interface ChannelInput {
+  layout?: "chat" | "forum";
   topic?: string;
   visibility?: "public" | "private";
   /** Private only: limits it to people holding one of these roles (ADR 0125); empty: invite only. */

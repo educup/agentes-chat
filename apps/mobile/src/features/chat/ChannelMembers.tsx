@@ -51,6 +51,7 @@ import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { goBack, Loaded, successHaptic, tapHaptic, useLatest } from "../shared/parts";
 import { usePresenceOf } from "../status/hooks";
 import { lineText } from "../status/logic";
+import { LayoutSetting } from "./Forum";
 import { addTargets, channelMembersHrefs } from "./members";
 
 /** Above this many members the list gets a search field (as the web's channel details). */
@@ -266,6 +267,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
           ) : null}
           <GroupedFooter>{t("channelMembers.caption")}</GroupedFooter>
           <Gap />
+          {editable && channel && !needle ? <LayoutSetting channel={channel} /> : null}
           {editable && !needle ? (
             <GroupedList>
               <GroupedRow

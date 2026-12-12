@@ -34,6 +34,7 @@ import type {
   VaultOverview,
 } from "../vault/types";
 import type { HttpApi, OpenedWorkspace } from "./client";
+import { createForumApi } from "./forum";
 import { ApiError, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
 import type {
   AccountDeletionPlan,
@@ -1349,6 +1350,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       leave: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}/leave`, { json: {} }),
       card: (orgId, channelId) => request<ChannelCard>(`${org(orgId)}/channels/${enc(channelId)}/card`),
       messageCard: (orgId, messageId) => request<MessageCard>(`${org(orgId)}/messages/${enc(messageId)}/card`),
+      decideApproval: (orgId, channelId, messageId, { decision, operation_id }) =>
+        request<{ status: string }>(`${org(orgId)}/channels/${enc(channelId)}/messages/${enc(messageId)}/approval`, {
+          method: "POST",
+          json: { decision, operation_id },
+        }),
       deleteMessage: (orgId, messageId) =>
         request<Message>(`${org(orgId)}/messages/${enc(messageId)}`, { method: "DELETE" }),
       idRef: (orgId, id) => request<IdRef>(`${org(orgId)}/refs/${enc(id)}`),
@@ -2144,6 +2150,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ThreadInfo>(`${org(orgId)}/threads/${enc(threadId)}/${action}`, { json: {} }),
     },
     dashboards: createDashboardsApi(request),
+    forum: createForumApi(request),
     live: createLiveApi(request, { upload: files.upload, base }),
     code: createCodeApi(request),
     missions: ((): HttpApi["missions"] => {

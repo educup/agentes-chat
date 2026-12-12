@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, fieldText, GROUPED_ROW, GroupedFooter, GroupedList, Icon, Locked, SheetScreen } from "@/ui";
+import { LayoutChoice } from "../chat/Forum";
 import { chatHref } from "../links/logic";
 import { useColors, useErrorToast, useOrgId } from "../shared/hooks";
 import { closeSheetsAndOpen, SheetHeader } from "./parts";
@@ -28,6 +29,7 @@ export function NewChannelForm() {
   const failed = useErrorToast();
   const c = useColors();
   const [name, setName] = useState("");
+  const [layout, setLayout] = useState<"chat" | "forum">("chat");
   const [busy, setBusy] = useState(false);
   const channels = useChannels(orgId).data;
   const grouped = isPersonal(org) && takesGroupNames(channels);
@@ -41,7 +43,7 @@ export function NewChannelForm() {
     if (!clean || busy) return;
     setBusy(true);
     api.chat
-      .createChannel(orgId, { name: clean })
+      .createChannel(orgId, { name: clean, ...(layout === "forum" ? { layout } : {}) })
       .then((ch) => {
         void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
         closeSheetsAndOpen(chatHref(ch.id));
@@ -54,6 +56,7 @@ export function NewChannelForm() {
       <SheetHeader title={title} />
       {/* The name in a group of its own, on the grouped rows' ruler, the fine print under it as every group's. */}
       <Locked when={busy}>
+        <LayoutChoice value={layout} change={setLayout} />
         <GroupedList>
           <View style={styles.field}>
             <Icon name={grouped ? "members" : "hash"} size={20} color={c.faint} />

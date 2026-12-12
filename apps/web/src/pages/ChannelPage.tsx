@@ -363,6 +363,7 @@ import { DeviceWaitCard } from "@/components/devices/DeviceWaitCard";
 import { WaitToolOffAction } from "@/components/devices/ToolOneClick";
 import { useArchiveChannelWithUndo } from "@/components/entity-menus";
 import { FeedbackOfferRow } from "@/components/FeedbackOffer";
+import { ActionLinks, AgentDecision, ForumView, LayoutSetting } from "@/components/Forum";
 import { GroupCover, groupWho } from "@/components/GroupCover";
 import { InPlaceProvider } from "@/components/InPlace";
 import { HandedTaskChips, IssueTakenLine, IssueWorkCard, ViewChips } from "@/components/IssueWork";
@@ -980,6 +981,7 @@ function ChannelView({
   const rightHandLook = useRightHandLook();
   const rightHandId = useMemo(() => dir.agents.find(isRightHand)?.id, [dir.agents]);
   const isMember = channel.isMember;
+  const forum = channel.layout === "forum" && !thread;
   // An administrator reads every channel without joining it (ADR 0151): only what needs being in it waits for Entrar.
   const readable = isMember || (!chrome && can(org, "administrator"));
   const members = useChannelMembers(org.id, channel.id, readable);
@@ -3174,7 +3176,7 @@ function ChannelView({
                     className="channel__col"
                     data-wallpaper={wallpaper?.wallpaper.kind}
                     style={wallpaper?.vars}
-                    {...fileDrop.props}
+                    {...(forum ? {} : fileDrop.props)}
                   >
                     {fileDrop.over && (
                       <div className="channel__file-drop" role="status">
@@ -3187,26 +3189,36 @@ function ChannelView({
                         </div>
                       </div>
                     )}
-                    {wallpaper && <ChatWallpaper wallpaper={wallpaper.wallpaper} strength={wallpaper.strength} />}
-                    {isMember && (
+                    {!forum && wallpaper && (
+                      <ChatWallpaper wallpaper={wallpaper.wallpaper} strength={wallpaper.strength} />
+                    )}
+                    {!forum && isMember && (
                       <ChannelPinnedBar
                         channelId={channel.id}
                         channelName={chrome ? undefined : channel.name}
                         threadId={thread?.id}
                       />
                     )}
-                    {!chrome && isMember && arriving && (
+                    {!forum && !chrome && isMember && arriving && (
                       <ArrivalCard
                         channel={channel}
                         onSayHi={() => composer.current?.focus()}
                         onClose={arrival.close}
                       />
                     )}
-                    {!chrome && isMember && !arriving && (
+                    {!forum && !chrome && isMember && !arriving && (
                       <ChannelWelcome channelId={channel.id} messages={messages.data} agents={channelAgents} />
                     )}
 
-                    {!readable ? (
+                    {forum && readable ? (
+                      <ForumView
+                        key={channel.id}
+                        org={org.id}
+                        channel={channel.id}
+                        selected={panel?.id}
+                        open={(id) => setPanel({ id, reply: false })}
+                      />
+                    ) : !readable ? (
                       <div className="channel__empty">
                         <EmptyState
                           icon="channel"
@@ -5729,6 +5741,11 @@ export const TimelineMessage = memo(function TimelineMessage({
                 </MessageText>
               )}
               {choiceReply && <ChoiceReply body={body} meta={m.meta} />}
+              {m.meta?.approval !== undefined ? (
+                <AgentDecision key={m.id} message={m} org={org.id} viewer={readOnly ? null : me.user.id} />
+              ) : m.meta?.actions ? (
+                <ActionLinks message={m} />
+              ) : null}
               {media && <ChatMedia media={media} />}
               {bodyShown && !m.local && <LinkPreviews body={shownBody} messageId={m.id} />}
               {voice && <ChatVoice message={m} voice={voice} />}
@@ -6434,6 +6451,7 @@ function ChannelDetails({
                   />
                 </Field>
               )}
+              {editable && <LayoutSetting org={org.id} channel={channel} />}
               <Field label={t("newChannel.topic")} id="channel-edit-topic">
                 <Input
                   value={topic}

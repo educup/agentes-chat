@@ -871,3 +871,20 @@ test("rechecking Jev uses a JSON write and keeps the retryable server error", as
   expect(calls[0]?.init.body).toBe("{}");
   expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
 });
+
+test("a decision sends only the choice and operation id on the agent reply", async () => {
+  const { fetch, calls } = fakeFetch({
+    "POST /api/app/organizations/o/channels/c/messages/m%2F1/approval": { status: 200, body: { status: "approved" } },
+  });
+  const api = createHttpApi({ fetch });
+  const input = {
+    decision: "approve" as const,
+    operation_id: "draft_0123456789",
+    preview: "ignored",
+    requester_id: "ignored",
+  };
+  expect(await api.chat.decideApproval("o", "c", "m/1", input)).toEqual({ status: "approved" });
+  expect(calls.map((c) => JSON.parse(String(c.init.body)))).toEqual([
+    { decision: "approve", operation_id: input.operation_id },
+  ]);
+});

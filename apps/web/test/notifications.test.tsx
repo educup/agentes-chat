@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -11,7 +11,10 @@ import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, fakeMachinesOf
 import { notification } from "./fakes/notifications";
 import { moreItems as entriesOf, renderApp, screen, settle } from "./render";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  setSystemTime();
+  cleanup();
+});
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
@@ -423,6 +426,7 @@ describe("Notificações", () => {
   });
 
   test("a computer that isn't answering, then back: its name leads, since when or how long, what waited (ADR 0241)", async () => {
+    setSystemTime(new Date(2026, 9, 21, 12));
     const since = new Date(Date.now() - 50 * 60_000).toISOString();
     const items = [
       notification({
@@ -636,6 +640,7 @@ describe("Notificações", () => {
   });
 
   test("keys: J and K move and open what they land on, R starts the reply, E marks done", async () => {
+    setSystemTime(new Date(2026, 9, 21, 12));
     const { state, router } = await go();
     // From the open item, what waits first.
     await key(window, "j");
