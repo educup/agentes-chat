@@ -76,7 +76,9 @@ export const agentHubRules = pgTable(
     channelId: uuid(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.agentId, t.bindingId, t.roleId] }),
+    unique("agent_hub_rule_scope")
+      .on(t.orgId, t.agentId, t.bindingId, t.roleId, t.context, t.channelId)
+      .nullsNotDistinct(),
     foreignKey({
       columns: [t.orgId, t.agentId, t.bindingId],
       foreignColumns: [agentHubBindings.orgId, agentHubBindings.agentId, agentHubBindings.id],

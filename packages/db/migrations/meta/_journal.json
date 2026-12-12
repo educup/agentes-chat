@@ -3109,6 +3109,13 @@
       "when": 1797044143021,
       "tag": "0448_agent_hub",
       "breakpoints": true
+    },
+    {
+      "idx": 449,
+      "version": "7",
+      "when": 1797046891939,
+      "tag": "0449_agent_hub_rule_scope",
+      "breakpoints": true
     }
   ]
 }
