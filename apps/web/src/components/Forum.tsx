@@ -132,7 +132,7 @@ function Controls({ items }: { items: Control[] }) {
               key={key}
               iconOnly
               icon="trash"
-              variant="quiet"
+              variant="ghost"
               title={item.label}
               aria-label={item.label}
               onClick={item.run}
@@ -270,7 +270,7 @@ function Settings({ config }: { config: ReturnType<typeof useSettingsDraft> }) {
                     <Button size="sm" icon="plus" disabled={item.entries.length >= (rules ? 8 : 24)} onClick={item.add}>
                       {t(rules ? "forum.addAction" : "forum.addField")}
                     </Button>
-                    <Button size="sm" variant="quiet" icon="trash" onClick={item.remove}>
+                    <Button size="sm" variant="ghost" icon="trash" onClick={item.remove}>
                       {t("forum.remove")} · {t(rules ? "forum.rule" : "forum.template")}
                     </Button>
                   </div>
@@ -465,7 +465,7 @@ export function ForumView({
               <Controls items={fields} />
             </div>
             <div className="forum-row">
-              <Button variant="quiet" size="sm" disabled={!chips.length} onClick={clear}>
+              <Button variant="ghost" size="sm" disabled={!chips.length} onClick={clear}>
                 {t("forum.clear")}
               </Button>
               <Button variant="primary" size="sm" onClick={() => setFilters(false)}>
@@ -489,7 +489,7 @@ export function ForumView({
               <Icon name="close" size={14} />
             </Button>
           ))}
-          <Button size="sm" variant="quiet" onClick={clear}>
+          <Button size="sm" variant="ghost" onClick={clear}>
             {t("forum.clear")}
           </Button>
         </div>
