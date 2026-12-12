@@ -35,5 +35,6 @@ export const Board: StoryObj = forum("Board");
 export const NewPost: StoryObj = forum("New post");
 export const Settings: StoryObj = forum("Forum settings");
 export const Approval: StoryObj = forum("Planning the next release");
+export const PostOptions: StoryObj = forum("Post options");
 export const Filters: StoryObj = forum("Filters");
 export const Automation: StoryObj = forum("Forum settings", "Add automation");

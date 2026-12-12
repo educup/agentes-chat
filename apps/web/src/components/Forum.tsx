@@ -29,6 +29,12 @@ import {
   Icon,
   Input,
   Locked,
+  MenuCheckboxItem,
+  MenuNote,
+  MenuRadioGroup,
+  MenuSeparator,
+  MenuSub,
+  MoreMenu,
   Popover,
   SearchField,
   Section,
@@ -341,15 +347,84 @@ type Post = Forum["posts"][number];
 function Details({ org, post, f, update }: { org: string; post: Post; f: Forum; update: (patch: ForumPatch) => void }) {
   const { t } = useTranslation();
   const { m, p } = post;
-  const { controls, answer, follow } = usePostControls(t, f, org, m.channelId, m.id, p, update);
+  const { selectors, tags, actions, fields, answer, follow } = usePostControls(t, f, org, m.channelId, m.id, p, update);
+  const busy = f.patch.isPending || follow.isPending;
+  const error = follow.error ?? (f.patch.variables?.id === m.id ? f.patch.error : null);
   return (
-    <Locked when={f.patch.isPending || follow.isPending}>
-      <div className="forum-row">
-        <Controls items={controls} />
-      </div>
-      {follow.error && <p role="alert">{errorText(t, follow.error)}</p>}
-      {answer && <blockquote>{answer}</blockquote>}
-    </Locked>
+    <>
+      {p.resolvePending && <MenuNote>{t("forum.pending")}</MenuNote>}
+      {selectors.map((item) => (
+        <MenuSub
+          key={item.id}
+          icon={item.icon}
+          label={
+            <span className="forum-option">
+              {item.label}
+              {item.id !== "solution" && <span className="forum-option-value">{item.current}</span>}
+            </span>
+          }
+        >
+          <MenuRadioGroup
+            label={item.label}
+            value={item.value}
+            options={item.options.map(({ value, label }) => ({
+              value,
+              label: <span className="forum-option-text">{label}</span>,
+            }))}
+            onValueChange={(value) => {
+              if (!busy && value !== item.value) item.change(value);
+            }}
+          />
+          {item.id === "solution" && answer && <MenuNote>{answer}</MenuNote>}
+        </MenuSub>
+      ))}
+      {tags.length > 0 && (
+        <MenuSub
+          icon="list"
+          label={
+            <span className="forum-option">
+              {t("forum.tags")}
+              <span className="forum-count">{p.tags.length}</span>
+            </span>
+          }
+        >
+          {tags.map((tag) => (
+            <MenuCheckboxItem
+              key={tag.label}
+              disabled={busy}
+              checked={tag.active}
+              onCheckedChange={tag.run}
+              leading={<span className="forum-swatch" style={{ backgroundColor: `var(--${tagTone(tag.label)})` }} />}
+            >
+              <span className="forum-option-text">{tag.label}</span>
+            </MenuCheckboxItem>
+          ))}
+        </MenuSub>
+      )}
+      <MenuSeparator />
+      {actions.map((action) => (
+        <MenuCheckboxItem
+          key={action.icon}
+          disabled={busy}
+          icon={action.icon}
+          checked={action.active}
+          onCheckedChange={action.run}
+        >
+          <span className="forum-option-text">{action.label}</span>
+        </MenuCheckboxItem>
+      ))}
+      {fields.length > 0 && <MenuSeparator />}
+      {fields.map((field) => (
+        <MenuNote key={field.key}>
+          <strong>{field.label}</strong> {field.value}
+        </MenuNote>
+      ))}
+      {error && (
+        <MenuNote>
+          <span role="alert">{errorText(t, error)}</span>
+        </MenuNote>
+      )}
+    </>
   );
 }
 export function ForumView({
@@ -366,7 +441,6 @@ export function ForumView({
   const { t, i18n } = useTranslation();
   const f = useForum(org, channel);
   const [editor, setEditor] = useState<"new" | "settings" | null>(null);
-  const [details, setDetails] = useState("");
   const [confirm, setConfirm] = useState<{ post: Post; data: ForumPatch } | null>(null);
   const [drag, setDrag] = useState<Post | null>(null);
   const [filters, setFilters] = useState(false);
@@ -541,20 +615,25 @@ export function ForumView({
                     }}
                     onDragEnd={() => setDrag(null)}
                   >
-                    <div className="forum-row">
-                      {unread && <strong>{t("forum.unread")}</strong>}
-                      {p.pinned && <Icon name="pin" size={14} label={t("forum.pinned")} />}
-                      {!f.board && (
-                        <span className="forum-lane" data-status={p.status}>
-                          {t(`forum.${p.status}`)}
-                        </span>
-                      )}
-                      {p.priority === "high" && <strong className="forum-high">{t("forum.high")}</strong>}
-                      {p.tags.map((tag) => (
-                        <span key={tag} className="forum-tag" style={{ color: `var(--${tagTone(tag)})` }}>
-                          {tag}
-                        </span>
-                      ))}
+                    <div className="forum-card-head">
+                      <div className="forum-row">
+                        {unread && <strong>{t("forum.unread")}</strong>}
+                        {p.pinned && <Icon name="pin" size={14} label={t("forum.pinned")} />}
+                        {!f.board && (
+                          <span className="forum-lane" data-status={p.status}>
+                            {t(`forum.${p.status}`)}
+                          </span>
+                        )}
+                        {p.priority === "high" && <strong className="forum-high">{t("forum.high")}</strong>}
+                        {p.tags.map((tag) => (
+                          <span key={tag} className="forum-tag" style={{ color: `var(--${tagTone(tag)})` }}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <MoreMenu label={t("forum.manage")}>
+                        <Details org={org} post={post} f={f} update={(data) => change(post, data)} />
+                      </MoreMenu>
                     </div>
                     <Button variant="bare" className="forum-title" onClick={() => open(m.id)}>
                       {p.title}
@@ -583,17 +662,7 @@ export function ForumView({
                         </Button>
                       )}
                       {p.resolvePending && <span role="status">{t("forum.pending")}</span>}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon="settings"
-                        aria-expanded={details === m.id}
-                        onClick={() => setDetails(details === m.id ? "" : m.id)}
-                      >
-                        {t("forum.manage")}
-                      </Button>
                     </div>
-                    {details === m.id && <Details org={org} post={post} f={f} update={(data) => change(post, data)} />}
                   </article>
                 );
               })}
