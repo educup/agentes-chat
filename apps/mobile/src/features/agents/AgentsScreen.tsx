@@ -43,8 +43,11 @@ import type { Gaze } from "@/agent/AgentAvatar";
 import { STORED } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import {
+  EmptyState,
   FAB_ROOM,
   Fab,
+  Filters,
+  GroupedFooter,
   type HeaderAction,
   IconButton,
   LargeTitleScreen,
@@ -52,6 +55,7 @@ import {
   LIST_PREVIEW,
   LineIcon,
   ListRow,
+  SearchField,
   SectionHeader,
   SkeletonList,
   SkeletonOver,
@@ -75,7 +79,7 @@ import { useMachineOutages } from "../outages/queries";
 import { chooseAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
+import { useColors, useDirectory, useMeId, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PickMark, successHaptic, Tile } from "../shared/parts";
 import { useWaitingApprovals, useWorkingNow } from "../shared/queries";
 import { StatusWord } from "../shared/StatusBadge";
@@ -95,6 +99,7 @@ import {
 import { AgentsHandoff, AgentsSplit } from "./AgentsSplit";
 import { ARRIVAL_LOOK_MS, clearArrived, useArrived } from "./arrival";
 import { openAgentDelete } from "./DeleteAgentScreen";
+import { filterDirectory } from "./hub/logic";
 import { agoOf, freeSections, plainRole, type TeamLine, teamLines } from "./logic";
 import { agentSplit, useAgentOpener } from "./split";
 import { agoShort, workTitle } from "./work";
@@ -179,7 +184,12 @@ function AgentsList() {
     [statuses],
   );
   // A teammate's private agent seen by its facts alone is on the team too, locked.
-  const agents = useMemo(() => dir.agents.filter((a) => listsAgent(org, a) || seesFactsOnly(a)), [dir.agents, org]);
+  const listed = useMemo(() => dir.agents.filter((a) => listsAgent(org, a) || seesFactsOnly(a)), [dir.agents, org]);
+  const me = useMeId();
+  const [search, setSearch] = useState("");
+  const [scope, setScope] = useState("all");
+  const filtering = scope !== "all" || !!search.trim();
+  const agents = useMemo(() => filterDirectory(listed, scope, me, search), [listed, scope, me, search]);
   // The same lines while nothing they come from changes: the rows below are memoized on what each line holds.
   const { waiting, working, free } = useMemo(
     () => teamLines(agents, work, dms.data ?? [], asking, offline, atWork),
@@ -203,9 +213,11 @@ function AgentsList() {
     () => [
       ...waiting.map((l) => l.agent.id),
       ...working.map((l) => l.agent.id),
-      ...freeSections(free, groups.data ?? [], pins.pins.agents).flatMap((s) => s.lines.map((l) => l.agent.id)),
+      ...freeSections(free, filtering ? [] : (groups.data ?? []), pins.pins.agents).flatMap((s) =>
+        s.lines.map((l) => l.agent.id),
+      ),
     ],
-    [waiting, working, free, groups.data, pins.pins.agents],
+    [waiting, working, free, groups.data, pins.pins.agents, filtering],
   );
   // Beside the list (ADR 0212) the first agent's page shows while none is chosen; before the frame is shown, so the
   // pane doesn't say "nothing open" first.
@@ -304,7 +316,8 @@ function AgentsList() {
   const tasks = useTasksToday({ pollMs: TASKS_POLL_MS });
   const showsManager = total > 0 && !(tasks.isError && !tasks.data);
   // The bar's "+" does what the empty page's button does: a new agent, never the generic New.
-  const creates = mayCreate(org, "agent", { personalAgents: usePersonalAgentsServed() });
+  const personalAgents = usePersonalAgentsServed();
+  const creates = mayCreate(org, "agent", { personalAgents });
   // "Selecionar": the agents I manage or answer for, picked to change their AI, sector or owner together.
   const pickable = usePickable();
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
@@ -408,27 +421,58 @@ function AgentsList() {
           <SkeletonList rows={4} />
         </SkeletonOver>
       ) : null}
+      {!dir.loading && listed.length > 0 && !picked && (
+        <View style={{ gap: 12, paddingVertical: 8 }}>
+          <View style={{ paddingHorizontal: 16 }}>
+            <SearchField
+              value={search}
+              onChangeText={setSearch}
+              placeholder={t("agentPicker.search")}
+              accessibilityLabel={t("agentPicker.search")}
+            />
+          </View>
+          {!isPersonal(org) && (personalAgents || listed.some((a) => a.scope === "personal")) && (
+            <Filters
+              items={[
+                { key: "all", label: t("agentHubWeb.all") },
+                { key: "mine", label: t("agentHubWeb.mine") },
+                { key: "shared", label: t("agentHubWeb.shared") },
+              ]}
+              value={scope}
+              onChange={setScope}
+            />
+          )}
+          {scope !== "all" && <GroupedFooter>{t("agentHubWeb.mobileScopeHint")}</GroupedFooter>}
+        </View>
+      )}
       {dir.loading ? null : directory.isError && !directory.data ? (
         <LoadFailed onRetry={() => void directory.refetch()} />
       ) : dir.agents.length === 0 ? (
         <FirstUse
           place="agents"
-          acts={mayCreate(org, "agent")}
+          acts={creates}
           label={t("mobile.homeNow.first.create")}
           onPress={() => router.push("/new-agent")}
+        />
+      ) : total === 0 && filtering ? (
+        <EmptyState
+          icon="agent"
+          title={t("agentPicker.empty", {
+            q: search.trim() || (scope === "mine" ? t("agentHubWeb.mine") : t("agentHubWeb.shared")),
+          })}
         />
       ) : total === 0 ? (
         <FirstUse place="agentsForYou" acts={false} />
       ) : null}
       {picked ? <AgentsBulkStrip picked={agents.filter((a) => picked.has(a.id))} groups={groups.data ?? []} /> : null}
-      {showsManager && !picked ? (
+      {showsManager && !picked && !filtering ? (
         <LandRow land={load.landing}>
           <ManagerRow working={working.length} waiting={waiting.length} onPress={() => router.push("/task-manager")} />
         </LandRow>
       ) : null}
       {/* Equipe's org chart and channels (ADR 0148). A personal workspace (ADR 0159) keeps it as the last row of You ›
           Work: one person's agents rarely need an org chart in sight. */}
-      {total > 0 && !isPersonal(org) ? (
+      {total > 0 && !isPersonal(org) && !filtering ? (
         <LandRow land={load.landing} index={1}>
           <TeamEntry divider={showsManager} />
         </LandRow>
@@ -464,7 +508,7 @@ function AgentsList() {
             {free.length > 0 && !groups.isPending ? (
               <FreeSections
                 free={free}
-                groups={groups.data ?? []}
+                groups={filtering ? [] : (groups.data ?? [])}
                 pinned={pins.pins.agents}
                 before={busy}
                 greeting={greeting}
@@ -474,7 +518,7 @@ function AgentsList() {
                 landFrom={LEAD_ROWS}
               />
             ) : null}
-            {archived.length > 0 ? (
+            {archived.length > 0 && !filtering ? (
               // Under the departments: it travels with them when one closes or opens.
               <LandRow moves>
                 <SectionHeader title={t("team.archived")} count={archived.length} />

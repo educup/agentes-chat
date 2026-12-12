@@ -4,7 +4,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import {
@@ -20,21 +20,27 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { CommandBlock, confirmAction, SettingsPage, useUnsavedGuard } from "../../settings/parts";
+import { CommandBlock, chooseAction, confirmAction, SettingsPage, useUnsavedGuard } from "../../settings/parts";
 import { LoadFailed } from "../../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../../shared/hooks";
+import { PickMark } from "../../shared/parts";
 import { ErrorLine } from "../HandleInput";
-import { Choice, Field } from "./Fields";
+import { Choice, ChoiceRow, Field } from "./Fields";
 import {
+  allTools,
   changeRules,
   copyRole,
   type Draft,
   differences,
+  filterCatalog,
   httpsAddress,
   managesConnection,
   policy,
   ruleKey,
+  setActivity,
 } from "./logic";
+
+const PAGE = 24;
 
 export function openPolicy(id: string, roleId?: string) {
   router.push({ pathname: "/agent-policy", params: { id, ...(roleId ? { roleId } : {}) } });
@@ -108,10 +114,18 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
   const [data, setData] = useState(initial);
   const [draft, setDraft] = useState(() => policy(initial));
   const [role, setRole] = useState(() => roleId ?? data.roles[0]?.id ?? "");
-  const [target, setTarget] = useState(""),
-    [source, setSource] = useState("all"),
-    [effect, setEffect] = useState("all"),
-    [search, setSearch] = useState("");
+  const [target, setTarget] = useState("");
+  const [filters, setFilters] = useState(allTools);
+  const [advanced, setAdvanced] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
+  const [reviewLimit, setReviewLimit] = useState(PAGE);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const filter = (patch: Partial<typeof allTools>) => {
+    setPicked(null);
+    setLimit(PAGE);
+    setFilters({ ...filters, ...patch });
+  };
   const [context, setContext] = useState<HubRule["context"]>("any"),
     [channel, setChannel] = useState("");
   const [review, setReview] = useState(false),
@@ -120,7 +134,10 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
   const [url, setUrl] = useState(""),
     [secret, setSecret] = useState("");
   const channels = useChannels(orgId).data ?? [];
-  const diff = differences(policy(data), draft);
+  const diff = useMemo(() => differences(policy(data), draft), [data, draft]);
+  const total = diff.rules.length + diff.bindings.length;
+  const active = useMemo(() => new Set(draft.activeBindingIds), [draft]);
+  const changed = useMemo(() => new Set([...diff.bindings, ...diff.rules.map((x) => x.rule.bindingId)]), [diff]);
   useUnsavedGuard(diff.dirty || !!secret);
   const apply = async (request: () => Promise<HubDetail & { webhookSecret?: string }>) => {
     if (pending) return;
@@ -130,6 +147,8 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
       const { webhookSecret, ...next } = await request();
       if (webhookSecret) setSecret(webhookSecret);
       setData(next);
+      setPicked(null);
+      setSetup(false);
       setDraft(policy(next));
       setReview(false);
       setTarget("");
@@ -141,34 +160,60 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
       setPending(false);
     }
   };
-  const visible = data.tools.filter(
-    (x) =>
-      (source === "all" || x.source === source) &&
-      (effect === "all" || x.effect === effect) &&
-      [x.name, x.title, x.description].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
-  );
-  const tool = data.tools.find((x) => x.bindingId === target);
+  const byId = useMemo(() => new Map(data.tools.map((x) => [x.bindingId, x])), [data]);
+  const tool = byId.get(target);
   const roleName = (id: string) => data.roles.find((x) => x.id === id)?.name ?? id;
-  const title = (id: string) => data.tools.find((x) => x.bindingId === id)?.title ?? id;
+  const title = (id: string) => byId.get(id)?.title ?? id;
   const chosen = data.roles.some((x) => x.id === role);
-  const scope = { roleId: role, context, channelId: context === "channel" ? channel || null : null };
-  const rules = new Map(draft.rules.map((r) => [ruleKey(r), r.decision]));
+  const scope = {
+    roleId: role,
+    context,
+    channelId: context === "channel" || context === "case" ? channel || null : null,
+  };
+  const rules = useMemo(() => new Map(draft.rules.map((r) => [ruleKey(r), r.decision])), [draft]);
+  const decisionFor = (bindingId: string) => rules.get(ruleKey({ ...scope, bindingId })) ?? "none";
+  const visible = filterCatalog(data.tools, filters, active, changed, decisionFor);
+  const selected = picked ? visible.filter((x) => picked.has(x.bindingId)) : [];
+  const moreFilters = [filters.source, filters.effect, filters.decision].filter((x) => x !== "all").length;
+  const configuring = setup || data.delivery === "pending_verification" || !data.enabled || !data.tools.length;
+  const frozen = settingsFrozen(org, "connectors");
   const decisions = ["none", "allow", "approve", "deny"] as const;
   const label = (value: string) => t(`mobile.agentHubMobile.${value}`);
   const showReview = (next: Draft) => {
     setDraft(next);
+    setPicked(null);
+    setReviewLimit(PAGE);
     setReview(true);
     setError("");
   };
-  const targets = (tool ? [tool] : visible).map((x) => ({ ...scope, bindingId: x.bindingId }));
-  const edit = (decision: (typeof decisions)[number]) => setDraft(changeRules(draft, targets, decision));
-  const toggle = (id: string) =>
-    setDraft({
-      ...draft,
-      activeBindingIds: draft.activeBindingIds.includes(id)
-        ? draft.activeBindingIds.filter((x) => x !== id)
-        : [...draft.activeBindingIds, id],
-    });
+  const editSelection = () => {
+    const ids = selected.map((x) => x.bindingId);
+    const targets = ids.map((bindingId) => ({ ...scope, bindingId }));
+    chooseAction(
+      t("agentHubWeb.mobileSelected", { total: ids.length }),
+      [
+        ...(chosen
+          ? decisions.map((d) => ({
+              label: `${roleName(role)} · ${label(d)}`,
+              onPress: () => showReview(changeRules(draft, targets, d)),
+            }))
+          : []),
+        ...[true, false].map((enabled) => ({
+          label: `${enabled ? t("agentHubWeb.mobileGlobalOn") : t("agentHubWeb.mobileGlobalOff")} · ${label("global")}`,
+          onPress: () => showReview(setActivity(draft, ids, enabled)),
+        })),
+      ],
+      t("common.cancel"),
+    );
+  };
+  const showMore = (length: number, shown: number, set: (n: number) => void) =>
+    length > shown ? (
+      <Button
+        variant="secondary"
+        label={t("agentHubWeb.mobileMoreTools", { remaining: length - shown })}
+        onPress={() => set(shown + PAGE)}
+      />
+    ) : null;
   const reset = () => {
     setDraft(policy(data));
     setReview(false);
@@ -176,9 +221,27 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
   };
   return (
     <SettingsPage
+      key={secret ? "secret" : review ? "review" : target || "catalog"}
       title={label("tools")}
       subtitle={agent.name}
-      frozen={settingsFrozen(org, "connectors")}
+      frozen={frozen}
+      bottom={
+        secret ? null : picked ? (
+          <Button
+            variant="primary"
+            disabled={frozen || pending || !selected.length}
+            label={t("agentHubWeb.mobileSelected", { total: selected.length })}
+            onPress={editSelection}
+          />
+        ) : diff.dirty && !review ? (
+          <Button
+            variant="primary"
+            disabled={frozen || pending}
+            label={t("agentHubWeb.review", { total })}
+            onPress={() => showReview(draft)}
+          />
+        ) : null
+      }
       locked={pending}
       busy={pending}
     >
@@ -209,17 +272,18 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
         </>
       ) : review ? (
         <>
-          <GroupedHeader>{label("review")}</GroupedHeader>
+          <GroupedHeader>{t("agentHubWeb.review", { total })}</GroupedHeader>
           {diff.dirty ? (
             <GroupedList>
-              {diff.bindings.map((id) => (
+              {diff.bindings.slice(0, reviewLimit).map((id) => (
                 <GroupedRow
                   key={id}
                   label={title(id)}
-                  sub={label(draft.activeBindingIds.includes(id) ? "active" : "inactive")}
+                  sub={[label(active.has(id) ? "active" : "inactive"), label("global")].join(" · ")}
+                  subLines={2}
                 />
               ))}
-              {diff.rules.map(({ key, rule, from, to }) => (
+              {diff.rules.slice(0, Math.max(0, reviewLimit - diff.bindings.length)).map(({ key, rule, from, to }) => (
                 <GroupedRow
                   key={key}
                   label={title(rule.bindingId)}
@@ -227,7 +291,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                     roleName(rule.roleId),
                     label(rule.context),
                     channels.find((x) => x.id === rule.channelId)?.name ?? rule.channelId,
-                    label(from) + " → " + label(to),
+                    `${label(from)} → ${label(to)}`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -237,6 +301,7 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
           ) : (
             <GroupedFooter>{label("unchanged")}</GroupedFooter>
           )}
+          {showMore(total, reviewLimit, setReviewLimit)}
           <Button
             variant="primary"
             label={t("externalAgents.save")}
@@ -249,8 +314,16 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
         </>
       ) : (
         <>
-          {diff.dirty && <Button variant="primary" label={label("review")} onPress={() => showReview(draft)} />}
-          {!tool && (
+          {!tool && data.enabled && data.tools.length > 0 && data.delivery !== "pending_verification" && (
+            <GroupedList>
+              <GroupedRow
+                label={t("agentHubWeb.mobileCatalogSetup")}
+                value={setup ? "−" : "+"}
+                onPress={() => setSetup(!setup)}
+              />
+            </GroupedList>
+          )}
+          {!tool && configuring && (
             <>
               <GroupedFooter>{label("enrollHint")}</GroupedFooter>
               <GroupedList>
@@ -309,25 +382,48 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
           )}
           {data.enabled && data.tools.length > 0 ? (
             <>
-              <Choice label={label("role")} items={data.roles} value={role} set={setRole} />
-              {chosen && (
-                <>
-                  <Choice
+              <GroupedList>
+                <ChoiceRow
+                  label={label("role")}
+                  items={data.roles}
+                  value={role}
+                  set={(v) => {
+                    setPicked(null);
+                    setRole(v);
+                  }}
+                />
+                {chosen && (
+                  <ChoiceRow
                     label={label("scope")}
                     items={["any", "dm", "channel", "case"].map((id) => ({ id, name: label(id) }))}
                     value={context}
-                    set={(v) => setContext(v as HubRule["context"])}
+                    set={(v) => {
+                      setContext(v as HubRule["context"]);
+                      setPicked(null);
+                      setChannel("");
+                    }}
                   />
-                  {context === "channel" && (
-                    <Choice
-                      label={label("channel")}
-                      items={[{ id: "", name: label("all") }, ...channels]}
-                      value={channel}
-                      set={setChannel}
-                    />
-                  )}
-                </>
-              )}
+                )}
+                {chosen && (context === "channel" || context === "case") && (
+                  <ChoiceRow
+                    label={label("channel")}
+                    items={[{ id: "", name: label("all") }, ...channels]}
+                    value={channel}
+                    set={(v) => {
+                      setPicked(null);
+                      setChannel(v);
+                    }}
+                  />
+                )}
+                {!tool && chosen && setup && data.roles.length > 1 && (
+                  <ChoiceRow
+                    label={label("copy")}
+                    items={data.roles.filter((x) => x.id !== role)}
+                    value=""
+                    set={(from) => showReview(copyRole(draft, from, role))}
+                  />
+                )}
+              </GroupedList>
               {tool ? (
                 <>
                   <Button variant="text" label={label("allTools")} onPress={() => setTarget("")} />
@@ -345,8 +441,8 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                   <GroupedList>
                     <GroupedRow
                       label={label("active")}
-                      checked={draft.activeBindingIds.includes(tool.bindingId)}
-                      onPress={() => toggle(tool.bindingId)}
+                      toggle={active.has(tool.bindingId)}
+                      onPress={() => setDraft(setActivity(draft, [tool.bindingId], !active.has(tool.bindingId)))}
                     />
                   </GroupedList>
                   <GroupedFooter>{label("global")}</GroupedFooter>
@@ -357,13 +453,14 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                           key={d}
                           label={label(d)}
                           checked={(rules.get(ruleKey({ ...scope, bindingId: tool.bindingId })) ?? "none") === d}
-                          onPress={() => edit(d)}
+                          onPress={() => setDraft(changeRules(draft, [{ ...scope, bindingId: tool.bindingId }], d))}
                         />
                       ))}
                     </GroupedList>
                   )}
+                  {chosen && <GroupedFooter>{label("policyHint")}</GroupedFooter>}
                   <Simulator
-                    key={tool.bindingId + ":" + data.policyVersion}
+                    key={`${tool.bindingId}:${data.policyVersion}`}
                     agentId={id}
                     tool={tool}
                     channels={channels}
@@ -372,60 +469,121 @@ function Editor({ agent, initial, roleId }: { agent: Agent; initial: HubDetail; 
                 </>
               ) : (
                 <>
-                  {chosen && data.roles.length > 1 && (
-                    <Choice
-                      label={label("copy")}
-                      value=""
-                      items={data.roles.filter((x) => x.id !== role)}
-                      set={(from) => showReview(copyRole(draft, from, role))}
-                    />
-                  )}
-                  <GroupedFooter>{label("policyHint")}</GroupedFooter>
+                  <GroupedFooter>{t("agentHubWeb.mobileSetupHint")}</GroupedFooter>
                   <SearchField
                     placeholder={label("search")}
                     accessibilityLabel={label("search")}
-                    value={search}
-                    onChangeText={setSearch}
+                    value={filters.search}
+                    onChangeText={(search) => filter({ search })}
                   />
                   <Filters
-                    items={["all", "agent", "workspace"].map((key) => ({ key, label: label(key) }))}
-                    value={source}
-                    onChange={setSource}
+                    items={[
+                      { key: "all", label: label("all"), count: data.tools.length },
+                      { key: "active", label: t("agentHubWeb.mobileEnabledTools"), count: active.size },
+                      { key: "inactive", label: label("inactive"), count: data.tools.length - active.size },
+                      { key: "changed", label: t("agentHubWeb.mobileChangedTools"), count: changed.size },
+                    ]}
+                    value={filters.status}
+                    onChange={(status) => filter({ status })}
                   />
-                  <Filters
-                    items={["all", "read", "write", "destructive"].map((key) => ({ key, label: label(key) }))}
-                    value={effect}
-                    onChange={setEffect}
-                  />
+                  <GroupedList>
+                    <GroupedRow
+                      label={t("agentHubWeb.mobileToolFilters")}
+                      value={moreFilters ? String(moreFilters) : advanced ? "−" : "+"}
+                      onPress={() => setAdvanced(!advanced)}
+                    />
+                    {advanced && (
+                      <ChoiceRow
+                        label={t("agentHubWeb.mobileToolSource")}
+                        items={["all", "agent", "workspace"].map((id) => ({ id, name: label(id) }))}
+                        value={filters.source}
+                        set={(source) => filter({ source })}
+                      />
+                    )}
+                    {advanced && (
+                      <ChoiceRow
+                        label={t("agentHubWeb.mobileToolEffect")}
+                        items={["all", "read", "write", "destructive"].map((id) => ({ id, name: label(id) }))}
+                        value={filters.effect}
+                        set={(effect) => filter({ effect })}
+                      />
+                    )}
+                    {advanced && chosen && (
+                      <ChoiceRow
+                        label={t("agentHubWeb.mobileRule")}
+                        items={["all", ...decisions].map((id) => ({ id, name: label(id) }))}
+                        value={filters.decision}
+                        set={(decision) => filter({ decision })}
+                      />
+                    )}
+                  </GroupedList>
+                  {moreFilters || filters.status !== "all" || filters.search ? (
+                    <Button variant="text" label={t("forum.clear")} onPress={() => filter(allTools)} />
+                  ) : null}
                   {visible.length ? (
                     <>
-                      {chosen && (
-                        <Choice
-                          label={t("mobile.agentHubMobile.batch", { total: visible.length })}
-                          items={decisions.map((id) => ({ id, name: label(id) }))}
-                          value=""
-                          set={(v) => showReview(changeRules(draft, targets, v as (typeof decisions)[number]))}
-                        />
+                      <GroupedHeader
+                        aside={
+                          <Button
+                            variant="text"
+                            label={picked ? t("common.cancel") : t("team.list.bulk.select")}
+                            onPress={() => setPicked(picked ? null : new Set())}
+                          />
+                        }
+                      >
+                        {t("agentHubWeb.mobileMatched", { shown: visible.length, total: data.tools.length })}
+                      </GroupedHeader>
+                      {picked && (
+                        <>
+                          <GroupedList>
+                            <GroupedRow
+                              label={t("agentHubWeb.mobileSelectFiltered", { total: visible.length })}
+                              leading={<PickMark on={selected.length === visible.length} />}
+                              selected={selected.length === visible.length}
+                              onPress={() =>
+                                setPicked(
+                                  selected.length === visible.length
+                                    ? new Set()
+                                    : new Set(visible.map((x) => x.bindingId)),
+                                )
+                              }
+                            />
+                          </GroupedList>
+                          <GroupedFooter>{t("agentHubWeb.mobileRoleOnly")}</GroupedFooter>
+                        </>
                       )}
                       <GroupedList>
-                        {visible.map((x) => (
+                        {visible.slice(0, limit).map((x) => (
                           <GroupedRow
                             key={x.bindingId}
                             label={x.title}
-                            sub={[
-                              label(x.source),
-                              label(x.effect),
-                              label(draft.activeBindingIds.includes(x.bindingId) ? "active" : "inactive"),
-                              chosen && label(rules.get(ruleKey({ ...scope, bindingId: x.bindingId })) ?? "none"),
+                            labelLines={2}
+                            sub={[x.name !== x.title && x.name, label(x.source), label(x.effect)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            belowText={[
+                              label(active.has(x.bindingId) ? "active" : "inactive"),
+                              chosen && label(decisionFor(x.bindingId)),
                             ]
                               .filter(Boolean)
                               .join(" · ")}
-                            subLines={3}
-                            chevron
-                            onPress={() => setTarget(x.bindingId)}
+                            subLines={2}
+                            {...(picked
+                              ? {
+                                  leading: <PickMark on={picked.has(x.bindingId)} />,
+                                  selected: picked.has(x.bindingId),
+                                }
+                              : { chevron: true })}
+                            onPress={() => {
+                              if (!picked) return setTarget(x.bindingId);
+                              const next = new Set(picked);
+                              if (!next.delete(x.bindingId)) next.add(x.bindingId);
+                              setPicked(next);
+                            }}
                           />
                         ))}
                       </GroupedList>
+                      {showMore(visible.length, limit, setLimit)}
                     </>
                   ) : (
                     <EmptyState icon="agent" title={label("noMatch")} />
