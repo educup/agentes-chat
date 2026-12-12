@@ -128,8 +128,10 @@ type Access = { decision: "deny" | "allow" | "approval" | "unmanaged"; stamp?: s
 export async function managedPolicy(
   ctx: ToolContext,
   authority: RunAuthority | null,
+  // Only the tool list reads enrollment alongside approval rules. Execution always checks again.
+  listedEnrollment?: boolean,
 ): Promise<(tool: ToolDefinition) => Access> {
-  if (!(await hubEnrolled(ctx.db, ctx))) return () => ({ decision: "unmanaged" });
+  if (!(listedEnrollment ?? (await hubEnrolled(ctx.db, ctx)))) return () => ({ decision: "unmanaged" });
   if (authority?.kind !== "person" || authority.relayed || !ctx.runId || !ctx.triggerMessageId)
     return () => ({ decision: "deny" });
   const request = { userId: authority.personId, channelId: ctx.channelId, messageId: ctx.triggerMessageId };

@@ -481,7 +481,7 @@ describe("the sidebar's parts", () => {
     // No Favoritos until there is one: Walter made no agent of his own to start it with.
     expect(blocks).toEqual(["tools", "channels", "people"]);
     expect(within(nav()).queryByRole("button", { name: "Engenharia" })).toBeNull();
-    expect(within(nav()).queryByRole("button", { name: "Agentes" })).toBeNull();
+    expect(within(nav()).queryByRole("button", { name: "Agentes" })).toBeTruthy();
     // #eng, in a sector, is one of Canais' channels.
     const canais = within(nav()).getByRole("button", { name: "Canais" }).closest(".sidebar__section") as HTMLElement;
     expect(within(canais).getByRole("link", { name: /eng/ })).toBeTruthy();

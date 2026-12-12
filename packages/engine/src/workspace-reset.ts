@@ -141,6 +141,12 @@ export const RESET_TOMBSTONES = ["agents", "right_hand_seats"] as const;
  * `MESSAGE_BATCH` at a time and then whatever came meanwhile.
  */
 export const RESET_ERASES = [
+  "agent_hub_activity",
+  "agent_hub_operations",
+  "agent_hub_rules",
+  "agent_hub_bindings",
+  "agent_hub_revisions",
+  "agent_hub_installations",
   "integration_app_channels",
   // An external agent's settings, inbox, posts' idempotency keys and event subscriptions go with it (ADR 0281); its
   // agent row is a tombstone.

@@ -498,18 +498,21 @@ const wholeToolKey = (tool: ToolDefinition) =>
 async function levelAndWholeToolRules(
   ctx: Pick<ToolContext, "db" | "orgId" | "agentId">,
   withRules: boolean,
-): Promise<[ApprovalsLevel, Set<string>]> {
+): Promise<[ApprovalsLevel, Set<string>, boolean?]> {
   if (!withRules) return [await approvalsLevelOf(ctx.db, ctx.orgId, ctx.agentId), new Set()];
+  const hub = schema.agentHubInstallations;
   const [row] = await ctx.db
     .select({
+      enrolled: hub.agentId,
       level: agents.approvalsLevel,
       rules: sql<
         string[] | null
       >`(select json_agg(coalesce(${approvalRules.connectionId}::text, '') || '|' || ${approvalRules.tool}) from ${approvalRules} where ${approvalRules.orgId} = ${ctx.orgId} and ${approvalRules.agentId} = ${ctx.agentId} and ${approvalRules.action} = '')`,
     })
     .from(agents)
+    .leftJoin(hub, and(eq(hub.orgId, agents.orgId), eq(hub.agentId, agents.id)))
     .where(and(eq(agents.orgId, ctx.orgId), eq(agents.id, ctx.agentId)));
-  return [row?.level ?? DEFAULT_APPROVALS_LEVEL, new Set(row?.rules ?? [])];
+  return [row?.level ?? DEFAULT_APPROVALS_LEVEL, new Set(row?.rules ?? []), row && !!row.enrolled];
 }
 
 /** Whether a call of this tool waits for a person: an approval, or a built-in question. */
@@ -802,7 +805,7 @@ export function createToolGateway(deps: {
     known?: Map<string, ToolDefinition>,
     heldBack?: string[],
   ): Promise<ToolDefinition[]> {
-    const [keys, all, [level, rules], decides] = await Promise.all([
+    const [keys, all, [level, rules, enrolled], decides] = await Promise.all([
       grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId),
       known ?? allTools(ctx),
       levelAndWholeToolRules(ctx, Boolean(authority)),
@@ -813,7 +816,7 @@ export function createToolGateway(deps: {
       const key = level === "risky" && !outsideWrite(authority, t) ? wholeToolKey(t) : null;
       return key !== null && rules.has(key);
     };
-    const managed = await managedPolicy(ctx, authority);
+    const managed = await managedPolicy(ctx, authority, enrolled);
     return [...all.values()]
       .filter((t) => isAllowed(accessWithNeeds(keys, t).state))
       .flatMap((t) => {
